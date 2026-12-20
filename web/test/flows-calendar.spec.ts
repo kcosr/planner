@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { test, expect, type Planner } from './fixture'
+import { test, expect, scheduleTask, type Planner } from './fixture'
 import { iso, fromISO, nextMonth } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -360,7 +360,7 @@ test('calendar keyboard books at an occupied time and keeps appointment, task an
 
 test('move only one open occurrence to Day list, showing the timed reminder change', async ({ page, planner }) => {
   await create(planner, 'Review drawings')
-  await button(page, 'Schedule · Review drawings').click()
+  await scheduleTask(page, 'Review drawings')
   await dialog(page).getByLabel('Start time').fill('10:00')
   await dialog(page).getByLabel('Session reminder').selectOption('15')
   await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
@@ -400,7 +400,7 @@ test('appointments in a different list still warn of a conflict, without blockin
   const input = page.getByLabel('New task', { exact: true })
   await input.fill('Read proposals')
   await input.press('Enter')
-  await button(page, 'Schedule · Read proposals').click()
+  await scheduleTask(page, 'Read proposals')
   await dialog(page)
     .getByLabel('Date', { exact: true })
     .fill(iso(today() + 1))

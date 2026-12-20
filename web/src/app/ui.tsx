@@ -99,12 +99,14 @@ export function Dialog({
   children,
   large,
   locked,
+  menu,
 }: {
   title: string
   close: () => void
   children: ReactNode
   large?: boolean
   locked?: boolean
+  menu?: { anchor?: HTMLElement }
 }) {
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
@@ -118,11 +120,41 @@ export function Dialog({
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
     }
   }, [])
+  const anchor = menu?.anchor
+  const isMenu = !!menu
+  useEffect(() => {
+    if (!isMenu) return
+    const dialog = ref.current!
+    dialog.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+    if (!anchor?.isConnected) return
+    const place = () => {
+      const rect = anchor.getBoundingClientRect()
+      const h = dialog.offsetHeight
+      const below = innerHeight - rect.bottom
+      const top = below >= h + 12 || below >= rect.top ? rect.bottom + 4 : rect.top - h - 4
+      dialog.style.margin = '0'
+      dialog.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + 'px'
+      dialog.style.left = Math.max(8, Math.min(rect.right, innerWidth - 8) - dialog.offsetWidth) + 'px'
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(dialog)
+    window.addEventListener('resize', place)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [anchor, isMenu])
   return (
     <dialog
-      className={large ? 'large' : ''}
+      className={menu ? 'actionMenu' : large ? 'large' : ''}
       ref={ref}
       aria-labelledby={id}
+      onClick={(e) => {
+        if (!menu || e.target !== e.currentTarget) return
+        const r = e.currentTarget.getBoundingClientRect()
+        if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) close()
+      }}
       onKeyDown={(e) => {
         const target = e.target
         if (
@@ -135,12 +167,14 @@ export function Dialog({
         )
           return
         if (
-          !e.currentTarget.querySelector('.options, .taskActions, .seriesPrompt') ||
+          !e.currentTarget.querySelector('.options, [role="menu"], .seriesPrompt') ||
           !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
         )
           return
         const buttons = Array.from(
-          e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+          e.currentTarget.querySelectorAll<HTMLButtonElement>(
+            menu ? '[role="menuitem"]:not(:disabled)' : 'button:not(:disabled)',
+          ),
         ).filter((b) => !b.closest('.toast-region') && b.getClientRects().length)
         const index = buttons.indexOf(target)
         if (index < 0) return

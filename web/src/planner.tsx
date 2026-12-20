@@ -2,8 +2,6 @@ import {
   Browser,
   Destinations,
   ListDialog,
-  Scheduler,
-  TaskActions,
   TaskLists,
   DayAgenda,
   shortcuts,
@@ -11,13 +9,14 @@ import {
   type Organize,
   type Destination,
 } from './organizer'
+import { TaskActions, type MenuContext } from './taskMenu'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { useNavigation } from './navigation'
 import { Finder } from './finder'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlarmClock,
   ArrowRight,
@@ -72,8 +71,10 @@ import {
   type Scope,
   at,
   clock,
+  clockLabel,
   dateLabel,
   freeTime,
+  suggestSession,
   isMissed,
   item,
   sourceColor,
@@ -112,6 +113,7 @@ type Popup =
   | 'shortcuts'
   | null
 type Editing = {
+  newSession?: Plan
   chooseTags?: string[]
   source?: Plan
   item: Item
@@ -208,7 +210,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   } | null>(null)
   const theme = useAppearance()
   const ThemeIcon = themes[theme as Theme]
-  const views: View[] = [...groups, ...lists.map((l) => ({ name: l, lists: [l] }))]
+  const views: View[] = useMemo(() => [...groups, ...lists.map((l) => ({ name: l, lists: [l] }))], [groups, lists])
   const [main, selectMain] = useState<Destination>(
     location.hash === '#calendar' ? 'Calendar' : location.hash === '#day' ? 'Day' : 'Lists',
   )
@@ -217,9 +219,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const listState = useRef({ key: '', query: '', status: 'Open', top: 0, task: '' })
   const [highlight, reveal] = useState('')
   const [listEditor, setListEditor] = useState<{ previous?: string } | null>(null)
-  const [scheduling, schedule] = useState<Item | null>(null)
   const [selection, selectCommand] = useState<{ id: string; placement?: string } | null>(null)
-  const [menu, options] = useState<{ i: Item; rows: Item[]; moveOnly?: boolean } | null>(null)
+  const [menu, options] = useState<({ i: Item } & MenuContext) | null>(null)
   const [view, setView] = useState('Everything')
   const [dayView, setDayView] = useState('Everything')
   // A null date follows midnight and zone changes. Browsing Calendar has its own cursor.
@@ -259,7 +260,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = plansFor(tasks, days[0]!, days.at(-1)!)
   const unscheduled = tasks.filter((i) => !i.plans.length && !i.done)
-  const dayItems = items.filter((x) => matches(x, dayScope))
+  const dayItems = useMemo(() => items.filter((x) => matches(x, dayScope)), [items, dayScope])
   const attentionItems = main === 'Day' ? dayItems : tasks
   const late = attentionItems.filter(overdue).sort((a, b) => a.due! - b.due! || a.id.localeCompare(b.id))
   const missed = attentionItems
@@ -286,7 +287,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     ask(null)
     setEdit(null)
     setListEditor(null)
-    schedule(null)
     options(null)
     notify('')
   }
@@ -412,7 +412,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   function movePage(direction: number) {
     show(day + (layout === 'Day' ? 1 : 7) * direction)
   }
-  function open(i: Item, p?: Plan) {
+  function open(i: Item, p?: Plan, newSession?: Plan) {
     close()
     const source = p?.repeat && !p.series ? upcoming(p) : p
     // A detached first occurrence can make the original start date an exception.
@@ -423,7 +423,17 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         x.repeat ? { ...x, day: source?.series === x.id ? source.day : upcoming(x).day } : x,
       ),
     }
-    setEdit({ item: current, selected: source ? seriesKey(source) : undefined, source, fresh: false })
+    setEdit({
+      item: current,
+      selected: newSession?.id ?? (source ? seriesKey(source) : undefined),
+      source,
+      fresh: false,
+      newSession,
+    })
+  }
+  function schedule(i: Item, p?: Plan) {
+    const date = p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
+    open(i, p, suggestSession(items, date, p))
   }
   function add(d: number, start: number | null, unplanned = false, target?: string) {
     const context = target ? undefined : scope
@@ -649,9 +659,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
             (t === null && slot.start !== null
               ? ' · Session alerts removed' + (alert ? ' · Reminder at ' + alert : '')
               : '') +
-            (conversion && carry
-              ? ' · Kept ' + time(+carry.split(':')[0]! * 60 + +carry.split(':')[1]!) + ' reminder'
-              : ''),
+            (conversion && carry ? ' · Kept ' + clockLabel(carry) + ' reminder' : ''),
       dest,
       false,
       origin,
@@ -682,9 +690,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     )
   }
   function shift(i: Item, p: Plan, delta: number) {
-    const active = main === 'Day' ? dayItems : tasks
-    const siblings = plansFor(active, p.day, p.day)
-      .filter((x) => x.p.start === null && (main !== 'Day' || x.i.done === i.done))
+    const siblings = plansFor(tasks, p.day, p.day)
+      .filter((x) => x.p.start === null)
       .map((x) => x.p)
       .sort(planOrder)
     const index = siblings.findIndex((x) => x.id === p.id)
@@ -692,9 +699,14 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     const before = siblings[index + (delta < 0 ? -1 : 2)]?.id
     move(i, p, p.day, null, before)
   }
-  function more(i: Item, rows: Item[], moveOnly = false) {
+  function more(i: Item, context: MenuContext = {}) {
     close()
-    options({ i, rows, moveOnly })
+    const trigger = document.activeElement
+    options({
+      i,
+      anchor: trigger instanceof HTMLElement && trigger.closest('main') ? trigger : undefined,
+      ...context,
+    })
   }
   const actions = {
     edit: open,
@@ -720,7 +732,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       if (i.due != null && d > i.due) descriptions.push('After deadline')
       return descriptions.join(' · ')
     },
-    pickList: (i: Item) => more(i, [], true),
+    pickList: (i: Item) => more(i, { moveOnly: true }),
     today: (i: Item) => {
       if (!i.done && !todaysEntry(i)) organizer.today(i)
     },
@@ -728,8 +740,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     complete,
     add,
     finish,
-    more: (i: Item) => more(i, []),
-    schedule: (i: Item) => schedule(i),
+    more: (i: Item, p?: Plan) => more(i, { placement: p }),
+    schedule,
   }
   function openView(v?: View) {
     configure(v ?? null)
@@ -804,7 +816,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       setListEditor({ previous })
     },
     more,
-    shift,
     finish,
     today: (i) => {
       const current = todaysEntry(i)
@@ -812,25 +823,37 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       const added = plan(today)
       save({ ...i, plans: [...i.plans, added] }, 'Added to Today · Still in ' + i.list, added)
     },
-    schedule: (i) => {
-      close()
-      schedule(i)
-    },
+    schedule,
     remove: detach,
     move: (i, list) => {
       if (i.list !== list) save({ ...i, list }, 'Moved to ' + list)
     },
     order: async (rows, i, dest) => {
-      if (!lists.includes(selected) || !rows.includes(i) || !rows.includes(dest) || i === dest) return
-      const edge = rows.indexOf(i) < rows.indexOf(dest) ? 'after' : 'before'
+      if (!rows.includes(i) || !rows.includes(dest) || i === dest) return
+      const dated = main === 'Day'
+      if (dated ? i.done !== dest.done : main !== 'Lists' || !lists.includes(selected)) return
       if (
-        !(await persist(library, 'Task order updated', {
-          reorder: { kind: 'task', target: i.id, neighbor: dest.id, edge },
+        (dated && menu?.placement && menu.placement.day !== agendaDay) ||
+        [i, dest].some((row) => items.find((x) => x.id === row.id)?.revision !== row.revision)
+      ) {
+        close()
+        return notify('The list changed. Check the order and try again.')
+      }
+      const id = (task: Item) =>
+        dated ? task.plans.find((p) => p.start === null && p.day === agendaDay)?.id : task.id
+      const target = id(i),
+        neighbor = id(dest)
+      if (!target || !neighbor) return
+      const edge = rows.indexOf(i) < rows.indexOf(dest) ? 'after' : 'before'
+      const message = dated ? 'Day list order updated' : 'Task order updated'
+      if (
+        !(await persist(library, message, {
+          reorder: { kind: dated ? 'day_entry' : 'task', target, neighbor, edge },
         }))
       )
         return
       close()
-      notify('Task order updated')
+      notify(message)
     },
   }
   const route = { main, selected, tag, highlight, view, dayView, agendaDate, day, mode, phoneMode }
@@ -1070,23 +1093,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         }
       />
     )
-  if (scheduling)
-    modal = (
-      <Scheduler
-        i={scheduling}
-        initialDay={main === 'Day' ? agendaDay : today}
-        items={items}
-        close={close}
-        save={(p) =>
-          save(
-            { ...scheduling, plans: [...scheduling.plans, p] },
-            'Scheduled · Still in ' + scheduling.list,
-            p,
-            true,
-          )
-        }
-      />
-    )
   if (menu) modal = <TaskActions o={organizer} {...menu} close={close} />
   if (screen === 'reminders') modal = <Notifications items={items} open={open} close={close} zone={zone} />
   if (screen === 'fields') modal = <FieldSettings close={close} />
@@ -1185,7 +1191,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         unschedule={detach}
         close={close}
         day={main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
-        save={save}
+        save={(item, message, p) =>
+          save(item, message, p, !!edit.newSession && p?.id === edit.newSession.id && p.start != null)
+        }
         defer={defer}
       />
     )

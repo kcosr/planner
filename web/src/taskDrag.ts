@@ -1,22 +1,42 @@
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Item } from './calendar'
 import type { Organize } from './organizer'
 
-// Match the before/after edge sent to reorder_task, even in a filtered list.
+// Match the before/after edge sent to the server, even in a filtered list.
 export function markInsertion(source: Element, target: HTMLElement) {
   if (source === target) return
   const below = source.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING
   target.dataset.insert = below ? 'after' : 'before'
 }
 
-// Mouse drags still use native drag and drop, including moves to the sidebar.
-export function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organize['order']) {
+export function useTaskDrag(items: Item[], view: string) {
+  const cancel = useRef<(() => void) | undefined>(undefined)
+  // A live update or a view change can replace the rows under a finger.
+  useLayoutEffect(() => {
+    return () => {
+      cancel.current?.()
+      cancel.current = undefined
+    }
+  }, [items, view])
+  return (e: ReactPointerEvent, rows: Item[], order: Organize['order']) => {
+    if (!e.isPrimary || e.button !== 0) return
+    cancel.current?.()
+    cancel.current = startTaskDrag(e, rows, order)
+  }
+}
+
+function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organize['order']) {
   const grip = (e.target as Element).closest<HTMLElement>('.reorder')
   if (!grip || rows.length < 2) return
+  // Lists uses native mouse drag and drop for moves to the sidebar.
+  const native = grip.draggable
+  if (native && e.pointerType === 'mouse') return
   const list = e.currentTarget
   const viewport = list.closest<HTMLElement>('.catalog')!
-  const source = grip.closest<HTMLElement>('[data-task]')!
-  const from = rows.findIndex((i) => i.id === source.dataset.task)
+  const source = grip.closest<HTMLElement>('[data-task], [data-day-entry]')!
+  const day = source.hasAttribute('data-day-entry')
+  const key = day ? 'dayEntry' : 'task'
+  const from = rows.findIndex((i) => i.id === source.dataset[key])
   if (from < 0) return
 
   e.preventDefault()
@@ -31,17 +51,28 @@ export function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organiz
   function preview(x: number, y: number) {
     cancelAnimationFrame(frame)
     const bounds = viewport.getBoundingClientRect()
-    const inside = y >= bounds.top && y < bounds.bottom && x >= bounds.left && x < bounds.right
     // Follow the finger vertically, keeping the first and last positions
     // available when edge scrolling reaches the padding around the rows.
     const area = list.getBoundingClientRect()
+    // In Day the schedule may be below the list or in the next column.
+    // Neither it nor a different completion group is a reorder target.
+    const inside =
+      y >= bounds.top &&
+      y < bounds.bottom &&
+      x >= bounds.left &&
+      x < bounds.right &&
+      (!day || (x >= area.left && x < area.right && y >= area.top && y < area.bottom))
     const hitY = Math.max(area.top + 2, Math.min(y, area.bottom - 2))
     const next = inside
       ? document
-          .elementsFromPoint(bounds.left + bounds.width / 2, hitY)
+          .elementsFromPoint(area.left + area.width / 2, hitY)
           .find(
             (row): row is HTMLElement =>
-              row.parentElement === list && row !== source && row.hasAttribute('data-task'),
+              row.parentElement === list &&
+              row !== source &&
+              row instanceof HTMLElement &&
+              row.dataset[key] !== undefined &&
+              (!day || row.classList.contains('checked') === rows[from].done),
           )
       : undefined
     if (target !== next) {
@@ -54,7 +85,13 @@ export function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organiz
     if (speed) {
       frame = requestAnimationFrame(() => {
         const top = viewport.scrollTop
-        viewport.scrollTop += Math.sign(speed) * Math.ceil(Math.abs(speed) / 4)
+        const delta = Math.sign(speed) * Math.ceil(Math.abs(speed) / 4)
+        // Stop with the last available row under the finger, before the
+        // neighboring section of Day can scroll into the drop position.
+        const room = delta > 0 ? area.bottom - y : y - area.top
+        viewport.scrollTop += day
+          ? Math.sign(delta) * Math.min(Math.abs(delta), Math.max(0, Math.floor(room) - 2))
+          : delta
         if (top !== viewport.scrollTop) preview(x, y)
       })
     }
@@ -82,7 +119,7 @@ export function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organiz
     ghost?.remove()
     source.classList.remove('dragging')
     target?.removeAttribute('data-insert')
-    grip.draggable = true
+    grip.draggable = native
     if (grip.hasPointerCapture(e.pointerId)) grip.releasePointerCapture(e.pointerId)
   }
   function finish(ev: PointerEvent) {
@@ -90,7 +127,7 @@ export function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organiz
     if (ghost && ev.type === 'pointerup') preview(ev.clientX, ev.clientY)
     cancel()
     if (ev.type !== 'pointerup' || !target || !source.isConnected) return
-    const neighbor = rows.find((i) => i.id === target?.dataset.task)
+    const neighbor = rows.find((i) => i.id === target?.dataset[key])
     if (neighbor) order(rows, rows[from], neighbor)
   }
   // A fast touch drag can otherwise start a browser fling that consumes the next tap.

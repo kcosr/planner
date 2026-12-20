@@ -47,6 +47,8 @@ Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags
 
 To match the **Day** tab for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. The tab’s selection stays on that device.
 
+When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
+
 Omitting `layout` selects tasks. Supplying dates changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
 
 ## Narrow the result

@@ -30,6 +30,7 @@ import {
   overlaps,
   clock,
   dateLabel,
+  freeTime,
   fromISO,
   iso,
   isMissed,
@@ -40,6 +41,7 @@ import {
   overdue,
   plan,
   range,
+  suggestSession,
   time,
   today,
   uid,
@@ -217,6 +219,7 @@ function Note({ value, change }: { value: string; change: (text: string) => void
   )
 }
 type Props = {
+  newSession?: Plan
   addAt: (day: number, time: number) => void
   item: Item
   items: Item[]
@@ -233,6 +236,7 @@ type Props = {
 }
 export function Details({
   item,
+  newSession,
   items,
   candidates,
   pickExisting = false,
@@ -247,7 +251,11 @@ export function Details({
   unschedule,
 }: Props) {
   const { layout, settings } = usePreferences()
-  const [i, set] = useState(item)
+  // Schedule starts the same editor on a proposed block. Expanding keeps
+  // the draft, including its reminder and repeat rule, in this one form.
+  const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
+  const [quick, setQuick] = useState(!!newSession)
+  const [i, set] = useState(initial)
   const [discard, promptDiscard] = useState(false)
   const { busy } = useStore()
   const [current, pick] = useState(selected ?? item.plans[0]?.id)
@@ -283,7 +291,7 @@ export function Details({
   const editPlan = (fields: Partial<Plan>) =>
     patch({ plans: i.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
-  const touched = JSON.stringify(item) !== JSON.stringify(i)
+  const touched = JSON.stringify(initial) !== JSON.stringify(i)
   useEffect(() => {
     if (!touched) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -311,15 +319,17 @@ export function Details({
     set({ ...task, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
     pick(changed?.id)
   }
-  function add(timed: boolean, date: number) {
-    const entry = plan(date, timed ? (p?.start ?? 540) : null, p?.minutes ?? 60)
+  function withDraft() {
+    return [...items.filter((x) => x.id !== i.id), i]
+  }
+  function add(entry: Plan) {
     chooseDay(null)
     patch({ plans: [...i.plans, entry] })
     pick(entry.id)
   }
   function addDay() {
     let date = p?.day ?? day
-    if (!occupied.size) return add(false, date)
+    if (!occupied.size) return add(plan(date))
     while (occupied.has(date)) date++
     chooseDay(iso(date))
   }
@@ -356,34 +366,42 @@ export function Details({
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
   const freshPlacement = fresh && !!item.plans.length
-  const title = fresh
-    ? existingMode
-      ? 'Plan an existing task'
-      : 'New item'
-    : i.event
-      ? 'Appointment'
-      : p
-        ? daily
-          ? 'Day list task'
-          : 'Work session'
-        : 'Unscheduled task'
+  const title = quick
+    ? 'Schedule a work session'
+    : fresh
+      ? existingMode
+        ? 'Plan an existing task'
+        : 'New item'
+      : i.event
+        ? 'Appointment'
+        : p
+          ? daily
+            ? 'Day list task'
+            : 'Work session'
+          : 'Unscheduled task'
   const scheduleForm = (
     <div className="stack compact">
-      <div className="row wrap">
-        <h3 className="grow">{i.event ? 'Appointment time' : 'Planned work'}</h3>
-        {!i.event && !existingMode && (
-          <>
-            <button type="button" className="addSession" onClick={addDay}>
-              <Plus /> {occupied.size ? 'Another day' : 'Day list'}
-            </button>
-            <button type="button" className="addSession" onClick={() => add(true, p ? p.day + 1 : day)}>
-              <Plus />
-              Add session
-            </button>
-          </>
-        )}
-      </div>
-      {i.plans.length > 1 && !existingMode && (
+      {!quick && (
+        <div className="row wrap">
+          <h3 className="grow">{i.event ? 'Appointment time' : 'Planned work'}</h3>
+          {!i.event && !existingMode && (
+            <>
+              <button type="button" className="addSession" onClick={addDay}>
+                <Plus /> {occupied.size ? 'Another day' : 'Day list'}
+              </button>
+              <button
+                type="button"
+                className="addSession"
+                onClick={() => add(suggestSession(withDraft(), p?.day ?? day, p))}
+              >
+                <Plus />
+                Add session
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {!quick && i.plans.length > 1 && !existingMode && (
         <div className="sessions row wrap">
           {options.map((x) => (
             <button
@@ -402,9 +420,9 @@ export function Details({
       )}
       {p ? (
         <div className="stack compact planControls" key={p.id}>
-          <div className="fields">
+          <div className={quick ? '' : 'fields'}>
             <label>
-              {daily && (previous || occupied.size > 1) ? 'Move to date' : 'Planned date'}
+              {quick ? 'Date' : daily && (previous || occupied.size > 1) ? 'Move to date' : 'Planned date'}
               <input
                 type="date"
                 required
@@ -421,7 +439,7 @@ export function Details({
                 }}
               />
             </label>
-            {!i.event ? (
+            {quick ? null : !i.event ? (
               <label>
                 Placement
                 <select
@@ -470,7 +488,7 @@ export function Details({
             <>
               <div className="fields">
                 <label>
-                  Starts
+                  {quick ? 'Start time' : 'Starts'}
                   <input
                     type="time"
                     required
@@ -489,9 +507,25 @@ export function Details({
                   </label>
                 )}
               </div>
+              {!i.event && (
+                <div className="row wrap">
+                  <button
+                    type="button"
+                    className="border"
+                    onClick={() => {
+                      const start = freeTime(withDraft(), p.day, p.minutes, p.id)
+                      explainDate(start === null ? 'No open time from 9 AM to 5 PM. Choose a time manually.' : '')
+                      if (start !== null) editPlan({ start })
+                    }}
+                  >
+                    <Clock3 /> Find free time
+                  </button>
+                  <small>{range(p.start!, p.minutes)}</small>
+                </div>
+              )}
               <RepeatRule p={p} change={editPlan} />
               <Overlap items={items} i={i} p={p} />
-              {!touched && !fresh && (
+              {!newSession && !touched && !fresh && (
                 <button type="button" className="bookMore" onClick={() => addAt(p.day, p.start!)}>
                   <Plus />
                   Add another at {time(p.start!)}
@@ -536,7 +570,7 @@ export function Details({
                 : 'Check the end date and choose a time ending by midnight.'}
             </small>
           )}
-          {!i.event && !fresh && !i.done && !p.finished && !touched && (
+          {!newSession && !i.event && !fresh && !i.done && !p.finished && !touched && (
             <>
               <Later timed={!daily} later={(week) => defer(i, p, week)} />
               <small>
@@ -548,7 +582,7 @@ export function Details({
               </small>
             </>
           )}
-          {!i.event && !fresh && scheduled && (
+          {!i.event && previous?.start != null && scheduled && (
             <label className="check">
               <input
                 type="checkbox"
@@ -558,13 +592,13 @@ export function Details({
               Session finished
             </label>
           )}
-          {!existingMode && (!i.event || !fresh) && (
+          {!quick && !existingMode && (!i.event || !fresh) && (
             <div className="detach">
               <button
                 className="border"
                 type="button"
                 onClick={() => {
-                  if (!i.event) return fresh || touched ? remove() : unschedule(i, p)
+                  if (!i.event) return fresh || touched || newSession ? remove() : unschedule(i, p)
                   const original = item.plans.find((x) => x.id === p.id)
                   if (original) unschedule(item, original)
                 }}
@@ -582,7 +616,8 @@ export function Details({
               {!i.event && (
                 <small>
                   Keep the task in <b>{i.list}</b>
-                  {i.plans.length > 1 ? ' and all other plans' : ''}.{fresh || touched ? ' Save to apply.' : ''}
+                  {i.plans.length > 1 ? ' and all other plans' : ''}.
+                  {fresh || touched || newSession ? ' Save to apply.' : ''}
                 </small>
               )}
             </div>
@@ -670,7 +705,11 @@ export function Details({
       ),
     }
     return (
-      <section data-field={field} key={field} className={'editorField ' + (field === 'schedule' ? 'section' : '')}>
+      <section
+        data-field={field}
+        key={field}
+        className={'editorField ' + (field === 'schedule' && !quick ? 'section' : '')}
+      >
         {body[field]}
         {expanded && !(i.event && field === 'schedule') && <PinField field={field} />}
       </section>
@@ -687,12 +726,20 @@ export function Details({
             e.preventDefault()
             if (canSave)
               save(
-                {
-                  ...i,
-                  title: i.title.trim(),
-                  tags: [...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))],
-                },
-                existingMode ? 'Scheduled · Still in ' + i.list : fresh ? 'Added to ' + i.list : 'Changes saved',
+                quick
+                  ? i
+                  : {
+                      ...i,
+                      title: i.title.trim(),
+                      tags: [
+                        ...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean)),
+                      ],
+                    },
+                existingMode || quick
+                  ? 'Scheduled · Still in ' + i.list
+                  : fresh
+                    ? 'Added to ' + i.list
+                    : 'Changes saved',
                 p,
               )
           }}
@@ -722,7 +769,15 @@ export function Details({
               </button>
             </div>
           )}
-          {existingMode ? (
+          {quick ? (
+            <div className="sessionTask">
+              <h3>{i.title}</h3>
+              <small>
+                {i.list}
+                {i.due !== null ? ' · Due ' + name(i.due) : ''}
+              </small>
+            </div>
+          ) : existingMode ? (
             <div className="stack compact">
               <label>
                 Find task
@@ -797,44 +852,53 @@ export function Details({
             </>
           )}
           {fixed && (!existingMode || !!existing) && render('schedule')}
-          {!existingMode && (
-            <>
-              {fieldsToRender.map(render)}
-              {!expanded && hidden.some((f) => summaries[f]) && (
-                <div className="row wrap knownFields">
-                  {hidden
-                    .filter((f) => summaries[f])
-                    .map((f) => {
-                      const { Icon, label } = fields[f]
-                      return (
-                        <button
-                          type="button"
-                          key={f}
-                          aria-label={'Show ' + label}
-                          onClick={() => reveal([...extra, f])}
-                        >
-                          <Icon />
-                          {summaries[f]}
-                          <Pencil />
-                        </button>
-                      )
-                    })}
+          {quick ? (
+            <div className="row wrap">
+              <button type="button" className="bookMore" onClick={() => setQuick(false)}>
+                <Pencil /> Edit task details
+              </button>
+              {p && occupied.has(p.day) && <small>Day list entry and reminders kept.</small>}
+            </div>
+          ) : (
+            !existingMode && (
+              <>
+                {fieldsToRender.map(render)}
+                {!expanded && hidden.some((f) => summaries[f]) && (
+                  <div className="row wrap knownFields">
+                    {hidden
+                      .filter((f) => summaries[f])
+                      .map((f) => {
+                        const { Icon, label } = fields[f]
+                        return (
+                          <button
+                            type="button"
+                            key={f}
+                            aria-label={'Show ' + label}
+                            onClick={() => reveal([...extra, f])}
+                          >
+                            <Icon />
+                            {summaries[f]}
+                            <Pencil />
+                          </button>
+                        )
+                      })}
+                  </div>
+                )}
+                <div className="row fieldLinks">
+                  <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+                    {expanded ? <ChevronUp /> : <ChevronDown />}
+                    {expanded ? 'Fewer options' : 'More options'}
+                  </button>
+                  <span className="grow" />
+                  <Customize open={() => configure(true)} />
                 </div>
-              )}
-              <div className="row fieldLinks">
-                <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-                  {expanded ? <ChevronUp /> : <ChevronDown />}
-                  {expanded ? 'Fewer options' : 'More options'}
-                </button>
-                <span className="grow" />
-                <Customize open={() => configure(true)} />
-              </div>
-              {expanded && hidden.map(render)}
-            </>
+                {expanded && hidden.map(render)}
+              </>
+            )
           )}
           {past && <small className="danger">Planned work extends past the {dateLabel(i.due!)} deadline.</small>}
           <div className="actions">
-            {!i.event && !fresh && (
+            {!newSession && !i.event && !fresh && (
               <button
                 type="button"
                 className="doneButton"
@@ -849,7 +913,7 @@ export function Details({
               Cancel
             </button>
             <button type="submit" className="primary" disabled={!canSave}>
-              {fresh ? 'Add' : 'Save'}
+              {quick ? 'Add to Calendar' : fresh ? 'Add' : 'Save'}
             </button>
           </div>
         </form>
@@ -860,7 +924,7 @@ export function Details({
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              if (anotherDay && !taken) add(false, fromISO(anotherDay))
+              if (anotherDay && !taken) add(plan(fromISO(anotherDay)))
             }}
           >
             <p>Choose a date to add. This task will stay on its other Day lists.</p>

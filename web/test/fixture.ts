@@ -96,3 +96,8 @@ export const test = base.extend<{ planner: Planner }>({
   },
 })
 export { expect }
+
+export async function scheduleTask(page: Page, title: string) {
+  await page.getByRole('button', { name: 'Actions for ' + title, exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Schedule', exact: true }).click()
+}

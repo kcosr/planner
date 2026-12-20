@@ -5,6 +5,7 @@ use crate::{
 };
 use chrono::{Days, Duration, Timelike};
 use records::ContextView;
+use std::collections::HashSet;
 use uuid::Uuid;
 use window::{hours, parse_day};
 
@@ -46,6 +47,7 @@ impl Catalog<'_> {
             _ => None,
         };
         let rule = layout.map(|l| l.rule(self.ctx.can("list_lists")));
+        f.layout = layout;
         let open_first = rule
             .as_ref()
             .is_some_and(|r| r.order.contains(&OrderKey::OpenDayEntriesFirst));
@@ -551,6 +553,26 @@ impl Catalog<'_> {
         }
         if q.kinds.contains(&Kind::Reminder) {
             self.add_alarms(&q, &mut hits)?;
+        }
+        if q.f.layout == Some(Layout::Agenda)
+            && q.kinds.contains(&Kind::DayEntry)
+            && q.kinds.contains(&Kind::Session)
+        {
+            // Only a matching, visible occurrence replaces its Day list row.
+            // Do this before paging so the two can never straddle a cursor.
+            let scheduled: HashSet<_> = hits
+                .iter()
+                .filter_map(|hit| match hit {
+                    Hit::Plan(i, p, Some(day)) if !i.event && p.start.is_some() => {
+                        Some((i.id, *day))
+                    }
+                    _ => None,
+                })
+                .collect();
+            hits.retain(|hit| {
+                !matches!(hit, Hit::Plan(i, p, Some(day))
+                    if p.start.is_none() && scheduled.contains(&(i.id, *day)))
+            });
         }
         hits.sort_by_cached_key(|hit| hit.order(self, &q));
         if q.f.descending {

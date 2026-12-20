@@ -103,7 +103,7 @@ export function Month({
 
 type Interact = {
   more: (i: Item, p?: Plan) => void
-  schedule: (i: Item) => void
+  schedule: (i: Item, p?: Plan) => void
   shift: (i: Item, p: Plan, delta: number) => void
   preview: (i: Item, p: Plan | undefined, d: number, t: number | null) => string
   pickList: (i: Item) => void
@@ -330,7 +330,7 @@ export function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actio
             else if (key === 't') actions.today(i)
             else if (key === 'm') actions.pickList(i)
             else if (key === 'd' && p) actions.edit(i, p)
-            else if (key === 's' && !i.done) actions.schedule(i)
+            else if (key === 's' && !i.done) actions.schedule(i, p)
             else actions.more(i, p)
           }
         }}

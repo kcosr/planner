@@ -51,7 +51,7 @@ export type Snapshot = {
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type SaveOptions = {
-  reorder?: { kind: 'task' | 'list'; target: string; neighbor: string; edge: 'before' | 'after' }
+  reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
   renameList?: { from: string; to: string }
@@ -262,8 +262,14 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
   // decide if a rebalance is needed, including hidden rows and tied keys.
   if (options.reorder) {
     const { kind, target, neighbor, edge } = options.reorder
-    const lookup = (key: string) =>
-      kind === 'list' ? state.lists.find((l) => l.name === key) : state.items.find((i) => i.id === key)
+    const lookup = (key: string) => {
+      if (kind === 'list') return state.lists.find((l) => l.name === key)
+      if (kind === 'task') return state.items.find((i) => i.id === key)
+      for (const i of state.items) {
+        const p = i.plans.find((p) => p.id === key && p.start === null)
+        if (p) return p
+      }
+    }
     const row = lookup(target),
       dest = lookup(neighbor)
     if (!row || !dest || row === dest) throw Error('The order changed. Refresh and try again.')

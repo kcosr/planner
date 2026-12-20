@@ -253,13 +253,16 @@ async function checkBrowser({ call }, { brief }) {
     await page.keyboard.press('Escape')
     await page.keyboard.press('Control+k')
     await page.getByRole('combobox', { name: 'Search everywhere' }).fill(launch.text)
-    const hits = await call('search', launch)
-    for (const [section, kind] of [
-      ['Tasks', 'task'],
-      ['Calendar', 'session'],
+    // Command-K searches every placement, including entries folded into
+    // sessions in the Day agenda.
+    const hits = await call('search', { ...launch, kinds: [...launch.kinds, 'day_entry'] })
+    assert.equal(hits.rows.filter((r) => r.kind === 'day_entry').length, 1)
+    for (const [section, kinds] of [
+      ['Tasks', ['task']],
+      ['Calendar', ['day_entry', 'session']],
     ]) {
       await page.getByRole('dialog').getByRole('button', { name: section, exact: true }).click()
-      const matches = hits.rows.filter((r) => r.kind === kind)
+      const matches = hits.rows.filter((r) => kinds.includes(r.kind))
       await expect(page.locator('#searchHits [role=option]')).toHaveCount(matches.length)
       await expect(page.locator('#searchHits [role=option]')).toContainText(matches.map((r) => r.title))
     }
@@ -517,7 +520,10 @@ async function run() {
   })
   await reader.unavailable('delete_task', { ...edit(week.faq), operation_id: randomUUID() })
   await checkQueries(reader, week)
+  // A timed session replaces its own untimed row in Day, but not in storage.
+  const hidden = await planner.write('add_to_day_list', { task_id: week.brief.id, day: wednesday })
   await checkBrowser(reader, week)
+  await planner.write('remove_from_day_list', edit(hidden))
   const booked = await checkLifecycle(planner, week)
   await checkPermissions(planner, week, booked)
   await checkRecurring(planner, week)

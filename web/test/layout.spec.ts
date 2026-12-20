@@ -1,4 +1,4 @@
-import { test, expect } from './fixture'
+import { test, expect, scheduleTask } from './fixture'
 import { randomUUID } from 'node:crypto'
 import type { Locator } from '@playwright/test'
 
@@ -24,24 +24,24 @@ test('wide Lists and Day put metadata below the task, label actions and follow t
     expect(tools.y).toBeLessThan(title.y + title.height)
     expect(Math.abs((await row.boundingBox())!.height - height)).toBeLessThan(2)
   }
-  await checkRow(lists, 66, ['Add to Today', 'Schedule'])
+  await checkRow(lists, 66, ['Add to Today'])
   await button('Add to Today · Send mockups').click()
-  await checkRow(lists, 66, ['Schedule'])
+  await checkRow(lists, 66, [])
   await expect(lists.getByRole('button', { name: /^Remove from Today/ })).toHaveCount(1)
   await expect(lists.locator('.dayBadge').getByRole('button', { name: /^Remove from Today/ })).toBeVisible()
   await nav.getByRole('button', { name: 'Day' }).click()
-  await checkRow(day, 70, ['Schedule', 'Remove from Today'])
+  await checkRow(day, 70, ['Remove from Today'])
   await button('Appearance').click()
   await button('Layout').click()
   await page.getByRole('slider', { name: 'Row density' }).press('End')
   await expect(page.locator('html')).toHaveCSS('--row-padding', '20px')
   await page.keyboard.press('Escape')
-  await checkRow(day, 94, ['Schedule', 'Remove from Today'])
+  await checkRow(day, 94, ['Remove from Today'])
   await nav.getByRole('button', { name: 'Lists' }).click()
-  await checkRow(lists, 90, ['Schedule'])
+  await checkRow(lists, 90, [])
 })
 
-test('Day fits six tasks and the calendar on a phone, with separate schedule and remove actions', async ({
+test('Day fits six tasks and the calendar on a phone, with a grip, quick removal and menu', async ({
   page,
   planner,
 }, info) => {
@@ -88,7 +88,7 @@ test('Day fits six tasks and the calendar on a phone, with separate schedule and
   expect(
     await actions.evaluateAll((els) => els.every((el) => el.clientWidth >= 36 && el.clientHeight >= 40)),
   ).toBe(true)
-  await button('Schedule · Dishes').click()
+  await scheduleTask(page, 'Dishes')
   await expect(page.getByRole('dialog', { name: 'Schedule a work session' })).toContainText('Dishes')
   await page.keyboard.press('Escape')
   await button('Remove from Today · Dishes').click()
@@ -143,7 +143,8 @@ test('compact task rows use one Today chip and keep Schedule and the home list a
   await expect(rows.locator('.sourceLink')).toHaveCount(0)
   await expect(rows.getByRole('button', { name: /^Remove from Today/ })).toHaveCount(6)
   await expect(rows.getByRole('button', { name: 'Add to Today' })).toHaveCount(0)
-  await expect(rows.getByRole('button', { name: /^Schedule · / })).toHaveCount(6)
+  await expect(rows.getByRole('button', { name: /^Schedule · / })).toHaveCount(0)
+  await expect(rows.getByRole('button', { name: /^Actions for / })).toHaveCount(6)
   await expect(rows.getByText(/Schedule|Remove from Today/).filter({ visible: true })).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('compact-384.png') })
   await button('Remove from Today · Breakfast').click()
@@ -153,7 +154,7 @@ test('compact task rows use one Today chip and keep Schedule and the home list a
   await expect(button('Breakfast')).toBeVisible()
   await button('Add to Today · Breakfast').click()
   await expect(button('Remove from Today · Breakfast')).toBeVisible()
-  await button('Schedule · Dishes').click()
+  await scheduleTask(page, 'Dishes')
   await expect(page.getByRole('dialog', { name: 'Schedule a work session' })).toContainText('Dishes')
   await page.keyboard.press('Escape')
   const id = randomUUID()

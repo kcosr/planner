@@ -28,6 +28,10 @@ export function time(n: number, full = true) {
 }
 export const range = (t: number, l: number) =>
   time(t, Math.floor(t / 720) !== Math.floor((t + l) / 720)) + ' – ' + time(t + l)
+export function clockLabel(value: string) {
+  const [hours, minutes] = value.split(':').map(Number)
+  return time(hours * 60 + minutes)
+}
 export const sequence = (length: number, start = 0) => Array.from({ length }, (_, i) => i + start)
 
 export type View = {
@@ -153,14 +157,25 @@ export function initialTags(view?: View, choice?: string) {
 }
 export type Entry = { i: Item; p?: Plan }
 export const allPlans = (items: Item[]) => items.flatMap((i) => i.plans.map((p) => ({ i, p })))
-export function freeTime(items: Item[], d: number, minutes: number, skip?: string) {
+export function freeTime(items: Item[], d: number, minutes: number, skip?: string, earliest = 540) {
   const occupied = plansFor(items, d, d).filter(
     ({ p }) => p.day === d && p.start !== null && p.id !== skip && seriesKey(p) !== skip,
   )
-  for (let t = d === today ? Math.max(540, Math.ceil((now + 1) / 15) * 15) : 540; t + minutes <= 1020; t += 15) {
+  const start = Math.max(540, earliest, d === today ? now + 1 : 0)
+  for (let t = Math.ceil(start / 15) * 15; t + minutes <= 1020; t += 15) {
     if (!occupied.some(({ p }) => p.start! < t + minutes && p.start! + p.minutes > t)) return t
   }
   return null
+}
+
+export function suggestSession(items: Item[], day: number, previous?: Plan) {
+  const minutes = previous?.start != null ? previous.minutes : 30
+  const after = previous?.start != null ? previous.start + previous.minutes : 540
+  const start =
+    freeTime(items, day, minutes, undefined, after) ??
+    (after > 540 ? freeTime(items, day, minutes) : null) ??
+    Math.min(1440 - minutes, Math.max(after, day === today ? Math.ceil((now + 1) / 15) * 15 : 0))
+  return plan(day, start, minutes)
 }
 export function nextMonth(d: number, offset = 1, anchor = at(d).getUTCDate()) {
   // Date.UTC would interpret years 1 through 99 as 1901 through 1999.

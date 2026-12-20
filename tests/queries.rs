@@ -166,6 +166,68 @@ fn restricted(c: &Context, names: &[&str]) -> Context {
 }
 
 #[test]
+fn agenda_hides_only_same_task_and_date_entries_with_visible_sessions_before_paging() {
+    let (mut data, c) = fixture();
+    let task = data.items.iter_mut().find(|i| i.id == id(12)).unwrap();
+    task.plans.extend([
+        plan(50, "2027-01-14", None),
+        plan(51, "2027-01-15", None),
+        Plan {
+            repeat: Some("daily".into()),
+            skip: vec![day("2027-01-14")],
+            ..plan(52, "2027-01-13", Some(540))
+        },
+        plan(53, "2027-01-13", Some(660)),
+    ]);
+    let agenda = read(
+        &data,
+        &c,
+        "query_view",
+        json!({"item_id":id(12), "from":"today","to":"2027-01-15"}),
+    );
+    let ids = |page: &Value| {
+        page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["schedule"]["plan_id"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&agenda), [52, 53, 50, 52].map(|n| json!(id(n))));
+    let page = read(
+        &data,
+        &c,
+        "query_view",
+        json!({"item_id":id(12),"layout":"agenda","limit":1}),
+    );
+    assert_eq!(ids(&page), [json!(id(52))]);
+    let next = read(
+        &data,
+        &c,
+        "query_view",
+        json!({"item_id":id(12),"layout":"agenda","limit":1,"cursor":page["next_cursor"]}),
+    );
+    assert_eq!(ids(&next), [json!(id(53))]);
+    assert!(next["next_cursor"].is_null());
+    let day_only = restricted(&c, &["query_view", "get_day_list"]);
+    let filtered = read(
+        &data,
+        &day_only,
+        "query_view",
+        json!({"kinds":["day_entry"],"layout":"agenda"}),
+    );
+    assert_eq!(ids(&filtered), [json!(id(34))]);
+    assert_eq!(
+        ids(&read(&data, &c, "get_day_list", json!({}))),
+        [json!(id(34))]
+    );
+    assert_eq!(
+        ids(&read(&data, &c, "get_calendar", json!({"item_id": id(12)}))),
+        [json!(id(34)), json!(id(52)), json!(id(53))]
+    );
+}
+
+#[test]
 fn three_reference_queries_match_the_owners_lists_agenda_and_search() {
     let (d, c) = fixture();
     let before = d.clone();

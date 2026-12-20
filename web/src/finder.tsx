@@ -154,11 +154,11 @@ export function Finder({
       const p = raw && at ? occurrences(raw, Number(at), Number(at))[0] : raw
       command(i.event ? 'Edit appointment' : 'Edit task', i.title, () => o.open(i, p))
       if (!i.event) {
-        command('Task actions', i.title, () => o.more(i, []))
-        command('Move to list', i.title, () => o.more(i, [], true))
+        command('Task actions', i.title, () => o.more(i, { placement: p }))
+        command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
         command(i.done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i))
         if (!i.done) {
-          command('Schedule', i.title, () => o.schedule(i))
+          command('Schedule', i.title, () => o.schedule(i, p))
           const entry = todaysEntry(i)
           if (!entry) command('Add to Today', i.title, () => o.today(i))
           else command('Remove from Today', i.title, () => o.remove(i, entry))

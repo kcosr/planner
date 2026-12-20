@@ -1,16 +1,13 @@
 /* Planner editor and settings share the Pages palette and form controls. */
 dialog:has(.details),
-dialog:has(.scheduler),
 dialog:has(.alertPanel) {
   width: min(530px, calc(100% - 24px));
 }
-dialog > .details,
-dialog > .scheduler {
+dialog > .details {
   padding-bottom: 0;
   gap: 13px;
 }
-.details .actions,
-.scheduler .actions {
+.details .actions {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -19,8 +16,7 @@ dialog > .scheduler {
   border-top: 1px solid var(--line);
   box-shadow: 0 15px 0 var(--paper);
 }
-.details :is(button, textarea, input, select),
-.scheduler :is(input, select, button) {
+.details :is(button, textarea, input, select) {
   scroll-margin: 74px 0;
 }
 .details .titleField {
@@ -424,8 +420,7 @@ button.noteIcon svg.lucide {
   }
 }
 @media (max-width: 480px) {
-  dialog > .details,
-  dialog > .scheduler {
+  dialog > .details {
     padding: 13px 13px 0;
   }
   .details .kind button {
@@ -460,7 +455,6 @@ button.noteIcon svg.lucide {
     white-space: normal;
   }
   .details .timingControl,
-  .scheduler .timingControl,
   .alertPanel .timingControl {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -482,9 +476,6 @@ button.noteIcon svg.lucide {
   }
   .pauseBar > svg {
     display: none;
-  }
-  .scheduler .notice {
-    overflow-wrap: anywhere;
   }
 }
 
@@ -520,16 +511,13 @@ button.noteIcon svg.lucide {
   width: 14px;
 }
 @media (max-width: 500px) {
-  .details .recurring:has(input),
-  .scheduler .recurring:has(input) {
+  .details .recurring:has(input) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .details .recurring:not(:has(input)),
-  .scheduler .recurring:not(:has(input)) {
+  .details .recurring:not(:has(input)) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .details .recurring:has(input) label:last-child,
-  .scheduler .recurring:has(input) label:last-child {
+  .details .recurring:has(input) label:last-child {
     display: grid;
     grid-template-columns: 1fr 52%;
     align-items: center;

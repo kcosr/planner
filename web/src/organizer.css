@@ -23,7 +23,6 @@
 .catalogHead h1,
 .detach,
 .agendaTitle,
-.schedTask,
 .dueText {
   display: flex;
   align-items: center;
@@ -137,7 +136,7 @@ button.globalFind svg.lucide {
   background: var(--sel);
   outline: 1px dashed var(--accent);
 }
-.listTask[data-insert]::after {
+:is(.listTask, .agendaTask)[data-insert]::after {
   content: '';
   position: absolute;
   inset-inline: 0;
@@ -146,10 +145,10 @@ button.globalFind svg.lucide {
   background: var(--accent);
   pointer-events: none;
 }
-.listTask[data-insert='before']::after {
+:is(.listTask, .agendaTask)[data-insert='before']::after {
   top: 0;
 }
-.listTask[data-insert='after']::after {
+:is(.listTask, .agendaTask)[data-insert='after']::after {
   bottom: 0;
 }
 .dragGhost.taskDrag {
@@ -249,7 +248,7 @@ button.globalFind svg.lucide {
 .listCols,
 .library-row.listTask {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1.2fr) minmax(0, 1fr) 264px;
+  grid-template-columns: 48px minmax(0, 1.2fr) minmax(0, 1fr) 166px;
   gap: 8px;
   align-items: center;
 }
@@ -526,12 +525,27 @@ button.doTask {
   padding-inline: 5px;
 }
 .agendaTask {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 3px;
   border-bottom: 1px solid var(--line);
   padding: var(--row-padding) 0;
+}
+.agendaTask .taskInfo {
+  justify-content: flex-end;
+}
+.dayEntries:has(.reorder) .taskInfo {
+  min-width: 48px;
+}
+.dayEntries:empty + .quietState {
+  padding: 14px 4px 0;
+  text-align: left;
+}
+.sessionHeading {
+  gap: 4px;
+  color: var(--sub);
 }
 .agendaSummary .sourceLink {
   min-height: 26px;
@@ -563,6 +577,8 @@ button.doTask {
   background: var(--missed-line);
 }
 .agendaRow .agendaTitle {
+  min-width: 0;
+  color: var(--ink);
   width: 100%;
   justify-content: flex-start;
   font-family: var(--font-block);
@@ -590,6 +606,17 @@ button.doTask {
 }
 .agendaRow .itemMeta {
   margin-top: 2px;
+  gap: 3px;
+}
+.agendaRow.checked .agendaTitle {
+  text-decoration: line-through;
+  color: var(--completed);
+}
+.sessionActions {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 2px;
 }
 .agendaRow .itemMeta button {
   font-size: 12px;
@@ -597,18 +624,61 @@ button.doTask {
   min-height: 27px;
   padding: 3px 5px;
 }
-.schedTask {
-  justify-content: space-between;
-  gap: 12px;
-}
-.schedTask h3 {
-  font-size: 17px;
-}
-.schedTask .source {
+.sessionTask,
+.taskPlans {
   overflow-wrap: anywhere;
 }
-.bottomAlign {
-  align-self: end;
+.sessionTask h3 {
+  font-size: var(--task-size);
+}
+dialog.actionMenu {
+  width: min(248px, calc(100% - 16px));
+  max-height: calc(100dvh - 16px);
+  animation: none;
+  box-shadow: 0 6px 26px #07172b29;
+}
+dialog.actionMenu::backdrop {
+  background: transparent;
+}
+dialog.actionMenu > header {
+  padding: 4px 6px 4px 13px;
+}
+.actionMenu h2 {
+  font: inherit;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.taskActions {
+  padding: 4px;
+}
+.taskActions button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 10px;
+  min-height: 34px;
+  overflow-wrap: anywhere;
+}
+.taskActions button:focus-visible {
+  outline-offset: -2px;
+  background: var(--sel);
+}
+.taskActions button.danger {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.taskActions kbd,
+.taskActions button svg + svg {
+  margin-left: auto;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .taskActions button,
+  .actionMenu > header button {
+    min-height: 40px;
+  }
 }
 .details .detach {
   font-size: 12px;
@@ -850,6 +920,16 @@ dialog .finder {
     height: 40px;
     margin-left: -8px;
     opacity: 1;
+  }
+  .dayEntries:has(.reorder) .taskInfo {
+    min-width: 64px;
+  }
+  .agendaTask .taskInfo {
+    align-self: center;
+  }
+  .sessionHeading button.icon {
+    min-height: 40px;
+    min-width: 36px;
   }
   .reorder svg.lucide,
   .rowTools .icon svg.lucide {

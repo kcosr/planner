@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect } from './fixture'
+import { test, expect, scheduleTask } from './fixture'
 import { iso } from '../src/calendar'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -35,14 +35,17 @@ test('list identities survive scheduling, removing from Today and unscheduling, 
   const id = (await planner.state()).items[0].id
   await button(page, 'Add to Today · Draft FAQ').click()
   await expect(button(page, 'Remove from Today · Draft FAQ')).toBeVisible()
-  await button(page, 'Schedule · Draft FAQ').click()
+  await scheduleTask(page, 'Draft FAQ')
   await dialog(page).getByLabel('Start time').fill('11:30')
   await button(page, 'Add to Calendar').click()
   await expect(page.locator('.blockItem')).toContainText('Draft FAQ')
   await expect(page.locator('.dayItems .task')).toContainText('Draft FAQ')
   await page.getByRole('navigation').getByRole('button', { name: 'Day' }).click()
-  await expect(page.locator('.agendaTask')).toContainText('Atlas')
-  await button(page, 'Remove from Today · Draft FAQ').click()
+  await expect(page.locator('.agendaRow .sourceLink')).toContainText('Atlas')
+  await expect(page.locator('.agendaTask')).toHaveCount(0)
+  await button(page, 'Actions for Draft FAQ · 11:30 AM').click()
+  await page.getByRole('menuitem', { name: 'Remove from Today' }).click()
+  await expect(dialog(page)).toHaveCount(0)
   await expect(page.locator('.agendaTask')).toHaveCount(0)
   await expect(page.locator('.agendaTitle')).toContainText('Draft FAQ')
   await button(page, 'Unschedule').click()
@@ -74,7 +77,7 @@ test('independent task, session and due reminders, recurrence and stale deadline
   await dialog(page).getByLabel('Due reminder').selectOption('before')
   await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog(page)).toHaveCount(0)
-  await button(page, 'Schedule · Monthly statement').click()
+  await scheduleTask(page, 'Monthly statement')
   await dialog(page).getByLabel('Start time').fill('09:15')
   await dialog(page).getByLabel('Session reminder').selectOption('15')
   await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
@@ -150,6 +153,42 @@ test('rename, reorder and delete empty lists and saved views, guarding lists wit
   await expect(button(page, 'Delete list')).toHaveCount(0)
 })
 
+test('phone actions open plans, move a task and confirm deletion separately from the editor', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 360, height: 720 })
+  const { id: work } = await planner.op('create_list', { name: 'Work' })
+  await add(page, 'Send the brief')
+  await button(page, 'Add to Today · Send the brief').click()
+  await expect(button(page, 'Remove from Today · Send the brief')).toBeVisible()
+  const task = (await planner.state()).items[0]
+  const trigger = button(page, 'Actions for Send the brief')
+  const menu = page.getByRole('menu', { name: 'Task actions' })
+  await trigger.click()
+  await expect(menu).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: info.outputPath('phone-actions.png'), animations: 'disabled' })
+  await page.mouse.click(2, 2)
+  await expect(menu).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+  await trigger.click()
+  await menu.getByRole('menuitem', { name: 'Planned work (1)' }).click()
+  await expect(dialog(page)).toContainText('Today · Day list')
+  await back(page)
+  await menu.getByRole('menuitem', { name: 'Move to list' }).click()
+  await dialog(page).getByLabel('Move to list').selectOption('Work')
+  await button(page, 'Move').click()
+  await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible()
+  await trigger.click()
+  await menu.getByRole('menuitem', { name: 'Delete task' }).click()
+  await expect(dialog(page)).toContainText('Delete task?')
+  await back(page)
+  await expect(menu).toBeVisible()
+  await back(page)
+  await expect(dialog(page)).toHaveCount(0)
+  expect((await planner.state()).items[0]).toMatchObject({ id: task.id, list: work, plans: task.plans })
+})
+
 test('phone actions and search omit keyboard hints while desktop keeps them', async ({
   page,
   planner: _planner,
@@ -159,11 +198,11 @@ test('phone actions and search omit keyboard hints while desktop keeps them', as
   const actions = dialog(page)
   await expect(actions.locator('kbd')).toHaveText(['T', 'S', 'M'])
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(actions.getByRole('button', { name: 'Add to Today' })).toHaveText('Add to Today')
-  await expect(actions.getByRole('button', { name: 'Schedule' })).toHaveText('Schedule')
-  await expect(actions.getByLabel('Move to list')).toBeVisible()
+  await expect(actions.getByRole('menuitem', { name: 'Add to Today' })).toHaveText('Add to Today')
+  await expect(actions.getByRole('menuitem', { name: 'Schedule' })).toHaveText('Schedule')
+  await expect(actions.getByRole('menuitem', { name: 'Move to list' })).toBeVisible()
   await expect(actions.locator('kbd')).toHaveCount(0)
-  await actions.getByRole('button', { name: 'Schedule' }).click()
+  await actions.getByRole('menuitem', { name: 'Schedule' }).click()
   await expect(dialog(page)).toContainText('Schedule a work session')
   await page.keyboard.press('Escape')
 
@@ -196,11 +235,12 @@ test('keyboard-only ordering, completion, menus, scheduling, shortcut search and
   await expect(title(page, 'Reading')).toHaveCount(0)
   await expect(title(page, 'Morning plan')).toBeFocused()
   await page.keyboard.press('Shift+F10')
-  await expect(dialog(page)).toContainText('Task actions')
+  const actions = page.getByRole('menu', { name: 'Task actions' })
+  await expect(actions.getByRole('menuitem', { name: 'Edit task and tags' })).toBeFocused()
   await page.keyboard.press('ArrowDown')
-  await expect(button(page, 'Edit task and tags')).toBeFocused()
+  await expect(actions.getByRole('menuitem', { name: 'Add to Today' })).toBeFocused()
   await page.keyboard.press('End')
-  await expect(button(page, 'Delete task')).toBeFocused()
+  await expect(actions.getByRole('menuitem', { name: 'Delete task' })).toBeFocused()
   await page.keyboard.press('Escape')
   await page.keyboard.press('t')
   await expect(button(page, 'Remove from Today · Morning plan')).toBeVisible()

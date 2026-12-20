@@ -42,8 +42,97 @@ test('mouse drag still reorders tasks and moves them to a sidebar list', async (
   await expect(titles).toHaveText(['Draft'])
 })
 
+test('Day mouse drag, menu and keyboard reorder only visible peers on the selected date', async ({
+  page,
+  planner,
+}, info) => {
+  const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  const names = ['First', 'Hidden', 'Second', 'Third', 'Completed']
+  await seed(planner, names)
+  const { items } = await planner.state()
+  for (const title of names) {
+    const task_id = items.find((i) => i.title === title)!.id
+    await planner.op('add_to_day_list', { task_id, day })
+    if (title === 'Hidden') await planner.op('schedule_session', { task_id, day, start: '10:00', minutes: 45 })
+  }
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  await page.getByRole('button', { name: 'Next day', exact: true }).click()
+  const titles = page.locator('.agendaTask .listTitle')
+  const grips = page.locator('.agendaTask .reorder')
+  await page.getByRole('button', { name: 'Complete Completed', exact: true }).click()
+  await expect(titles).toHaveText(['First', 'Second', 'Third', 'Completed'])
+  await expect(grips).toHaveCount(3)
+  await grips.first().dragTo(titles.last())
+  await grips.first().dragTo(page.locator('.agendaTitle'))
+  await expect(titles).toHaveText(['First', 'Second', 'Third', 'Completed'])
+  await grips.first().dragTo(titles.nth(1))
+  await expect(titles).toHaveText(['Second', 'First', 'Third', 'Completed'])
+  await titles.nth(1).press('Alt+ArrowDown')
+  await expect(titles).toHaveText(['Second', 'Third', 'First', 'Completed'])
+  await page.getByRole('button', { name: 'Actions for First' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeDisabled()
+  await page.screenshot({ path: info.outputPath('day-menu.png'), animations: 'disabled' })
+  await page.getByRole('menuitem', { name: 'Move up' }).click()
+  await expect(titles).toHaveText(['Second', 'First', 'Third', 'Completed'])
+  await page.getByRole('button', { name: 'Unschedule', exact: true }).click()
+  await expect(titles).toHaveText(['Hidden', 'Second', 'First', 'Third', 'Completed'])
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Lists' }).click()
+  await expect(page.locator('.entries .listTitle')).toHaveText(names.slice(0, -1))
+})
+
 test.describe('Touch task order', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('Day grip shares the date order with Calendar, cancels safely and keeps other dates intact', async ({
+    page,
+    planner,
+  }, info) => {
+    const names = ['Dishes', 'Breakfast', 'Treadmill', 'Read']
+    const today = new Date().toISOString().slice(0, 10)
+    const tomorrow = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10)
+    await seed(planner, names)
+    const { items } = await planner.state()
+    for (const title of names) {
+      const task_id = items.find((i) => i.title === title)!.id
+      for (const day of [today, tomorrow]) await planner.op('add_to_day_list', { task_id, day })
+    }
+    const nav = (name: string) =>
+      page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name }).tap()
+    await nav('Day')
+    const titles = page.locator('.agendaTask .listTitle')
+    const grips = page.locator('.agendaTask .reorder')
+    const touch = await finger(page)
+    await expect(titles).toHaveText(names)
+    await page.getByRole('button', { name: 'Next day', exact: true }).tap()
+    await page.getByLabel('Day view').selectOption('Inbox')
+    await expect(page.locator('.agendaSummary .source')).toHaveCount(0)
+    for (const end of ['touchCancel', 'touchEnd'] as const) {
+      await touch('touchStart', await center(grips.last()))
+      await touch('touchMove', await center(titles.first()))
+      await expect(page.locator('[data-insert=before] .listTitle')).toHaveText('Dishes')
+      if (end === 'touchEnd') await page.screenshot({ path: info.outputPath('day-drag.png') })
+      await touch(end)
+      await expect(page.locator('.dragGhost,[data-insert],.dragging,dialog')).toHaveCount(0)
+      await expect(titles).toHaveText(end === 'touchCancel' ? names : ['Read', ...names.slice(0, 3)])
+    }
+    await nav('Calendar')
+    await expect(page.locator('.dayItems .taskName .clip')).toHaveText(['Read', ...names.slice(0, 3)])
+    await nav('Day')
+    await page.getByRole('button', { name: 'Jump to today' }).tap()
+    await expect(titles).toHaveText(names)
+    await page.getByRole('button', { name: 'Next day', exact: true }).tap()
+    await page.getByRole('button', { name: 'Undo last change' }).tap()
+    await expect(titles).toHaveText(names)
+    await touch('touchStart', await center(grips.first()))
+    await touch('touchMove', await center(titles.last()))
+    await expect(page.locator('.dragGhost')).toBeVisible()
+    await planner.op('schedule_session', { task_id: items[0].id, day: tomorrow, start: '11:00', minutes: 30 })
+    await expect(page.locator('.dragGhost,[data-insert],.dragging')).toHaveCount(0)
+    await touch('touchEnd')
+    await expect(titles).toHaveText(names.filter((title) => title !== items[0].title))
+    await nav('Lists')
+    await expect(page.locator('.entries .listTitle')).toHaveText(names)
+  })
 
   test('Calendar drag orders a single date, leaving tomorrow and the home list alone', async ({
     page,
@@ -211,5 +300,21 @@ test.describe('Touch task order', () => {
     await expect(page.locator('[data-insert="after"] .listTitle')).toHaveText(names.at(-1)!)
     await touch('touchEnd')
     await expect(titles).toHaveText([...names.slice(1), names[0]])
+    const { items } = await planner.state()
+    const day = new Date().toISOString().slice(0, 10)
+    for (const title of names) {
+      const task_id = items.find((task) => task.title === title)!.id
+      await planner.op('add_to_day_list', { task_id, day })
+    }
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).tap()
+    const dayRows = page.locator('.agendaTask .listTitle')
+    await expect(dayRows).toHaveText(names)
+    await touch('touchStart', await center(page.locator('.dayEntries .reorder').first()))
+    const pane = (await scroll.boundingBox())!
+    await touch('touchMove', { x: 40, y: pane.y + pane.height - 8 })
+    await expect(dayRows.last()).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('[data-insert="after"] .listTitle')).toHaveText(names.at(-1)!)
+    await touch('touchEnd')
+    await expect(dayRows).toHaveText([...names.slice(1), names[0]])
   })
 })

@@ -6,11 +6,7 @@ import {
   ArrowRight,
   ArrowUp,
   Bell,
-  CalendarCheck,
-  CalendarClock,
   CalendarDays,
-  CalendarMinus,
-  CalendarPlus,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -19,7 +15,6 @@ import {
   Clock3,
   Ellipsis,
   Flag,
-  FolderInput,
   GripVertical,
   Hash,
   Inbox,
@@ -32,7 +27,6 @@ import {
   Search,
   Star,
   Sun,
-  Timer,
   Users,
   X,
 } from 'lucide-react'
@@ -48,19 +42,16 @@ import {
   viewLists,
   viewSummary,
   type View,
-  clock,
+  clockLabel,
   dateLabel,
   firstDate,
-  freeTime,
   fromISO,
   iso,
   isMissed,
   item,
   lastDate,
   name,
-  now,
   overdue,
-  plan,
   range,
   sourceColor,
   time,
@@ -68,10 +59,11 @@ import {
   type Item,
   type Plan,
 } from './calendar'
-import { Origin, Overlap, RepeatRule } from './editor'
+import { Origin } from './editor'
 import { Month } from './schedule'
-import { Timing, usePreferences } from './preferences'
-import { markInsertion, startTaskDrag } from './taskDrag'
+import { usePreferences } from './preferences'
+import { markInsertion, useTaskDrag } from './taskDrag'
+import type { MenuContext } from './taskMenu'
 import { ChooseTag } from './views'
 import './organizer.css'
 
@@ -104,13 +96,12 @@ export type Organize = {
   defer: (i: Item, p: Plan | undefined, week: boolean) => void
   save: (i: Item, message: string, show?: Plan) => void
   today: (i: Item) => void
-  schedule: (i: Item) => void
+  schedule: (i: Item, p?: Plan) => void
   remove: (i: Item, p: Plan) => void
   calendar: (i?: Item, p?: Plan) => void
   order: (rows: Item[], source: Item, target: Item) => void
   move: (i: Item, list: string) => void
-  more: (i: Item, rows: Item[], moveOnly?: boolean) => void
-  shift: (i: Item, p: Plan, delta: number) => void
+  more: (i: Item, context?: MenuContext) => void
   finish: (i: Item, p: Plan) => void
   sidebar: () => void
 }
@@ -315,6 +306,17 @@ function Source({ o, i }: { o: Organize; i: Item }) {
     </button>
   )
 }
+function MoreActions({ o, i, rows, placement }: { o: Organize; i: Item; rows?: Item[]; placement?: Plan }) {
+  return (
+    <IconButton
+      label={'Actions for ' + i.title + (placement?.start != null ? ' · ' + time(placement.start) : '')}
+      aria-haspopup="menu"
+      onClick={(e) => o.more(i, { rows, placement, anchor: e.currentTarget })}
+    >
+      <Ellipsis />
+    </IconButton>
+  )
+}
 function Placements({ o, i }: { o: Organize; i: Item }) {
   const entries = i.plans.map(upcoming).sort((x, y) => x.day - y.day || (x.start ?? -1) - (y.start ?? -1))
   return (
@@ -431,12 +433,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
         {!i.done && !nowEntry && (
           <RowAction action="Add to Today" task={i} icon={<Sun />} onClick={() => o.today(i)} />
         )}
-        {!i.done && (
-          <RowAction action="Schedule" task={i} icon={<CalendarClock />} onClick={() => o.schedule(i)} />
-        )}
-        <IconButton label={'Actions for ' + i.title} onClick={() => o.more(i, rows)}>
-          <Ellipsis />
-        </IconButton>
+        <MoreActions o={o} i={i} rows={o.lists.includes(o.selected) ? rows : undefined} />
       </div>
     </div>
   )
@@ -487,14 +484,7 @@ export function TaskLists({ o }: { o: Organize }) {
         .includes(q.toLowerCase().trim()),
   )
   const region = useRef<HTMLDivElement>(null)
-  const cancelDrag = useRef<(() => void) | undefined>(undefined)
-  // A live update or a filter change can replace the rows under a finger.
-  useLayoutEffect(() => {
-    return () => {
-      cancelDrag.current?.()
-      cancelDrag.current = undefined
-    }
-  }, [o.items, status, q])
+  const drag = useTaskDrag(o.items, status + q)
   const roving = useRef('')
   const recover = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -645,9 +635,7 @@ export function TaskLists({ o }: { o: Organize }) {
           className={'entries' + (named ? '' : ' combined')}
           ref={region}
           onPointerDown={(e) => {
-            if (!named || !e.isPrimary || e.pointerType === 'mouse' || e.button !== 0) return
-            cancelDrag.current?.()
-            cancelDrag.current = startTaskDrag(e, filtered, o.order)
+            if (named) drag(e, filtered, o.order)
           }}
           onClickCapture={(e) => {
             const el = (e.target as HTMLElement).closest<HTMLElement>('[data-task]')
@@ -698,8 +686,8 @@ export function TaskLists({ o }: { o: Organize }) {
                 .map(upcoming)
                 .sort((a, b) => a.day - b.day)[0]
               if (p) o.open(i, p)
-              else o.more(i, filtered)
-            } else o.more(i, filtered, key === 'm')
+              else o.more(i, { rows: named ? filtered : undefined })
+            } else o.more(i, { rows: named ? filtered : undefined, moveOnly: key === 'm' })
           }}
         >
           {filtered.map((i) => (
@@ -787,6 +775,25 @@ function DayPicker({ date, choose }: { date: number; choose: (day: number) => vo
   )
 }
 
+function DayDetails({ i, entry }: { i: Item; entry?: Plan }) {
+  return (
+    <>
+      {entry?.alert && (
+        <span className="dueText" title="Day list reminder">
+          <Bell aria-label="Day list reminder" />
+          {clockLabel(entry.alert)}
+        </span>
+      )}
+      {i.due !== null && (
+        <span className={'dueText' + (overdue(i) ? ' overdue' : '')}>
+          <Flag />
+          Due {dateLabel(i.due)}
+        </span>
+      )}
+    </>
+  )
+}
+
 export function DayAgenda({
   o,
   date,
@@ -812,13 +819,31 @@ export function DayAgenda({
     settings: { singleKeys },
   } = usePreferences()
   const all = plansFor(o.items, date, date)
+  const showSource = !o.lists.includes(context)
+  const blocks = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
+  // Keep the stored Day list intact. Only a session visible on this date
+  // takes its task out of the untimed section of the agenda.
+  const firstSession = new Map<string, Plan>()
+  for (const { i, p } of blocks) if (!firstSession.has(i.id)) firstSession.set(i.id, p)
+  const untimed = all.filter((x) => x.p.start === null)
+  const dayEntries = new Map(untimed.map(({ i, p }) => [i.id, p]))
+  const daily = untimed
+    .filter(({ i }) => !firstSession.has(i.id))
+    .sort((a, b) => Number(a.i.done) - Number(b.i.done) || planOrder(a.p, b.p))
+  const rows = daily.map(({ i }) => i)
+  const active = rows.filter((i) => !i.done)
+  const completed = rows.filter((i) => i.done)
+  const group = (i: Item) => (i.done ? completed : active)
+  const drag = useTaskDrag(o.items, String(date))
   const label = date === today ? 'Today' : name(date)
   const keyFor = (i: Item, p: Plan) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
     if (e.altKey) {
       if (p.start === null && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
         e.preventDefault()
-        if (!e.repeat) o.shift(i, p, e.key === 'ArrowUp' ? -1 : 1)
+        const peers = group(i)
+        const destination = peers[peers.indexOf(i) + (e.key === 'ArrowUp' ? -1 : 1)]
+        if (!e.repeat && destination) o.order(peers, i, destination)
       }
       return
     }
@@ -829,16 +854,12 @@ export function DayAgenda({
     if (e.repeat) return
     if (i.event) o.open(i, p)
     else if (key === ' ') p.start === null ? o.complete(i) : o.finish(i, p)
-    else if (key === 's' && p.start === null && !i.done) o.schedule(i)
+    else if (key === 's' && p.start === null && !i.done) o.schedule(i, p)
     else if (key === 's' || key === 'd') o.open(i, p)
     else if (key === 't') {
       if (!i.done && !todaysEntry(i)) o.today(i)
-    } else o.more(i, [], key === 'm')
+    } else o.more(i, { rows: p.start === null ? group(i) : undefined, placement: p, moveOnly: key === 'm' })
   }
-  const daily = all
-    .filter((x) => x.p.start === null)
-    .sort((a, b) => Number(a.i.done) - Number(b.i.done) || planOrder(a.p, b.p))
-  const blocks = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
   return (
     <div className="scroll catalog">
       <div className="pageBody dayPage">
@@ -865,55 +886,57 @@ export function DayAgenda({
             <header className="row groupTitle">
               <ListTodo />
               <h2>Day list</h2>
-              <span className="count grow">{daily.filter((x) => !x.i.done).length} open</span>
+              <span className="count grow">{active.length} open</span>
               <IconButton label={'Add task to ' + label} onClick={add}>
                 <Plus />
               </IconButton>
             </header>
-            {daily.map(({ i, p }) => (
-              <div
-                key={p.id}
-                data-owner={i.id}
-                data-placement={p.id}
-                data-day-entry={i.id}
-                data-source={i.list}
-                className={'agendaTask ' + (i.done ? 'checked' : '')}
-              >
-                <CheckTask o={o} i={i} />
-                <div className="agendaSummary">
-                  <button className="listTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
-                    {i.title}
-                  </button>
-                  <div className="itemMeta">
-                    <Source o={o} i={i} />
-                    {p.alert && (
-                      <span className="dueText">
-                        <Bell />
-                        {time(+p.alert.split(':')[0]! * 60 + +p.alert.split(':')[1]!)}
+            <div className="dayEntries" onPointerDown={(e) => drag(e, rows, o.order)}>
+              {daily.map(({ i, p }) => (
+                <div
+                  key={p.id}
+                  data-owner={i.id}
+                  data-placement={p.id}
+                  data-day-entry={i.id}
+                  data-source={i.list}
+                  className={'agendaTask ' + (i.done ? 'checked' : '')}
+                >
+                  <div className="taskInfo">
+                    {group(i).length > 1 && (
+                      <span className="reorder" title="Drag to reorder this Day list">
+                        <GripVertical />
                       </span>
                     )}
-                    {i.due !== null && (
-                      <span className={'dueText' + (overdue(i) ? ' overdue' : '')}>
-                        <Flag />
-                        Due {dateLabel(i.due)}
-                      </span>
+                    <CheckTask o={o} i={i} />
+                  </div>
+                  <div className="agendaSummary">
+                    <button className="listTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
+                      {i.title}
+                    </button>
+                    {(showSource || p.alert || i.due !== null) && (
+                      <div className="itemMeta">
+                        {showSource && <Source o={o} i={i} />}
+                        <DayDetails i={i} entry={p} />
+                      </div>
                     )}
                   </div>
+                  <div className="rowTools">
+                    <RowAction
+                      action={'Remove from ' + label}
+                      task={i}
+                      icon={<X />}
+                      onClick={() => o.remove(i, p)}
+                    />
+                    <MoreActions o={o} i={i} rows={group(i)} placement={p} />
+                  </div>
                 </div>
-                <div className="rowTools">
-                  {!i.done && (
-                    <RowAction action="Schedule" task={i} icon={<CalendarClock />} onClick={() => o.schedule(i)} />
-                  )}
-                  <RowAction
-                    action={'Remove from ' + label}
-                    task={i}
-                    icon={<X />}
-                    onClick={() => o.remove(i, p)}
-                  />
-                </div>
-              </div>
-            ))}
-            {!daily.length && <p className="muted quietState">Nothing on the Day list yet.</p>}
+              ))}
+            </div>
+            {!daily.length && (
+              <p className="muted quietState">
+                {untimed.length ? 'All Day list tasks are on the calendar.' : 'Nothing on the Day list yet.'}
+              </p>
+            )}
             <button className="goToList" onClick={pick}>
               <Plus />
               Pick tasks from Lists
@@ -934,23 +957,31 @@ export function DayAgenda({
                 data-owner={i.id}
                 data-placement={p.id}
                 data-appointment={p.id}
-                className={'agendaRow ' + (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work')}
+                className={
+                  'agendaRow ' + (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') + (i.done ? ' checked' : '')
+                }
               >
-                <button className="agendaTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
-                  {i.event ? <Users /> : <Timer />}
-                  <span className="grow">{i.title}</span>
-                </button>
+                <div className="row sessionHeading">
+                  {!i.event && <CheckTask o={o} i={i} />}
+                  <button className="agendaTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
+                    {i.event && <Users />}
+                    <span className="grow">{i.title}</span>
+                  </button>
+                  {!i.event && <MoreActions o={o} i={i} placement={p} />}
+                </div>
                 <div className="itemMeta">
                   <small>
                     {range(p.start!, p.minutes)}
-                    {isMissed(i, p) ? ' · Missed' : ''}
+                    {p.finished ? ' · Finished' : isMissed(i, p) ? ' · Missed' : ''}
                   </small>
-                  {i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />}
-                  <span className="grow" />
-                  {!i.event && <button onClick={() => o.remove(i, p)}>Unschedule</button>}
-                  <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
-                    <ChevronRight />
-                  </IconButton>
+                  {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
+                  {!i.event && firstSession.get(i.id) === p && <DayDetails i={i} entry={dayEntries.get(i.id)} />}
+                  <span className="sessionActions">
+                    {!i.event && <button onClick={() => o.remove(i, p)}>Unschedule</button>}
+                    <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
+                      <ChevronRight />
+                    </IconButton>
+                  </span>
                 </div>
               </div>
             ))}
@@ -1046,225 +1077,6 @@ export function ListDialog({
           </button>
         </div>
       </form>
-    </Dialog>
-  )
-}
-
-export function Scheduler({
-  i,
-  initialDay,
-  items,
-  save,
-  close,
-}: {
-  i: Item
-  initialDay: number
-  items: Item[]
-  save: (p: Plan) => void
-  close: () => void
-}) {
-  const { busy } = useStore()
-  const [d, day] = useState(initialDay)
-  const [duration, length] = useState(30)
-  const [t, start] = useState(
-    () =>
-      freeTime(items, initialDay, 30) ??
-      (initialDay === today ? Math.min(1410, Math.ceil((now + 1) / 15) * 15) : 540),
-  )
-  const { settings } = usePreferences()
-  const [entry, setEntry] = useState(() => plan(initialDay, t, 30))
-  const slot = { ...entry, day: d, start: t, minutes: duration }
-  const invalid = t + duration > 1440 || (slot.until != null && slot.until < d)
-  const [notice, warn] = useState('')
-  function jump(d: number, n: number) {
-    const slot = freeTime(items, d, n)
-    if (slot === null) {
-      warn('No open time from 9 AM to 5 PM. Choose a time manually.')
-      return
-    }
-    warn('')
-    start(slot)
-  }
-  return (
-    <Dialog title="Schedule a work session" close={close}>
-      <form
-        className="stack scheduler"
-        inert={busy}
-        aria-busy={busy}
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!invalid) save(slot)
-        }}
-      >
-        <div className="schedTask">
-          <h3>{i.title}</h3>
-          <Origin list={i.list} />
-        </div>
-        <label>
-          Date
-          <input
-            type="date"
-            value={iso(d)}
-            required
-            onChange={(e) => e.target.value && day(fromISO(e.target.value))}
-          />
-        </label>
-        <div className="fields">
-          <label>
-            Start time
-            <input
-              type="time"
-              required
-              value={clock(t)}
-              onChange={(e) => e.target.value && start(e.target.valueAsNumber / 60000)}
-            />
-          </label>
-          <label>
-            Duration
-            <select aria-label="Duration" value={duration} onChange={(e) => length(+e.target.value)}>
-              {[15, 30, 45, 60, 90, 120].map((n) => (
-                <option key={n} value={n}>
-                  {n} minutes
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="row">
-          <button type="button" className="border" onClick={() => jump(d, duration)}>
-            <Clock3 />
-            Find free time
-          </button>
-          <small>{invalid ? 'Check end time and repeat dates.' : range(t, duration)}</small>
-        </div>
-        {notice && <small role="status">{notice}</small>}
-        <Overlap items={items} i={{ ...i, plans: [...i.plans, slot] }} p={slot} />
-        <RepeatRule p={slot} change={(patch) => setEntry({ ...entry, ...patch })} />
-        <Timing
-          label="Session reminder"
-          value={slot.alert}
-          inherit={i.timing || settings.defaults}
-          change={(alert) => setEntry({ ...entry, alert })}
-        />
-        {!settings.enabled && <small>Notifications paused. Times are saved.</small>}
-        <p className="notice">
-          <CalendarCheck />
-          <span>
-            {slot.repeat ? 'A repeating schedule will be added.' : 'Only a time block will be added.'} The task
-            stays in <b>{i.list}</b>
-            {i.plans.some((p) => p.start === null && p.day === d)
-              ? ' and on the ' + dateLabel(d) + ' Day list'
-              : ''}
-            .{i.due !== null ? ' Due ' + name(i.due) + '.' : ''}
-          </span>
-        </p>
-        <div className="actions">
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button type="submit" disabled={invalid} className="primary">
-            <CalendarPlus />
-            Add to Calendar
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  )
-}
-export function TaskActions({
-  o,
-  i,
-  rows,
-  close,
-  moveOnly,
-}: {
-  o: Organize
-  i: Item
-  rows: Item[]
-  close: () => void
-  moveOnly?: boolean
-}) {
-  const [to, set] = useState(i.list)
-  const showKeys = usePreferences().device === 'desktop'
-  const k = rows.indexOf(i)
-  const selector = useRef<HTMLSelectElement>(null)
-  useEffect(() => {
-    if (moveOnly) selector.current?.focus()
-  }, [moveOnly])
-  return (
-    <Dialog title="Task actions" close={close}>
-      <div className="stack taskActions">
-        <div className="schedTask">
-          <h3>{i.title}</h3>
-          <Origin list={i.list} />
-        </div>
-        <button className="border" onClick={() => o.open(i)}>
-          <Pencil />
-          Edit task and tags
-        </button>
-        {!i.done && (
-          <div className="fields">
-            {!todaysEntry(i) && (
-              <button className="border" onClick={() => o.today(i)}>
-                Add to Today {showKeys && <kbd aria-hidden="true">T</kbd>}
-              </button>
-            )}
-            <button className="border" onClick={() => o.schedule(i)}>
-              Schedule {showKeys && <kbd aria-hidden="true">S</kbd>}
-            </button>
-          </div>
-        )}
-        <div className="row">
-          <label className="grow">
-            <span>Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}</span>
-            <select aria-label="Move to list" ref={selector} value={to} onChange={(e) => set(e.target.value)}>
-              {o.lists.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
-          </label>
-          <button className="border bottomAlign" disabled={to === i.list} onClick={() => o.move(i, to)}>
-            <FolderInput />
-            Move
-          </button>
-        </div>
-        {k >= 0 && o.lists.includes(o.selected) && (
-          <div className="fields">
-            <button disabled={k < 1} className="border" onClick={() => o.order(rows, i, rows[k - 1]!)}>
-              <ArrowUp />
-              Move up
-            </button>
-            <button
-              disabled={k === rows.length - 1}
-              className="border"
-              onClick={() => o.order(rows, i, rows[k + 1]!)}
-            >
-              <ArrowDown />
-              Move down
-            </button>
-          </div>
-        )}
-        <button className="danger" onClick={() => o.deleteTask(i)}>
-          Delete task
-        </button>
-        {i.plans.length > 0 && (
-          <div className="stack compact">
-            <b>Placements</b>
-            {i.plans.map(upcoming).map((p) => (
-              <div className="row wrap" key={p.id}>
-                <button className="grow" onClick={() => o.open(i, p)} title="Reschedule or defer">
-                  {name(p.day)} · {p.start === null ? 'Day list' : time(p.start)} <Pencil />
-                </button>
-                <button className="border" onClick={() => o.remove(i, p)}>
-                  <CalendarMinus />
-                  {p.start === null ? (p.day === today ? 'Remove from Today' : 'Remove from day') : 'Unschedule'}
-                </button>
-              </div>
-            ))}
-            <small>Removing a placement keeps the task in {i.list}.</small>
-          </div>
-        )}
-      </div>
     </Dialog>
   )
 }

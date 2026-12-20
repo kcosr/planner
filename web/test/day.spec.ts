@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixture'
+import { expect, test, scheduleTask } from './fixture'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -35,8 +35,10 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   const tasks = page.locator('.agendaTitle')
   const dlg = page.getByRole('dialog')
   await expect(rows).toHaveText(['Pack'])
+  await expect(page.locator('.agendaTask .sourceLink')).toHaveText('Travel')
   await expect(tasks).toHaveCount(0)
   await page.getByLabel('Day view').selectOption('Travel')
+  await expect(page.locator('.dayLayout .source')).toHaveCount(0)
   await button(page, 'Next day').click()
   await expect(heading(page)).toContainText(name(tomorrow))
   await expect(tasks).toHaveText(['Departure'])
@@ -60,7 +62,7 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   const pack = async () => (await planner.state()).items.find((i) => i.id === task_id)!
   expect((await pack()).plans.map((p) => p.day).sort()).toEqual([iso(today()), iso(tomorrow)])
   await page.screenshot({ path: info.outputPath('day-tomorrow.png') })
-  await button(page, 'Schedule · Pack').click()
+  await scheduleTask(page, 'Pack')
   await expect(dlg.getByLabel('Date', { exact: true })).toHaveValue(iso(tomorrow))
   await dlg.getByLabel('Start time').fill('10:00')
   await button(page, 'Add to Calendar').click()
@@ -70,7 +72,11 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await page.evaluate(() => window.plannerBack?.())
   await expect(heading(page)).toContainText(name(tomorrow))
   await expect(tasks).toHaveText(['Pack', 'Departure'])
-  await button(page, 'Remove from ' + name(tomorrow) + ' · Pack').click()
+  await expect(rows).toHaveText(['Print tickets'])
+  await expect(page.locator('.dayLayout .source')).toHaveCount(0)
+  await button(page, 'Actions for Pack · 10 AM').click()
+  await page.getByRole('menuitem', { name: 'Remove from ' + name(tomorrow) }).click()
+  await expect(dlg).toHaveCount(0)
   await expect(rows).toHaveText(['Print tickets'])
   expect(await pack()).toMatchObject({ list: list_id, done: false })
   expect((await pack()).plans).toEqual(
@@ -89,6 +95,93 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(rows).toHaveText(['Print tickets'])
   await button(page, 'Jump to today').click()
   await expect(rows).toHaveText(['Pack', 'Call Sam'])
+})
+
+test('a scheduled task keeps its Day list place and reminder through multiple sessions', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 800 })
+  const day = iso(today() + 1)
+  const list_id = (await planner.state()).lists[0].id
+  const titles = ['Breakfast', 'Replace cat water', 'Dishes']
+  const ids: string[] = []
+  for (const title of titles) {
+    const { id: task_id } = await planner.op('create_task', { list_id, title })
+    ids.push(task_id)
+    const entry = await planner.op('add_to_day_list', { task_id, day })
+    if (title === titles[1])
+      await planner.op('set_reminder', {
+        id: entry.id,
+        expected_revision: entry.revision,
+        source: 'plan',
+        clock: '08:15',
+      })
+  }
+  const plans = async () => (await planner.state()).items.find((x) => x.id === ids[1])!.plans
+  const original = await plans()
+  await planner.op('schedule_session', { task_id: ids[1], day, start: '10:00', minutes: 30 })
+  await nav(page, 'Day')
+  await button(page, 'Next day').click()
+  await page.getByLabel('Day view').selectOption('Inbox')
+  const daily = page.locator('.agendaTask .listTitle')
+  const sessions = page.locator('.agendaTitle')
+  const reminder = page.getByTitle('Day list reminder')
+  await expect(daily).toHaveText([titles[0], titles[2]])
+  await expect(sessions).toHaveText([titles[1]])
+  await expect(reminder).toHaveText('8:15 AM')
+  await expect(page.locator('.dayLayout .source')).toHaveCount(0)
+  await sessions.click()
+  await button(page, 'Add session').click()
+  await expect(page.getByLabel('Planned date', { exact: true })).toHaveValue(day)
+  await expect(page.getByLabel('Starts', { exact: true })).toHaveValue('10:30')
+  await button(page, 'Save').click()
+  await expect(sessions).toHaveText([titles[1], titles[1]])
+  await expect(reminder).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath('day-sessions.png'), animations: 'disabled' })
+  await button(page, 'Unschedule').first().click()
+  await expect(sessions).toHaveCount(1)
+  await expect(daily).toHaveText([titles[0], titles[2]])
+  await expect(reminder).toHaveText('8:15 AM')
+  await button(page, 'Unschedule').click()
+  await expect(daily).toHaveText(titles)
+  await expect(page.locator('.agendaTask').nth(1).getByTitle('Day list reminder')).toHaveText('8:15 AM')
+  expect(await plans()).toEqual(original)
+  await button(page, 'Undo last change').click()
+  await expect(sessions).toHaveCount(1)
+  await expect(daily).toHaveText([titles[0], titles[2]])
+})
+
+test('Schedule expands in place and keeps the proposed session when editing task details', async ({
+  page,
+  planner,
+}, info) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { list_id, title: 'Send notes' })
+  await planner.op('add_to_day_list', { task_id, day: iso(today()) })
+  await expect(page.locator('.entries .placement')).toHaveCount(1)
+  await scheduleTask(page, 'Send notes')
+  const dlg = page.getByRole('dialog')
+  await dlg.getByLabel('Date', { exact: true }).fill(iso(today() + 1))
+  await button(page, 'Find free time').click()
+  await expect(dlg.getByLabel('Start time')).toHaveValue('09:00')
+  await dlg.getByLabel('Start time').fill('11:45')
+  await page.screenshot({ path: info.outputPath('schedule-compact.png'), animations: 'disabled' })
+  await button(page, 'Edit task details').click()
+  await expect(dlg).toHaveCount(1)
+  await expect(dlg.getByLabel('Starts', { exact: true })).toHaveValue('11:45')
+  await dlg.getByLabel('Title', { exact: true }).fill('Send meeting notes')
+  await button(page, 'Save').click()
+  await expect(dlg).toHaveCount(0)
+  const task = (await planner.state()).items.find((x) => x.id === task_id)!
+  expect(task.title).toBe('Send meeting notes')
+  expect(task.plans).toHaveLength(2)
+  expect(task.plans).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ day: iso(today()), start: null }),
+      expect.objectContaining({ day: iso(today() + 1), start: 705, minutes: 30 }),
+    ]),
+  )
 })
 
 test('pick a Day by month or date, step across years, and restore the selected day with Back', async ({
