@@ -834,9 +834,6 @@ dialog .finder {
   }
 }
 @media (max-width: 500px) {
-  .keyHints {
-    display: none;
-  }
   .searchKinds {
     gap: 0;
   }

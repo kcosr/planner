@@ -165,7 +165,7 @@ Every MCP tool must publish **both input and output JSON Schemas** and return va
 
 ### Keyboard shortcuts
 
-**Required from the first build.** Support the complete planning workflow by keyboard across Lists, Today and Calendar. Use ↑ and ↓ to move through lists and tasks. Make every menu, dialog and drag action accessible without a pointer. Show shortcuts beside menu actions and provide a searchable shortcut guide, also reachable from Help. Keep the same actions available by touch.
+**Required from the first build.** Support the complete planning workflow by keyboard across Lists, Today and Calendar. Use ↑ and ↓ to move through lists and tasks. Make every menu, dialog and drag action accessible without a pointer. Show inline shortcut hints on desktop and omit them in the phone layout. Keep the searchable shortcut guide, hardware keyboard support and touch actions available in both layouts.
 
 **Proposed defaults.** Keys act on the visibly focused item. Show only relevant actions in each menu. Offer the same commands by name through ⌘K / Ctrl+K so less frequent actions are available without memorizing a key.
 

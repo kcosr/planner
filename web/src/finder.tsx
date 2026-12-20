@@ -13,7 +13,8 @@ import {
   Users,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { useAlarms, useSettingsData } from './store'
+import { usePreferences } from './preferences'
+import { useAlarms } from './store'
 import {
   iso,
   occurrences,
@@ -100,9 +101,10 @@ export function Finder({
   const [kind, select] = useState('All')
   const input = useRef<HTMLInputElement>(null)
   const alarms = useAlarms()
-  const { zone } = useSettingsData()
+  const { device, settings } = usePreferences()
+  const showKeys = device === 'desktop'
   const format = new Intl.DateTimeFormat('en-US', {
-    timeZone: typeof zone === 'string' ? zone : 'UTC',
+    timeZone: settings.zone,
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -283,7 +285,13 @@ export function Finder({
       icon: <ChevronRight />,
       action: () => popup(key),
     })),
-    { text: 'New task', kind: 'Commands', hint: 'N', icon: <ListTodo />, action: create },
+    {
+      text: 'New task',
+      kind: 'Commands',
+      hint: showKeys ? 'N' : 'Create a task',
+      icon: <ListTodo />,
+      action: create,
+    },
     { text: 'New list', kind: 'Commands', hint: 'Create a list', icon: <Folder />, action: () => o.newList() },
     {
       text: 'Save a view',
@@ -398,9 +406,11 @@ export function Finder({
           ))}
           {!rows.length && <p className="quietState muted">No matches. Try a title, list, date or tag.</p>}
         </div>
-        <small className="keyHints">
-          <kbd>↑</kbd> <kbd>↓</kbd> Navigate <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close
-        </small>
+        {showKeys && (
+          <small className="keyHints">
+            <kbd>↑</kbd> <kbd>↓</kbd> Navigate <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close
+          </small>
+        )}
       </div>
     </Dialog>
   )

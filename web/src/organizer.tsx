@@ -1061,6 +1061,7 @@ export function TaskActions({
   moveOnly?: boolean
 }) {
   const [to, set] = useState(i.list)
+  const showKeys = usePreferences().device === 'desktop'
   const k = rows.indexOf(i)
   const selector = useRef<HTMLSelectElement>(null)
   useEffect(() => {
@@ -1081,19 +1082,17 @@ export function TaskActions({
           <div className="fields">
             {!todaysEntry(i) && (
               <button className="border" onClick={() => o.today(i)}>
-                Add to Today <kbd aria-hidden="true">T</kbd>
+                Add to Today {showKeys && <kbd aria-hidden="true">T</kbd>}
               </button>
             )}
             <button className="border" onClick={() => o.schedule(i)}>
-              Schedule <kbd aria-hidden="true">S</kbd>
+              Schedule {showKeys && <kbd aria-hidden="true">S</kbd>}
             </button>
           </div>
         )}
         <div className="row">
           <label className="grow">
-            <span>
-              Move to list <kbd aria-hidden="true">M</kbd>
-            </span>
+            <span>Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}</span>
             <select aria-label="Move to list" ref={selector} value={to} onChange={(e) => set(e.target.value)}>
               {o.lists.map((l) => (
                 <option key={l}>{l}</option>

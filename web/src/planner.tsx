@@ -1206,13 +1206,13 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         </IconButton>
         <button
           aria-label="Search"
-          title="Search everywhere (⌘K or Ctrl+K)"
+          title={mobile ? 'Search everywhere' : 'Search everywhere (⌘K or Ctrl+K)'}
           className="globalFind"
           onClick={search}
         >
           <Search />
           <span>Search</span>
-          <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>
+          {!mobile && <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>}
         </button>
         <IconButton
           label="Reminders"

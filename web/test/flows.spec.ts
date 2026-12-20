@@ -150,6 +150,36 @@ test('rename, reorder and delete empty lists and saved views, guarding lists wit
   await expect(button(page, 'Delete list')).toHaveCount(0)
 })
 
+test('phone actions and search omit keyboard hints while desktop keeps them', async ({
+  page,
+  planner: _planner,
+}) => {
+  await add(page, 'Plan the week')
+  await button(page, 'Actions for Plan the week').click()
+  const actions = dialog(page)
+  await expect(actions.locator('kbd')).toHaveText(['T', 'S', 'M'])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(actions.getByRole('button', { name: 'Add to Today' })).toHaveText('Add to Today')
+  await expect(actions.getByRole('button', { name: 'Schedule' })).toHaveText('Schedule')
+  await expect(actions.getByLabel('Move to list')).toBeVisible()
+  await expect(actions.locator('kbd')).toHaveCount(0)
+  await actions.getByRole('button', { name: 'Schedule' }).click()
+  await expect(dialog(page)).toContainText('Schedule a work session')
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize({ width: 760, height: 900 })
+  const search = button(page, 'Search')
+  await expect(search).toHaveAttribute('title', 'Search everywhere')
+  await search.click()
+  await dialog(page).getByRole('combobox', { name: 'Search everywhere' }).fill('New task')
+  const newTask = dialog(page).getByRole('option').filter({ hasText: 'New task' }).first()
+  await expect(newTask).toContainText('Create a task')
+  await expect(dialog(page).locator('.keyHints')).toHaveCount(0)
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await expect(newTask.locator('small')).toHaveText('N')
+  await expect(dialog(page).locator('.keyHints')).toBeVisible()
+})
+
 test('keyboard-only ordering, completion, menus, scheduling, shortcut search and disabling', async ({
   page,
   planner,
