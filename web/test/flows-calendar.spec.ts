@@ -17,6 +17,129 @@ async function create(planner: Planner, title: string, planDay?: number, due?: n
   return id
 }
 
+test('Calendar fits short lists, caps long lists at half, and remembers the chosen pane per device', async ({
+  page,
+  planner,
+  browser,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 730 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const date = today()
+  const task_id = await create(planner, 'Dishes', date)
+  await planner.op('schedule_session', { task_id, day: iso(date), start: '09:00', minutes: 30 })
+  await go(page, 'Calendar')
+  const list = page.locator('.listViewport')
+  const grid = page.locator('.timeViewport')
+  const rows = page.locator('.dayItems')
+  const display = page.getByRole('group', { name: 'Calendar display' })
+  const pane = (name: string) => display.getByRole('button', { name, exact: true })
+  const fraction = () => list.evaluate((el) => el.getBoundingClientRect().height / el.parentElement!.clientHeight)
+  await expect(pane('Both')).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows.locator('.task')).toHaveCount(1)
+  expect(await fraction()).toBeLessThan(0.2)
+  for (const name of [
+    'Breakfast',
+    'Treadmill',
+    'Empty litter boxes',
+    'Take out recycling',
+    'Replace cat water',
+    'Make lunch',
+    'Check mail',
+    'Buy groceries',
+    'Call dentist',
+    'Pay bills',
+    'Water plants',
+  ]) {
+    await create(planner, name, date)
+  }
+  await expect(rows.locator('.task')).toHaveCount(12)
+  expect(await fraction()).toBeCloseTo(0.5, 2)
+  const scroll = await grid.evaluate((el) => el.scrollTop)
+  await page.screenshot({ path: info.outputPath('both-384.png'), animations: 'disabled' })
+  await rows.locator('.task').last().scrollIntoViewIfNeeded()
+  expect(await rows.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  expect(await grid.evaluate((el) => el.scrollTop)).toBe(scroll)
+  await pane('Day list').click()
+  await expect(grid).toBeHidden()
+  await expect(button(page, 'Hide empty hours')).toBeHidden()
+  await expect(button(page, 'Week')).toBeVisible()
+  expect(await fraction()).toBeCloseTo(1, 2)
+  await expect(rows.locator('.task').last()).toBeInViewport()
+  await page.screenshot({ path: info.outputPath('list-384.png'), animations: 'disabled' })
+  await pane('Both').click()
+  await grid.evaluate((el) => (el.scrollTop = 880))
+  await pane('Day list').click()
+  await pane('Both').click()
+  await expect.poll(() => grid.evaluate((el) => el.scrollTop)).toBe(880)
+  await pane('Day list').click()
+  await expect.poll(async () => (await planner.state()).settings.calendarPane).toBe('Day list')
+  await page.reload()
+  await go(page, 'Calendar')
+  await expect(pane('Day list')).toHaveAttribute('aria-pressed', 'true')
+  await expect(grid).toBeHidden()
+  const other = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+  try {
+    await planner.pair(other)
+    await go(other, 'Calendar')
+    await expect(
+      other.getByRole('group', { name: 'Calendar display' }).getByRole('button', { name: 'Both' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await expect(other.locator('.timeViewport')).toBeVisible()
+    await expect(other.locator('.dayTasks.today .task')).toHaveCount(12)
+    await other.screenshot({ path: info.outputPath('both-desktop.png'), animations: 'disabled' })
+  } finally {
+    await other.close()
+  }
+  await go(page, 'Lists')
+  await page.locator('.timedBadge button').first().click()
+  await expect(pane('Both')).toHaveAttribute('aria-pressed', 'true')
+  await expect(grid.locator('.blockItem')).toBeInViewport()
+  await go(page, 'Lists')
+  await go(page, 'Calendar')
+  await expect(pane('Day list')).toHaveAttribute('aria-pressed', 'true')
+  await pane('Schedule').click()
+  await expect(list).toBeHidden()
+  await expect(grid).toBeVisible()
+  await expect.poll(async () => (await planner.state()).settings.calendarPane).toBe('Schedule')
+  await page.screenshot({ path: info.outputPath('schedule-384.png'), animations: 'disabled' })
+  await go(page, 'Lists')
+  await page.locator('.dayBadge button').first().click()
+  await expect(rows.locator('.task')).toHaveCount(12)
+  await expect(pane('Both')).toHaveAttribute('aria-pressed', 'true')
+  expect((await planner.state()).settings.calendarPane).toBe('Schedule')
+})
+
+test('Week keeps the date headings and the selected day in view with either pane hidden', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await create(planner, 'Dishes', today())
+  await go(page, 'Calendar')
+  await button(page, 'Day list').click()
+  await button(page, 'Week').click()
+  const active = page.locator('.dayHead.selected')
+  await expect(active).toBeInViewport({ ratio: 0.99 })
+  await expect(page.locator('.dayTasks.today .task')).toBeInViewport()
+  await expect(page.locator('.timeViewport')).toBeHidden()
+  await page.screenshot({ path: info.outputPath('list-week-320.png'), animations: 'disabled' })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await button(page, 'Schedule').click()
+  await expect(active).toBeInViewport({ ratio: 0.99 })
+  await expect(page.locator('.dayItems')).toHaveCount(0)
+  const todayColumn = page.locator('.column.today')
+  await expect(todayColumn).toBeInViewport()
+  expect((await todayColumn.boundingBox())!.x).toBeCloseTo((await active.boundingBox())!.x, 0)
+  await button(page, 'Both').click()
+  await expect(page.locator('.dayTasks.today .task')).toBeInViewport()
+  await expect(todayColumn).toBeInViewport()
+  await expect(active).toBeInViewport({ ratio: 0.99 })
+  await page.screenshot({ path: info.outputPath('both-week-320.png'), animations: 'disabled' })
+  await active.click()
+  await expect(button(page, 'Day')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.timeViewport')).toBeVisible()
+})
+
 test('phone grip opens compressed hours for touch drop, carries reminders and leaves Day list control independent', async ({
   page,
   planner,
@@ -25,10 +148,10 @@ test('phone grip opens compressed hours for touch drop, carries reminders and le
   const client = await page.context().newCDPSession(page)
   await client.send('Emulation.setTouchEmulationEnabled', { enabled: true })
   const id = await create(planner, 'Brief', today())
-  for (let k = 1; k <= 6; k++) await create(planner, 'Idea ' + k, today())
+  for (let k = 1; k <= 13; k++) await create(planner, 'Idea ' + k, today())
   await go(page, 'Calendar')
   const first = page.locator('.dayItems .task').filter({ hasText: 'Brief' })
-  await expect(page.locator('.dayItems .task')).toHaveCount(7)
+  await expect(page.locator('.dayItems .task')).toHaveCount(14)
   expect(await page.locator('.dayItems').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
   await first.locator('.taskName').click()
   await dialog(page).getByLabel('Day list reminder').fill('08:45')
@@ -36,10 +159,10 @@ test('phone grip opens compressed hours for touch drop, carries reminders and le
   await expect(dialog(page)).toHaveCount(0)
   await button(page, 'Hide empty hours').click()
   await expect(page.locator('.gapReveal').first()).toBeVisible()
-  await button(page, 'Collapse Day list').click()
+  await button(page, 'Schedule').click()
   await expect(page.locator('.dayItems')).toBeHidden()
   await expect(button(page, 'Show all hours')).toHaveAttribute('aria-pressed', 'true')
-  await button(page, 'Expand Day list').click()
+  await button(page, 'Both').click()
   const handle = first.locator('.handleGrip')
   await handle.scrollIntoViewIfNeeded()
   const r = (await handle.boundingBox())!

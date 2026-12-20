@@ -178,7 +178,12 @@ export default function App() {
 }
 
 function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
-  const { settings } = usePreferences()
+  const { settings, patch } = usePreferences()
+  // Following a placement link can reveal a hidden pane for this visit
+  // without changing the display the user picked for this device.
+  const [showBoth, setShowBoth] = useState(false)
+  const calendarPane = showBoth ? 'Both' : settings.calendarPane
+  useEffect(() => setShowBoth(false), [settings.calendarPane])
   const { library, save: storeSave, undo, canUndo, busy } = useLibrary()
   // A save may finish after Back, navigation, or entry into a different editor.
   // The server change stands; only the original visit may close or navigate.
@@ -272,11 +277,12 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     options(null)
     notify('')
   }
-  function show(day: number, t?: number) {
+  function show(day: number, t?: number | null) {
     visit.current++
     setDay(day)
     setMonth(day)
-    scrollTo(t !== undefined ? { d: day, t } : null)
+    if (t !== undefined && settings.calendarPane === (t === null ? 'Schedule' : 'Day list')) setShowBoth(true)
+    scrollTo(t != null ? { d: day, t } : null)
     if (layout === '5 days' && day - monday(day) > 4) setMode('Week')
   }
   function choose(v: string) {
@@ -285,6 +291,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   function navigate(dest: Destination) {
     close()
+    setShowBoth(false)
     selectMain(dest)
     if (dest === 'Calendar' && main === 'Today') {
       show(today)
@@ -304,7 +311,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       if (!matches(i, scope)) setView(i.list)
       else setView(view)
     } else setView(main === 'Today' ? todayScope.name : 'Everything')
-    show(p?.day ?? today, p?.start ?? undefined)
+    show(p?.day ?? today, p?.start)
   }
   async function listChange(value: string) {
     const was = listEditor?.previous
@@ -368,7 +375,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     }
   }
   function newTask() {
-    if (main === 'Calendar') return add(day, null)
+    if (main === 'Calendar') return add(day, calendarPane === 'Schedule' ? 540 : null)
     const context = main === 'Today' ? todayScope : views.find((v) => v.name === selected)
     const list = viewLists(context, lists)[0]
     if (!list) return notify('This view excludes every list. Edit the view or create a list first.')
@@ -437,7 +444,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     close()
     if (main === 'Lists') listState.current.task = i.id
     if (jump && target) calendar(i, target)
-    else if (target && main === 'Calendar') show(target.day, target.start ?? undefined)
+    else if (target && main === 'Calendar') show(target.day, target.start)
     else if (main === 'Lists' && existing && existing.list !== i.list) browse(i.list, '', i.id)
     else if (main === 'Lists' && tag && !i.tags.includes(tag) && !i.event) browse(i.list, '', i.id)
     else if (main === 'Lists' && selected === 'Unscheduled' && i.plans.length) browse(i.list, '', i.id)
@@ -830,6 +837,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       setPhoneMode(r.phoneMode)
       setDay(r.day)
       setMonth(r.day)
+      setShowBoth(false)
       scrollTo(null)
     },
   )
@@ -1417,6 +1425,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
                 </>
               )}
               <Schedule
+                pane={calendarPane}
+                setPane={(calendarPane) => {
+                  setShowBoth(false)
+                  patch({ calendarPane })
+                }}
                 mobile={mobile}
                 actions={actions}
                 blocks={blocks}
@@ -1429,7 +1442,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
                 days={days}
                 anchor={anchor}
               />
-              {!mobile && (
+              {!mobile && calendarPane !== 'Day list' && (
                 <div className="legend">
                   <span className="legendMeeting">
                     <i />

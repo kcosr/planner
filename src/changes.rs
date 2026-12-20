@@ -37,7 +37,7 @@ fn conflict() -> Error {
 fn local(key: &str) -> bool {
     matches!(
         key,
-        "desktop" | "phone" | "appearance" | "singleKeys" | "folded" | "compact"
+        "desktop" | "phone" | "appearance" | "singleKeys" | "calendarPane" | "compact"
     )
 }
 impl Preference {
@@ -94,7 +94,7 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
             | "desktop"
             | "phone"
             | "singleKeys"
-            | "folded"
+            | "calendarPane"
             | "compact"
     ) {
         return Err(Error::invalid("Unknown preference"));
@@ -113,11 +113,12 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
     if value.is_null() {
         data.settings.remove(&stored);
     } else {
-        if matches!(
-            key.as_str(),
-            "enabled" | "singleKeys" | "folded" | "compact"
-        ) && !value.is_boolean()
+        if key == "calendarPane"
+            && !matches!(value.as_str(), Some("Day list" | "Both" | "Schedule"))
         {
+            return Err(Error::invalid("Choose Day list, Both or Schedule"));
+        }
+        if matches!(key.as_str(), "enabled" | "singleKeys" | "compact") && !value.is_boolean() {
             return Err(Error::invalid("Choose on or off"));
         }
         if matches!(

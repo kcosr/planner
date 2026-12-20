@@ -445,8 +445,13 @@
   grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
   min-width: var(--min-width);
 }
-.listViewport {
-  overflow: auto;
+.listViewport:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-height: 50%;
+  min-height: 0;
   scrollbar-width: none;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -460,6 +465,15 @@
 }
 .calendarTop {
   position: relative;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.schedule[data-pane='Day list'] .listViewport {
+  max-height: none;
+  flex: 1;
+}
+.schedule[data-pane='Day list'] .calendarTop {
+  flex: 1;
 }
 .gutter {
   position: sticky;
@@ -526,11 +540,12 @@
   padding: 5px 7px;
   display: flex;
   flex-direction: column;
-  min-height: calc(28px * var(--rows) + 13px);
+  min-height: 0;
 }
 .dayItems {
   overflow-y: auto;
-  max-height: 112px;
+  flex: 1 1 auto;
+  min-height: 0;
   scrollbar-width: thin;
 }
 .dayLabel {
@@ -618,6 +633,7 @@
   font-weight: 450;
 }
 .addDaily {
+  flex: none;
   min-height: 23px;
   padding: 3px;
   font-size: 11px;
@@ -870,8 +886,15 @@
   background: var(--session-bg);
   border-color: var(--session-line);
 }
+/* In Day view horizontal swipes change dates. Keep native vertical scrolling
+   without starting a horizontal fling that consumes the next tap. */
+.oneDay .timeViewport,
+.oneDay .dayItems {
+  touch-action: pan-y pinch-zoom;
+}
 .oneDay .calendarTop {
-  display: block;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   padding: 6px 20px 9px;
 }
 .oneDay .dayLabel {
@@ -911,9 +934,6 @@
 }
 .task.full .source {
   margin-left: auto;
-}
-.oneDay .dayItems {
-  max-height: 138px;
 }
 .blockItem.full {
   left: 5px;
@@ -1297,9 +1317,6 @@ button.fab {
   }
   .oneDay .calendarTop {
     padding: 4px 13px 8px;
-  }
-  .oneDay .dayItems {
-    max-height: min(150px, 22dvh);
   }
   .task.full .taskName {
     font-size: var(--task-size);

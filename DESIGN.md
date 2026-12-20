@@ -201,14 +201,14 @@ Every MCP tool must publish **both input and output JSON Schemas** and return va
 
 Keep the compact Pages toolbar, typography, sidebar, dialogs and notices. Design phone navigation and interaction for touch. The mockup uses desktop tabs and a phone bottom bar. Offer **System**, **Light** and **Dark** across Lists, Today, Calendar, search and editors. System follows device changes. The standalone file remembers explicit choices when storage is available.
 
-Two **independent experiments** address different uses of screen space.
+Calendar has two independent display settings on each device.
 
-| Problem | Mockup treatment to evaluate | What must remain possible |
+| Problem | Calendar control | What must remain possible |
 | --- | --- | --- |
-| A long Day list crowds the schedule | A short, vertically scrollable list with a chevron to collapse or expand it. Tabs would hide the destination mid-drag. A bottom sheet could cover it. | See the list and grid together while scheduling. Tap a title to edit, scroll normally, or drag the grip toward a slot. Holding near a grid edge scrolls time. |
+| A long Day list crowds the schedule | **Day list** and **Schedule** each use the full available space. **Both** grows the list to fit its contents up to half the available height, then scrolls the list independently. | Keep dates and Day/Week controls visible. Reorder by grip in Day list or Both. Drag tasks into time slots in Both. Holding near the grid edge scrolls time. |
 | Long gaps crowd the calendar | **Hide empty hours** compresses gaps of at least an hour across the displayed days, keeps week columns aligned and protects the current time. | Tap a gap to reveal it. Dragging temporarily opens the grid before calculating the drop time. Afterward, compress remaining gaps again. Collapsing the Day list never changes this setting. |
 
-In the mockup, dragging a Day list entry into a slot **moves** that placement. **Schedule → Add to Calendar** adds an independent block and preserves the Day list entry. Both leave the original task in its list. The final gesture and default expansion settings are still under evaluation.
+Dragging a Day list entry into a slot **moves** that placement. **Schedule → Add to Calendar** adds an independent block and preserves the Day list entry. Both leave the original task in its list. New devices start with **Both**. Following a link to a hidden placement can reveal both panes for this visit.
 
 ### Settings
 
@@ -330,7 +330,7 @@ These are the implementation defaults where Kevin left a choice open.
 - **Calendar.** Monday starts the week. A typical slot is one hour, adjusted near midnight. Edit duration in the form. Later today and free-time suggestions start with a 09:00–17:00 workday. Free-time queries can override these hours. Split work at midnight. Use the [calendar zone and recurrence rules](docs/time.md) for date-only deadlines, DST, repeats and detached occurrences. Clients use the same server-calculated reminder times. Android schedules 30 days and requests a refresh every 30 minutes, subject to platform scheduling.
 - **List and view management.** Kevin explicitly requested that agents can create, rename and delete both lists and saved views. Each action has its own permission. Deleting a saved view keeps all records. A list must be empty, unused by saved views and not the last list. Move its tasks and meetings and update dependent views first.
 - **Deletion and recovery.** Removing a placement preserves its source task. Deletion is permanent. A browser can undo its last reversible planning change if intervening edits permit it. There is no Trash or automatic restoration of an agent deletion. Use a [SQLite backup](docs/server.md#backup-and-restore) for point-in-time recovery. A restored database has a new epoch and requires fresh client pairing.
-- **Appearance and settings.** System, Light or Dark, keyboard preference, layout overrides, Day list collapse and empty-hour compression belong to this device. The calendar zone, shared editor layout, notifications, theme selection and saved themes follow the owner. Settings take effect immediately.
+- **Appearance and settings.** System, Light or Dark, keyboard preference, layout overrides, Calendar display and empty-hour compression belong to this device. The calendar zone, shared editor layout, notifications, theme selection and saved themes follow the owner. Settings take effect immediately.
 - **Access and updates.** [Pairing and operation](docs/server.md) and the [agent contract](design/mcp.md) specify client identities and grants. A change stream signals commits. Clients reload the current snapshot after a gap or refocus. Changes to an edited record cause a revision conflict and leave the local edit available. UI batches run the same named planning commands as HTTP, CLI and MCP inside one transaction.
 
 ### Optional activity history

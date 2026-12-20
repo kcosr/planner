@@ -17,7 +17,6 @@ import {
   Circle,
   Flag,
   GripVertical,
-  ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
   Plus,
@@ -25,7 +24,7 @@ import {
   Timer,
   Users,
 } from 'lucide-react'
-import { usePreferences } from './preferences'
+import { calendarPanes, usePreferences } from './preferences'
 import { IconButton } from './app/ui'
 import {
   at,
@@ -130,7 +129,8 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
   function pan() {
     if (!overEvent) return
     if (!el.isConnected) return cancel()
-    const surface = document.querySelector<HTMLElement>('.timeViewport')
+    const timed = document.querySelector<HTMLElement>('.timeViewport:not([hidden])')
+    const surface = timed ?? document.querySelector<HTMLElement>('.listViewport')
     if (surface) {
       const r = surface.getBoundingClientRect(),
         y = overEvent.clientY
@@ -152,7 +152,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
         inside.scrollTop += scroll
       }
       if (delta || across || scroll) {
-        surface.scrollTop += delta
+        if (timed) timed.scrollTop += delta
         surface.scrollLeft += across
         over(overEvent)
       }
@@ -233,12 +233,21 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
     target?.classList.remove('dragTarget')
     window.dispatchEvent(new Event('planner:drop'))
     if (ev.type !== 'pointerup' || !el.isConnected) return
-    const suppress = (click: MouseEvent) => {
-      click.preventDefault()
-      click.stopPropagation()
-    }
-    window.addEventListener('click', suppress, { capture: true, once: true })
-    setTimeout(() => window.removeEventListener('click', suppress, true), 100)
+    // Only swallow the synthetic click from this drag. A new tap or keyboard
+    // action belongs to a separate gesture, even within the same frame.
+    const guard = new AbortController()
+    const once = { capture: true, once: true, signal: guard.signal }
+    window.addEventListener('pointerdown', () => guard.abort(), once)
+    window.addEventListener(
+      'click',
+      (click) => {
+        if (!click.detail) return
+        click.preventDefault()
+        click.stopPropagation()
+      },
+      once,
+    )
+    setTimeout(() => guard.abort(), 100)
     if (
       target &&
       ev.type === 'pointerup' &&
@@ -454,7 +463,10 @@ function DayItems({ children }: { children: React.ReactNode }) {
     </div>
   )
 }
+type CalendarPane = (typeof calendarPanes)[number]
 export function Schedule({
+  pane,
+  setPane,
   days,
   active,
   blocks,
@@ -464,6 +476,8 @@ export function Schedule({
   anchor,
   mobile,
 }: {
+  pane: CalendarPane
+  setPane: (pane: CalendarPane) => void
   days: number[]
   active: number
   blocks: Block[]
@@ -475,17 +489,34 @@ export function Schedule({
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLDivElement>(null)
+  const surface = useRef<HTMLDivElement>(null)
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const full = days.length === 1
+  const listOnly = pane === 'Day list'
+  const showList = pane !== 'Schedule'
   const {
-    settings: { folded, compact, singleKeys },
+    settings: { compact, singleKeys },
     patch,
   } = usePreferences()
-  const fold = (folded: boolean) => patch({ folded })
   const compress = (compact: boolean) => patch({ compact })
   const [dragging, setDrag] = useState(false)
   const expandAt = useRef<number | null>(null)
-  const tight = compact && !dragging
+  const tight = compact && (!dragging || listOnly)
+  useLayoutEffect(() => {
+    // Planner handles grip drags and horizontal date swipes. If Chromium
+    // also flings, the next tap can be consumed stopping that fling.
+    const el = surface.current!
+    function move(e: TouchEvent) {
+      if (!e.cancelable || e.touches.length !== 1) return
+      if ((e.target as Element).closest('.handleGrip')) return e.preventDefault()
+      const s = swipe.current
+      if (!s) return
+      const t = e.touches[0]!
+      if (Math.abs(t.clientX - s.x) > Math.abs(t.clientY - s.y)) e.preventDefault()
+    }
+    el.addEventListener('touchmove', move, { passive: false })
+    return () => el.removeEventListener('touchmove', move)
+  }, [])
   const activeBlocks = blocks.filter(({ p }) => days.includes(p.day) && p.start !== null)
   // A common vertical scale keeps the week aligned. Never fold a slot touched by a block.
   const segments: { start: number; end: number; gap: boolean }[] = []
@@ -508,7 +539,7 @@ export function Schedule({
   useLayoutEffect(() => {
     const start = () => {
       // Restore time at the top of the visible window before computing drop coordinates.
-      if (compact && viewport.current) {
+      if (compact && !listOnly && viewport.current) {
         const viewportTop = viewport.current.getBoundingClientRect().top
         const first = Array.from(viewport.current.querySelectorAll<HTMLElement>('.column .emptySlot')).find(
           (slot) => slot.getBoundingClientRect().bottom > viewportTop,
@@ -524,13 +555,21 @@ export function Schedule({
       window.removeEventListener('planner:drag', start)
       window.removeEventListener('planner:drop', stop)
     }
-  }, [compact])
+  }, [compact, listOnly])
   function openTime(minute: number) {
     expandAt.current = minute
     compress(false)
   }
 
+  // Date and scale changes can arrive with the grid hidden. Defer positioning
+  // until it has a height, and keep the scroll position on a simple pane toggle.
+  const needsPosition = useRef(true)
   useLayoutEffect(() => {
+    needsPosition.current = true
+  }, [days.length, anchor, active, mobile, tight])
+  useLayoutEffect(() => {
+    if (listOnly || !needsPosition.current) return
+    needsPosition.current = false
     const rect = viewport.current!,
       grid = rect.querySelector<HTMLElement>('.timeGrid')!
     const hour = (grid.offsetHeight * 2) / segments.length
@@ -542,27 +581,28 @@ export function Schedule({
       : hour *
         (origin !== null ? Math.max(0, origin / 60 - 0.2) : anchor ? Math.max(0, anchor.t / 60 - 1.2) : 7.66)
     expandAt.current = null
-  }, [days.length, anchor, active, mobile, tight])
+  })
   useLayoutEffect(() => {
-    const rect = viewport.current!,
-      grid = rect.querySelector<HTMLElement>('.timeGrid')!
+    const rect = listOnly ? top.current! : viewport.current!,
+      grid = rect.querySelector<HTMLElement>('.calendarGrid')!
     let width = 0
     function alignDate() {
       if (width === rect.clientWidth) return
       width = rect.clientWidth
-      const gutter = grid.querySelector<HTMLElement>('.hourLabels')!.offsetWidth
+      const gutter = grid.querySelector<HTMLElement>('.gutter')!.offsetWidth
       rect.scrollLeft = full ? 0 : (Math.max(0, days.indexOf(active)) * (grid.offsetWidth - gutter)) / days.length
-      top.current!.scrollLeft = rect.scrollLeft
+      if (!listOnly) top.current!.scrollLeft = rect.scrollLeft
     }
     alignDate()
     const resize = new ResizeObserver(alignDate)
     resize.observe(rect)
     return () => resize.disconnect()
-  }, [days.length, active, mobile])
+  }, [days.length, active, mobile, listOnly])
   const currentKey = useRef('')
   const positionKey = (b: HTMLElement) =>
     b.dataset.block ?? (b.closest<HTMLElement>('.column')?.dataset.day ?? 'gap') + '-' + b.dataset.minute
   useLayoutEffect(() => {
+    if (listOnly) return
     const group = viewport.current!
     const slots = [...group.querySelectorAll<HTMLButtonElement>('button[data-minute]')]
     const stops = slots.filter((b) => b.getAttribute('aria-hidden') !== 'true')
@@ -583,268 +623,277 @@ export function Schedule({
   })
   const daily = (d: number) =>
     blocks.filter(({ p }) => p.day === d && p.start === null).sort((a, b) => planOrder(a.p, b.p))
-  const max = Math.max(2, ...days.map((d) => daily(d).length))
-  const vars = { '--days': days.length, '--slots': segments.length, '--rows': Math.min(4, max) } as CSSProperties
+  const vars = { '--days': days.length, '--slots': segments.length } as CSSProperties
+  const hoursLabel = dragging && compact ? 'All hours open' : compact ? 'Show all hours' : 'Hide empty hours'
   return (
-    <div
-      style={vars}
-      className={'schedule ' + (full ? 'oneDay' : 'manyDays') + (days.length === 7 ? ' seven' : '')}
-      onTouchStart={(e) => {
-        const t = e.touches[0]!
-        swipe.current =
-          full && !(e.target as HTMLElement).closest('.handleGrip') ? { x: t.clientX, y: t.clientY } : null
-      }}
-      onTouchEnd={(e) => {
-        const t = e.changedTouches[0]!,
-          s = swipe.current
-        swipe.current = null
-        if (s && Math.abs(s.x - t.clientX) > 65 && Math.abs(s.y - t.clientY) < 42)
-          moveDay(s.x > t.clientX ? 1 : -1)
-      }}
-    >
+    <>
       <div className="planTools">
-        <button
-          aria-label={folded ? 'Expand Day list' : 'Collapse Day list'}
-          aria-expanded={!folded}
-          onClick={() => fold(!folded)}
-        >
-          <ChevronDown className={folded ? 'turnRight' : ''} />
-          Day list
+        <div className="segment" role="group" aria-label="Calendar display">
+          {calendarPanes.map((option) => (
+            <button key={option} aria-pressed={pane === option} onClick={() => setPane(option)}>
+              {option}
+            </button>
+          ))}
+        </div>
+        {showList && (
           <span className="count">
             {days.reduce((n, d) => n + daily(d).filter(({ i }) => !i.done).length, 0)} open
           </span>
-        </button>
-        {full && (
-          <IconButton
-            label="Add Day list task"
-            onClick={() => {
-              fold(false)
-              actions.add(active, null)
-            }}
-          >
+        )}
+        {full && showList && (
+          <IconButton label="Add Day list task" onClick={() => actions.add(active, null)}>
             <Plus />
           </IconButton>
         )}
         <span className="grow" />
-        <button
-          className="freeToggle"
-          aria-pressed={compact}
-          onClick={() => compress(!compact)}
-          title="Compress gaps of one hour or more. Dragging reveals all time slots."
-        >
-          {compact ? <ChevronsUpDown /> : <ChevronsDownUp />}
-          {dragging && compact ? 'All hours open' : compact ? 'Show all hours' : 'Hide empty hours'}
-        </button>
+        {!listOnly && (
+          <button
+            className="freeToggle"
+            aria-label={hoursLabel}
+            aria-pressed={compact}
+            onClick={() => compress(!compact)}
+            title={hoursLabel + '. Dragging reveals all time slots.'}
+          >
+            {compact ? <ChevronsUpDown /> : <ChevronsDownUp />}
+            <span>{hoursLabel}</span>
+          </button>
+        )}
       </div>
       <div
-        className="listViewport"
-        hidden={full && folded}
-        ref={top}
-        onScroll={(e) => {
-          if (viewport.current && Math.abs(viewport.current.scrollLeft - e.currentTarget.scrollLeft) > 1)
-            viewport.current.scrollLeft = e.currentTarget.scrollLeft
+        style={vars}
+        ref={surface}
+        data-pane={pane}
+        className={'schedule ' + (full ? 'oneDay' : 'manyDays') + (days.length === 7 ? ' seven' : '')}
+        onTouchStart={(e) => {
+          const t = e.touches[0]!
+          swipe.current =
+            full && e.touches.length === 1 && !(e.target as HTMLElement).closest('.handleGrip')
+              ? { x: t.clientX, y: t.clientY }
+              : null
+        }}
+        onTouchEnd={(e) => {
+          const t = e.changedTouches[0]!,
+            s = swipe.current
+          swipe.current = null
+          if (s && Math.abs(s.x - t.clientX) > 65 && Math.abs(s.y - t.clientY) < 42)
+            moveDay(s.x > t.clientX ? 1 : -1)
         }}
       >
-        <div className="calendarTop calendarGrid">
-          {!full && (
-            <>
-              <span className="gutter rulerTop" />
-              {days.map((d) => (
-                <button
-                  aria-label={'Open ' + name(d)}
+        <div
+          className="listViewport"
+          hidden={full && !showList}
+          ref={top}
+          onScroll={(e) => {
+            if (
+              !listOnly &&
+              viewport.current &&
+              Math.abs(viewport.current.scrollLeft - e.currentTarget.scrollLeft) > 1
+            )
+              viewport.current.scrollLeft = e.currentTarget.scrollLeft
+          }}
+        >
+          <div className="calendarTop calendarGrid">
+            {!full && (
+              <>
+                <span className="gutter rulerTop" />
+                {days.map((d) => (
+                  <button
+                    aria-label={'Open ' + name(d)}
+                    data-day={d}
+                    data-drop="date"
+                    key={d}
+                    onClick={() => select(d)}
+                    className={'dayHead ' + (d === today ? 'today ' : '') + (active === d ? 'selected' : '')}
+                  >
+                    <span>{weekday(d)}</span>
+                    <strong>{at(d).getUTCDate()}</strong>
+                  </button>
+                ))}
+              </>
+            )}
+            {showList && <div className="gutter dayLabel" />}
+            {showList &&
+              days.map((d) => (
+                <div
+                  key={'tasks' + d}
                   data-day={d}
-                  data-drop="date"
-                  key={d}
-                  onClick={() => select(d)}
-                  className={'dayHead ' + (d === today ? 'today ' : '') + (active === d ? 'selected' : '')}
+                  data-drop="list"
+                  className={'dayTasks ' + (d === today ? 'today' : '')}
                 >
-                  <span>{weekday(d)}</span>
-                  <strong>{at(d).getUTCDate()}</strong>
-                </button>
-              ))}
-            </>
-          )}
-          {!folded && <div className="gutter dayLabel" />}
-          {!folded &&
-            days.map((d) => (
-              <div
-                key={'tasks' + d}
-                data-day={d}
-                data-drop="list"
-                className={'dayTasks ' + (d === today ? 'today' : '')}
-              >
-                <DayItems>
-                  {daily(d).map(({ i, p }) => (
-                    <Task key={p.id} i={i} p={p} full={full} actions={actions} />
-                  ))}
-                  {full && daily(d).length === 0 && (
-                    <button className="muted" onClick={() => actions.add(d, null)}>
-                      <Plus /> Add a task
+                  <DayItems>
+                    {daily(d).map(({ i, p }) => (
+                      <Task key={p.id} i={i} p={p} full={full} actions={actions} />
+                    ))}
+                    {full && daily(d).length === 0 && (
+                      <button className="muted" onClick={() => actions.add(d, null)}>
+                        <Plus /> Add a task
+                      </button>
+                    )}
+                  </DayItems>
+                  {!full && (
+                    <button
+                      className="addDaily"
+                      aria-label={'Add Day list task on ' + weekday(d)}
+                      onClick={() => actions.add(d, null)}
+                    >
+                      <Plus /> Add task
                     </button>
                   )}
-                </DayItems>
-                {!full && (
-                  <button
-                    className="addDaily"
-                    aria-label={'Add Day list task on ' + weekday(d)}
-                    onClick={() => actions.add(d, null)}
-                  >
-                    <Plus /> Add task
-                  </button>
+                </div>
+              ))}
+          </div>
+        </div>
+        <div
+          className="timeViewport"
+          hidden={listOnly}
+          tabIndex={-1}
+          ref={viewport}
+          onFocus={(e) => {
+            const b = e.target.closest<HTMLElement>('button[data-minute]')
+            if (!b) return
+            currentKey.current = positionKey(b)
+            for (const el of e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]'))
+              el.tabIndex = el === b ? 0 : -1
+          }}
+          onKeyDown={(e) => {
+            const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-minute]')
+            if (!b || e.ctrlKey || e.metaKey) return
+            const time = Number(b.dataset.minute),
+              date = Number(b.closest<HTMLElement>('.column')?.dataset.day ?? active)
+            if (e.nativeEvent.isComposing || e.altKey) return
+            if (e.key === 'a' && singleKeys && !b.classList.contains('gapReveal')) {
+              e.preventDefault()
+              actions.add(date, time)
+              return
+            }
+            if (
+              b.dataset.block &&
+              ((singleKeys && ['s', 'd', '.', 't', 'm'].includes(e.key)) ||
+                e.key === 'ContextMenu' ||
+                (e.shiftKey && e.key === 'F10'))
+            ) {
+              e.preventDefault()
+              const block = activeBlocks.find((x) => x.p.id === b.dataset.block)
+              if (block && !e.repeat) {
+                if (!block.i.event && e.key === 'm') actions.pickList(block.i)
+                else if (!block.i.event && e.key === 't') actions.today(block.i)
+                else actions.edit(block.i, block.p)
+              }
+              return
+            }
+            if (e.key === ' ' && b.dataset.block) {
+              e.preventDefault()
+              const x = activeBlocks.find((x) => x.p.id === b.dataset.block)
+              if (x && !x.i.event && !e.repeat) actions.finish(x.i, x.p)
+              return
+            }
+            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+            e.preventDefault()
+            const diff = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
+            const to = date + diff
+            if (!days.includes(to)) return
+            const buttons = Array.from(
+              e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]:not([aria-hidden="true"])'),
+            ).filter(
+              (x) =>
+                x.classList.contains('gapReveal') || Number(x.closest<HTMLElement>('.column')?.dataset.day) === to,
+            )
+            const sortKey = (x: HTMLElement) => Number(x.dataset.minute) * 100 + Number(x.dataset.lane ?? 99)
+            buttons.sort((x, y) => sortKey(x) - sortKey(y))
+            const index = buttons.indexOf(b)
+            const next = diff
+              ? (buttons.find((x) => Number(x.dataset.minute) <= time && Number(x.dataset.end) > time) ??
+                buttons.find((x) => Number(x.dataset.minute) >= time))
+              : e.key === 'Home'
+                ? buttons[0]
+                : e.key === 'End'
+                  ? buttons.at(-1)
+                  : buttons[index + (e.key === 'ArrowDown' ? 1 : -1)]
+            if (next) {
+              next.focus({ preventScroll: true })
+              next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+            }
+          }}
+          onScroll={(e) => {
+            if (!listOnly && top.current && Math.abs(top.current.scrollLeft - e.currentTarget.scrollLeft) > 1)
+              top.current.scrollLeft = e.currentTarget.scrollLeft
+          }}
+        >
+          <div className="timeGrid calendarGrid" style={{ height: 'calc(var(--slots) * var(--hour) / 2)' }}>
+            <div className="gutter hourLabels">
+              {segments
+                .filter((s) => !s.gap && s.start > 0 && s.start % 60 === 0)
+                .map(({ start }) => (
+                  <span key={start} style={{ top: position(start) + '%' }}>
+                    {time(start)}
+                  </span>
+                ))}
+              {days.includes(today) && <b style={{ top: position(now) + '%' }}>{time(now)}</b>}
+            </div>
+            {days.map((d) => (
+              <div
+                key={d}
+                className={'column ' + (d === today ? 'today ' : '') + (d - monday(d) > 4 ? 'weekend' : '')}
+                data-drop="time"
+                data-day={d}
+              >
+                {segments.map(({ start, gap }) =>
+                  gap ? (
+                    <div key={start} className="freeSpace" />
+                  ) : (
+                    <button
+                      type="button"
+                      className="emptySlot"
+                      aria-hidden={
+                        activeBlocks.some(
+                          ({ p }) => p.day === d && p.start! <= start && p.start! + p.minutes > start,
+                        ) || undefined
+                      }
+                      tabIndex={-1}
+                      key={start}
+                      data-minute={start}
+                      onClick={() => actions.add(d, start)}
+                      aria-label={'Add on ' + weekday(d) + ' at ' + time(start)}
+                    >
+                      <Plus />
+                      {time(start)}
+                    </button>
+                  ),
                 )}
+                {layout(blocks.filter(({ p }) => p.day === d && p.start !== null)).map((value) => (
+                  <TimeBlock position={position} key={value.p.id} {...value} actions={actions} full={full} />
+                ))}
+                {d === today && <span className="nowLine" style={{ top: position(now) + '%' }} />}
               </div>
             ))}
-        </div>
-      </div>
-      <div
-        className="timeViewport"
-        tabIndex={-1}
-        ref={viewport}
-        onFocus={(e) => {
-          const b = e.target.closest<HTMLElement>('button[data-minute]')
-          if (!b) return
-          currentKey.current = positionKey(b)
-          for (const el of e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]'))
-            el.tabIndex = el === b ? 0 : -1
-        }}
-        onKeyDown={(e) => {
-          const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-minute]')
-          if (!b || e.ctrlKey || e.metaKey) return
-          const time = Number(b.dataset.minute),
-            date = Number(b.closest<HTMLElement>('.column')?.dataset.day ?? active)
-          if (e.nativeEvent.isComposing || e.altKey) return
-          if (e.key === 'a' && singleKeys && !b.classList.contains('gapReveal')) {
-            e.preventDefault()
-            actions.add(date, time)
-            return
-          }
-          if (
-            b.dataset.block &&
-            ((singleKeys && ['s', 'd', '.', 't', 'm'].includes(e.key)) ||
-              e.key === 'ContextMenu' ||
-              (e.shiftKey && e.key === 'F10'))
-          ) {
-            e.preventDefault()
-            const block = activeBlocks.find((x) => x.p.id === b.dataset.block)
-            if (block && !e.repeat) {
-              if (!block.i.event && e.key === 'm') actions.pickList(block.i)
-              else if (!block.i.event && e.key === 't') actions.today(block.i)
-              else actions.edit(block.i, block.p)
-            }
-            return
-          }
-          if (e.key === ' ' && b.dataset.block) {
-            e.preventDefault()
-            const x = activeBlocks.find((x) => x.p.id === b.dataset.block)
-            if (x && !x.i.event && !e.repeat) actions.finish(x.i, x.p)
-            return
-          }
-          if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
-          e.preventDefault()
-          const diff = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
-          const to = date + diff
-          if (!days.includes(to)) return
-          const buttons = Array.from(
-            e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]:not([aria-hidden="true"])'),
-          ).filter(
-            (x) =>
-              x.classList.contains('gapReveal') || Number(x.closest<HTMLElement>('.column')?.dataset.day) === to,
-          )
-          const sortKey = (x: HTMLElement) => Number(x.dataset.minute) * 100 + Number(x.dataset.lane ?? 99)
-          buttons.sort((x, y) => sortKey(x) - sortKey(y))
-          const index = buttons.indexOf(b)
-          const next = diff
-            ? (buttons.find((x) => Number(x.dataset.minute) <= time && Number(x.dataset.end) > time) ??
-              buttons.find((x) => Number(x.dataset.minute) >= time))
-            : e.key === 'Home'
-              ? buttons[0]
-              : e.key === 'End'
-                ? buttons.at(-1)
-                : buttons[index + (e.key === 'ArrowDown' ? 1 : -1)]
-          if (next) {
-            next.focus({ preventScroll: true })
-            next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-          }
-        }}
-        onScroll={(e) => {
-          if (top.current && Math.abs(top.current.scrollLeft - e.currentTarget.scrollLeft) > 1)
-            top.current.scrollLeft = e.currentTarget.scrollLeft
-        }}
-      >
-        <div className="timeGrid calendarGrid" style={{ height: 'calc(var(--slots) * var(--hour) / 2)' }}>
-          <div className="gutter hourLabels">
-            {segments
-              .filter((s) => !s.gap && s.start > 0 && s.start % 60 === 0)
-              .map(({ start }) => (
-                <span key={start} style={{ top: position(start) + '%' }}>
-                  {time(start)}
-                </span>
-              ))}
-            {days.includes(today) && <b style={{ top: position(now) + '%' }}>{time(now)}</b>}
-          </div>
-          {days.map((d) => (
-            <div
-              key={d}
-              className={'column ' + (d === today ? 'today ' : '') + (d - monday(d) > 4 ? 'weekend' : '')}
-              data-drop="time"
-              data-day={d}
-            >
-              {segments.map(({ start, gap }) =>
-                gap ? (
-                  <div key={start} className="freeSpace" />
-                ) : (
+            {segments.map(
+              ({ start, end, gap }) =>
+                gap && (
                   <button
-                    type="button"
-                    className="emptySlot"
-                    aria-hidden={
-                      activeBlocks.some(
-                        ({ p }) => p.day === d && p.start! <= start && p.start! + p.minutes > start,
-                      ) || undefined
-                    }
-                    tabIndex={-1}
                     key={start}
+                    className="gapReveal"
+                    tabIndex={-1}
                     data-minute={start}
-                    onClick={() => actions.add(d, start)}
-                    aria-label={'Add on ' + weekday(d) + ' at ' + time(start)}
+                    style={{ top: position(start) + '%' }}
+                    onClick={() => {
+                      openTime(start)
+                      requestAnimationFrame(() =>
+                        viewport.current
+                          ?.querySelector<HTMLElement>(
+                            '.column[data-day="' + active + '"] .emptySlot[data-minute="' + start + '"]',
+                          )
+                          ?.focus(),
+                      )
+                    }}
                   >
-                    <Plus />
-                    {time(start)}
+                    <ChevronsUpDown />
+                    {time(start)} – {time(end)}
                   </button>
                 ),
-              )}
-              {layout(blocks.filter(({ p }) => p.day === d && p.start !== null)).map((value) => (
-                <TimeBlock position={position} key={value.p.id} {...value} actions={actions} full={full} />
-              ))}
-              {d === today && <span className="nowLine" style={{ top: position(now) + '%' }} />}
-            </div>
-          ))}
-          {segments.map(
-            ({ start, end, gap }) =>
-              gap && (
-                <button
-                  key={start}
-                  className="gapReveal"
-                  tabIndex={-1}
-                  data-minute={start}
-                  style={{ top: position(start) + '%' }}
-                  onClick={() => {
-                    openTime(start)
-                    requestAnimationFrame(() =>
-                      viewport.current
-                        ?.querySelector<HTMLElement>(
-                          '.column[data-day="' + active + '"] .emptySlot[data-minute="' + start + '"]',
-                        )
-                        ?.focus(),
-                    )
-                  }}
-                >
-                  <ChevronsUpDown />
-                  {time(start)} – {time(end)}
-                </button>
-              ),
-          )}
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </>
   )
 }

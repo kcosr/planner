@@ -936,6 +936,13 @@ mod stored_reads {
             "pinned":["tags"]
         });
         let mut seq = 1_i64;
+        for invalid in [json!(true), json!("Neither")] {
+            let patch = json!({"operation_id":Uuid::new_v4(),"key":"calendarPane","previous":null,"value":invalid});
+            let error = operations::edit(&db, &owner, "preference", patch)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "invalid_input");
+        }
         for (name, value) in [
             ("appearance", json!("dark")),
             ("themes", json!([])),
@@ -943,7 +950,7 @@ mod stored_reads {
             ("desktop", layout.clone()),
             ("phone", layout),
             ("singleKeys", json!(false)),
-            ("folded", json!(true)),
+            ("calendarPane", json!("Day list")),
             ("compact", json!(true)),
         ] {
             let patch =

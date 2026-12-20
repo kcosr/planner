@@ -4,6 +4,10 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 ## Scheduling rules
 
+In **Calendar**, choose **Day list** for just the tasks, **Schedule** for just the time grid, or **Both** to drag from one to the other. This works in Day and Week. In Both, the list grows as needed up to half the space below the controls. Scroll a longer list independently of the hours. On narrow screens, the double-chevron button controls **Hide empty hours**. Planner remembers the two choices separately on each device.
+
+Opening a placement from Lists can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
+
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
 - Each date has its own manual order. New entries go to the end. Calendar shows that order and Today groups open tasks first. Drag a grip in Calendar’s Day list or use Alt + ↑/↓ on a task in Today or Calendar. Reordering a day leaves other dates and the source list alone.
 - Checking off an ordinary task completes it across its dates and keeps its placements. Reopen it from **Done** in its list. To mark one session finished and keep the task open, finish the session. Untimed Day list entries have no separate completion state. A repeating monthly deadline advances on completion.

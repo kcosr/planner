@@ -230,12 +230,21 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         .execute(&mut old)
         .await
         .unwrap();
+    sqlx::query("INSERT INTO settings VALUES ('device/a/folded','true'),('device/b/folded','false'),('device/a/compact','true')")
+        .execute(&mut old)
+        .await
+        .unwrap();
     old.close().await.unwrap();
 
     let db = Database::open(&path, chrono_tz::UTC).await.unwrap();
     let mut tx = db.write().await.unwrap();
     let snapshot = db.snapshot(&mut tx).await.unwrap();
     planner::changes::validate(&snapshot.data).unwrap();
+    let settings = &snapshot.data.settings;
+    assert_eq!(settings["device/a/calendarPane"], "Schedule");
+    assert_eq!(settings["device/b/calendarPane"], "Both");
+    assert_eq!(settings["device/a/compact"], true);
+    assert!(!settings.keys().any(|key| key.ends_with("/folded")));
     let v = snapshot.data.views.iter().find(|v| v.id == view).unwrap();
     assert_eq!(v.lists, [home]);
     assert_eq!(v.tags_all, [tag]);

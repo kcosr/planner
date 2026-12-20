@@ -416,12 +416,6 @@ button.noteIcon svg.lucide {
   }
 }
 @media (max-height: 665px) {
-  .manyDays .dayItems {
-    max-height: 52px;
-  }
-  .manyDays .dayTasks {
-    min-height: 0;
-  }
   .manyDays .dayHead {
     min-height: 34px;
   }

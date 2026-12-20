@@ -320,10 +320,10 @@ test('preferences autosave valid numbers, keep invalid edits out, and reset inde
   await expect(dialog(page)).toContainText('Enter a valid reminder time')
   await expect(due).toHaveValue('07:30')
   await dialog(page).getByLabel('Hide empty hours', { exact: true }).check()
-  await dialog(page).getByLabel('Collapse Day list', { exact: true }).check()
+  await dialog(page).getByRole('combobox', { name: 'Calendar display', exact: true }).selectOption('Schedule')
   await button(page, 'Reset Hide empty hours').click()
   await expect.poll(async () => (await planner.state()).settings.compact).toBe(false)
-  await expect.poll(async () => (await planner.state()).settings.folded).toBe(true)
+  await expect.poll(async () => (await planner.state()).settings.calendarPane).toBe('Schedule')
   await back(page)
   await button(page, 'Reminders').click()
   const defaults = dialog(page).getByLabel('Default for sessions and events')
@@ -350,7 +350,7 @@ test('preferences autosave valid numbers, keep invalid edits out, and reset inde
   await button(page, 'Undo reset').click()
   await expect.poll(async () => (await planner.state()).settings.defaults).toBe('10')
   const settings = (await planner.state()).settings
-  expect(settings).toMatchObject({ due_time: '07:30', compact: false, folded: true })
+  expect(settings).toMatchObject({ due_time: '07:30', compact: false, calendarPane: 'Schedule' })
 })
 
 test('a failed formatted preview never loses the editable Markdown source', async ({ page, planner }) => {

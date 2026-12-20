@@ -30,6 +30,7 @@ export const fields = {
 }
 export type Field = keyof typeof fields
 export const fieldNames = Object.keys(fields) as Field[]
+export const calendarPanes = ['Day list', 'Both', 'Schedule'] as const
 type Layout = { order: Field[]; pinned: Field[] }
 const starter: Layout = { order: fieldNames, pinned: ['list', 'deadline', 'notes'] }
 type Prefs = {
@@ -38,7 +39,7 @@ type Prefs = {
   phone?: Layout
   enabled: boolean
   defaults: string
-  folded: boolean
+  calendarPane: (typeof calendarPanes)[number]
   compact: boolean
   singleKeys: boolean
   due_time: string
@@ -48,7 +49,7 @@ const initial: Prefs = {
   shared: starter,
   enabled: true,
   defaults: '0',
-  folded: false,
+  calendarPane: 'Both',
   compact: false,
   singleKeys: true,
   due_time: '09:00',
@@ -492,7 +493,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
     remember(Object.fromEntries(keys.map((key) => [key, settings[key]])))
     patch(Object.fromEntries(keys.map((key) => [key, initial[key]])))
   }
-  const local = (key: 'compact' | 'folded' | 'singleKeys', label: string) => (
+  const local = (key: 'compact' | 'singleKeys', label: string) => (
     <div className="row">
       <label className="grow check">
         <input type="checkbox" checked={settings[key]} onChange={(e) => patch({ [key]: e.target.checked })} />
@@ -579,10 +580,29 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         )}
         <div className="row">
           <h3 className="grow">This device</h3>
-          <button onClick={() => reset(['compact', 'folded', 'singleKeys'])}>Reset controls</button>
+          <button onClick={() => reset(['compact', 'calendarPane', 'singleKeys'])}>Reset controls</button>
+        </div>
+        <div className="row">
+          <label className="grow">
+            Calendar display
+            <select
+              value={settings.calendarPane}
+              onChange={(e) => patch({ calendarPane: e.target.value as Prefs['calendarPane'] })}
+            >
+              {calendarPanes.map((pane) => (
+                <option key={pane}>{pane}</option>
+              ))}
+            </select>
+          </label>
+          <IconButton
+            label="Reset Calendar display"
+            disabled={settings.calendarPane === initial.calendarPane}
+            onClick={() => reset(['calendarPane'])}
+          >
+            <RotateCcw />
+          </IconButton>
         </div>
         {local('compact', 'Hide empty hours')}
-        {local('folded', 'Collapse Day list')}
         {local('singleKeys', 'Single-character shortcuts')}
         {restore && (
           <button

@@ -249,7 +249,7 @@ const preferenceLabels: Record<string, string> = {
   desktop: 'Desktop layout',
   phone: 'Phone layout',
   singleKeys: 'Keyboard shortcuts',
-  folded: 'Day list',
+  calendarPane: 'Calendar display',
   compact: 'Hide empty hours',
 }
 let saves = Promise.resolve(true)
