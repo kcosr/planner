@@ -1,0 +1,128 @@
+# Planner agent access and MCP coverage
+
+[Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#proposed-tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
+
+**Design draft · 20 December 2026.** Planner should expose its full planning workflow through the Model Context Protocol (MCP). The permission model is agreed. The tool names below illustrate how to split authority. No tools have been implemented or registered.
+
+## Required permission model
+
+- Give **each agent a separate named credential**. The browser, Android client and other agents retain their own credentials. A device session cannot stand in for an MCP credential. Agent credentials grant no device or credential administration.
+- **Read-only** is the default and covers the owner's full planning data, including completed, historical, unscheduled and future work. **Read/write** adds ordinary planning changes. **Custom** lets the owner allow individual tools per agent. Deny everything outside that agent’s current allowlist.
+- **Deletion requires an explicit grant per destructive tool**, even for read/write agents. Editing a task cannot erase it. Removing a Day list reference or unscheduling one session must never delete the task.
+- Apply changes immediately on the server. Filter discovery by current permissions and recheck every call, including calls over existing connections and calls made from cached tool descriptions. A revoked agent loses access, including open connections. Other agents and devices continue working. No restart, reconnection or credential replacement is needed for an allowlist change.
+- Never allow an agent to issue credentials, pair clients, change its own grants, manage another agent or reconfigure the server.
+
+## Views, search and queries
+
+**Required coverage.** An authorized agent can discover what exists, open any planning view and inspect all its data without a running UI. Reuse the same server operations for the UI, HTTP API, CLI and MCP. Reading a view must leave the owner's selected view and filters untouched.
+
+| Agent question | Required behavior with proposed tool names |
+| --- | --- |
+| What views can I use? | `list_views` discovers built-in views, saved views and project contexts. Return IDs, display names and kinds. `get_view` describes the selected sources, filters, grouping, order and date settings. Include list and tag discovery. |
+| What would I see in Work? | `query_view` evaluates the view against current data. Preserve the UI’s membership, grouping and ordering, including manual order. Accept a date or range for time-based views. Additional filters narrow the saved definition for that call only. |
+| Where is something mentioned? | `search` accepts text alone or text with structured filters. Search titles, notes, labels and other user-facing text across lists, tasks, views, tags, events, Day list entries, sessions and reminders. Group typed hits and include enough context to distinguish matches. |
+| Which items meet these conditions? | Support structured filters with no text term. Use `list_tasks` for one row per task, `list_sessions` for individual work blocks and `get_calendar` for untimed entries, events and sessions together. Offer equivalent filtering on the other collection tools. |
+| How does this task fit into my week? | `get_task` provides the home list, full [notes](../DESIGN.md#task-notes) as entered, tags, deadline, status, Day list entries, every work session, reminders and recurrence. Link each placement back to its source ID. Allow a single placement, event or reminder to be read directly. |
+
+**Filter coverage.** Make each planning field and relationship available for its meaningful operations. Document supported filters and sorts in each tool’s schema. Include new fields such as priority or subtasks if adopted.
+
+- Combine view, project, list, entity kind, text and tag filters. Support any, all, excluded and untagged matches. Different filter categories combine with AND.
+- Distinguish open, completed, starred, overdue and missed work. Query tasks with no placements, untimed entries, timed sessions or both. A deadline alone leaves a task unscheduled. Allow independent filters for a task’s completion and each session’s status.
+- Distinguish due dates, placement dates, event or session intervals, and reminder times. Support missing due dates, upcoming occurrences and recurring items. Resolve relative dates in Planner’s calendar time zone and return the resolved range and zone. Use the same date boundaries as the UI.
+- Return a task’s one-time schedules, repeat rules and exceptions without expanding an endless series. Calendar queries expand occurrences in the requested range with stable identifiers for the source task or event, series and occurrence as applicable.
+- Support explicit sorting, stable tie-breaking and continuation cursors for large collections. Give the caller control over page size within documented transport limits. Make every matching result reachable, including linked records, without requiring one call per task.
+- Follow the [full content requirement](../DESIGN.md#personal-use-and-full-access-to-content). A concise text explanation or search snippet must never replace the complete permitted value in a detail read. If a value requires multiple responses, identify the partial result and provide a continuation that lets the caller recover the exact original text.
+- For every new planning feature, document how an agent discovers, queries and reads all of its user-facing data. Include optional features such as item history when shipped. Internal credentials, raw database access and administrative settings are outside this scope.
+
+**Usability examples.** These are proposed MCP tool arguments against the [sample week](../Planner.html#calendar). Accept an exact, unique name for convenience and a stable ID for precision. If names collide, return permitted candidates and ask the caller to disambiguate. Do not guess.
+
+| Request | Tool and example arguments | Expected result in the original sample |
+| --- | --- | --- |
+| Open, unscheduled design tasks in Work | `list_tasks` · `{"view":"Work","tags_all":["design"],"status":"open","placement":"none"}` | **Draft FAQ** in Atlas and **Review onboarding checklist** in Operations. The matching Reading task is outside Work. |
+| Show the Work agenda for Wednesday | `query_view` · `{"view":"Work","date":"2027-01-13","layout":"agenda"}` | Includes **Send mockups** on the Day list, **Launch review** as a meeting and **Launch brief** as a work session. The Home dentist appointment is outside the view. |
+| Find Launch brief and where it is scheduled | `search` · `{"text":"Launch brief","kinds":["task","session"]}` | One task and three distinct session matches, all linked to the same task ID. The task’s Friday deadline is separate. |
+
+## Show a view on connected devices
+
+**Later option, under discussion.** “Show me open #design tasks in Work, grouped by list” should show the same selection on a phone and desktop, each in its own layout. “Show Thursday in Calendar” switches to a specific date. Reading with `query_view` or refreshing data always leaves the screen alone.
+
+### What the server remembers
+
+| Kind | Recommended behavior |
+| --- | --- |
+| Saved view | Store its definition and revision in SQLite. The same named Work view is available everywhere. Temporarily selecting a tag leaves the saved definition intact. |
+| Current place | A device can remember its last list, filters and date on the server under its pairing ID. Each open window keeps its own history, scroll, focus and unfinished edits locally. Regular browsing on the phone leaves the desktop where it was. |
+| Show now | Keep only the latest explicit display request, with a short lifetime, request ID and increasing sequence. Deliver it to currently connected Planner windows. Ignore expired or superseded requests. A device that was offline should not jump to an old screen on reconnect. |
+
+A possible **Follow shared view** setting would let the owner deliberately mirror ordinary navigation too. If adopted, store one latest shared selection on the server. A following client can resume from that selection. It must not publish an incoming change back as a new user gesture. Whether to mirror, and whether to restore a place per device, remain open.
+
+### Proposed tool and delivery
+
+- Offer `show_view` as a separate per-agent permission outside both presets. Start with **all connected clients** as the explicit audience. Tell the owner this includes any visible paired display. Individual device targeting can come later.
+- Reuse the same typed selection as the UI and `query_view`. Cover Lists, Today, Calendar, saved views, list and tag combinations, search text, status, date ranges, Day or Week, sorting, grouping and a selected task or block. Resolve names, relative dates and permissions on the server. Selecting a tag as a filter never edits the task’s tags. Keep arbitrary URLs, scripts, clicks and device administration outside this tool.
+- Use the [live update connection](review.md#live-updates-and-android) to announce a request. A paired window fetches the authorized selection, rechecks that it is current and applies it through normal navigation. Recheck the agent’s permission before honoring a delayed offer. Deduplicate retries. Keep display requests out of the durable planning change history.
+- A foreground screen with no work in progress can switch immediately. During an edit, dialog or drag, offer **Open** or **Dismiss**. Respect the unsaved-edit guard. Background windows can offer the request when visible if still current. Never wake a closed app. **Back** restores each window’s own previous view.
+- Report the difference between sending a request and a client confirming it opened. Use acknowledgements for aggregate counts of opened, offered, dismissed or unanswered requests. Report when no client is connected. Keep current screen contents and device identities private.
+
+**Check.** With Atlas open on desktop and a task edit in progress on the phone, ask the agent for Work filtered by #design. Desktop switches and can go Back to Atlas. The phone can dismiss without losing text. Reconnect a third device and verify no stale jump. Repeat with two requests in quick succession and revoke the agent while an offer is pending.
+
+## Published tool contracts
+
+**Required for every tool.** Follow the [Pages operation registry](../../../src/contracts/mod.rs) and [MCP adapter](../../../src/mcp/mod.rs). Generate discovery metadata, runtime validation and a versioned, machine-readable schema catalog from the same typed definitions. Publish the catalog with the operator and agent reference, with examples of inputs, results and errors. Per-agent discovery still reflects current permissions.
+
+1. In `tools/list`, publish a stable name, plain-language purpose, when to use it, side effects, relevant annotations and both `inputSchema` and `outputSchema`. Planner requires output schemas even though the [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) makes them optional.
+2. Keep common requests short. Provide sensible defaults, typed parameters, field descriptions, allowed values, units, limits and examples. Explain the difference between removing a placement and deleting a task. Avoid opaque query strings and generic payloads. Reject unsupported filters with actionable feedback.
+3. Return schema-valid `structuredContent` and a concise text explanation. Describe concrete result fields, entity kinds, identifiers, revisions, nullability, dates, times and pagination. A client should never need to parse prose to find an ID, inspect a time range or get the next page.
+4. Define a typed tool-error alternative with a stable code, message, relevant field or conflict details, and retry guidance. Set `isError` on tool failures. Keep protocol errors separate. A successful empty search returns an empty collection.
+5. Validate inputs and structured outputs. Test and review changes to the published catalog with the same feature change. Keep field meanings, filters and error codes consistent across HTTP, CLI JSON and MCP.
+
+## Shared write behavior
+
+Follow [task scheduling](../DESIGN.md#scheduling-a-task). Scheduling a session requires a task ID. Creating an appointment acts directly on an event. Neither operation needs a pre-created block. For recurring schedules, identify the target occurrence or series and explicitly select the scope of a move or removal. Finishing an occurrence changes only that occurrence. A change to one series cannot move other sessions or the task deadline.
+
+Follow the [same record identities, revisions and retry rules as the UI](../DESIGN.md#preparing-for-offline-use). Check current permissions on every retry. An authorized retry with the same operation ID and input must not duplicate a task, reminder or session. A new edit based on a stale revision must report a conflict so the agent can read the current record before deciding what to do. Moving one session must leave other sessions and the task deadline untouched.
+
+## Proposed tool matrix
+
+The read/write preset includes the read column. **Custom** can select a subset of either column. Ship operations for optional features only when their corresponding product behavior is agreed.
+
+| Area | Read-only tools | Additional read/write tools |
+| --- | --- | --- |
+| Discovery and attention | `search`, `get_today`, `get_agenda`, `list_overdue_tasks`, `list_missed_plans` | Use the specific action for the result below. |
+| Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `reorder_list`, `move_task_to_list`, `reorder_task` |
+| Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements | `create_task`, `update_task`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date` |
+| Untimed Day lists | `get_day_list` for any date including today, `get_day_entry` | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list` |
+| Calendar and work sessions | `get_calendar` for a day, week or range, `find_free_time`, `list_sessions`, `get_session` | `schedule_session`, `reschedule_session`, `schedule_day_entry`, `move_session_to_day_list`, `finish_session`, `reopen_session`, `unschedule_session` |
+| Appointments and meetings | `list_events`, `get_event` | `create_event`, `update_event`, `reschedule_event` |
+| Reminders and repeat rules | `list_reminders`, `get_reminder`, `get_recurrence` | `create_reminder`, `update_reminder`, `snooze_reminder`, `dismiss_reminder`, `set_recurrence`, `pause_recurrence`, `resume_recurrence` |
+| Tags and contexts | `list_tags`, `get_tag`, `list_views`, `get_view`, `query_view`, search within a view | `create_tag`, `rename_tag`, `attach_tag`, `detach_tag`, `create_view`, `update_view`, `set_starred` |
+
+**Explicit deletion only.** Candidate tools are `delete_task`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_tag` and `delete_view`. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Decide the nonempty-list and recovery policies before exposing those tools.
+
+### How the permissions should work
+
+**Example.** A planning assistant can use `list_lists`, `list_tasks`, `get_task`, `get_calendar`, `find_free_time`, `create_task`, `add_to_day_list` and `schedule_session`. It can add **Draft FAQ** to Today and book time. It cannot change a deadline, mark the task complete, cancel a meeting or remove a session. A separate agenda reader can remain read-only.
+
+Proposed contract rules for the future implementation follow.
+
+1. Use stable task, event and placement identifiers. Resolve Today using the owner’s calendar date. Distinguish task search matches from timed and untimed references. Return the affected identifier and resulting date or time after each change.
+2. Scheduling from a list adds a session. Converting a Day list entry targets that exact entry. A generic task update cannot overwrite plans, move lists, set deadlines or mark completion. Check each distinct effect when a single call combines operations.
+3. Apply the same rules as the UI. Later today and Next week can use the relevant move operation. Allow overlapping schedules without extra approval. Return permitted overlap information as an advisory. Warn before planning past a deadline and require an explicit decision before committing the change. Never advance the deadline to resolve that warning.
+4. Apply current grants to every view, search, filter, linked detail and subsequent page. Custom agents must never learn excluded data through counts, snippets, candidate names, free-time calculations or stale cursors. If a restricted agent cannot obtain a complete answer, make the limitation clear without revealing private details.
+5. Scheduling automatically follows the owner’s [notification defaults](../DESIGN.md#notifications-for-scheduled-time). Adding, changing or muting an explicit reminder requires the appropriate reminder grant. Authorized reads show configured timings and whether they are inherited even when [delivery is paused](../DESIGN.md#pause-all-notifications). Scheduling or editing a reminder cannot turn notifications back on.
+
+## Decisions still open
+
+- Which MCP transports to support for local processes and other devices, how clients receive and rotate credentials, and whether agent credentials expire. The no-expiry decision applies to paired devices.
+- Exact names, argument and response shapes, query operators, ranking, page sizes, permission dependencies and whether to offer list-specific access in addition to tool selection. Full planning coverage and publishing both schemas are settled.
+- How a person acknowledges work planned past a deadline by an agent, what details an authorized agent receives on a stale edit, and which recurring or destructive changes require a preview or second confirmation.
+
+## Acceptance examples for implementation
+
+- Save long multiline text with a unique phrase at the end. Find it by that phrase. Recover the exact text through the UI, CLI, HTTP and MCP. Edit an unrelated field and verify the full text survives. Follow a multi-page search to the last match.
+- Use a real MCP client to enumerate each preset. Compare the discovered schemas with the published catalog, validate sample successes and tool errors, and pass returned identifiers into subsequent calls without parsing text.
+- Run the sample queries above through MCP, HTTP and CLI JSON. Compare record IDs, groups and order with the UI for the same view and date. Exercise combined filters, empty results, ambiguous names and multiple pages. Check that adding a filter leaves the saved view unchanged.
+- Restrict a credential after its first page of results. Verify that the next page, search and view queries honor the new grant immediately, including nested data.
+- A new credential can read the agenda. It cannot create, edit or delete. A read/write agent still cannot delete without a separate grant.
+- An agent can add and remove just today’s entry, or book and cancel one of several work sessions. Re-read the task and verify its identity, list, deadline, other placements and unrelated reminders are unchanged.
+- Remove a tool while the agent is connected. Its next discovery omits the tool and a direct call fails without mutation. Grant it again and verify it works using the same credential. Revoke the credential and verify all further calls fail while another agent and the owner’s phone remain connected.

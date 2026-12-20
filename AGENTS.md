@@ -1,0 +1,2 @@
+# Planner
+Read DESIGN.md and design/mcp.md for the product contract. This is a standalone repository. Keep production independent of the Pages checkout. Follow the workspace instructions. Run Rust formatting and tests with locked dependencies. Web source is in web/src, formatted with web/.prettierrc.json. Use disposable databases and allocated ports for tests. Never commit credentials or local data.
