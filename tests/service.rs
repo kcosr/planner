@@ -923,3 +923,49 @@ async fn revoking_phone_ends_its_webview_stream_and_native_alarm_access() {
     assert_eq!(item(&retained, &receipt)["title"], "Appointment");
     s.stop().await;
 }
+
+#[tokio::test]
+async fn pairing_a_replacement_phone_downloads_the_same_upcoming_schedule() {
+    let (service, first) = Service::start().await;
+    let desktop = service.pair(&first, "Desk").await;
+    let list = service.state(&desktop).await["lists"][0]["id"].clone();
+    let phone = async |name: &str| {
+        let grant = ok(service.write(&desktop, "codes", &json!({}))).await;
+        ok(service.pair_request(grant["code"].as_str().unwrap(), name, true)).await
+    };
+    let old = phone("Original").await;
+    let today = chrono::Utc::now().date_naive();
+    for (name, days) in [("Next day", 1), ("Next year", 365)] {
+        let day = today + chrono::Duration::days(days);
+        ok(service.write(
+            &desktop,
+            "ops/create_event",
+            &op(json!({
+                "title":name, "list_id":list, "day":day, "start":"09:00"
+            })),
+        ))
+        .await;
+    }
+    let alarms = |device: &Value| {
+        service
+            .get("api/alarms")
+            .bearer_auth(device["token"].as_str().unwrap())
+    };
+    let original = ok(alarms(&old)).await;
+    let replacement = phone("Replacement").await;
+    let downloaded = ok(alarms(&replacement)).await;
+    assert_eq!(original["alarms"], downloaded["alarms"]);
+    assert_eq!(downloaded["alarms"].as_array().unwrap().len(), 1);
+    assert_eq!(downloaded["alarms"][0]["title"], "Next day");
+    assert_eq!(
+        service.state(&desktop).await["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    ok(service.write(&desktop, "revoke", &json!({"id":old["id"]}))).await;
+    error(alarms(&old), 401, "unauthorized").await;
+    assert_eq!(ok(alarms(&replacement)).await["alarms"], original["alarms"]);
+    service.stop().await;
+}

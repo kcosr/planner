@@ -62,23 +62,22 @@ function Alerts() {
     let timer: number
     const queue = alarms.alarms.slice()
     const nativeResume = () => {
-      if (!window.PlannerAndroid || document.hidden) return
+      if (!window.PlannerAndroid) return
+      window.clearTimeout(timer)
+      if (document.hidden) return
       const now = Date.now()
       while (queue.length && queue[0].at <= now) queue.shift()
+      next()
     }
     document.addEventListener('visibilitychange', nativeResume)
     window.addEventListener('pageshow', nativeResume)
     function next() {
+      if (window.PlannerAndroid && document.hidden) return
       const now = Date.now()
       const firing: Alarm[] = []
       while (queue.length && queue[0].at <= now) {
         const alert = queue.shift()!
-        if (
-          (!window.PlannerAndroid || !document.hidden) &&
-          alert.at >= earliest.current &&
-          alert.at >= now - lateWindow &&
-          firstDelivery(alert, now)
-        )
+        if (alert.at >= earliest.current && alert.at >= now - lateWindow && firstDelivery(alert, now))
           firing.push(alert)
       }
       if (firing.length)

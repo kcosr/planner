@@ -146,19 +146,24 @@ export default function App() {
   updateClock(zone)
   useEffect(() => {
     const resize = () => setMobile(narrow.matches)
+    let timer: number
     function refresh() {
+      clearTimeout(timer)
+      if (document.hidden) return
       const previousDay = today,
         previousTime = now
       updateClock(zone)
       if (today !== previousDay || now !== previousTime) tick((n) => n + 1)
+      // The calendar displays minutes. Sleep until the next boundary.
+      timer = window.setTimeout(refresh, 60000 - (Date.now() % 60000))
     }
-    const timer = setInterval(refresh, 1000)
+    refresh()
     narrow.addEventListener('change', resize)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       narrow.removeEventListener('change', resize)
       document.removeEventListener('visibilitychange', refresh)
-      clearInterval(timer)
+      clearTimeout(timer)
     }
   }, [zone])
   return (

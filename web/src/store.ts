@@ -62,10 +62,14 @@ function fail(e: unknown, retry?: () => void) {
 export function dismissError() {
   emit({ fault: undefined })
 }
-function stop() {
+function disconnect() {
   source?.close()
   window.clearInterval(timer)
   source = undefined
+  timer = undefined
+}
+function stop() {
+  disconnect()
   epoch++
   lastUndo = undefined
   pending.clear()
@@ -99,16 +103,43 @@ async function refresh(force = false) {
   raw = next
   emit({ status: 'ready', library: library(next), settings: settings(), offline: false })
   void refreshAlarms()
-  window.PlannerAndroid?.refresh()
+  if (!document.hidden) window.PlannerAndroid?.refresh()
 }
+// Android owns background delivery. Avoid a second network loop from a WebView
+// that is still in memory after the phone has left the Planner screen.
+const suspended = () => Boolean(window.PlannerAndroid && document.hidden)
 function revalidate() {
-  if (state.status === 'ready') void refresh(true).catch(() => emit({ offline: true }))
+  if (state.status === 'ready' && !suspended()) void refresh(true).catch(() => emit({ offline: true }))
 }
 window.addEventListener('focus', revalidate)
 window.addEventListener('online', revalidate)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) revalidate()
+  if (suspended()) disconnect()
+  else if (!document.hidden && state.status === 'ready') {
+    connect()
+    revalidate()
+  }
 })
+function connect() {
+  if (source || suspended()) return
+  const stream = new EventSource('/api/changes')
+  source = stream
+  stream.onmessage = ({ data }) => {
+    if (source !== stream) return
+    if (data === 'revoked') {
+      window.dispatchEvent(new Event('planner:unpaired'))
+      return
+    }
+    if (Number(data) > raw.seq || state.offline) revalidate()
+  }
+  stream.onerror = () => {
+    if (source === stream) {
+      emit({ offline: true })
+      revalidate()
+    }
+  }
+  timer = window.setInterval(revalidate, 60000)
+}
 export async function start() {
   stop()
   const current = epoch
@@ -116,24 +147,7 @@ export async function start() {
   try {
     await refresh()
     if (current !== epoch || state.status !== 'ready') return
-    source = new EventSource('/api/changes')
-    source.onmessage = ({ data }) => {
-      if (current !== epoch) return
-      if (data === 'revoked') {
-        window.dispatchEvent(new Event('planner:unpaired'))
-        return
-      }
-      if (Number(data) > raw.seq || state.offline) revalidate()
-    }
-    source.onerror = () => {
-      if (current === epoch) {
-        emit({ offline: true })
-        revalidate()
-      }
-    }
-    timer = window.setInterval(() => {
-      if (current === epoch) revalidate()
-    }, 60000)
+    connect()
   } catch (e) {
     if (current === epoch) {
       emit({ status: 'error' })

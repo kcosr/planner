@@ -87,3 +87,46 @@ test('a delayed timer keeps the two 30-minute-old alerts and skips the older lea
   await expect(alerts).toHaveCount(2)
   expect((await alerts.locator('strong').allTextContents()).sort()).toEqual(['Team sync', 'Write report'])
 })
+
+test('a hidden Android WebView stops its stream and polling, then catches up on resume', async ({
+  page,
+  planner,
+}) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    window.PlannerAndroid = { refresh() {} }
+    const Real = window.EventSource
+    window.EventSource = class extends Real {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init)
+        document.documentElement.dataset.stream = 'open'
+      }
+      close() {
+        document.documentElement.dataset.stream = 'closed'
+        super.close()
+      }
+    }
+  })
+  const first = schedule(page)
+  await page.reload()
+  await first
+  await expect(page.locator('html')).toHaveAttribute('data-stream', 'open')
+  const visibility = (hidden: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  await visibility(true)
+  await expect(page.locator('html')).toHaveAttribute('data-stream', 'closed')
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/api/')) requests.push(request.url())
+  })
+  await planner.op('create_task', { list_id: (await planner.state()).lists[0].id, title: 'Edited on desktop' })
+  await page.clock.fastForward(125000)
+  await expect(page.locator('.listTitle')).toHaveCount(0)
+  expect(requests).toEqual([])
+  await visibility(false)
+  await expect(page.locator('html')).toHaveAttribute('data-stream', 'open')
+  await expect(page.locator('.listTitle')).toContainText('Edited on desktop')
+})

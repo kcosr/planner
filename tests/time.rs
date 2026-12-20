@@ -890,3 +890,25 @@ fn new_frequency_preserves_existing_exceptions_without_duplicating_detached_work
         }
     }
 }
+
+#[test]
+fn distant_appointment_enters_the_phone_window_one_alert_at_a_time() {
+    let mut data = data(vec![slot("2028-06-14", 540)]);
+    data.items[0].event = true;
+    data.items[0].timing = "5,0".into();
+    let meeting = utc("2028-06-14T09:00:00Z");
+    let window = Duration::days(30);
+    let next = |at| alarms(&data, at, at + window);
+    assert!(next(utc("2027-06-14T09:00:00Z")).is_empty());
+    let early = meeting - Duration::minutes(5);
+    assert!(next(early - window - Duration::milliseconds(1)).is_empty());
+    let first = next(early - window);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].at, early.timestamp_millis());
+    let both = next(meeting - window);
+    assert_eq!(both.len(), 2);
+    assert_eq!(first[0], both[0]);
+    assert_eq!(both[1].at, meeting.timestamp_millis());
+    assert_eq!(next(early + Duration::seconds(1)), both[1..]);
+    assert!(next(meeting + Duration::seconds(1)).is_empty());
+}
