@@ -42,9 +42,13 @@ type Prefs = {
   calendarPane: (typeof calendarPanes)[number]
   compact: boolean
   singleKeys: boolean
+  confirmDayRemoval: boolean
+  confirmUnschedule: boolean
   due_time: string
   zone: string
 }
+// A rotation or a narrow desktop window shouldn't change tap protection.
+const confirmTaps = !!window.PlannerAndroid || window.matchMedia('(pointer: coarse)').matches
 const initial: Prefs = {
   shared: starter,
   enabled: true,
@@ -52,6 +56,8 @@ const initial: Prefs = {
   calendarPane: 'Both',
   compact: false,
   singleKeys: true,
+  confirmDayRemoval: confirmTaps,
+  confirmUnschedule: confirmTaps,
   due_time: '09:00',
   zone: 'UTC',
 }
@@ -493,7 +499,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
     remember(Object.fromEntries(keys.map((key) => [key, settings[key]])))
     patch(Object.fromEntries(keys.map((key) => [key, initial[key]])))
   }
-  const local = (key: 'compact' | 'singleKeys', label: string) => (
+  const local = (key: 'compact' | 'singleKeys' | 'confirmDayRemoval' | 'confirmUnschedule', label: string) => (
     <div className="row">
       <label className="grow check">
         <input type="checkbox" checked={settings[key]} onChange={(e) => patch({ [key]: e.target.checked })} />
@@ -604,6 +610,17 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         </div>
         {local('compact', 'Hide empty hours')}
         {local('singleKeys', 'Single-character shortcuts')}
+        <section className="confirmSettings" aria-labelledby="confirm-heading">
+          <div className="row">
+            <h3 className="grow" id="confirm-heading">
+              Confirmations
+            </h3>
+            <button onClick={() => reset(['confirmDayRemoval', 'confirmUnschedule'])}>Reset confirmations</button>
+          </div>
+          <small>Ask when you use × or Unschedule on a task row.</small>
+          {local('confirmDayRemoval', 'Confirm removing tasks from Day lists')}
+          {local('confirmUnschedule', 'Confirm unscheduling work sessions')}
+        </section>
         {restore && (
           <button
             onClick={() => {

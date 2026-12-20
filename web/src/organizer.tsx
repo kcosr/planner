@@ -98,6 +98,7 @@ export type Organize = {
   today: (i: Item) => void
   schedule: (i: Item, p?: Plan) => void
   remove: (i: Item, p: Plan) => void
+  removeFromRow: (i: Item, p: Plan) => void
   calendar: (i?: Item, p?: Plan) => void
   order: (rows: Item[], source: Item, target: Item) => void
   move: (i: Item, list: string) => void
@@ -341,7 +342,7 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
                 ' · ' +
                 i.title
               }
-              onClick={() => o.remove(i, p)}
+              onClick={() => o.removeFromRow(i, p)}
             >
               <X />
             </IconButton>
@@ -925,7 +926,7 @@ export function DayAgenda({
                       action={'Remove from ' + label}
                       task={i}
                       icon={<X />}
-                      onClick={() => o.remove(i, p)}
+                      onClick={() => o.removeFromRow(i, p)}
                     />
                     <MoreActions o={o} i={i} placement={p} />
                   </div>
@@ -977,7 +978,7 @@ export function DayAgenda({
                   {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
                   {!i.event && firstSession.get(i.id) === p && <DayDetails i={i} entry={dayEntries.get(i.id)} />}
                   <span className="sessionActions">
-                    {!i.event && <button onClick={() => o.remove(i, p)}>Unschedule</button>}
+                    {!i.event && <button onClick={() => o.removeFromRow(i, p)}>Unschedule</button>}
                     <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
                       <ChevronRight />
                     </IconButton>

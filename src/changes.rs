@@ -34,11 +34,14 @@ fn conflict() -> Error {
         "This record changed. Refresh and check the new version before trying again.",
     )
 }
-fn local(key: &str) -> bool {
+fn local_toggle(key: &str) -> bool {
     matches!(
         key,
-        "desktop" | "phone" | "appearance" | "singleKeys" | "calendarPane" | "compact"
+        "singleKeys" | "compact" | "confirmDayRemoval" | "confirmUnschedule"
     )
+}
+fn local(key: &str) -> bool {
+    local_toggle(key) || matches!(key, "desktop" | "phone" | "appearance" | "calendarPane")
 }
 impl Preference {
     pub(crate) fn presentation_only(&self) -> bool {
@@ -82,21 +85,12 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
         previous,
         value,
     } = patch;
-    if !matches!(
-        key.as_str(),
-        "enabled"
-            | "defaults"
-            | "zone"
-            | "due_time"
-            | "appearance"
-            | "themes"
-            | "shared"
-            | "desktop"
-            | "phone"
-            | "singleKeys"
-            | "calendarPane"
-            | "compact"
-    ) {
+    if !local(&key)
+        && !matches!(
+            key.as_str(),
+            "enabled" | "defaults" | "zone" | "due_time" | "themes" | "shared"
+        )
+    {
         return Err(Error::invalid("Unknown preference"));
     }
     let stored = if local(&key) {
@@ -118,7 +112,7 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
         {
             return Err(Error::invalid("Choose Day list, Both or Schedule"));
         }
-        if matches!(key.as_str(), "enabled" | "singleKeys" | "compact") && !value.is_boolean() {
+        if (key == "enabled" || local_toggle(&key)) && !value.is_boolean() {
             return Err(Error::invalid("Choose on or off"));
         }
         if matches!(

@@ -998,8 +998,14 @@ mod stored_reads {
             "pinned":["tags"]
         });
         let mut seq = 1_i64;
-        for invalid in [json!(true), json!("Neither")] {
-            let patch = json!({"operation_id":Uuid::new_v4(),"key":"calendarPane","previous":null,"value":invalid});
+        for (key, invalid) in [
+            ("calendarPane", json!(true)),
+            ("calendarPane", json!("Neither")),
+            ("confirmDayRemoval", json!("false")),
+            ("confirmUnschedule", json!(1)),
+        ] {
+            let patch =
+                json!({"operation_id":Uuid::new_v4(),"key":key,"previous":null,"value":invalid});
             let error = operations::edit(&db, &owner, "preference", patch)
                 .await
                 .unwrap_err();
@@ -1012,6 +1018,8 @@ mod stored_reads {
             ("desktop", layout.clone()),
             ("phone", layout),
             ("singleKeys", json!(false)),
+            ("confirmDayRemoval", json!(true)),
+            ("confirmUnschedule", json!(false)),
             ("calendarPane", json!("Day list")),
             ("compact", json!(true)),
         ] {
@@ -1031,6 +1039,9 @@ mod stored_reads {
                 changes::settings_for(&snapshot.data, actor.id)[name],
                 &value
             );
+            if matches!(name, "confirmDayRemoval" | "confirmUnschedule") {
+                assert!(!changes::settings_for(&snapshot.data, Uuid::new_v4()).contains_key(name));
+            }
             let page = operations::run(&second, &owner, "list_views", args.clone())
                 .await
                 .unwrap();

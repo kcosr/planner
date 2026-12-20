@@ -249,6 +249,8 @@ const preferenceLabels: Record<string, string> = {
   desktop: 'Desktop layout',
   phone: 'Phone layout',
   singleKeys: 'Keyboard shortcuts',
+  confirmDayRemoval: 'Day list removal confirmation',
+  confirmUnschedule: 'Unscheduling confirmation',
   calendarPane: 'Calendar display',
   compact: 'Hide empty hours',
 }

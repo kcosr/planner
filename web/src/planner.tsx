@@ -59,6 +59,7 @@ import { ChooseTag, ViewEditor } from './views'
 import { Details, Later, State, toClock } from './editor'
 import { Month, Schedule, Task } from './schedule'
 import {
+  alertTimes,
   plansFor,
   planOrder,
   normalizeDayOrder,
@@ -205,7 +206,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const [confirmation, confirm] = useState<{
     title: string
     action: string
-    body: string
+    body: ReactNode
     accept: () => void
   } | null>(null)
   const theme = useAppearance()
@@ -754,6 +755,37 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     close()
     popup('search')
   }
+  function removeFromRow(i: Item, p: Plan) {
+    const daily = p.start === null
+    const enabled = daily ? settings.confirmDayRemoval : settings.confirmUnschedule
+    // Repeating sessions already ask which occurrences to remove.
+    if (!enabled || p.repeat || i.event) return detach(i, p)
+    const when = name(p.day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+    confirm({
+      title: daily ? 'Remove from Day list?' : 'Unschedule session?',
+      action: daily ? 'Remove' : 'Unschedule',
+      body: (
+        <div className="planRemoval">
+          <div className="removalSummary">
+            {daily ? <CalendarDays /> : <Clock3 />}
+            <div>
+              <strong>{i.title}</strong>
+              <small>{when}</small>
+              {p.start !== null && <small>{range(p.start, p.minutes)}</small>}
+            </div>
+          </div>
+          <p>
+            The task stays in <b>{i.list}</b> with its other plans.
+          </p>
+          {daily && p.alert && <small>This also removes the {clockLabel(p.alert)} reminder.</small>}
+          {!daily && (p.carry || alertTimes(p, i, settings.defaults).length > 0) && (
+            <small>Session reminders will also be removed.</small>
+          )}
+        </div>
+      ),
+      accept: () => detach(i, p),
+    })
+  }
   function detach(i: Item, p: Plan) {
     if (i.event && !p.repeat) {
       ask(
@@ -825,6 +857,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     },
     schedule,
     remove: detach,
+    removeFromRow,
     move: (i, list) => {
       if (i.list !== list) save({ ...i, list }, 'Moved to ' + list)
     },

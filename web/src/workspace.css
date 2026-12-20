@@ -17,6 +17,41 @@
 .plannerSettings > button {
   justify-content: space-between;
 }
+.confirmSettings {
+  display: grid;
+  gap: var(--spacing);
+  border-top: 1px solid var(--line);
+  padding-top: calc(2 * var(--spacing));
+}
+.confirmSettings .row:first-child {
+  flex-wrap: wrap;
+}
+.confirmSettings label.check {
+  align-items: center;
+  min-height: 40px;
+}
+.planRemoval {
+  display: grid;
+  gap: calc(var(--spacing) + 4px);
+  overflow-wrap: anywhere;
+}
+.removalSummary {
+  display: flex;
+  gap: 10px;
+  background: var(--today-bg);
+  padding: 12px;
+  border-radius: var(--radius);
+}
+.removalSummary svg.lucide {
+  color: var(--accent);
+  margin-top: 2px;
+}
+.removalSummary small {
+  margin-top: 3px;
+}
+dialog:has(.planRemoval) .actions button {
+  min-height: 40px;
+}
 .hourLabels b {
   white-space: nowrap;
   right: 0;

@@ -12,6 +12,10 @@ Tap the task title to edit it. For a new timed session, choose **⋯ → Schedul
 
 Day shows a task with timed sessions under **On the calendar** once per session. It hides the untimed row for that date while keeping its position and reminder. The bell beside the first session shows the Day list reminder. **Unschedule** the last session to see the untimed row again. To remove only the untimed entry, open **⋯** on a session and choose **Remove from** the date. **Planned work** and Calendar still show every placement.
 
+Under **Settings → This device → Confirmations**, choose separately whether to ask before removing a Day list entry or unscheduling a work session. Both switches start on in the Android app and on touch-first browsers, and off with a mouse or trackpad. Each paired device remembers its choices.
+
+These prompts cover **×** on date and time chips in Lists, and the **Remove** and **Unschedule** row actions in Day. Check the task, date, time and affected reminder before confirming. The task stays in its list and keeps its other plans. The menu, editor and command palette keep their existing actions. Repeating sessions ask which occurrences to remove just once. Deleting a task always requires confirmation.
+
 In **Calendar**, choose **Day list** for just the tasks, **Schedule** for just the time grid, or **Both** to drag from one to the other. This works in Day and Week. In Both, the list grows as needed up to half the space below the controls. Scroll a longer list independently of the hours. On narrow screens, the double-chevron button controls **Hide empty hours**. Planner remembers the two choices separately on each device.
 
 Opening Calendar from Day carries over the selected date and filter. Opening a placement from Lists or Day can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
