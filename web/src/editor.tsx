@@ -256,19 +256,26 @@ export function Details({
   // the draft, including its reminder and repeat rule, in this one form.
   const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
   const [quick, setQuick] = useState(!!newSession)
-  const [i, set] = useState(initial)
+  const [draft, setDraft] = useState(initial)
   const [discard, promptDiscard] = useState(false)
   const { busy } = useStore()
-  const [current, pick] = useState(selected ?? item.plans[0]?.id)
+  const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
   const [anotherDay, chooseDay] = useState<string | null>(null)
   const [dateNotice, explainDate] = useState('')
   const [expanded, expand] = useState(false)
   const [customize, configure] = useState(false)
   const [extra, reveal] = useState<Field[]>([])
-  const [existing, select] = useState('')
+  // Browsing existing tasks leaves the new item and its selected plan intact.
+  const [selection, select] = useState<{ task: Item; planId: string }>()
   const [find, filter] = useState('')
   const [existingMode, choose] = useState(false)
-  const patch = (fields: Partial<Item>) => set({ ...i, ...fields })
+  const existing = existingMode ? selection : undefined
+  const i = existing?.task ?? draft
+  const current = existing?.planId ?? draftPlan
+  const patch = (fields: Partial<Item>) => {
+    if (existing) select({ ...existing, task: { ...i, ...fields } })
+    else setDraft({ ...i, ...fields })
+  }
   const p = i.plans.find((x) => x.id === current) ?? i.plans[0]
   const previous = item.plans.find((x) => x.id === p?.id)
   const daily = p?.start === null
@@ -283,11 +290,11 @@ export function Details({
         (x) =>
           !x.event &&
           !x.done &&
-          (x.id === existing || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
+          (x.id === existing?.task.id || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
       )
     : []
   const available = matching.filter((task) => !alreadyPlanned(task))
-  const picked = available.find((task) => task.id === existing)
+  const picked = available.find((task) => task.id === existing?.task.id)
   const hasTarget = !existingMode || !!picked
   const tags = [...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))]
   const needsTag =
@@ -301,7 +308,7 @@ export function Details({
   const editPlan = (fields: Partial<Plan>) =>
     patch({ plans: i.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
-  const touched = hasTarget && JSON.stringify(initial) !== JSON.stringify(i)
+  const touched = !!(existingMode ? picked : selection) || JSON.stringify(initial) !== JSON.stringify(draft)
   useEffect(() => {
     if (!touched) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -316,17 +323,11 @@ export function Details({
     else promptDiscard(true)
   }
   function changeType(event: boolean) {
-    if (existingMode) {
-      choose(false)
-      select('')
-      set(item)
-      pick(item.plans[0]?.id)
-    }
-    if (event === i.event && !existingMode) return
+    choose(false)
+    if (event === draft.event) return
     const first = item.plans[0]
-    const task = existingMode ? item : i
     const changed = event ? { ...(first ?? plan(day, 540)), start: first?.start ?? 540 } : first
-    set({ ...task, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
+    setDraft({ ...draft, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
     pick(changed?.id)
   }
   function withDraft() {
@@ -753,16 +754,7 @@ export function Details({
                 Task
               </button>
               {freshPlacement && (
-                <button
-                  type="button"
-                  aria-pressed={existingMode}
-                  onClick={() => {
-                    if (existingMode) return
-                    choose(true)
-                    select('')
-                    filter('')
-                  }}
-                >
+                <button type="button" aria-pressed={existingMode} onClick={() => choose(true)}>
                   Existing task
                 </button>
               )}
@@ -797,11 +789,9 @@ export function Details({
                   value={picked?.id ?? ''}
                   onChange={(e) => {
                     const row = available.find((x) => x.id === e.target.value)
-                    select(e.target.value)
-                    if (!row) return set(item)
+                    if (!row) return select(undefined)
                     const entry = { ...item.plans[0]!, id: uid() }
-                    set({ ...row, plans: [...row.plans, entry] })
-                    pick(entry.id)
+                    select({ task: { ...row, plans: [...row.plans, entry] }, planId: entry.id })
                   }}
                 >
                   <option value="">Choose a task…</option>

@@ -109,6 +109,41 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(rows).toHaveText(['Pack', 'Call Sam'])
 })
 
+test('checking Existing task preserves a new draft, its date and the discard warning', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
+  await nav(page, 'Day')
+  await button(page, 'Add task to Today').click()
+  const title = page.getByLabel('Title', { exact: true })
+  const date = page.getByLabel('Move to date', { exact: true })
+  await title.fill('New errand')
+  await date.fill(iso(today() + 2))
+  await button(page, 'Existing task').click()
+  await button(page, 'Cancel').click()
+  const discard = page.getByRole('dialog', { name: 'Discard changes?' })
+  await expect(discard).toBeVisible()
+  await page.keyboard.press('Escape')
+  const picker = page.getByRole('combobox', { name: 'Existing task' })
+  await picker.selectOption(id)
+  const existingDate = page.getByLabel('Planned date', { exact: true })
+  await existingDate.fill(iso(today() + 1))
+  await button(page, 'Task').click()
+  await expect(title).toHaveValue('New errand')
+  await expect(date).toHaveValue(iso(today() + 2))
+  await button(page, 'Existing task').click()
+  await expect(picker).toHaveValue(id)
+  await expect(existingDate).toHaveValue(iso(today() + 1))
+  await button(page, 'Task').click()
+  await button(page, 'Add').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const { items } = await planner.state()
+  expect(items.find((task) => task.id === id)?.plans).toHaveLength(0)
+  expect(items.find((task) => task.title === 'New errand')?.plans[0].day).toBe(iso(today() + 2))
+})
+
 test('Existing task hides entries added elsewhere and still allows scheduling a timed session', async ({
   page,
   planner,
