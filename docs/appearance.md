@@ -14,7 +14,7 @@ Your selected theme and saved themes follow you across devices. **System**, **Li
 2. On **Themes**, give your copy a unique **Theme name**. Press Enter or leave the field to save. Use **Saved theme** to switch between personal themes later.
 3. On **Colors**, choose a group and change a swatch or type a six-digit hex color such as `#264878`. Each theme has independent light and dark palettes. **Light colors** and **Dark colors** change which palette you're editing and previewing. Use the mode buttons at the top to see that palette throughout Planner.
 4. On **Type**, choose a text style, then change its font family, size, weight and line height. Headings, navigation, tasks, calendar entries, time labels and body text each have their own settings. Available fonts depend on the device. Planner includes Inter.
-5. On **Layout**, adjust spacing, corner radius, row density and the height of a calendar hour. Taller hours give each appointment more space. Your scheduled times stay the same.
+5. On **Layout**, adjust spacing, corner radius, row density and the height of a calendar hour. **Row density** changes the space above and below each task in Lists and Day. When there’s enough width, details appear under the title and actions have text labels. Narrow windows and phones use compact rows with icons. Taller hours give each appointment more space. Your scheduled times stay the same.
 
 The running app and sample update as you edit. A slider or color picker previews while you move it and saves when you finish. Invalid typed values show an explanation and keep the previous valid setting. If a write fails, use **Retry**. Close the panel, press Escape or use Android Back when finished. There is no separate Apply step.
 

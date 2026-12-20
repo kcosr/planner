@@ -1,5 +1,45 @@
 import { test, expect } from './fixture'
 import { randomUUID } from 'node:crypto'
+import type { Locator } from '@playwright/test'
+
+test('wide Lists and Day put metadata below the task, label actions and follow theme density', async ({
+  page,
+  planner,
+}) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Send mockups' })
+  await button('All tasks').click()
+  await page.evaluate(() => document.fonts.ready)
+  const lists = page.locator('.entries .listTask')
+  const day = page.locator('.agendaTask')
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  async function checkRow(row: Locator, height: number, labels: string[]) {
+    await expect(row.locator('.rowTools span:visible')).toHaveText(labels)
+    const title = (await row.locator('.listTitle').boundingBox())!
+    const source = (await row.locator('.sourceLink').boundingBox())!
+    const tools = (await row.locator('.rowTools').boundingBox())!
+    expect(source.y).toBeGreaterThanOrEqual(title.y + title.height)
+    expect(tools.x).toBeGreaterThan(title.x + title.width)
+    expect(tools.y).toBeLessThan(title.y + title.height)
+    expect(Math.abs((await row.boundingBox())!.height - height)).toBeLessThan(2)
+  }
+  await checkRow(lists, 66, ['Add to Today', 'Schedule'])
+  await button('Add to Today · Send mockups').click()
+  await checkRow(lists, 66, ['Schedule'])
+  await expect(lists.getByRole('button', { name: /^Remove from Today/ })).toHaveCount(1)
+  await expect(lists.locator('.dayBadge').getByRole('button', { name: /^Remove from Today/ })).toBeVisible()
+  await nav.getByRole('button', { name: 'Day' }).click()
+  await checkRow(day, 70, ['Schedule', 'Remove from Today'])
+  await button('Appearance').click()
+  await button('Layout').click()
+  await page.getByRole('slider', { name: 'Row density' }).press('End')
+  await expect(page.locator('html')).toHaveCSS('--row-padding', '20px')
+  await page.keyboard.press('Escape')
+  await checkRow(day, 94, ['Schedule', 'Remove from Today'])
+  await nav.getByRole('button', { name: 'Lists' }).click()
+  await checkRow(lists, 90, ['Schedule'])
+})
 
 test('Day fits six tasks and the calendar on a phone, with separate schedule and remove actions', async ({
   page,
@@ -33,7 +73,7 @@ test('Day fits six tasks and the calendar on a phone, with separate schedule and
   const rows = page.locator('.agendaTask')
   await expect(rows.locator('.listTitle')).toHaveText(titles)
   await expect(rows.locator('.sourceLink')).toHaveCount(6)
-  await expect(rows.getByText(/Schedule|Remove from Today/)).toHaveCount(0)
+  await expect(rows.getByText(/Schedule|Remove from Today/).filter({ visible: true })).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: info.outputPath('compact-day-384.png'), animations: 'disabled' })
   expect(await rows.evaluateAll((els) => Math.max(...els.map((el) => el.clientHeight)))).toBeLessThan(60)
@@ -104,10 +144,11 @@ test('compact task rows use one Today chip and keep Schedule and the home list a
   await expect(rows.getByRole('button', { name: /^Remove from Today/ })).toHaveCount(6)
   await expect(rows.getByRole('button', { name: 'Add to Today' })).toHaveCount(0)
   await expect(rows.getByRole('button', { name: /^Schedule · / })).toHaveCount(6)
-  await expect(rows.getByText(/Schedule|Remove from Today/)).toHaveCount(0)
+  await expect(rows.getByText(/Schedule|Remove from Today/).filter({ visible: true })).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('compact-384.png') })
   await button('Remove from Today · Breakfast').click()
   await expect(button('Add to Today · Breakfast')).toBeVisible()
+  await expect(button('Add to Today · Breakfast').getByText('Add to Today')).toBeHidden()
   expect(await rows.nth(1).ariaSnapshot()).toContain('Unscheduled')
   await expect(button('Breakfast')).toBeVisible()
   await button('Add to Today · Breakfast').click()

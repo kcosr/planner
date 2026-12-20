@@ -285,6 +285,24 @@ function CheckTask({ o, i }: { o: Organize; i: Item }) {
     </IconButton>
   )
 }
+function RowAction({
+  action,
+  task,
+  icon,
+  onClick,
+}: {
+  action: string
+  task: Item
+  icon: ReactNode
+  onClick: () => void
+}) {
+  return (
+    <IconButton label={action + ' · ' + task.title} onClick={onClick}>
+      {icon}
+      <span>{action}</span>
+    </IconButton>
+  )
+}
 function Source({ o, i }: { o: Organize; i: Item }) {
   return (
     <button
@@ -411,14 +429,10 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
       </div>
       <div className="rowTools">
         {!i.done && !nowEntry && (
-          <IconButton label={'Add to Today · ' + i.title} onClick={() => o.today(i)}>
-            <Sun />
-          </IconButton>
+          <RowAction action="Add to Today" task={i} icon={<Sun />} onClick={() => o.today(i)} />
         )}
         {!i.done && (
-          <IconButton label={'Schedule · ' + i.title} onClick={() => o.schedule(i)}>
-            <CalendarClock />
-          </IconButton>
+          <RowAction action="Schedule" task={i} icon={<CalendarClock />} onClick={() => o.schedule(i)} />
         )}
         <IconButton label={'Actions for ' + i.title} onClick={() => o.more(i, rows)}>
           <Ellipsis />
@@ -888,13 +902,14 @@ export function DayAgenda({
                 </div>
                 <div className="rowTools">
                   {!i.done && (
-                    <IconButton label={'Schedule · ' + i.title} onClick={() => o.schedule(i)}>
-                      <CalendarClock />
-                    </IconButton>
+                    <RowAction action="Schedule" task={i} icon={<CalendarClock />} onClick={() => o.schedule(i)} />
                   )}
-                  <IconButton label={'Remove from ' + label + ' · ' + i.title} onClick={() => o.remove(i, p)}>
-                    <X />
-                  </IconButton>
+                  <RowAction
+                    action={'Remove from ' + label}
+                    task={i}
+                    icon={<X />}
+                    onClick={() => o.remove(i, p)}
+                  />
                 </div>
               </div>
             ))}
