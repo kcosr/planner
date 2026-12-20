@@ -84,6 +84,31 @@ dialog:has(> .access) {
   top: 64px;
   z-index: 1;
 }
+.accessForm .grantGroups {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.accessForm .grantGroups label {
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 5px;
+  gap: 6px;
+}
+.grantGroups input[type='checkbox'] {
+  margin: 0;
+}
+.grantGroups small {
+  display: inline;
+  font-variant-numeric: tabular-nums;
+}
+.grantGroups label:hover {
+  background: var(--shade);
+}
 .accessForm .grants {
   display: flex;
   flex-direction: column;
@@ -110,6 +135,14 @@ dialog:has(> .access) {
   background: var(--paper);
 }
 @media (max-width: 460px) {
+  .accessForm .grantGroups label {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .grantGroups small {
+    display: block;
+    font-size: 12px;
+  }
   dialog > .access.stack {
     padding: 14px;
   }

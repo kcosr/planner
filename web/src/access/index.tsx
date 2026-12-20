@@ -21,6 +21,7 @@ import { api } from '../api'
 import './access.css'
 
 const permissions = { read: 'Read only', write: 'Read and write', custom: 'Custom' } as const
+const toolGroups = { read: 'Read', write: 'Write', delete: 'Delete' } as const
 type Preset = keyof typeof permissions
 type Client = {
   id: string
@@ -30,7 +31,7 @@ type Client = {
   created: string
   tools: string[]
 }
-type Tool = { name: string; description: string; kind: 'read' | 'write' | 'delete' }
+type Tool = { name: string; description: string; kind: keyof typeof toolGroups }
 type Directory = { current: string; clients: Client[]; tools: Tool[] }
 type Invite = { code: string; expires: string }
 type Result = { token: string; id: string }
@@ -209,9 +210,21 @@ function AgentEditor({
   const [preset, setPreset] = useState<Preset>(entry?.preset ?? 'read')
   const [confirm, setConfirm] = useState(false)
   const deletions = tools.filter((t) => t.kind === 'delete' && selected.includes(t.name))
-  const visible = tools.filter((t) =>
-    (t.name + ' ' + t.description).toLowerCase().includes(query.trim().toLowerCase()),
-  )
+  const term = query.trim().toLowerCase()
+  const visible = tools.filter((t) => (t.name + ' ' + t.description).toLowerCase().includes(term))
+  const groups = Object.entries(toolGroups)
+    .map(([kind, label]) => ({ kind, label, group: visible.filter((t) => t.kind === kind) }))
+    .filter(({ group }) => group.length)
+  function selectTools(group: Tool[], checked: boolean) {
+    setSelected((current) => {
+      const next = new Set(current)
+      for (const { name } of group) {
+        if (checked) next.add(name)
+        else next.delete(name)
+      }
+      return [...next]
+    })
+  }
   const saveLabel = entry ? 'Update permissions' : 'Create agent'
   return (
     <form
@@ -261,7 +274,7 @@ function AgentEditor({
           ? 'Includes all current and future read tools, including access to notes and completed work.'
           : preset === 'write'
             ? 'Includes all current and future read and write tools. Deleting records requires custom permissions.'
-            : 'Only checked tools are available. Some operations need related permissions. New tools stay off until you select them.'}
+            : 'Select whole groups or individual tools. New tools stay off until you select them.'}
       </small>
       {preset === 'custom' && (
         <section className="stack compact">
@@ -271,9 +284,6 @@ function AgentEditor({
             </strong>
             <button type="button" className="border" onClick={() => setSelected([])}>
               Clear all
-            </button>
-            <button type="button" className="border" onClick={() => setSelected(read)}>
-              Select reads
             </button>
           </div>
           <label className="filter">
@@ -286,41 +296,63 @@ function AgentEditor({
               onChange={(e) => search(e.target.value)}
             />
           </label>
-          {!visible.length && <p>No matching tools.</p>}
-          {(['read', 'write', 'delete'] as const).map((kind) => {
-            const group = visible.filter((t) => t.kind === kind)
-            if (!group.length) return null
-            return (
-              <fieldset className="grants" key={kind}>
-                <legend className={kind === 'delete' ? 'danger' : ''}>
-                  {{ read: 'Read', write: 'Write', delete: 'Delete' }[kind]}
-                </legend>
-                {group.map((t) => (
-                  <label key={t.name}>
-                    <input
-                      type="checkbox"
-                      aria-label={t.name}
-                      checked={selected.includes(t.name)}
-                      onChange={(e) =>
-                        setSelected(
-                          e.target.checked ? [...selected, t.name] : selected.filter((k) => k !== t.name),
-                        )
-                      }
-                    />
-                    <span>
-                      <code>{t.name}</code>
-                      <small>{t.description}</small>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-            )
-          })}
+          {!groups.length ? (
+            <p>No matching tools.</p>
+          ) : (
+            <>
+              {term && <small>Group checkboxes affect matching tools only.</small>}
+              <div className="grantGroups">
+                {groups.map(({ kind, label, group }) => {
+                  const count = group.filter((tool) => selected.includes(tool.name)).length
+                  return (
+                    <label key={kind}>
+                      <input
+                        type="checkbox"
+                        aria-label={`All ${term ? 'matching ' : ''}${kind} tools`}
+                        checked={count === group.length}
+                        ref={(input) => {
+                          if (input) input.indeterminate = count > 0 && count < group.length
+                        }}
+                        onChange={(e) => selectTools(group, e.target.checked)}
+                      />
+                      <span className={kind === 'delete' ? 'danger' : ''}>
+                        {label}{' '}
+                        <small>
+                          {count}/{group.length}
+                        </small>
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            </>
+          )}
+          {groups.map(({ kind, label, group }) => (
+            <fieldset className="grants" key={kind}>
+              <legend className={kind === 'delete' ? 'danger' : ''}>{label}</legend>
+              {group.map((t) => (
+                <label key={t.name}>
+                  <input
+                    type="checkbox"
+                    aria-label={t.name}
+                    checked={selected.includes(t.name)}
+                    onChange={(e) => selectTools([t], e.target.checked)}
+                  />
+                  <span>
+                    <code>{t.name}</code>
+                    <small>{t.description}</small>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ))}
         </section>
       )}
       <div className="actions">
         <small className="grow">
-          {deletions.length ? deletions.length + ' deletion tools enabled' : 'No deletion permission'}
+          {deletions.length
+            ? `${deletions.length} deletion ${deletions.length === 1 ? 'tool' : 'tools'} enabled`
+            : 'No deletion permission'}
         </small>
         <button type="submit" className="primary" disabled={busy || !name.trim()}>
           {saveLabel}

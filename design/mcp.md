@@ -8,7 +8,7 @@
 
 - Give **each agent a separate named credential**. The browser, Android client and other agents retain their own credentials. A device session cannot stand in for an MCP credential. Agent credentials grant no device or credential administration.
 - **Read-only** is the default and covers the owner's full planning data, including completed, historical, unscheduled and future work. **Read/write** adds ordinary planning changes. **Custom** lets the owner allow individual tools per agent. Deny everything outside that agent’s current allowlist.
-- **Deletion requires an explicit grant per destructive tool**, even for read/write agents. Editing a task cannot erase it. Removing a Day list reference or unscheduling one session must never delete the task.
+- **Deletion requires an explicit grant per destructive tool**, even for read/write agents. In Custom, select or clear Read, Write and Delete as groups or adjust individual tools. Search limits each group checkbox to matching tools. Confirm newly granted deletion permissions together before saving. Group selection stores only the current tool names. Editing a task cannot erase it. Removing a Day list reference or unscheduling one session must never delete the task.
 - Apply changes immediately on the server. Filter discovery by current permissions and recheck every call, including calls over existing connections and calls made from cached tool descriptions. A revoked agent loses access, including open connections. Other agents and devices continue working. No restart, reconnection or credential replacement is needed for an allowlist change.
 - Never allow an agent to issue credentials, pair clients, change its own grants, manage another agent or reconfigure the server.
 
