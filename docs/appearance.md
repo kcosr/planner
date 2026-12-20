@@ -1,6 +1,6 @@
 # Appearance
 
-Open **Appearance** in the top bar. In an open task, choose **Edit appearance** to keep typing where you left off. The desktop panel sits beside your work. On a phone, **Collapse appearance** reveals more of the page and **Expand appearance** brings the controls back.
+Open **Appearance** in the top bar. The desktop panel sits beside your work. On a phone, **Collapse appearance** reveals more of the page and **Expand appearance** brings the controls back.
 
 ## Choose a theme
 

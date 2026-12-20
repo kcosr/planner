@@ -13,9 +13,7 @@ import {
   Star,
   CalendarMinus,
   Users,
-  Palette,
 } from 'lucide-react'
-import { Appearance } from './themes'
 import { Confirm, Dialog, IconButton } from './app/ui'
 import { useStore } from './store'
 import {
@@ -251,7 +249,6 @@ export function Details({
   const [current, pick] = useState(selected ?? item.plans[0]?.id)
   const [expanded, expand] = useState(false)
   const [customize, configure] = useState(false)
-  const [appearance, style] = useState(false)
   const [extra, reveal] = useState<Field[]>([])
   const [existing, select] = useState('')
   const [find, filter] = useState('')
@@ -789,9 +786,6 @@ export function Details({
                   {expanded ? 'Fewer options' : 'More options'}
                 </button>
                 <span className="grow" />
-                <IconButton label="Edit appearance" data-appearance onClick={() => style(true)}>
-                  <Palette />
-                </IconButton>
                 <Customize open={() => configure(true)} />
               </div>
               {expanded && hidden.map(render)}
@@ -832,7 +826,6 @@ export function Details({
           close={() => promptDiscard(false)}
         />
       )}
-      {appearance && <Appearance close={() => style(false)} />}
       {customize && <FieldSettings close={() => configure(false)} />}
     </>
   )
