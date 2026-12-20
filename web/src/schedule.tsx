@@ -736,7 +736,7 @@ export function Schedule({
                       aria-label={'Add Day list task on ' + weekday(d)}
                       onClick={() => actions.add(d, null)}
                     >
-                      <Plus /> Add task
+                      <Plus /> <span>Add task</span>
                     </button>
                   )}
                 </div>

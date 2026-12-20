@@ -140,6 +140,47 @@ test('Week keeps the date headings and the selected day in view with either pane
   await expect(page.locator('.timeViewport')).toBeVisible()
 })
 
+test('landscape keeps the first grip and Add reachable even with overdue and unfinished work', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 568, height: 320 })
+  await create(planner, 'Unfinished', today() - 1)
+  await create(planner, 'Overdue', undefined, today() - 1)
+  for (const title of ['Breakfast', 'Dishes', 'Treadmill']) await create(planner, title, today())
+  await go(page, 'Calendar')
+  const day = page.locator('.dayTasks.today')
+  const grip = day.locator('.handleGrip').first()
+  await expect(page.locator('.attentionMobile')).toContainText('overdue')
+  await expect(page.locator('.attentionMobile')).toContainText('unfinished')
+  await expect(grip).toBeInViewport({ ratio: 0.99 })
+  await button(page, 'Week').click()
+  for (const [width, height] of [
+    [568, 320],
+    [480, 320],
+    [844, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(grip).toBeInViewport({ ratio: 0.99 })
+    await expect(page.locator('.column.today')).toBeInViewport()
+    const add = day.locator('.addDaily')
+    await expect(add).toBeInViewport({ ratio: 0.99 })
+    for (const target of [button(page, 'Week'), grip, add]) {
+      expect(
+        await target.evaluate((el) => {
+          const box = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        }),
+      ).toBe(true)
+    }
+    await page.screenshot({ path: info.outputPath('week-landscape-' + width + '.png'), animations: 'disabled' })
+    await add.click()
+    await expect(dialog(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+  }
+})
+
 test('phone grip opens compressed hours for touch drop, carries reminders and leaves Day list control independent', async ({
   page,
   planner,
