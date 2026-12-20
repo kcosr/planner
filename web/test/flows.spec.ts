@@ -240,6 +240,8 @@ test('phone navigation returns to the exact list and filters, then opens the sid
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
   await back(page)
   await expect(button(page, 'Dismiss sidebar')).toBeVisible()
+  expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
+  await expect(button(page, 'Dismiss sidebar')).toBeVisible()
   expect((await planner.state()).items[0].title).toBe('Visit museum')
 })
 

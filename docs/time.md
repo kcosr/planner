@@ -33,6 +33,8 @@ A task's own deadline reminder fires on the due date or the previous date, at 9 
 
 **Pause all** leaves the schedule available to inspect. Clients check the delivery switch before posting alerts. On resume, only future alerts are eligible. A disconnected device can continue to use its last known settings until it reconnects.
 
+A browser timer or Android alarm can run late when a device sleeps. Both clients deliver pending alerts up to 30 minutes after the trigger. Older triggers expire quietly. This grace period only covers a schedule already loaded by a client. Opening a fresh browser tab fetches upcoming alerts.
+
 Dismissing or snoozing one alert affects that trigger alone. A snooze can cross days. Moving or deleting the source invalidates obsolete triggers. The server generates a stable alert ID from the source item, placement, occurrence date and original trigger instant. Clients should treat it as an opaque ID. A snooze retains the ID, changes the delivery time and advances the revision for that trigger. Use the latest alert revision when snoozing again or dismissing.
 
 ### Reminder history and Undo

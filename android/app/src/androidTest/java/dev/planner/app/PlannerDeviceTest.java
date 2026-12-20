@@ -14,6 +14,7 @@ import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 
+import androidx.lifecycle.Lifecycle;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -76,6 +77,22 @@ public class PlannerDeviceTest {
         });
     }
 
+    private void launch() {
+        activity = (MainActivity) runner.startActivitySync(new Intent(app, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    }
+
+    private void back() {
+        runner.runOnMainSync(() -> activity.getOnBackPressedDispatcher().onBackPressed());
+    }
+
+    private void changeBackCallback(String expression) {
+        AtomicBoolean ready = new AtomicBoolean();
+        runner.runOnMainSync(() -> web().evaluateJavascript("window.plannerBack = " + expression,
+                result -> ready.set(true)));
+        await("page Back callback", ready::get);
+    }
+
     private WebView web() {
         FrameLayout holder = activity.findViewById(R.id.browser);
         return (WebView) holder.getChildAt(0);
@@ -123,8 +140,7 @@ public class PlannerDeviceTest {
                     return new TestServer.Reply(404, "Content-Type: text/plain", "");
             }
         })) {
-            activity = (MainActivity) runner.startActivitySync(new Intent(app, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            launch();
             runner.runOnMainSync(() -> {
                 ((EditText) activity.findViewById(R.id.server)).setText(server.origin().toString());
                 ((EditText) activity.findViewById(R.id.code)).setText("031415");
@@ -138,11 +154,24 @@ public class PlannerDeviceTest {
             assertFalse(Device.storage(app).getAll().toString().contains(token));
             assertEquals(token, Device.current(app).credential(app).token());
             await("local schedule", () -> Device.storage(app).contains("snapshot"));
-            runner.runOnMainSync(() -> activity.getOnBackPressedDispatcher().onBackPressed());
+            back();
             awaitUi("Back restores Atlas", () -> "Atlas".equals(web().getTitle()));
             runner.runOnMainSync(() -> web().evaluateJavascript("document.querySelector('a').click()", null));
             awaitUi("native phone settings", () -> activity.findViewById(R.id.device).isShown());
-            runner.runOnMainSync(() -> activity.getOnBackPressedDispatcher().onBackPressed());
+            back();
+            awaitUi("Back from phone settings preserves Atlas", () -> web().isShown() && "Atlas".equals(web().getTitle()));
+            changeBackCallback("undefined");
+            back();
+            awaitUi("missing browser callback opens recovery", () -> activity.findViewById(R.id.device).isShown());
+            back();
+            changeBackCallback("() => false");
+            back();
+            awaitUi("root hands Back to Android", () -> activity.isFinishing()
+                    || !activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED));
+            assertEquals(registration, Device.current(app).id());
+            launch();
+            awaitUi("reopen without pairing again", () -> web() != null && web().isShown()
+                    && "Calendar".equals(web().getTitle()));
             int previous = count.get();
             granted.set(false);
             runner.runOnMainSync(() -> web().evaluateJavascript("window.PlannerAndroid.refresh()", null));

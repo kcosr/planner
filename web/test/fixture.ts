@@ -13,7 +13,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const binary = process.env.PLANNER_BINARY ?? path.join(root, 'target/debug/planner')
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PLANNER_')))
 export type Planner = {
-  origin: string
+  readonly origin: string
+  restart: () => Promise<void>
   code: () => Promise<string>
   pair: (page: Page) => Promise<void>
   op: (name: string, args: Record<string, unknown>) => Promise<any>
@@ -23,14 +24,22 @@ export const test = base.extend<{ planner: Planner }>({
   planner: async ({ page }, use) => {
     const temp = await mkdtemp(path.join(tmpdir(), 'planner-web-'))
     const db = path.join(temp, 'planner.db')
-    const proc = spawn(binary, ['serve', '--database', db, '--listen', '127.0.0.1:0', '--zone', 'UTC'], {
-      stdio: ['ignore', 'pipe', 'inherit'],
-      cwd: root,
-      env,
-    })
-    try {
-      const line = createInterface({ input: proc.stdout })
+    const launch = () =>
+      spawn(binary, ['serve', '--database', db, '--listen', '127.0.0.1:0', '--zone', 'UTC'], {
+        stdio: ['ignore', 'pipe', 'inherit'],
+        cwd: root,
+        env,
+      })
+    let proc = launch()
+    const stop = async () => {
+      if (proc.exitCode !== null || proc.signalCode !== null) return
+      const exit = once(proc, 'exit')
+      proc.kill()
+      await exit
+    }
+    const ready = async () => {
       let origin = ''
+      const line = createInterface({ input: proc.stdout })
       for await (const text of line) {
         if (text.startsWith('Listening on ')) {
           origin = text.slice(13).trim()
@@ -39,6 +48,10 @@ export const test = base.extend<{ planner: Planner }>({
       }
       line.close()
       if (!origin) throw Error('Planner exited before readiness')
+      return origin
+    }
+    try {
+      let origin = await ready()
       const code = async () =>
         execFileSync(binary, ['pair', '--database', db], { env, encoding: 'utf8' }).match(/\b\d{6}\b/)![0]
       const pair = async (p: Page) => {
@@ -52,7 +65,19 @@ export const test = base.extend<{ planner: Planner }>({
       }
       await pair(page)
       await use({
-        origin,
+        get origin() {
+          return origin
+        },
+        restart: async () => {
+          await page.goto('about:blank')
+          await stop()
+          proc = launch()
+          origin = await ready()
+          // The browser retains its cookie for the same IP. A new process and
+          // a fresh HTTP origin ensure no state comes from a prior document.
+          await page.goto(origin)
+          await page.locator('main').first().waitFor()
+        },
         code,
         pair,
         state: async () => (await page.request.get(origin + '/api/state')).json(),
@@ -65,11 +90,7 @@ export const test = base.extend<{ planner: Planner }>({
         },
       })
     } finally {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        const exit = once(proc, 'exit')
-        proc.kill()
-        await exit
-      }
+      await stop()
       await rm(temp, { recursive: true, force: true })
     }
   },

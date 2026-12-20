@@ -48,8 +48,12 @@ export function useNavigation(
       const modal = dialogs.item(dialogs.length - 1)
       if (modal) {
         modal.dispatchEvent(new Event('cancel', { cancelable: true }))
-      } else if (sidebar) toggleSidebar()
-      else if (depth > 0) history.back()
+      } else if (sidebar) {
+        // The first Back at the root exposes navigation. A second Back hands
+        // control to Android, which can leave the app normally.
+        if (depth === 0) return false
+        toggleSidebar()
+      } else if (depth > 0) history.back()
       else toggleSidebar()
       return true
     }

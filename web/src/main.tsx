@@ -15,18 +15,21 @@ function openItem(id: string) {
 }
 // A reload, event stream update or second tab can see the same 30-day
 // schedule. Keep just trigger keys for the short delivery grace period.
+// Match Android's grace period on a delayed wakeup. A paused client
+// independently excludes every trigger that preceded resumption.
+const lateWindow = 30 * 60 * 1000
 const seen = new Map<string, number>()
 function firstDelivery(a: Alarm, now: number) {
   const key = a.id + '@' + a.at
   if (seen.has(key)) return false
-  for (const [k, t] of seen) if (t < now - 60000) seen.delete(k)
+  for (const [k, t] of seen) if (t < now - lateWindow) seen.delete(k)
   seen.set(key, a.at)
   try {
     const stored: [string, number][] = JSON.parse(localStorage.getItem('planner-deliveries') ?? '[]')
     if (stored.some(([k]) => k === key)) return false
     localStorage.setItem(
       'planner-deliveries',
-      JSON.stringify([...stored.filter(([, t]) => t >= now - 60000), [key, a.at]]),
+      JSON.stringify([...stored.filter(([, t]) => t >= now - lateWindow), [key, a.at]]),
     )
   } catch {
     // Storage can be disabled. The in-memory keys still cover this tab.
@@ -73,7 +76,7 @@ function Alerts() {
         if (
           (!window.PlannerAndroid || !document.hidden) &&
           alert.at >= earliest.current &&
-          alert.at >= now - 60000 &&
+          alert.at >= now - lateWindow &&
           firstDelivery(alert, now)
         )
           firing.push(alert)

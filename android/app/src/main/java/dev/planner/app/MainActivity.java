@@ -273,6 +273,18 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         devicePanel(R.string.connect_failed);
     }
 
+    @Override public void leave() {
+        if (working || isFinishing() || panel.getVisibility() == View.VISIBLE) return;
+        // Let Android finish the activity or move its task to the background.
+        // Restore the callback in case the same activity resumes from Recents.
+        back.setEnabled(false);
+        try {
+            getOnBackPressedDispatcher().onBackPressed();
+        } finally {
+            back.setEnabled(!isFinishing() && browser != null);
+        }
+    }
+
     @Override public void settings() {
         devicePanel(0);
         refresh();

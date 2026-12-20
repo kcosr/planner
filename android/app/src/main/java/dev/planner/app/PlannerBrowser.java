@@ -31,6 +31,7 @@ final class PlannerBrowser extends WebViewClient {
         void failed();
         void opened();
         void settings();
+        void leave();
         void refresh();
     }
 
@@ -117,11 +118,13 @@ final class PlannerBrowser extends WebViewClient {
         }
         if (pendingBack != 0) return;
         long token = pendingBack = SystemClock.elapsedRealtime();
-        web.evaluateJavascript("typeof window.plannerBack==='function' && window.plannerBack()===true", result -> {
+        // Only an explicit false means that the web shell has reached its root.
+        // A missing or unresponsive shell must still offer connection recovery.
+        web.evaluateJavascript("typeof window.plannerBack==='function' ? window.plannerBack() : null", result -> {
             if (closed || token != pendingBack) return;
             pendingBack = 0;
             if ("true".equals(result)) return;
-            if (web.canGoBack()) web.goBack();
+            if ("false".equals(result)) host.leave();
             else host.settings();
         });
         web.postDelayed(() -> {

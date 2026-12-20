@@ -80,3 +80,10 @@ test('pause skips triggers without cancelling the next session or replaying rece
   await page.clock.fastForward(285000)
   await expect(alerts).toHaveCount(2)
 })
+test('a delayed timer keeps the two 30-minute-old alerts and skips the older lead', async ({ page, planner }) => {
+  const alerts = await prepare(page, planner)
+  // Wake up at 09:30:00. The 08:55 lead has expired, both 09:00 triggers are in range.
+  await page.clock.fastForward(35 * 60000 + 2000)
+  await expect(alerts).toHaveCount(2)
+  expect((await alerts.locator('strong').allTextContents()).sort()).toEqual(['Team sync', 'Write report'])
+})
