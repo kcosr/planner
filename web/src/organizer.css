@@ -244,11 +244,15 @@ button.globalFind svg.lucide {
   min-width: 56px;
 }
 .listCols,
-.library-row.listTask {
+.library-row.listTask,
+.agendaTask {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1.2fr) minmax(0, 1fr) 166px;
   gap: 8px;
   align-items: center;
+}
+.listCols,
+.library-row.listTask {
+  grid-template-columns: 48px minmax(0, 1.2fr) minmax(0, 1fr) 166px;
 }
 .listCols {
   font-size: 11.5px;
@@ -256,7 +260,8 @@ button.globalFind svg.lucide {
   color: var(--sub);
   padding: 0 5px 8px;
 }
-.library-row.listTask {
+.library-row.listTask,
+.agendaTask {
   padding: var(--row-padding) 5px;
   min-height: calc(50px + 2 * var(--row-padding));
   position: relative;
@@ -529,13 +534,8 @@ button.doTask {
   padding-inline: 5px;
 }
 .agendaTask {
-  position: relative;
-  display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 3px;
   border-bottom: 1px solid var(--line);
-  padding: var(--row-padding) 0;
 }
 .agendaTask .taskInfo {
   justify-content: flex-end;
@@ -553,9 +553,6 @@ button.doTask {
 .sessionHeading {
   gap: 4px;
   color: var(--sub);
-}
-.agendaSummary .sourceLink {
-  min-height: 26px;
 }
 .agendaRow {
   position: relative;
@@ -908,9 +905,6 @@ dialog .finder {
   .dayTools .dayScope {
     min-height: 40px;
   }
-  .dayPage .agendaTask {
-    padding-block: max(0px, calc(var(--row-padding) - 5px));
-  }
   .dayPage .agendaRow {
     padding-block: 6px 3px;
   }
@@ -943,7 +937,8 @@ dialog .finder {
   .listCols {
     display: none;
   }
-  .library-row.listTask {
+  .library-row.listTask,
+  .agendaTask {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 3px;
     padding-inline: 0;
@@ -963,9 +958,6 @@ dialog .finder {
   }
   .dayEntries:has(.reorder) .taskInfo {
     min-width: 64px;
-  }
-  .agendaTask .taskInfo {
-    align-self: center;
   }
   .sessionHeading button.icon {
     min-height: 40px;
@@ -992,7 +984,8 @@ dialog .finder {
   .rowTools .icon span {
     display: none;
   }
-  .taskBody {
+  .taskBody,
+  .agendaSummary {
     display: flex;
     align-items: center;
     min-width: 0;
@@ -1003,12 +996,6 @@ dialog .finder {
   .taskSummary .itemMeta,
   .agendaSummary .itemMeta {
     display: contents;
-  }
-  .agendaSummary {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 2px 6px;
   }
   .taskSummary .listTitle,
   .agendaSummary .listTitle {
@@ -1035,9 +1022,6 @@ dialog .finder {
   .dayLayout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
-  }
-  .agendaTask .rowTools {
-    align-self: center;
   }
   .dayPage .catalogHead {
     margin-bottom: 8px;

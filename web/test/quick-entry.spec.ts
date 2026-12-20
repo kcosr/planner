@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixture'
+import { expect, test, type Planner } from './fixture'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -10,6 +10,34 @@ const field = (page: Page) => page.getByRole('textbox', { name: 'New task', exac
 const destination = (page: Page) => page.getByLabel('Save in list')
 const add = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Add', exact: true })
 const rows = (page: Page) => page.locator('.agendaTask .listTitle')
+
+async function typeAfterAdd(page: Page, planner: Planner, mobile: boolean) {
+  const open = async (name: string, text: string) => {
+    const trigger = button(page, name)
+    if (mobile) await trigger.tap()
+    else await trigger.click()
+    const dialog = page.getByRole('dialog', { name: 'New item' })
+    const title = dialog.getByRole('textbox', { name: 'Title', exact: true })
+    await expect(title).toBeFocused()
+    // Type through the active element. Clicking or filling the input would hide a focus bug.
+    await page.keyboard.type(text)
+    await expect(title).toHaveValue(text)
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+  }
+  await open(mobile ? 'New item' : 'New task', 'Make a list')
+  await expect(page.locator('.entries .listTitle')).toHaveText('Make a list')
+  await tab(page, 'Day').click()
+  await open('Add task to Today', 'Review plans')
+  await expect(rows(page)).toHaveText('Review plans')
+  const { items } = await planner.state()
+  expect(items.find((i) => i.title === 'Make a list')?.plans).toEqual([])
+  expect(items.find((i) => i.title === 'Review plans')?.plans).toMatchObject([{ day: iso(today()), start: null }])
+}
+
+test('the Lists and Day add buttons focus the new title on desktop', async ({ page, planner }) => {
+  await typeAfterAdd(page, planner, false)
+})
 
 test('quick entry and the editor agree on Inbox even after reordering lists, and only Day plans the task', async ({
   page,
@@ -161,6 +189,10 @@ test('only a deliberate outside click dismisses Switch view and leaves the page 
 
 test.describe('Phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 640 } })
+  test('the Lists and Day add buttons focus the new title on a phone', async ({ page, planner }) => {
+    await typeAfterAdd(page, planner, true)
+  })
+
   test('Day quick entry respects a saved view, keeps the title on outside dismissal and supports another tap to add', async ({
     page,
     planner,

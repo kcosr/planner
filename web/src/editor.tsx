@@ -234,6 +234,13 @@ type Props = {
   save: (item: Item, message: string, show?: Plan) => void
   defer: (item: Item, p: Plan | undefined, week: boolean) => void
 }
+
+// React's autoFocus runs while the dialog is still closed. Let showModal()
+// focus the title natively when the new item editor becomes interactive.
+function focusTitleOnOpen(input: HTMLInputElement | null) {
+  if (input) input.autofocus = true
+}
+
 export function Details({
   item,
   newSession,
@@ -826,7 +833,7 @@ export function Details({
                   aria-label="Title"
                   placeholder={i.event ? 'Appointment title' : 'Task title'}
                   required
-                  autoFocus={fresh}
+                  ref={fresh ? focusTitleOnOpen : undefined}
                   value={i.title}
                   onChange={(e) => patch({ title: e.target.value })}
                 />

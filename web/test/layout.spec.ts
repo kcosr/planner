@@ -62,18 +62,68 @@ test('wide Lists and Day put metadata below the task, label actions and follow t
   await expect(lists.getByRole('button', { name: /^Remove from Today/ })).toHaveCount(1)
   await expect(lists.locator('.dayBadge').getByRole('button', { name: /^Remove from Today/ })).toBeVisible()
   await nav.getByRole('button', { name: 'Day' }).click()
-  await checkRow(day, 70, ['Remove from Today'])
+  await checkRow(day, 66, ['Remove from Today'])
   await button('Appearance').click()
   await button('Layout').click()
   await page.getByRole('slider', { name: 'Row density' }).press('End')
   await expect(page.locator('html')).toHaveCSS('--row-padding', '20px')
   await page.keyboard.press('Escape')
-  await checkRow(day, 94, ['Remove from Today'])
+  await checkRow(day, 90, ['Remove from Today'])
   await nav.getByRole('button', { name: 'Lists' }).click()
   await checkRow(lists, 90, [])
 })
 
-test('Day fits six tasks and the calendar on a phone, with a grip, quick removal and menu', async ({
+test('Lists and Day use the same task spacing at each theme density on phones and desktop', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const day = new Date().toISOString().slice(0, 10)
+  for (const title of ['Milk', 'Bread']) {
+    const { id } = await planner.op('create_task', { title, list_id })
+    await planner.op('add_to_day_list', { task_id: id, day })
+  }
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const measure = async (tab: string, selector: string) => {
+    await nav.getByRole('button', { name: tab, exact: true }).click()
+    const rows = page.locator(selector)
+    await expect(rows.locator('.listTitle')).toHaveText(['Milk', 'Bread'])
+    return rows.evaluateAll(([row, next]) => {
+      const style = getComputedStyle(row)
+      const rect = row.getBoundingClientRect()
+      return {
+        height: rect.height,
+        stride: next.getBoundingClientRect().top - rect.top,
+        padding: [style.paddingTop, style.paddingBottom],
+      }
+    })
+  }
+  await page.evaluate(() => document.fonts.ready)
+  for (const [key, padding] of [
+    ['', 8],
+    ['Home', 4],
+    ['End', 20],
+  ] as const) {
+    if (key) {
+      await button('Appearance').click()
+      await button('Layout').click()
+      await page.getByRole('slider', { name: 'Row density' }).press(key)
+      await expect(page.locator('html')).toHaveCSS('--row-padding', padding + 'px')
+      await page.keyboard.press('Escape')
+    }
+    for (const width of [320, 384, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      const lists = await measure('Lists', '.entries .listTask')
+      const agenda = await measure('Day', '.agendaTask')
+      expect(agenda).toEqual(lists)
+      expect(agenda.padding).toEqual([padding + 'px', padding + 'px'])
+      expect(agenda.height).toBe((width === 1280 ? 50 : 41) + 2 * padding)
+    }
+  }
+})
+
+test('Day fits six tasks on a phone and keeps the calendar reachable by scrolling', async ({
   page,
   planner,
 }, info) => {
@@ -110,6 +160,8 @@ test('Day fits six tasks and the calendar on a phone, with a grip, quick removal
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: info.outputPath('compact-day-384.png'), animations: 'disabled' })
   expect(await rows.evaluateAll((els) => Math.max(...els.map((el) => el.clientHeight)))).toBeLessThan(60)
+  await expect(rows.last()).toBeInViewport({ ratio: 1 })
+  await button('Show Grocery pickup on calendar').scrollIntoViewIfNeeded()
   await expect(page.locator('.agendaTitle')).toBeInViewport({ ratio: 1 })
   await expect(button('Show Grocery pickup on calendar')).toBeInViewport({ ratio: 1 })
   await button('Show Grocery pickup on calendar').click({ trial: true })
