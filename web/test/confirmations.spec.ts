@@ -107,7 +107,7 @@ test.describe('Touch removal', () => {
     await dayRemove(page).tap()
     const removal = dialog(page, 'Remove from Day list?')
     await expect(removal).toContainText('Send notes')
-    await expect(removal).toContainText('Inbox')
+    await expect(removal.locator('p')).toHaveText('The task stays in Inbox. Its other plans won’t change.')
     await expect(removal).toContainText('8:15 AM')
     await page.screenshot({ path: info.outputPath('day-removal.png'), animations: 'disabled' })
     await button(page, 'Cancel').tap()
@@ -127,7 +127,7 @@ test.describe('Touch removal', () => {
     await timed.getByRole('button', { name: 'Unschedule', exact: true }).tap()
     await expect(page.getByTitle('Day list reminder')).toHaveText('8:15 AM')
     await dayRemove(page).tap()
-    await expect(removal).toBeVisible()
+    await expect(removal.locator('p')).toHaveText('The task stays in Inbox.')
     await button(page, 'Remove').tap()
     await expect
       .poll(async () => (await planner.state()).items[0])

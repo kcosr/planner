@@ -775,7 +775,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
             </div>
           </div>
           <p>
-            The task stays in <b>{i.list}</b> with its other plans.
+            The task stays in <b>{i.list}</b>.{i.plans.length > 1 && ' Its other plans won’t change.'}
           </p>
           {daily && p.alert && <small>This also removes the {clockLabel(p.alert)} reminder.</small>}
           {!daily && (p.carry || alertTimes(p, i, settings.defaults).length > 0) && (
