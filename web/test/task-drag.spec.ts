@@ -45,6 +45,55 @@ test('mouse drag still reorders tasks and moves them to a sidebar list', async (
 test.describe('Touch task order', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
+  test('Calendar drag orders a single date, leaving tomorrow and the home list alone', async ({
+    page,
+    planner,
+  }, info) => {
+    const names = ['Dishes', 'Breakfast', 'Replace cat water']
+    const day = new Date().toISOString().slice(0, 10)
+    const next = new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10)
+    await seed(planner, names)
+    const { items } = await planner.state()
+    for (const title of names) {
+      const task_id = items.find((item) => item.title === title)!.id
+      for (const date of [day, next]) await planner.op('add_to_day_list', { task_id, day: date })
+    }
+    const nav = (name: string) =>
+      page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name }).tap()
+    await nav('Calendar')
+    const titles = page.locator('.dayItems .taskName .clip')
+    const grips = page.locator('.dayItems .handleGrip')
+    await expect(titles).toHaveText(names)
+    await expect(grips.last()).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: info.outputPath('calendar-grips.png'), animations: 'disabled' })
+    const touch = await finger(page)
+    await touch('touchStart', await center(grips.last()))
+    await touch('touchMove', await center(titles.first()))
+    await expect(page.locator('.dragGhost')).toContainText('Day list')
+    await expect(page.locator('.dayItems .dragging .clip')).toHaveText(names[2])
+    await touch('touchEnd')
+    const reordered = [names[2], names[0], names[1]]
+    await expect(titles).toHaveText(reordered)
+    const { x, y } = await center(page.locator('.timeViewport'))
+    await touch('touchStart', { x: x + 80, y })
+    await touch('touchMove', { x: x - 80, y })
+    await touch('touchEnd')
+    await expect(titles).toHaveText(names)
+    await nav('Today')
+    await expect(page.locator('.todayItem .listTitle')).toHaveText(reordered)
+    await nav('Lists')
+    await expect(page.locator('.entries .listTitle')).toHaveText(names)
+    const check = page.getByRole('button', { name: 'Complete Dishes', exact: true })
+    await check.tap()
+    await expect(page.locator('.entries .listTitle')).toHaveText(names.slice(1))
+    await page.getByRole('button', { name: 'Done', exact: true }).tap()
+    await expect(page.locator('.entries .listTitle')).toHaveText(['Dishes'])
+    await page.getByRole('button', { name: 'Reopen Dishes', exact: true }).tap()
+    await page.getByRole('button', { name: 'Open', exact: true }).tap()
+    await expect(page.locator('.entries .listTitle')).toHaveText(names)
+    expect((await planner.state()).items.find((item) => item.title === 'Dishes')!.plans).toHaveLength(2)
+  })
+
   test('a live update during a drag cancels the drop', async ({ page, planner }) => {
     await seed(planner, ['First', 'Second'])
     const grips = page.locator('.entries .reorder')
