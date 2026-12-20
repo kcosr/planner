@@ -141,6 +141,25 @@ button.globalFind svg.lucide {
 .library-row.insertLine {
   box-shadow: 0 2px var(--accent);
 }
+.listTask[data-insert]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.listTask[data-insert='before']::after {
+  top: 0;
+}
+.listTask[data-insert='after']::after {
+  bottom: 0;
+}
+.dragGhost.taskDrag {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .pageBody {
   margin: 0 auto;
   width: min(100%, 1250px);
@@ -267,6 +286,9 @@ button.globalFind svg.lucide {
   display: grid;
   place-items: center;
   align-self: stretch;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   cursor: grab;
   color: var(--quiet);
   opacity: 0.55;
@@ -776,12 +798,27 @@ dialog .finder {
     grid-column: 1;
     align-items: flex-start;
   }
+  .entries:not(.combined):has(.listTask + .listTask) {
+    --grip-space: 32px;
+  }
   .taskInfo .reorder {
+    flex: none;
+    width: 36px;
+    height: 44px;
+    margin: -7px 0 -7px -6px;
+    opacity: 1;
+  }
+  .reorder svg.lucide {
+    width: 18px;
+    height: 18px;
+  }
+  .combined .reorder,
+  .listTask:only-child .reorder {
     display: none;
   }
   .placements {
     grid-column: 1/-1;
-    margin-left: 36px;
+    margin-left: calc(36px + var(--grip-space, 0px));
   }
   .placements:has(.idle) {
     display: none;
@@ -790,7 +827,7 @@ dialog .finder {
     grid-column: 1/-1;
     justify-content: flex-start;
     gap: 8px;
-    margin-left: 31px;
+    margin-left: calc(31px + var(--grip-space, 0px));
   }
   .rowTools .rowAction {
     min-height: 30px;

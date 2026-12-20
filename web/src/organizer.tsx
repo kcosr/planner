@@ -63,6 +63,7 @@ import {
 } from './calendar'
 import { Origin, Overlap, RepeatRule } from './editor'
 import { Timing, usePreferences } from './preferences'
+import { startTaskDrag } from './taskDrag'
 import './organizer.css'
 
 export type Destination = 'Lists' | 'Today' | 'Calendar'
@@ -460,6 +461,14 @@ export function TaskLists({ o }: { o: Organize }) {
         .includes(q.toLowerCase().trim()),
   )
   const region = useRef<HTMLDivElement>(null)
+  const cancelDrag = useRef<(() => void) | undefined>(undefined)
+  // A live update or a filter change can replace the rows under a finger.
+  useLayoutEffect(() => {
+    return () => {
+      cancelDrag.current?.()
+      cancelDrag.current = undefined
+    }
+  }, [o.items, status, q])
   const roving = useRef('')
   const recover = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -600,6 +609,11 @@ export function TaskLists({ o }: { o: Organize }) {
         <div
           className={'entries' + (named ? '' : ' combined')}
           ref={region}
+          onPointerDown={(e) => {
+            if (!named || !e.isPrimary || e.pointerType === 'mouse' || e.button !== 0) return
+            cancelDrag.current?.()
+            cancelDrag.current = startTaskDrag(e, filtered, o.order)
+          }}
           onClickCapture={(e) => {
             const el = (e.target as HTMLElement).closest<HTMLElement>('[data-task]')
             if (el && (e.target as HTMLElement).closest('.doTask'))

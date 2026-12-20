@@ -19,7 +19,7 @@ To use a trusted LAN, pass `--listen 0.0.0.0:4180` to `serve` and visit the mach
 
 ## Try it
 
-1. In Lists, create a list and enter a task. Give it notes or leave just the title.
+1. In Lists, create a list and enter a task. With two or more tasks visible, drag the dotted grip on the left to reorder them. On a phone, hold near the top or bottom to scroll, then release at the line.
 2. Choose **Add to Today** and then **Schedule**. Set a time and choose **Add to Calendar**.
 3. In Today, remove the untimed entry. The session remains. Unschedule it too. The task is still in its original list.
 4. Use **Ctrl+K** or **⌘K** to jump to a task, meeting or list. Open **Keyboard shortcuts** in the sidebar for more actions.
