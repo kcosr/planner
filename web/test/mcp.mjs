@@ -236,6 +236,7 @@ async function checkBrowser({ call }, { brief }) {
     await page.clock.setFixedTime(new Date(wednesday + 'T12:00:00Z'))
     await page.goto(origin)
     await page.getByRole('button', { name: /^Work/ }).click()
+    await page.getByRole('button', { name: 'All tasks', exact: true }).click()
     const rows = page.locator('.entries [data-task]')
     const work = await call('query_view', { view: 'Work', status: 'open' })
     await expect(rows.locator('.listTitle')).toHaveText(titles(work))
@@ -268,7 +269,7 @@ async function checkBrowser({ call }, { brief }) {
     }
     await page.keyboard.press('Escape')
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
-    await page.getByLabel('Day view').selectOption('Work')
+    await expect(page.locator('.activeView')).toHaveText('Work')
     const appointments = page.locator('[data-day-entry], [data-appointment]')
     async function checkDay(date) {
       const plan = await call('query_view', { ...agenda, date })

@@ -101,3 +101,22 @@ export async function scheduleTask(page: Page, title: string) {
   await page.getByRole('button', { name: 'Actions for ' + title, exact: true }).click()
   await page.getByRole('menuitem', { name: 'Schedule', exact: true }).click()
 }
+
+export async function sidebarButton(page: Page, name: string) {
+  const side = page.getByRole('complementary')
+  const toggle = page.getByRole('button', { name: 'Toggle sidebar', exact: true })
+  await toggle.waitFor()
+  if (!(await side.isVisible())) await toggle.click()
+  return side.getByRole('button', { name, exact: true })
+}
+
+export async function chooseView(page: Page, name: string) {
+  await (await sidebarButton(page, name)).click()
+  if (name === 'Everything') await expect(page.locator('.activeView')).toHaveCount(0)
+  else await expect(page.locator('.activeView')).toHaveText(name)
+}
+
+export async function chooseScheduleList(page: Page, name: string) {
+  await (await sidebarButton(page, name)).click()
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+}

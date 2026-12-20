@@ -377,9 +377,9 @@ test('lists, week view, Day and phone schedules fit and keep their source tasks'
   await page.setViewportSize({ width: 390, height: 844 })
   await check('day-390')
   const jump = (await page.getByRole('button', { name: 'Jump to today' }).boundingBox())!
-  const scope = (await page.getByLabel('Day view').boundingBox())!
-  expect(scope.y).toBe(jump.y)
-  expect(scope.height).toBeGreaterThanOrEqual(40)
+  await expect(page.locator('.dayPage .catalogHead select')).toHaveCount(0)
+  const date = (await page.getByRole('button', { name: /^Choose date/ }).boundingBox())!
+  expect(Math.abs(date.y - jump.y)).toBeLessThan(2)
   expect(jump.height).toBeGreaterThanOrEqual(40)
   for (const width of [320, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 900 })

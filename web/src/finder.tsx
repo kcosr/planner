@@ -17,6 +17,8 @@ import { usePreferences } from './preferences'
 import { useAlarms } from './store'
 import {
   iso,
+  matches,
+  viewLists,
   occurrences,
   planOrder,
   fromISO,
@@ -123,6 +125,7 @@ export function Finder({
     ['fields', 'Customize task editor'],
   ]
   const byId = new Map(o.items.map((i) => [i.id, i]))
+  const included = viewLists(o.active, o.lists)
   const typed = q.trim()
   const date =
     typed.toLowerCase() === 'tomorrow'
@@ -199,33 +202,33 @@ export function Finder({
       action: () => go(dest),
     })),
     { text: 'Today', kind: 'Go to', hint: 'Day · ' + name(today), icon: <Sun />, action: goToday },
-    ...o.views
-      .filter((v) => !o.lists.includes(v.name))
-      .map((v) => ({
-        text: v.name,
-        kind: 'Views',
-        hint: viewSummary(v),
-        icon: <ListTodo />,
-        action: () => o.browse(v.name),
-      })),
+    ...o.views.map((v) => ({
+      text: v.name,
+      kind: 'Views',
+      hint: viewSummary(v),
+      icon: <ListTodo />,
+      action: () => o.chooseView(v),
+    })),
     ...['Unscheduled', 'Starred', 'All tasks'].map((text) => ({
       text,
       kind: 'Views',
-      hint: 'All lists',
+      hint: o.active.name,
       icon: <ListTodo />,
       action: () => o.browse(text),
     })),
     ...o.lists.map((l) => ({
       text: l,
       kind: 'Lists',
-      hint: o.items.filter((i) => i.list === l && !i.event && !i.done).length + ' open tasks',
+      hint: included.includes(l)
+        ? o.items.filter((i) => i.list === l && !i.event && !i.done && matches(i, o.active)).length + ' open tasks'
+        : 'Open in Everything',
       icon: <Folder />,
       action: () => o.browse(l),
     })),
     ...tagNames(o.items).map((t) => ({
       text: '#' + t,
       kind: 'Tags',
-      hint: 'Filter across lists',
+      hint: o.active.tagsNone?.includes(t) ? 'Open in Everything' : 'Filter in ' + o.active.name,
       icon: <Hash />,
       action: () => o.browse('All tasks', t),
     })),
@@ -241,7 +244,7 @@ export function Finder({
           (i.tags.length ? ' · ' + i.tags.map((t) => '#' + t).join(' ') : ''),
         keywords: keywords(i) + (i.plans.length ? ' scheduled' : ''),
         icon: i.done ? <CircleCheck /> : <Circle />,
-        action: () => o.browse(i.list, '', i.id),
+        action: () => (matches(i, o.active) ? o.browse(i.list, '', i.id) : o.open(i)),
       })),
     ...allPlans(o.items)
       .map(({ i, p }) => ({
@@ -265,7 +268,7 @@ export function Finder({
           (i.event ? 'appointment meeting' : p.start === null ? 'day list' : 'time block session') +
           (isMissed(i, p) ? ' missed' : ''),
         icon: i.event ? <Users /> : p.start === null ? <Sun /> : <Clock3 />,
-        action: () => o.calendar(i, p),
+        action: () => (matches(i, o.active) ? o.calendar(i, p) : o.open(i, p)),
       })),
     ...(alarms?.alarms ?? []).flatMap((a) => {
       const i = byId.get(a.item_id)

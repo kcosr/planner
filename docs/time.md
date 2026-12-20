@@ -4,15 +4,15 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 ## Scheduling rules
 
-**Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back restores the previous date and filter.
+**Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back keeps the active saved view.
 
 Below quick entry in **Day** and **Lists**, choose **Open**, **Done** or **All**. Type in **Filter tasks** to narrow the results by title, notes, list or tag. In Day, the status applies to tasks in both sections. Appointments stay visible across status changes and the text filter searches them too. Quick entry returns to **Open** and clears the text filter so you can see the new task.
 
-Planner remembers the last tab, list, tag, views and dates in this browser or Android app. Calendar remembers its range separately for narrow and wide screens. Each window keeps separate filters for Lists and Day across reloads, along with the scroll position. A fresh window starts on **Open** with no filter text. Finish edits before reloading because open forms and unsaved input are temporary.
+Planner remembers the last tab, list, tag, active saved view and dates in this browser or Android app. Calendar remembers its range separately for narrow and wide screens. Each window keeps separate filters for Lists and Day across reloads, along with the scroll position. A fresh window starts on **Open** with no filter text. Finish edits before reloading because open forms and unsaved input are temporary.
 
-Use **+ → Existing task** to add an open task from the current view. The picker skips tasks already on that date’s Day list. Set the filter to **All lists** to pick from anywhere. **Task** and **Existing task** each start on the date you’re viewing and keep their own changes while you switch between them. **Add** saves only the choice on screen.
+Use **+ → Existing task** to add an open task from the current view. The picker skips tasks already on that date’s Day list. Choose **Everything** under **Saved views** and **All lists** under **My lists** to pick from anywhere. **Task** and **Existing task** each start on the date you’re viewing and keep their own changes while you switch between them. **Add** saves only the choice on screen.
 
-With one list selected, Day hides the repeated list name. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
+Selecting a saved view in the sidebar filters tasks, appointments and the schedule across all three tabs. Use **Everything** to clear it. To see just one list on Day and Calendar, tap its name under **My lists**. Select **All lists** there to show every list included in the current view. With one list selected, Day hides the repeated list name. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
 
 For quick entry, type a title and press **Enter** or tap **Add**. In **Lists** the task starts unscheduled. In **Day** the same action also adds one untimed entry to the date on screen. One **Undo** reverses both changes. The field stays ready for the next title.
 

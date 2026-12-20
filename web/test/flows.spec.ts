@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, scheduleTask } from './fixture'
+import { test, expect, scheduleTask, chooseView } from './fixture'
 import { iso } from '../src/calendar'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -62,6 +62,9 @@ test('list identities survive scheduling, removing from Today and unscheduling, 
   await expect(page.locator('.agendaTitle')).toContainText('Draft FAQ')
   await page.reload()
   await button(page, 'Atlas').click()
+  await expect(button(page, 'Atlas')).toHaveAttribute('aria-current', 'page')
+  await button(page, 'Actions for Draft FAQ · 11:30 AM').click()
+  await page.getByRole('menuitem', { name: 'Show in Atlas' }).click()
   await expect(title(page, 'Draft FAQ')).toBeVisible()
   await expect(page.locator('.placements')).toContainText('11:30')
   await expect(button(page, 'Add to Today · Draft FAQ')).toBeVisible()
@@ -124,12 +127,12 @@ test('rename, reorder and delete empty lists and saved views, guarding lists wit
   await button(page, 'Save a view').click()
   await dialog(page).getByLabel('View name').fill('Work')
   await dialog(page).getByRole('button', { name: 'Save view', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveText('Work')
   const view = (await planner.state()).views[0]
-  await button(page, 'Edit view').click()
+  await button(page, 'Edit Work view').click()
   await dialog(page).getByLabel('View name').fill('Focus time')
   await button(page, 'Save view').click()
-  await expect(page.getByRole('heading', { name: 'Focus time' })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveText('Focus time')
   expect((await planner.state()).views[0].id).toBe(view.id)
   await button(page, 'Atlas').click()
   await button(page, 'Rename list').click()
@@ -137,7 +140,7 @@ test('rename, reorder and delete empty lists and saved views, guarding lists wit
   await expect(button(page, 'Delete list')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /^Focus time/ }).click()
-  await button(page, 'Edit view').click()
+  await button(page, 'Edit Focus time view').click()
   await button(page, 'Delete view').click()
   await dialog(page).getByRole('button', { name: 'Delete view', exact: true }).click()
   await expect(page.getByRole('button', { name: /^Focus time/ })).toHaveCount(0)
@@ -173,7 +176,7 @@ test('the first task action toggles the same star from Lists and Day without cha
   await expect(title(page, 'Review agenda').locator('.star')).toBeVisible()
   await page.setViewportSize({ width: 360, height: 720 })
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
-  await page.getByLabel('Day view').selectOption('Focus')
+  await chooseView(page, 'Focus')
   await trigger.click()
   await expect(first).toHaveText('Unstar task')
   await first.click()

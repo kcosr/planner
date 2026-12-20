@@ -9,15 +9,15 @@ type Route = {
   selected: string
   tag: string
   highlight: string
-  view: string
-  dayView: string
+  viewId: string
+  planListId: string
   dayFilter: TaskFilter
   agendaDate: number | null
   calendarDate: number | null
   mode: Mode
   phoneMode: Mode
 }
-type Catalog = Pick<Snapshot, 'device_id' | 'lists' | 'tags' | 'views'>
+type Catalog = Pick<Snapshot, 'device_id' | 'lists' | 'tags'>
 type ListState = Organize['listState']['current']
 // The shared browser profile only remembers identifiers and view choices.
 // Each history entry owns its own filter text, focused row and scroll offsets.
@@ -26,24 +26,20 @@ type WindowFilters = { list: ListState; dayFilter: TaskFilter }
 type Scroll = Record<string, [number, number]>
 type Visit =
   | { main: 'Lists'; scope: string; tag: string; list: ListState }
-  | { main: 'Day'; scope: string; date: number | null; filter: TaskFilter; scroll: Scroll }
-  | { main: 'Calendar'; scope: string; date: number | null; mode: Mode; phoneMode: Mode; scroll: Scroll }
+  | { main: 'Day'; date: number | null; filter: TaskFilter; scroll: Scroll }
+  | { main: 'Calendar'; date: number | null; mode: Mode; phoneMode: Mode; scroll: Scroll }
 type Entry = WindowFilters & { id: string; saved: Saved; depth: number; highlight: string; recent?: Visit[] }
 type Details = WindowFilters & { id: string; scroll: Scroll }
 const key = 'planner-place'
 function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
-  const ref = (name: string) =>
-    c.lists.find((x) => x.name === name)?.id ??
-    c.views.find((x) => x.name === name)?.id ??
-    (shortcuts.includes(name) || name === 'Focus' || name === 'Everything' ? name : '')
   return {
     device: c.device_id,
     main: r.main,
     pinned,
-    selected: ref(r.selected),
+    selected: r.selected,
     tag: c.tags.find((x) => x.name === r.tag)?.id ?? '',
-    view: ref(r.view),
-    dayView: ref(r.dayView),
+    viewId: r.viewId,
+    planListId: r.planListId,
     agendaDate: r.agendaDate,
     calendarDate: r.calendarDate,
     mode: r.mode,
@@ -64,24 +60,24 @@ function date(value: number | null | undefined) {
   return value != null && Number.isInteger(value) && value >= firstDate && value <= lastDate ? value : null
 }
 
-function scopeName(c: Catalog, id: string) {
-  if (shortcuts.includes(id) || id === 'Everything' || id === 'Focus') return id
-  return c.lists.find((x) => x.id === id)?.name ?? c.views.find((x) => x.id === id)?.name
+export function listName(c: Catalog, id: string) {
+  if (shortcuts.includes(id)) return id
+  return c.lists.find((x) => x.id === id)?.name
 }
 
 function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
-  const view = (id?: string) => (id && scopeName(c, id)) || 'Everything'
-  const selected = saved ? scopeName(c, saved.selected) : c.lists[0]?.name
+  const selected = saved?.selected ?? c.lists[0]?.id
+  const name = listName(c, selected)
   const tag = c.tags.find((x) => x.id === saved?.tag)?.name ?? ''
   const main = saved?.main
   const route: Route = {
     main: main === 'Day' || main === 'Calendar' ? main : 'Lists',
-    selected: selected ?? 'All tasks',
+    selected: name ? selected : 'All tasks',
     tag,
     highlight: entry?.highlight ?? '',
-    dayView: view(saved?.dayView),
+    planListId: saved?.planListId ?? '',
     dayFilter: details?.dayFilter ?? entry?.dayFilter ?? openTasks,
-    view: view(saved?.view),
+    viewId: saved?.viewId ?? 'Everything',
     agendaDate: date(saved?.agendaDate),
     calendarDate: date(saved?.calendarDate),
     mode: saved?.mode === 'Day' || saved?.mode === '5 days' ? saved.mode : 'Week',
@@ -89,8 +85,8 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
   }
   const prior = details?.list ?? entry?.list
   const list: ListState =
-    prior && selected && (!saved?.tag || tag)
-      ? { ...prior, key: JSON.stringify([route.selected, tag]) }
+    prior && name && (!saved?.tag || tag)
+      ? { ...prior, key: JSON.stringify([name, tag]) }
       : { key: '', query: '', status: 'Open', top: 0, task: '' }
   return {
     route,
@@ -104,7 +100,7 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
 
 export function initialNavigation(c: Catalog) {
   const entry = history.state as Entry | null
-  if (entry?.saved?.device === c.device_id) {
+  if (entry?.saved?.device === c.device_id && entry.saved.viewId) {
     let details: Details | undefined
     try {
       const last = JSON.parse(sessionStorage.getItem(key) ?? 'null')
@@ -122,8 +118,8 @@ export function initialNavigation(c: Catalog) {
 
 function place(r: Saved) {
   if (r.main === 'Lists') return JSON.stringify([r.main, r.selected, r.tag])
-  if (r.main === 'Day') return JSON.stringify([r.main, r.dayView, r.agendaDate])
-  return JSON.stringify([r.main, r.view, r.calendarDate, r.mode, r.phoneMode])
+  if (r.main === 'Day') return JSON.stringify([r.main, r.agendaDate])
+  return JSON.stringify([r.main, r.calendarDate, r.mode, r.phoneMode])
 }
 
 // The Android wrapper owns Back. Store just two earlier destinations beside the
@@ -131,14 +127,22 @@ function place(r: Saved) {
 function leaving({ saved: r, dayFilter }: Entry, list: ListState, scroll: Scroll): Visit {
   const { main } = r
   if (main === 'Lists') return { main, scope: r.selected, tag: r.tag, list }
-  if (main === 'Day') return { main, scope: r.dayView, date: r.agendaDate, filter: dayFilter, scroll }
-  return { main, scope: r.view, date: r.calendarDate, mode: r.mode, phoneMode: r.phoneMode, scroll }
+  if (main === 'Day') return { main, date: r.agendaDate, filter: dayFilter, scroll }
+  return { main, date: r.calendarDate, mode: r.mode, phoneMode: r.phoneMode, scroll }
 }
 
-function earlierVisits(c: Catalog, current: Saved, visits: Visit[]) {
-  const scope =
-    current.main === 'Lists' ? current.selected : current.main === 'Day' ? current.dayView : current.view
-  return visits.filter((v) => (v.main !== current.main || v.scope !== scope) && scopeName(c, v.scope)).slice(0, 2)
+// Applying a saved view is independent of Back. Drop destinations that
+// no longer exist or would lead to a list outside the current view.
+function earlierVisits(current: Saved, visits: Visit[], eligible: string[]) {
+  return visits
+    .filter((v) => {
+      if (v.main !== 'Lists') return v.main !== current.main
+      return (
+        (current.main !== 'Lists' || v.scope !== current.selected) &&
+        (shortcuts.includes(v.scope) || eligible.includes(v.scope))
+      )
+    })
+    .slice(0, 2)
 }
 
 const panes = () => document.querySelectorAll<HTMLElement>('main [data-remember-scroll]')
@@ -154,6 +158,7 @@ export function useNavigation(
   start: ReturnType<typeof initialNavigation>,
   pinned: boolean,
   route: Route,
+  eligible: string[],
   list: Organize['listState'],
   sidebar: boolean,
   toggleSidebar: () => void,
@@ -182,11 +187,24 @@ export function useNavigation(
   useLayoutEffect(() => {
     const prior = previous.current
     const saved = savedPlace(catalog, route, pinned)
-    const change = prior && place(prior.saved) !== place(saved) && !returning.current
+    // Don't add a visit for an automatic fallback or a tag cleared by a view
+    // change. An explicit search jump may change both the list and the view.
+    const fallback =
+      prior &&
+      prior.saved.main === 'Lists' &&
+      saved.main === 'Lists' &&
+      ((saved.selected === 'All tasks' &&
+        !shortcuts.includes(prior.saved.selected) &&
+        !eligible.includes(prior.saved.selected)) ||
+        (saved.viewId !== prior.saved.viewId && saved.selected === prior.saved.selected && !saved.tag))
+    const change = prior && !returning.current && !fallback && place(prior.saved) !== place(saved)
     const changed = !prior || JSON.stringify(saved) !== JSON.stringify(prior.saved)
     if (android) {
-      const visits = change ? [leaving(prior, departingList, offsets.current), ...recent.current] : recent.current
-      recent.current = earlierVisits(catalog, saved, visits)
+      const moved =
+        change &&
+        (prior.saved.main !== saved.main || (saved.main === 'Lists' && prior.saved.selected !== saved.selected))
+      const visits = moved ? [leaving(prior, departingList, offsets.current), ...recent.current] : recent.current
+      recent.current = earlierVisits(saved, visits, eligible)
     }
     const depth = android
       ? recent.current.length
@@ -205,7 +223,7 @@ export function useNavigation(
     if (change && !android) {
       history.replaceState({ ...prior, list: departingList }, '')
       history.pushState(current, '')
-    } else if (changed || returning.current) history.replaceState(current, '')
+    } else if (changed || returning.current || depth !== prior?.depth) history.replaceState(current, '')
     if (changed) {
       try {
         localStorage.setItem(key, JSON.stringify(saved))
@@ -258,21 +276,18 @@ export function useNavigation(
         const [visit, ...rest] = recent.current
         recent.current = rest
         returning.current = true
-        const scope = scopeName(catalog, visit.scope)!
         const main = visit.main
         if (visit.main === 'Lists') {
           const tag = catalog.tags.find((t) => t.id === visit.tag)?.name ?? ''
-          list.current = { ...visit.list, key: JSON.stringify([scope, tag]) }
-          restore({ ...route, main, selected: scope, tag, highlight: '' })
+          list.current = { ...visit.list, key: JSON.stringify([listName(catalog, visit.scope), tag]) }
+          restore({ ...route, main, selected: visit.scope, tag, highlight: '' })
         } else {
           pendingScroll.current = visit.scroll
-          if (visit.main === 'Day')
-            restore({ ...route, main, dayView: scope, agendaDate: visit.date, dayFilter: visit.filter })
+          if (visit.main === 'Day') restore({ ...route, main, agendaDate: visit.date, dayFilter: visit.filter })
           else
             restore({
               ...route,
               main,
-              view: scope,
               calendarDate: visit.date,
               mode: visit.mode,
               phoneMode: visit.phoneMode,

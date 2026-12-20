@@ -309,7 +309,7 @@ export function Details({
   const needsTag =
     !existingMode &&
     chooseTags &&
-    chooseTags.length > 1 &&
+    chooseTags.length > 0 &&
     !chooseTags.some((tag) => tags.includes(tag.toLowerCase()))
   useEffect(() => explainDate(''), [i.id, p?.id, p?.day, daily])
   const reopenFirst = !daily && (p?.finished || previous?.finished)
@@ -368,7 +368,9 @@ export function Details({
     duplicate ||
     i.plans.some((x) => x.start !== null && (x.start + x.minutes > 1440 || (x.until != null && x.day > x.until)))
   const past = hasTarget && i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
-  const canSave = hasTarget && !!i.title.trim() && !invalid && !needsTag
+  // Another client can change the active view or remove a list while a draft is open.
+  const needsList = fresh && !existingMode && !lists.includes(i.list)
+  const canSave = hasTarget && !!i.title.trim() && !invalid && !needsTag && !needsList
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     list: i.list,
@@ -391,7 +393,10 @@ export function Details({
   }
   const fixed = !!i.event || quick || existingMode || (!!showPlan && extra.includes('schedule'))
   const visible = (f: Field) =>
-    layout.pinned.includes(f) || extra.includes(f) || (f === 'schedule' && (fixed || invalid))
+    layout.pinned.includes(f) ||
+    extra.includes(f) ||
+    (f === 'schedule' && (fixed || invalid)) ||
+    (f === 'list' && needsList)
   const allowed = layout.order.filter((f) => !i.event || !['deadline', 'timing'].includes(f))
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
@@ -667,11 +672,27 @@ export function Details({
       list: (
         <label>
           List
-          <select aria-label="List" value={i.list} onChange={(e) => patch({ list: e.target.value })}>
+          <select
+            aria-label="List"
+            value={needsList ? '' : i.list}
+            onChange={(e) => patch({ list: e.target.value })}
+          >
+            {needsList && (
+              <option disabled value="">
+                {lists.length ? 'Choose a list' : 'No available lists'}
+              </option>
+            )}
             {lists.map((l) => (
               <option key={l}>{l}</option>
             ))}
           </select>
+          {needsList && (
+            <small role="alert">
+              {lists.length
+                ? 'The selected list is no longer available in this view. Choose another list.'
+                : 'This view no longer includes any lists.'}
+            </small>
+          )}
         </label>
       ),
       tags: (

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test, type Planner } from './fixture'
+import { expect, test, type Planner, chooseView } from './fixture'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -155,14 +155,15 @@ test('a failed Day addition keeps the title and chosen list for resubmission', a
   ])
 })
 
-test('only a deliberate outside click dismisses Switch view and leaves the page behind it alone', async ({
+test('only a deliberate outside click dismisses the date picker and leaves the page behind it alone', async ({
   page,
   planner,
 }) => {
-  await planner.op('create_list', { name: 'Daily' })
-  await tab(page, 'Calendar').click()
-  const switcher = page.locator('.currentView')
-  const modal = page.getByRole('dialog', { name: 'Switch view' })
+  await page.goto(planner.origin)
+  await tab(page, 'Day').click()
+  const switcher = page.getByRole('button', { name: /^Choose date ·/ })
+  const modal = page.getByRole('dialog')
+  const label = await switcher.innerText()
   await switcher.click()
   await expect(modal).toBeVisible()
   const { x, y } = (await modal.boundingBox())!
@@ -173,15 +174,12 @@ test('only a deliberate outside click dismisses Switch view and leaves the page 
   await page.mouse.move(8, 8, { steps: 5 })
   await page.mouse.up()
   await expect(modal).toBeVisible()
-  const day = (await tab(page, 'Day').boundingBox())!
-  await page.mouse.click(day.x + day.width / 2, day.y + day.height / 2)
+  const calendar = (await tab(page, 'Calendar').boundingBox())!
+  await page.mouse.click(calendar.x + calendar.width / 2, calendar.y + calendar.height / 2)
   await expect(modal).toHaveCount(0)
-  await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
-  await expect(switcher).toHaveText('Everything')
+  await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+  await expect(switcher).toHaveText(label)
   await expect(switcher).toBeFocused()
-  await switcher.click()
-  await modal.getByRole('button', { name: 'Daily', exact: true }).click()
-  await expect(switcher).toHaveText('Daily')
   await switcher.click()
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0)
@@ -212,9 +210,8 @@ test.describe('Phone', () => {
     })
     await tab(page, 'Day').tap()
     const input = field(page)
-    const scope = page.getByLabel('Day view')
     await expect(destination(page)).toHaveValue('Inbox')
-    await scope.selectOption('Contact')
+    await chooseView(page, 'Contact')
     await expect(destination(page)).toHaveCount(0)
     await expect(input).toHaveAttribute('placeholder', 'Add a task to Work')
     await input.fill('Call Sam')
@@ -234,7 +231,7 @@ test.describe('Phone', () => {
     const item = (await planner.state()).items[0]
     expect(item).toMatchObject({ list: work.id, focus: true, plans: [{ start: null, day: iso(today()) }] })
     expect(item.tags.sort()).toEqual([call.id, required.id].sort())
-    await scope.selectOption('Everything')
+    await chooseView(page, 'Everything')
     await input.fill('Housework')
     await expect(destination(page)).toHaveValue('Inbox')
     await expect(add(page)).toBeInViewport({ ratio: 1 })
@@ -252,10 +249,10 @@ test.describe('Phone', () => {
     await planner.op('create_list', { name: 'Work' })
     await tab(page, 'Calendar').tap()
     const modal = page.getByRole('dialog')
-    await page.locator('.currentView').tap()
-    await expect(modal).toHaveAccessibleName('Switch view')
-    await page.touchscreen.tap(3, 77)
-    await expect(modal).toHaveCount(0)
+    await button(page, 'Toggle sidebar').tap()
+    await expect(button(page, 'Everything')).toBeVisible()
+    await page.touchscreen.tap(315, 77)
+    await expect(page.getByRole('complementary')).toHaveCount(0)
     await tab(page, 'Day').tap()
     for (const opener of [
       page.getByRole('button', { name: /^Choose date ·/ }),

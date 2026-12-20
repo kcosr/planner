@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test, scheduleTask } from './fixture'
+import { expect, test, scheduleTask, chooseScheduleList } from './fixture'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -130,7 +130,7 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(page.locator('.agendaTask .sourceLink')).toHaveText('Travel')
   await expect(tasks).toHaveCount(0)
   await expect(calendarSection).toHaveCount(0)
-  await page.getByLabel('Day view').selectOption('Travel')
+  await chooseScheduleList(page, 'Travel')
   await expect(page.locator('.dayLayout .source')).toHaveCount(0)
   await button(page, 'Next day').click()
   await expect(heading(page)).toContainText(name(tomorrow))
@@ -173,7 +173,9 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await dlg.getByLabel('Start time').fill('10:00')
   await button(page, 'Add to Calendar').click()
   await expect(page.locator('.column')).toHaveAttribute('data-day', String(tomorrow))
-  await expect(page.locator('.currentView')).toContainText('Travel')
+  await button(page, 'Toggle sidebar').click()
+  await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+  await button(page, 'Dismiss sidebar').click()
   await expect(page.locator('.blockItem')).toHaveCount(2)
   await page.evaluate(() => window.plannerBack?.())
   await expect(heading(page)).toContainText(name(tomorrow))
@@ -197,7 +199,7 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(button(page, 'Remove from Today · Call Sam')).toBeVisible()
   await nav(page, 'Day')
   await expect(heading(page)).toContainText(name(tomorrow))
-  await page.getByLabel('Day view').selectOption('Everything')
+  await chooseScheduleList(page, 'All lists')
   await expect(rows).toHaveText(['Print tickets'])
   await button(page, 'Jump to today').click()
   await expect(rows).toHaveText(['Pack', 'Call Sam'])
@@ -360,7 +362,7 @@ test('a scheduled task keeps its Day list place and reminder through multiple se
   await planner.op('schedule_session', { task_id: ids[1], day, start: '10:00', minutes: 30 })
   await nav(page, 'Day')
   await button(page, 'Next day').click()
-  await page.getByLabel('Day view').selectOption('Inbox')
+  await chooseScheduleList(page, 'Inbox')
   const daily = page.locator('.agendaTask .listTitle')
   const sessions = page.locator('.agendaTitle')
   const reminder = page.getByTitle('Day list reminder')

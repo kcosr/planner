@@ -533,22 +533,3 @@ button.noteIcon svg.lucide {
     font-size: 12px;
   }
 }
-
-.dayScope {
-  font-size: 13px;
-  font-weight: 500;
-  padding: 4px 8px;
-  min-height: 30px;
-  width: auto;
-  max-width: 135px;
-  color: var(--accent);
-  background: var(--today-bg);
-}
-.contextShelf .sourceRow {
-  font-size: 13px;
-}
-@container layout (max-width:760px) {
-  .dayScope {
-    max-width: 110px;
-  }
-}

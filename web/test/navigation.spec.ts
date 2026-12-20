@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect } from './fixture'
+import { test, expect, chooseView, chooseScheduleList, sidebarButton } from './fixture'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -49,11 +49,11 @@ test.describe('Phone', () => {
   }) => {
     await planner.op('create_list', { name: 'Errands' })
     await tab(page, 'Day').tap()
-    await page.getByLabel('Day view').selectOption('Errands')
+    await chooseScheduleList(page, 'Errands')
     await button(page, 'Next day').tap()
     await page.reload()
     await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
-    await expect(page.getByLabel('Day view')).toHaveValue('Errands')
+    await expect(page.getByPlaceholder('Add a task to Errands')).toBeVisible()
     const heading = page.getByRole('button', { name: /^Choose date/ })
     await expect(heading).toContainText(name(today() + 1))
     await tab(page, 'Calendar').tap()
@@ -68,7 +68,8 @@ test.describe('Phone', () => {
     await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
     await expect(mode(page, 'Week')).toHaveAttribute('aria-pressed', 'true')
     await expect(active).toHaveAttribute('data-day', String(today() + 8))
-    await expect(page.locator('.currentView')).toHaveText('Errands')
+    await expect(await sidebarButton(page, 'Errands')).toHaveAttribute('aria-current', 'page')
+    await button(page, 'Dismiss sidebar').tap()
     await expect.poll(() => grid.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([80, 640])
     expect(await page.evaluate(() => history.length)).toEqual(length)
     expect(await back(page)).toBe(true)
@@ -77,7 +78,7 @@ test.describe('Phone', () => {
     await expect(mode(page, 'Day')).toHaveAttribute('aria-pressed', 'true')
     await back(page)
     await expect(heading).toContainText(name(today() + 1))
-    await expect(page.getByLabel('Day view')).toHaveValue('Errands')
+    await expect(page.getByPlaceholder('Add a task to Errands')).toBeVisible()
   })
 
   test('reopening a Week on Monday keeps the new day in view after Sunday', async ({ page, planner }) => {
@@ -115,8 +116,7 @@ test.describe('Phone', () => {
     const add = page.locator('button.fab')
     await expect(add).toHaveAccessibleName('Add task to ' + name(today() + 1))
     const list = page.getByRole('combobox', { name: 'List', exact: true })
-    const scope = page.getByLabel('Day view')
-    await expect(scope.locator('option', { hasText: 'Suitcase' })).toHaveCount(1)
+    await expect(page.getByLabel('Save in list')).toHaveValue('Inbox')
     await add.tap()
     await expect(list).toHaveValue('Inbox')
     await button(page, 'Show Planned work').tap()
@@ -129,26 +129,27 @@ test.describe('Phone', () => {
       list: other.id,
       plans: [{ day: iso(today() + 1), start: null }],
     })
-    await scope.selectOption('Travel')
+    await chooseScheduleList(page, 'Travel')
     await expect(button(page, 'Pick tasks from Lists')).toHaveCount(0)
     await expect(add).toHaveCSS('position', 'absolute')
     await page.screenshot({ path: info.outputPath('day-plus.png'), animations: 'disabled' })
     await add.tap()
     await expect(list).toHaveValue('Travel')
     await page.keyboard.press('Escape')
-    await scope.selectOption('Suitcase')
+    await chooseView(page, 'Suitcase')
     await add.tap()
     await expect(list).toHaveValue('Travel')
     await page.getByLabel('Title', { exact: true }).fill('Pack socks')
     await button(page.getByRole('dialog'), 'Add').tap()
     await expect(page.locator('.agendaTask .listTitle')).toHaveText('Pack socks')
-    await scope.selectOption('Everything')
+    await chooseView(page, 'Everything')
     await planner.op('rename_list', {
       id: inbox.id,
       expected_revision: (await planner.state()).lists.find((l) => l.id === inbox.id)!.revision,
       name: 'Personal',
     })
-    await expect(scope.locator('option', { hasText: 'Personal' })).toHaveCount(1)
+    await expect(await sidebarButton(page, 'Personal')).toBeVisible()
+    await button(page, 'Dismiss sidebar').tap()
     await add.tap()
     await expect(list).toHaveValue('Travel')
     await page.keyboard.press('Escape')
@@ -164,7 +165,7 @@ test.describe('Phone', () => {
     const name = 'Personal errands and household projects'
     await planner.op('create_list', { name })
     await tab(page, 'Day').tap()
-    await page.getByLabel('Day view').selectOption(name)
+    await chooseScheduleList(page, name)
     const add = button(page, 'Add task to Today')
     await add.tap()
     await page.getByLabel('Title', { exact: true }).fill('Pick up groceries')
@@ -217,7 +218,7 @@ test('reopening follows a renamed view by ID, drops a deleted one and starts fre
   const { id: list } = (await planner.state()).lists[0]
   const v = await planner.op('create_view', { name: 'Work', lists: [list] })
   await tab(page, 'Day').click()
-  await page.getByLabel('Day view').selectOption('Work')
+  await chooseView(page, 'Work')
   await button(page, 'Next day').click()
   const seq = (await planner.state()).seq
   await tab(page, 'Calendar').click()
@@ -232,11 +233,12 @@ test('reopening follows a renamed view by ID, drops a deleted one and starts fre
   await planner.op('create_view', { name: 'Work', lists: [list] })
   await page.goto(planner.origin)
   await expect(mode(page, 'Day')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.currentView')).toHaveText('Office hours')
+  await expect(page.locator('.activeView')).toHaveText('Office hours')
   await page.goto('about:blank')
   await planner.op('delete_view', { id: v.id, expected_revision: renamed.revision })
   await page.goto(planner.origin + '/#day')
-  await expect(page.getByLabel('Day view')).toHaveValue('Everything')
+  await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.activeView')).toHaveCount(0)
   await expect(button(page, 'Add task to ' + name(today() + 1))).toBeVisible()
   await page.goto('about:blank')
   await planner.pair(page)

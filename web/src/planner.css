@@ -256,31 +256,6 @@
 .sideItem + .sideItem {
   margin-top: 1px;
 }
-.sideItem .number {
-  color: var(--sub);
-  font-size: 11px;
-}
-.sideItem > .icon {
-  position: absolute;
-  right: 5px;
-  color: var(--sub);
-  opacity: 0;
-}
-.sideItem:hover > .icon,
-.sideItem:focus-within > .icon {
-  opacity: 1;
-}
-.sideItem > .grow {
-  padding: 7px 12px;
-  min-height: 34px;
-  gap: 11px;
-}
-.sideItem > .grow svg {
-  color: var(--sub);
-}
-.sideItem > .grow[aria-current] svg {
-  color: var(--accent);
-}
 .source {
   display: inline-flex;
   align-items: center;
@@ -1195,8 +1170,7 @@ button.fab {
     opacity: 1;
   }
   .task .handleGrip,
-  .blockItem .handleGrip,
-  .sideItem .icon {
+  .blockItem .handleGrip {
     opacity: 1;
     width: 30px;
     min-height: 30px;
@@ -1264,9 +1238,6 @@ button.fab {
     font-size: 15px;
     min-width: 0;
   }
-  .topbar .currentView > :first-child {
-    display: none;
-  }
   .period {
     padding: 12px 14px 10px;
     min-height: 54px;
@@ -1293,7 +1264,6 @@ button.fab {
   }
   .task.full .handleGrip,
   .blockItem .handleGrip,
-  .sideItem .icon,
   .backlog .task .handleGrip {
     opacity: 1;
     width: 27px;
@@ -1385,8 +1355,9 @@ button.fab {
   #library .sideItem button.grow {
     min-height: 39px;
   }
-  #library .sideItem .icon {
-    opacity: 1;
+  #library .browserPane .sideItem .icon {
+    min-height: 40px;
+    min-width: 36px;
   }
 }
 @container layout (max-width:370px) {

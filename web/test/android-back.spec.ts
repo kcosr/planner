@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixture'
+import { expect, test, chooseView, chooseScheduleList } from './fixture'
 import { iso, name } from '../src/calendar'
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 384, height: 730 } })
@@ -9,7 +9,7 @@ test.beforeEach(async ({ page, planner }) => {
     window.PlannerAndroid = { refresh() {} }
   })
   await page.goto(planner.origin)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
 })
 
 const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
@@ -81,30 +81,31 @@ test('flipping between destinations keeps one copy of each and the latest date',
   await back(page)
   await expect(date(page)).toContainText(name(today() + 2))
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   await root(page)
 })
 
 test('a deleted view is skipped even if its old name is reused', async ({ page, planner }) => {
   const lists = [(await planner.state()).lists[0].id]
   const view = await planner.op('create_view', { name: 'Weekend', lists })
-  await browse(page, 'Weekend')
+  await chooseView(page, 'Weekend')
   await tab(page, 'Day').tap()
   await planner.op('delete_view', { id: view.id, expected_revision: view.revision })
   await planner.op('create_view', { name: 'Weekend', lists })
   await page.reload()
   await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.activeView')).toHaveCount(0)
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   await root(page)
 })
 
-test('only three destinations survive, including the current one, with list and saved view state by ID', async ({
+test('three destinations keep their list filters and scroll, while the active view follows its ID', async ({
   page,
   planner,
 }) => {
   const list = await planner.op('create_list', { name: 'Travel' })
-  const view = await planner.op('create_view', { name: 'Packing', lists: [list.id] })
+  const view = await planner.op('create_view', { name: 'Packing', all_lists: true })
   for (let k = 0; k < 20; k++) await planner.op('create_task', { title: 'Bag ' + k, list_id: list.id })
   await browse(page, 'Travel')
   await button(page, 'All').tap()
@@ -112,27 +113,31 @@ test('only three destinations survive, including the current one, with list and 
   const scroll = page.locator('.catalog')
   await scroll.evaluate((el) => el.scrollTo(0, 283))
   await offset(scroll, 283)
-  await browse(page, 'Packing')
+  await browse(page, 'All tasks')
   await filter(page).fill('Ba')
   await scroll.evaluate((el) => el.scrollTo(0, 184))
   await offset(scroll, 184)
   await tab(page, 'Day').tap()
+  await chooseView(page, 'Packing')
   await planner.op('rename_view', { id: view.id, expected_revision: view.revision, name: 'Suitcase' })
   await page.reload()
   await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.activeView')).toHaveText('Suitcase')
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Suitcase' })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveText('Suitcase')
+  await expect(page.getByRole('heading', { name: 'All tasks' })).toBeVisible()
   await expect(filter(page)).toHaveValue('Ba')
   await offset(scroll, 184)
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Travel' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Travel', exact: true })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveText('Suitcase')
   await expect(filter(page)).toHaveValue('Bag')
   await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
   await offset(scroll, 283)
   await root(page)
 })
 
-test('Back restores the exact Day and Calendar scopes, dates, filters and scroll positions', async ({
+test('Back restores Day and Calendar dates, filters and scroll without changing the current saved view', async ({
   page,
   planner,
 }) => {
@@ -144,7 +149,7 @@ test('Back restores the exact Day and Calendar scopes, dates, filters and scroll
     await planner.op('add_to_day_list', { task_id: id, day: iso(tomorrow) })
   }
   await tab(page, 'Day').tap()
-  await page.getByLabel('Day view').selectOption('Work')
+  await chooseView(page, 'Work')
   await button(page, 'Next day').tap()
   await filter(page).fill('Plan')
   await button(page, 'All').tap()
@@ -160,23 +165,56 @@ test('Back restores the exact Day and Calendar scopes, dates, filters and scroll
   await entries.evaluate((el) => el.scrollTo(0, 173))
   await offset(grid, 620, 80)
   await offset(entries, 173)
-  await button(page, 'Toggle sidebar').tap()
-  await button(page.locator('aside'), 'Inbox').tap()
-  await button(range, 'Day').tap()
-  await button(page, 'Next week').tap()
+  await tab(page, 'Lists').tap()
+  await chooseView(page, 'Everything')
   await page.reload()
-  await expect(page.locator('.currentView')).toHaveText('Inbox')
+  await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
   await back(page)
-  await expect(page.locator('.currentView')).toHaveText('Work')
+  await expect(page.locator('.activeView')).toHaveCount(0)
   await expect(button(range, 'Week')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.dayHead.selected')).toHaveAttribute('data-day', String(tomorrow))
   await offset(grid, 620, 80)
   await offset(entries, 173)
   await back(page)
-  await expect(page.getByLabel('Day view')).toHaveValue('Work')
+  await expect(page.locator('.activeView')).toHaveCount(0)
   await expect(date(page)).toContainText(name(tomorrow))
   await expect(filter(page)).toHaveValue('Plan')
   await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
   await offset(agenda, 327)
+  await root(page)
+})
+
+test('switching views and narrowing to a list take no Back steps and excluded lists are skipped', async ({
+  page,
+  planner,
+}) => {
+  const { id } = await planner.op('create_list', { name: 'Business' })
+  await planner.op('create_view', { name: 'Personal', all_lists: true, exclude_lists: [id] })
+  await browse(page, 'Business')
+  await tab(page, 'Day').tap()
+  await chooseScheduleList(page, 'Business')
+  await chooseView(page, 'Personal')
+  await expect(page.getByPlaceholder('Add a task to Inbox')).toBeVisible()
+  await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+  await back(page)
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveText('Personal')
+  await root(page)
+})
+
+test('opening an excluded list explicitly from search preserves the previous destination', async ({
+  page,
+  planner,
+}) => {
+  const { id } = await planner.op('create_list', { name: 'Business' })
+  await planner.op('create_view', { name: 'Personal', all_lists: true, exclude_lists: [id] })
+  await chooseView(page, 'Personal')
+  await button(page, 'Search').tap()
+  await page.getByRole('dialog').getByRole('combobox').fill('Business')
+  await page.getByRole('option', { name: /Open in Everything/ }).tap()
+  await expect(page.getByRole('heading', { name: 'Business', exact: true })).toBeVisible()
+  await back(page)
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveCount(0)
   await root(page)
 })

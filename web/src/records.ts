@@ -55,6 +55,7 @@ export type SaveOptions = {
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
+  createList?: { name: string; id: string }
   renameList?: { from: string; to: string }
   allowLate?: boolean
 }
@@ -171,7 +172,7 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
     const prior = state.lists.find((v) => v.name === (rename?.to === name ? rename.from : name))
     return {
       name,
-      id: prior?.id ?? uid(),
+      id: prior?.id ?? (options.createList?.name === name ? options.createList.id : uid()),
       revision: prior?.revision ?? 0,
       order: prior?.order ?? 0,
     }

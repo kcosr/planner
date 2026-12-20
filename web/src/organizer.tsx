@@ -22,6 +22,7 @@ import {
   NotebookPen,
   Repeat,
   ListTodo,
+  ListFilter,
   Pencil,
   Plus,
   Search,
@@ -37,7 +38,6 @@ import {
   plansFor,
   planOrder,
   upcoming,
-  matches,
   viewSummary,
   type View,
   clockLabel,
@@ -81,6 +81,8 @@ export const openTasks: TaskFilter = { status: 'Open', query: '' }
 export type Organize = {
   listState: { current: TaskFilter & { key: string; top: number; task: string } }
   views: View[]
+  active: View
+  chooseView: (v: View) => void
   items: Item[]
   lists: string[]
   selected: string
@@ -128,14 +130,31 @@ export function Destinations({
     </nav>
   )
 }
-export function Browser({ o }: { o: Organize }) {
+export function Browser({
+  o,
+  main,
+  scheduleList,
+  selectScheduleList,
+  quickAdd,
+  children,
+}: {
+  o: Organize
+  main: Destination
+  scheduleList?: string
+  selectScheduleList: (list?: string) => void
+  quickAdd?: (list: string) => void
+  children?: ReactNode
+}) {
   const [q, set] = useState('')
+  const { device } = usePreferences()
+  useEffect(() => set(''), [o.active.id, o.active.name])
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const rows = [...ref.current!.querySelectorAll<HTMLButtonElement>('.sourceRow')]
     const focus =
       rows.find((el) => el === document.activeElement) ??
       rows.find((el) => el.getAttribute('aria-current') === 'page') ??
+      rows.find((el) => el.getAttribute('aria-pressed') === 'true') ??
       rows[0]
     rows.forEach((el) => (el.tabIndex = el === focus ? 0 : -1))
   })
@@ -143,13 +162,15 @@ export function Browser({ o }: { o: Organize }) {
   const tags = tagNames(o.items.filter((i) => !i.event))
   function row(l: string, icon: ReactNode, src = false) {
     const count = o.items.filter((x) => listMatch(x, l) && !x.done).length
+    const schedule = main !== 'Lists' && src
+    const current = schedule ? scheduleList === l : main === 'Lists' && o.selected === l && !o.tag
     return (
       <button
         key={l}
-        className="sourceRow"
+        className="sourceRow grow"
         aria-label={l}
-        aria-current={o.selected === l && !o.tag ? 'page' : undefined}
-        onClick={() => o.browse(l)}
+        aria-current={current ? 'page' : undefined}
+        onClick={() => (schedule ? selectScheduleList(l) : o.browse(l))}
         title={l + ' · ' + count + ' open tasks'}
         onDragOver={(e) => {
           if (src && e.dataTransfer.types.includes('application/x-planner-task')) {
@@ -173,6 +194,9 @@ export function Browser({ o }: { o: Organize }) {
       </button>
     )
   }
+  const overview = (
+    <div className="quick overview">{shortcuts.map((s, n) => row(s, [<Layers />, <Inbox />, <Star />][n]))}</div>
+  )
   return (
     <div
       className="browserPane"
@@ -201,7 +225,34 @@ export function Browser({ o }: { o: Organize }) {
         row.focus()
       }}
     >
-      <div className="quick overview">{shortcuts.map((s, n) => row(s, [<Layers />, <Inbox />, <Star />][n]))}</div>
+      <section className="quick contextShelf" aria-label="Saved views">
+        <div className="sectionLabel">
+          <b>Saved views</b>
+          <IconButton label="Save a view" onClick={() => o.openView()}>
+            <Plus />
+          </IconButton>
+        </div>
+        {o.views.map((v) => (
+          <div className="sideItem" key={v.id ?? v.name}>
+            <button
+              className="sourceRow grow"
+              aria-pressed={o.active === v}
+              title={viewSummary(v)}
+              onClick={() => o.chooseView(v)}
+            >
+              {v.id ? <ListFilter /> : v.focus ? <Star /> : <Layers />}
+              <span className="grow clip">{v.name}</span>
+            </button>
+            {v.id && (
+              <IconButton label={'Edit ' + v.name + ' view'} onClick={() => o.openView(v)}>
+                <Pencil />
+              </IconButton>
+            )}
+          </div>
+        ))}
+      </section>
+      {device === 'desktop' && children}
+      {main === 'Lists' && overview}
       <div className="quick">
         <div className="sectionLabel">
           <b>My lists</b>
@@ -223,50 +274,54 @@ export function Browser({ o }: { o: Organize }) {
             </IconButton>
           )}
         </label>
-        {lists.map((l) => row(l, <i className={'dot ' + sourceColor(l)} />, true))}
+        {main !== 'Lists' && !q && o.lists.length > 0 && (
+          <button
+            className="sourceRow"
+            aria-current={!scheduleList ? 'page' : undefined}
+            onClick={() => selectScheduleList()}
+          >
+            <Layers />
+            All lists
+          </button>
+        )}
+        {lists.map((l) => (
+          <div key={l} className="sideItem">
+            {row(l, <i className={'dot ' + sourceColor(l)} />, true)}
+            {quickAdd && (
+              <IconButton label={'Quick add to ' + l} onClick={() => quickAdd(l)}>
+                <Plus />
+              </IconButton>
+            )}
+          </div>
+        ))}
         {!lists.length && <small>No matching lists</small>}
         <button className="subtle" onClick={() => o.newList()}>
           <Plus />
           Create list
         </button>
       </div>
-      <div className="quick contextShelf">
-        <div className="sectionLabel">
-          <b>Saved views</b>
-          <IconButton label="Save a view" onClick={() => o.openView()}>
-            <Plus />
-          </IconButton>
-        </div>
-        {o.views
-          .filter((x) => !o.lists.includes(x.name) && !['Everything', 'Focus'].includes(x.name))
-          .map((x) => (
+      {device === 'phone' && children}
+      {main === 'Day' && overview}
+      {main !== 'Calendar' && tags.length > 0 && (
+        <div className="quick tagShelf">
+          <div className="sectionLabel">
+            <b>Tags</b>
+          </div>
+          {tags.map((t) => (
             <button
-              key={x.name}
-              className="sourceRow"
-              aria-current={o.selected === x.name ? 'page' : undefined}
-              title={viewSummary(x)}
-              onClick={() => o.browse(x.name)}
+              key={t}
+              aria-current={main === 'Lists' && o.tag === t ? 'page' : undefined}
+              onClick={() => o.browse('All tasks', t)}
             >
-              <Layers />
-              <span className="grow clip">{x.name}</span>
-              <span className="count">{o.items.filter((i) => !i.event && !i.done && matches(i, x)).length}</span>
+              <Hash />
+              <span className="grow clip">{t}</span>
+              <span className="count">
+                {o.items.filter((i) => !i.event && !i.done && i.tags.includes(t)).length}
+              </span>
             </button>
           ))}
-      </div>
-      <div className="quick tagShelf">
-        <div className="sectionLabel">
-          <b>Tags</b>
         </div>
-        {tags.map((t) => (
-          <button key={t} aria-current={o.tag === t ? 'page' : undefined} onClick={() => o.browse('All tasks', t)}>
-            <Hash />
-            <span className="grow clip">{t}</span>
-            <span className="count">
-              {o.items.filter((i) => !i.event && !i.done && i.tags.includes(t)).length}
-            </span>
-          </button>
-        ))}
-      </div>
+      )}
     </div>
   )
 }
@@ -453,10 +508,11 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   const input = useRef<HTMLInputElement>(null)
   const [text, set] = useState('')
   const [preferred, assign] = useState<{ scope?: string; list: string }>()
+  const scope = view?.id ?? view?.name
   const [choosing, choose] = useState(false)
   const [submitting, post] = useState(false)
   const list =
-    preferred && preferred.scope === view?.name && lists.includes(preferred.list) ? preferred.list : defaultList
+    preferred && preferred.scope === scope && lists.includes(preferred.list) ? preferred.list : defaultList
 
   async function create(choice?: string) {
     if (!text.trim() || submitting || !list) return
@@ -494,11 +550,7 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
           placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
         />
         {lists.length > 1 && (
-          <select
-            value={list}
-            onChange={(e) => assign({ scope: view?.name, list: e.target.value })}
-            aria-label="Save in list"
-          >
+          <select value={list} onChange={(e) => assign({ scope, list: e.target.value })} aria-label="Save in list">
             {lists.map((l) => (
               <option key={l}>{l}</option>
             ))}
@@ -570,12 +622,9 @@ export function TaskLists({ o }: { o: Organize }) {
     o.listState.current.query = q
   }, [q, status])
   const named = o.lists.includes(o.selected)
-  const context = o.capture.view
   const { settings } = usePreferences()
-  const rows = o.items.filter(
-    (x) =>
-      (context ? !x.event && matches(x, context) : listMatch(x, o.selected)) && (!o.tag || x.tags.includes(o.tag)),
-  )
+  const rows = o.items.filter((x) => listMatch(x, o.selected) && (!o.tag || x.tags.includes(o.tag)))
+  const emptyInView = named && !rows.length && o.active.name !== 'Everything'
   const active = rows.filter((x) => !x.done)
   const filtered = rows.filter(taskPredicate(filters))
   const region = useRef<HTMLDivElement>(null)
@@ -629,7 +678,7 @@ export function TaskLists({ o }: { o: Organize }) {
               )}
             </h1>
             <small>
-              {o.tag ? 'Across all lists · ' : ''}
+              {o.tag ? 'Across matching lists · ' : ''}
               {active.length} open · {active.filter((x) => !x.plans.length).length} unscheduled
             </small>
           </div>
@@ -640,10 +689,6 @@ export function TaskLists({ o }: { o: Organize }) {
             </button>
           ) : named ? (
             <IconButton label="Rename list" onClick={() => o.newList(o.selected)}>
-              <Pencil />
-            </IconButton>
-          ) : context && !['Everything', 'Focus'].includes(context.name) ? (
-            <IconButton label="Edit view" onClick={() => o.openView(context)}>
               <Pencil />
             </IconButton>
           ) : null}
@@ -720,9 +765,21 @@ export function TaskLists({ o }: { o: Organize }) {
           {!filtered.length && (
             <div className="quietState">
               <ListTodo />
-              <h3>{q ? 'No matching tasks' : status === 'Done' ? 'No completed tasks' : 'No tasks here yet'}</h3>
+              <h3>
+                {emptyInView
+                  ? `No tasks in ${o.selected} match ${o.active.name}.`
+                  : q
+                    ? 'No matching tasks'
+                    : status === 'Done'
+                      ? 'No completed tasks'
+                      : 'No tasks here yet'}
+              </h3>
               <small>
-                {q ? 'Try a different title, list or tag.' : 'Add a task above, with no date required.'}
+                {emptyInView
+                  ? 'Choose Everything to see the whole list.'
+                  : q
+                    ? 'Try a different title, list or tag.'
+                    : 'Add a task above, with no date required.'}
               </small>
             </div>
           )}
@@ -822,8 +879,7 @@ export function DayAgenda({
   o,
   date,
   chooseDay,
-  context,
-  filter,
+  showSource,
   taskFilter,
   setTaskFilter,
   addButton,
@@ -832,8 +888,7 @@ export function DayAgenda({
   o: Organize
   date: number
   chooseDay: (date: number) => void
-  context: string
-  filter: (v: string) => void
+  showSource: boolean
   taskFilter: TaskFilter
   setTaskFilter: (next: TaskFilter) => void
   addButton: ReactNode
@@ -860,7 +915,6 @@ export function DayAgenda({
   } = usePreferences()
   const all = plansFor(o.items, date, date)
   const matchesTask = taskPredicate(taskFilter)
-  const showSource = !o.lists.includes(context)
   const timed = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
   const blocks = timed.filter(({ i }) => matchesTask(i))
   // Keep the stored Day list intact. Only a session visible on this date
@@ -913,21 +967,7 @@ export function DayAgenda({
       <div className="pageBody dayPage">
         <div className="row wrap catalogHead">
           <DayPicker date={date} choose={chooseDay} />
-          <div className="row wrap dayTools">
-            <select
-              className="dayScope"
-              aria-label="Day view"
-              value={context}
-              onChange={(e) => filter(e.target.value)}
-            >
-              {o.views.map((v) => (
-                <option key={v.name} value={v.name}>
-                  {v.name === 'Everything' ? 'All lists' : v.name}
-                </option>
-              ))}
-            </select>
-            {attention}
-          </div>
+          {attention}
         </div>
         <div className="dayLayout">
           <div {...entries}>

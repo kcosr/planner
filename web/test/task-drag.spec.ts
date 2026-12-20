@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect, type Planner } from './fixture'
+import { test, expect, type Planner, chooseScheduleList } from './fixture'
 
 async function seed(planner: Planner, titles: string[]) {
   const list_id = (await planner.state()).lists[0].id
@@ -111,7 +111,7 @@ test.describe('Touch task order', () => {
     const touch = await finger(page)
     await expect(titles).toHaveText(names)
     await page.getByRole('button', { name: 'Next day', exact: true }).tap()
-    await page.getByLabel('Day view').selectOption('Inbox')
+    await chooseScheduleList(page, 'Inbox')
     await expect(page.locator('.agendaSummary .source')).toHaveCount(0)
     for (const end of ['touchCancel', 'touchEnd'] as const) {
       await touch('touchStart', await center(grips.last()))

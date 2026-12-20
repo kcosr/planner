@@ -62,29 +62,45 @@
   line-height: 15px;
   padding: 0 4px;
 }
-.topbar .currentView {
-  font-size: 13px;
-  margin-left: 12px;
-  max-width: 180px;
+/* Keep a persistent filter visible even when the sidebar is closed. */
+.topbar .brandline .filtered {
+  color: var(--accent);
+  background: var(--sel);
 }
-.topbar .currentView:before {
-  content: '';
-  display: block;
-  height: 19px;
-  border-left: 1px solid var(--line);
-  margin-left: -8px;
-  margin-right: 9px;
+.topbar .activeView {
+  min-width: 0;
+  max-width: 175px;
+  min-height: 36px;
+  margin-left: 4px;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--accent);
+  background: var(--sel);
+}
+.topbar .activeView .lucide {
+  width: 14px;
+  height: 14px;
 }
 button.globalFind svg.lucide {
   width: 15px;
   height: 15px;
 }
-#library .browserPane .overview {
+#library .browserPane .contextShelf {
   border-top: 0;
-  padding: 20px 0 16px;
 }
-#library .browserPane .quick:not(.overview) {
-  padding: 15px 0;
+#library .browserPane .quick {
+  padding: 10px 0;
+}
+#library .browserPane .sideItem .icon {
+  flex: none;
+  min-width: 32px;
+  min-height: 36px;
+  color: var(--sub);
+}
+#library .contextShelf .sourceRow[aria-pressed='true'] svg {
+  color: var(--accent);
 }
 #library .browserPane .quick .sourceRow,
 #library .browserPane .tagShelf button {
@@ -483,10 +499,6 @@ button.doTask {
   color: var(--accent);
   background: var(--today-bg);
 }
-.dayTools {
-  flex: 1 1 auto;
-  justify-content: space-between;
-}
 .dayPicker .mini {
   padding: 0;
 }
@@ -775,14 +787,8 @@ dialog .finder {
   .destinations button {
     padding-inline: 8px;
   }
-  .topbar .currentView {
-    margin-left: 2px;
-  }
 }
 @container layout (max-width:760px) {
-  .topbar .currentView:before {
-    display: none;
-  }
   .topbar .globalFind {
     padding: 6px;
     min-width: 35px;
@@ -895,14 +901,6 @@ dialog .finder {
   .dayStepper .border {
     margin-left: auto;
     padding-inline: 7px;
-    min-height: 40px;
-  }
-  .dayPage .dayTools {
-    flex-grow: 0;
-    max-width: 100%;
-    gap: 4px;
-  }
-  .dayTools .dayScope {
     min-height: 40px;
   }
   .dayPage .agendaRow {
@@ -1147,10 +1145,6 @@ button.gapReveal {
     padding-inline: 7px;
     gap: 3px;
   }
-  .topbar .currentView {
-    max-width: 115px;
-    min-width: 0;
-  }
   .topbar .globalFind {
     padding: 5px 8px;
     border: none;
@@ -1165,9 +1159,6 @@ button.gapReveal {
   }
 }
 @container layout (max-width:760px) {
-  .topbar .currentView > span:first-child {
-    display: block;
-  }
   .planTools {
     padding: 4px 7px;
     gap: 0;

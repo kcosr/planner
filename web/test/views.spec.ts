@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test, type Planner } from './fixture'
+import { expect, test, type Planner, chooseView, sidebarButton } from './fixture'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const dialog = (page: Page) => page.getByRole('dialog').last()
@@ -66,7 +66,8 @@ test('a grouped view follows new lists, narrows Day and Calendar, and captures i
   await expect(editor.locator('.viewEditor').getByRole('status')).toContainText('1 task · 1 event')
   await page.screenshot({ path: info.outputPath('view-editor.png'), animations: 'disabled' })
   await button(editor, 'Save view').click()
-  await expect(page.getByRole('heading', { name: 'Follow up' })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveText('Follow up')
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   await expect(rows(page)).toHaveText(['Send brief'])
   const saved = (await planner.state()).views[0]
   expect(saved).toMatchObject({
@@ -79,6 +80,9 @@ test('a grouped view follows new lists, narrows Day and Calendar, and captures i
   })
   const studio = await label(planner, 'list', 'Studio')
   const call = await task('Call Sam', studio, [project, calls])
+  await expect(button(page, 'All tasks')).toHaveAttribute('title', 'All tasks · 2 open tasks')
+  await expect(rows(page)).toHaveText(['Send brief'])
+  await button(page, 'All tasks').click()
   await expect(rows(page)).toHaveText(['Send brief', 'Call Sam'])
   const result = await planner.op('query_view', { view: 'Follow up' })
   expect(result.rows.map((r: { id: string }) => r.id)).toEqual([send, call])
@@ -96,22 +100,21 @@ test('a grouped view follows new lists, narrows Day and Calendar, and captures i
   expect(item.list).toBe(studio)
   expect(item.tags.sort()).toEqual([project, calls].sort())
   await nav(page, 'Day')
-  await page.getByLabel('Day view').selectOption('Follow up')
+  await expect(page.locator('.activeView')).toHaveText('Follow up')
   await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Send brief', 'Call Sam'])
   await expect(page.locator('.agendaTitle')).toHaveText(['Project sync'])
   await nav(page, 'Calendar')
-  await expect(page.locator('.currentView')).toContainText('Follow up')
+  await expect(page.locator('.activeView')).toContainText('Follow up')
   await expect(page.locator('.dayItems .task')).toHaveCount(2)
   await expect(page.locator('.blockItem')).toHaveCount(1)
   await expect(page.locator('.blockItem')).toContainText('Project sync')
-  await page.locator('.currentView').click()
-  await expect(dialog(page)).toContainText('All except Personal · #project · #email or #calls · Exclude #waiting')
-  await page.keyboard.press('Escape')
+  await expect(button(page, 'Follow up')).toHaveAttribute(
+    'title',
+    'All except Personal · #project · #email or #calls · Exclude #waiting',
+  )
   await planner.restart()
-  await page
-    .locator('.contextShelf')
-    .getByRole('button', { name: /^Follow up/ })
-    .click()
+  await chooseView(page, 'Follow up')
+  await button(page, 'All tasks').click()
   await expect(rows(page)).toHaveText(['Send brief', 'Call Sam', 'Book room'])
   expect((await planner.state()).views[0]).toEqual(saved)
 })
@@ -125,7 +128,7 @@ test('Day can pick an existing task before choosing a tag for a new item', async
   const { id } = await planner.op('create_task', { list_id, title: 'Call Sam', tags: [calls] })
   await planner.op('create_task', { list_id, title: 'Out of scope' })
   await nav(page, 'Day')
-  await page.getByLabel('Day view').selectOption('Contact')
+  await chooseView(page, 'Contact')
   await button(page, 'Add task to Today').click()
   await button(dialog(page), 'Existing task').click()
   await expect(dialog(page).getByText('Choose a tag for this view')).toHaveCount(0)
@@ -154,14 +157,14 @@ test('an existing view named Day stays editable and independent of the Day tab',
     .locator('.contextShelf')
     .getByRole('button', { name: /^Day\b/ })
     .click()
-  await button(page, 'Edit view').click()
+  await button(page, 'Edit Day view').click()
   await dialog(page).getByLabel('Starred only').check()
   await button(dialog(page), 'Save view').click()
   await expect(dialog(page)).toHaveCount(0)
   expect((await planner.state()).views[0]).toMatchObject({ name: 'Day', focus: true })
   await nav(page, 'Day')
-  await page.getByLabel('Day view').selectOption('Day')
-  await expect(page.getByLabel('Day view')).toHaveValue('Day')
+  await expect(page.locator('.activeView')).toHaveText('Day')
+  await expect(page.getByRole('heading', { name: 'Day list' })).toBeVisible()
 })
 
 test('phone view editor excludes a tag, creates a new tag, and can edit and undo without touching the source', async ({
@@ -196,7 +199,7 @@ test('phone view editor excludes a tag, creates a new tag, and can edit and undo
   await expect(rows(page)).toHaveText(['Call dentist'])
   const original = await planner.state()
   expect(original.views[0].tags_none).toEqual([daily, original.tags.find((t) => t.name === 'someday')!.id])
-  await button(page, 'Edit view').click()
+  await (await sidebarButton(page, 'Edit Occasional view')).click()
   await button(editor, 'Remove #daily from None of').click()
   await expect(editor.locator('.viewEditor').getByRole('status')).toContainText('2 tasks · 0 events')
   await button(editor, 'Save view').click()
@@ -206,7 +209,7 @@ test('phone view editor excludes a tag, creates a new tag, and can edit and undo
   expect((await planner.state()).items).toEqual(original.items)
   await button(page, 'Complete Call dentist').click()
   await expect(rows(page)).toHaveCount(0)
-  await button(page, 'Edit view').click()
+  await (await sidebarButton(page, 'Edit Occasional view')).click()
   await expect(editor.locator('.viewEditor').getByRole('status')).toContainText('1 task (1 completed) · 0 events')
 })
 
@@ -235,7 +238,7 @@ test('a live tag rename protects an open filter and excluding all current lists 
   await expect(page.getByText(/This view excludes every list/)).toBeVisible()
   await expect(page.getByLabel('New task', { exact: true })).toHaveCount(0)
   await nav(page, 'Day')
-  await page.getByLabel('Day view').selectOption('Next')
+  await expect(page.locator('.activeView')).toHaveText('Next')
   await expect(page.getByText(/This view excludes every list/)).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'New task' })).toHaveCount(0)
   await label(planner, 'list', 'New list')
@@ -247,4 +250,287 @@ test('a live tag rename protects an open filter and excluding all current lists 
   await nav(page, 'Lists')
   await expect(page.getByPlaceholder('Add a task to New list')).toBeVisible()
   await expect(page.getByLabel('Save in list')).toHaveCount(0)
+})
+
+test('a saved view applies in place across tabs, keeps eligible browsing and clears in one step', async ({
+  page,
+  planner,
+}, info) => {
+  const inbox = (await planner.state()).lists[0].id
+  const business = await label(planner, 'list', 'Business')
+  const travel = await label(planner, 'list', 'Travel')
+  const day = new Date().toISOString().slice(0, 10)
+  for (const [title, list_id] of [
+    ['Dishes', inbox],
+    ['Train', travel],
+    ['Proposal', business],
+  ]) {
+    const { id } = await planner.op('create_task', { title, list_id })
+    await planner.op('add_to_day_list', { task_id: id, day })
+    await planner.op('create_event', { title: title + ' meeting', list_id, day, start: '11:00' })
+  }
+  await planner.op('create_view', { name: 'Personal', all_lists: true, exclude_lists: [business] })
+  await button(page, 'Business').click()
+  await nav(page, 'Day')
+  const before = await planner.state()
+  const history = await page.evaluate(() => window.history.length)
+  await chooseView(page, 'Personal')
+  expect(await page.evaluate(() => window.history.length)).toBe(history)
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Dishes', 'Train'])
+  await expect(page.locator('.agendaTitle')).toHaveCount(2)
+  await expect(page.locator('.agendaTitle').filter({ hasText: 'Proposal' })).toHaveCount(0)
+  await expect(button(page, 'Personal')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Business')).toHaveCount(0)
+  await expect(button(page, 'All tasks')).toHaveAttribute('title', 'All tasks · 2 open tasks')
+  await nav(page, 'Lists')
+  await expect(page.getByRole('heading', { name: 'All tasks' })).toBeVisible()
+  await expect(rows(page)).toHaveText(['Dishes', 'Train'])
+  await button(page, 'Travel').click()
+  await expect(rows(page)).toHaveText(['Train'])
+  await nav(page, 'Calendar')
+  await expect(page.locator('.dayItems .task')).toHaveCount(2)
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await page.screenshot({ path: info.outputPath('shared-calendar.png'), animations: 'disabled' })
+  await chooseView(page, 'Everything')
+  await expect(page.locator('.blockItem')).toHaveCount(3)
+  await expect(page.locator('.dayItems .task')).toHaveCount(3)
+  await chooseView(page, 'Personal')
+  await page.reload()
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Travel', exact: true })).toBeVisible()
+  await expect(page.locator('.activeView')).toHaveText('Personal')
+  await button(page, 'Clear saved view · Personal').click()
+  await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Travel', exact: true })).toBeVisible()
+  await expect(button(page, 'Business')).toBeVisible()
+  expect(await planner.state()).toEqual(before)
+})
+
+test('a filtered list inherits the saved view, appointments use the same tags and star, conflicts stay global', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0].id
+  const work = await label(planner, 'list', 'Work')
+  const other = await label(planner, 'list', 'Other')
+  const project = await label(planner, 'tag', 'Project')
+  const day = new Date().toISOString().slice(0, 10)
+  const starred = async (id: string) => {
+    const item = (await planner.state()).items.find((i) => i.id === id)!
+    await planner.op('set_starred', { id, expected_revision: item.revision, starred: true })
+  }
+  const noTags = await planner.op('create_event', {
+    list_id: work,
+    title: 'Untagged meeting',
+    day,
+    start: '11:00',
+  })
+  await starred(noTags.id)
+  await planner.op('create_event', { title: 'No star', day, start: '12:00', list_id: work, tags: [project] })
+  const outside = await planner.op('create_event', {
+    title: 'Private meeting',
+    day,
+    start: '09:00',
+    list_id: inbox,
+    tags: [project],
+  })
+  await starred(outside.id)
+  await planner.op('create_view', { name: 'Projects', lists: [work, other], tags_all: [project], focus: true })
+  await button(page, 'Work').click()
+  await chooseView(page, 'Projects')
+  await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible()
+  const quick = page.getByPlaceholder('Add a task to Work')
+  await quick.fill('Release')
+  await quick.press('Enter')
+  await expect(rows(page)).toHaveText(['Release'])
+  await expect(button(page, 'Work')).toHaveAttribute('title', 'Work · 1 open tasks')
+  await expect(button(page, 'All tasks')).toHaveAttribute('title', 'All tasks · 1 open tasks')
+  await nav(page, 'Day')
+  await expect(page.locator('.agendaTitle')).toHaveCount(0)
+  await button(page, 'Add task to Today').click()
+  const editor = dialog(page)
+  await button(editor, 'Appointment').click()
+  await editor.getByLabel('Title', { exact: true }).fill('Planning meeting')
+  await expect(editor.getByLabel('List', { exact: true }).locator('option')).toHaveText(['Work', 'Other'])
+  await editor.getByLabel('Starts', { exact: true }).fill('09:00')
+  await expect(editor.locator('.overlapNote')).toContainText('Private meeting')
+  await button(editor, 'Add').click()
+  await expect(page.locator('.agendaTitle')).toHaveText(['Planning meeting'])
+  const items = (await planner.state()).items
+  for (const title of ['Release', 'Planning meeting']) {
+    expect(items.find((i) => i.title === title)).toMatchObject({ list: work, tags: [project], focus: true })
+  }
+  await nav(page, 'Calendar')
+  await expect(page.locator('.blockItem')).toHaveCount(1)
+  await expect(page.locator('.blockItem')).toContainText('Planning meeting')
+  await expect(page.locator('aside .backlog .task')).toHaveCount(1)
+  await button(page, 'Clear saved view · Projects').click()
+  await expect(page.locator('.blockItem')).toHaveCount(4)
+})
+
+test('global search and edits outside the view preserve the active filter and Undo', async ({ page, planner }) => {
+  const inbox = (await planner.state()).lists[0].id
+  const external = await label(planner, 'list', 'Business')
+  await planner.op('create_task', { title: 'Meeting notes', list_id: external })
+  await planner.op('create_task', { title: 'Buy milk', list_id: inbox })
+  await planner.op('create_view', { name: 'Personal', lists: [inbox] })
+  await chooseView(page, 'Personal')
+  await button(page, 'Search').click()
+  await dialog(page).getByRole('combobox').fill('Meeting notes')
+  await dialog(page)
+    .getByRole('option', { name: /Meeting notes/ })
+    .click()
+  await expect(dialog(page).getByLabel('Title', { exact: true })).toHaveValue('Meeting notes')
+  await page.keyboard.press('Escape')
+  await expect(rows(page)).toHaveText(['Buy milk'])
+  await button(page, 'Actions for Buy milk').click()
+  await page.getByRole('menuitem', { name: 'Move to list' }).click()
+  await dialog(page).getByLabel('Move to list').selectOption('Business')
+  await button(dialog(page), 'Move').click()
+  await expect(page.locator('.toast')).toHaveText('Moved to Business · Hidden by Personal')
+  await expect(rows(page)).toHaveCount(0)
+  await button(page, 'Undo last change').click()
+  await expect(rows(page)).toHaveText('Buy milk')
+  await expect(page.locator('.activeView')).toHaveText('Personal')
+})
+
+test('the phone sidebar selects a list independently of the saved view without adding toolbar controls', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const inbox = (await planner.state()).lists[0].id
+  const travel = await label(planner, 'list', 'Travel')
+  const view = await planner.op('create_view', { name: 'Personal', lists: [inbox, travel] })
+  await nav(page, 'Day')
+  await button(page, 'Next day').click()
+  const date = page.getByRole('button', { name: /^Choose date/ })
+  const chosen = await date.innerText()
+  await chooseView(page, 'Personal')
+  await expect(date).toHaveText(chosen)
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+  await expect(await sidebarButton(page, 'Personal')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'All lists')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('button', { name: /^Filter Day and Calendar/ })).toHaveCount(0)
+  await button(page, 'Travel').click()
+  await expect(page.getByPlaceholder('Add a task to Travel')).toBeVisible()
+  await nav(page, 'Calendar')
+  await expect(page.locator('.activeView')).toHaveText('Personal')
+  await expect(page.locator('.topbar')).not.toContainText('Travel')
+  await expect(page.locator('.topbar')).toBeInViewport({ ratio: 1 })
+  expect((await page.locator('.topbar').boundingBox())!.height).toBeLessThan(62)
+  await page.screenshot({ path: info.outputPath('one-view.png'), animations: 'disabled' })
+  await expect(await sidebarButton(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+  await expect(button(page, 'Personal')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Travel')).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: info.outputPath('sidebar.png'), animations: 'disabled' })
+  await button(page, 'All lists').click()
+  await expect(page.locator('.activeView')).toHaveText('Personal')
+  await nav(page, 'Day')
+  await expect(page.getByLabel('Save in list').locator('option')).toHaveText(['Inbox', 'Travel'])
+  await nav(page, 'Lists')
+  await (await sidebarButton(page, 'Travel')).click()
+  await expect(page.getByRole('heading', { name: 'Travel', exact: true })).toBeVisible()
+  await planner.op('update_view', { id: view.id, expected_revision: view.revision, lists: [inbox] })
+  await expect(page.getByRole('heading', { name: 'All tasks' })).toBeVisible()
+  await expect(page.getByPlaceholder('Add a task to Inbox')).toBeVisible()
+  await nav(page, 'Day')
+  await expect(date).toHaveText(chosen)
+  await button(page, 'Clear saved view · Personal').click()
+  await expect(page.getByLabel('Save in list').locator('option')).toHaveText(['Inbox', 'Travel'])
+})
+
+test('list eligibility is independent of tag and star matches and applies to future lists', async ({
+  page,
+  planner,
+}, info) => {
+  const inbox = (await planner.state()).lists[0].id
+  const travel = await label(planner, 'list', 'Travel')
+  const work = await label(planner, 'list', 'Business')
+  const weekend = await label(planner, 'tag', 'weekend')
+  await planner.op('create_task', { list_id: travel, title: 'Book flight', tags: [weekend] })
+  await planner.op('create_view', {
+    name: 'Personal',
+    all_lists: true,
+    exclude_lists: [work],
+    tags_all: [weekend],
+    focus: true,
+  })
+  await planner.op('create_view', { name: 'Trips', lists: [inbox, travel], tags_all: [weekend] })
+  await chooseView(page, 'Personal')
+  await label(planner, 'list', 'Groceries')
+  await expect(button(page, 'Groceries')).toBeVisible()
+  await expect(button(page, 'Business')).toHaveCount(0)
+  await expect(button(page, 'Travel')).toHaveAttribute('title', 'Travel · 0 open tasks')
+  await button(page, 'Travel').click()
+  await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+  await expect(button(page, 'Personal')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'No tasks in Travel match Personal.' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('empty-eligible-list.png'), animations: 'disabled' })
+  await chooseView(page, 'Trips')
+  await expect(button(page, 'Groceries')).toHaveCount(0)
+  await expect(button(page, 'Business')).toHaveCount(0)
+  await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+  await expect(rows(page)).toHaveText(['Book flight'])
+  await page.reload()
+  await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+  await expect(button(page, 'Trips')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Personal')).toHaveAttribute('aria-pressed', 'false')
+  await chooseView(page, 'Everything')
+  await expect(button(page, 'Business')).toBeVisible()
+  await expect(button(page, 'Groceries')).toBeVisible()
+  await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+})
+
+test('an active view changing elsewhere cannot redirect a new draft to an excluded list', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0].id
+  const home = await label(planner, 'list', 'Home')
+  const view = await planner.op('create_view', { name: 'Personal', lists: [inbox, home] })
+  await chooseView(page, 'Personal')
+  await button(page, 'New task').click()
+  const editor = dialog(page)
+  const title = editor.getByLabel('Title', { exact: true })
+  await title.fill('Water plants')
+  const list = editor.getByLabel('List', { exact: true })
+  await expect(list).toHaveValue('Inbox')
+  await planner.op('update_view', { id: view.id, expected_revision: view.revision, lists: [home] })
+  await expect(editor.getByRole('alert')).toContainText('Choose another list.')
+  await expect(list).toHaveValue('')
+  await expect(button(editor, 'Add')).toBeDisabled()
+  await expect(title).toHaveValue('Water plants')
+  await list.selectOption('Home')
+  await button(editor, 'Add').click()
+  await expect(rows(page)).toHaveText(['Water plants'])
+  expect((await planner.state()).items).toMatchObject([{ title: 'Water plants', list: home }])
+})
+
+test('explicit global search jumps name the context change and preserve the previous list on Back', async ({
+  page,
+  planner,
+}) => {
+  const work = await label(planner, 'list', 'Business')
+  const tag = await label(planner, 'tag', 'client')
+  await planner.op('create_task', { list_id: work, title: 'Proposal', tags: [tag] })
+  await planner.op('create_view', { name: 'Personal', all_lists: true, exclude_lists: [work], tags_none: [tag] })
+  await chooseView(page, 'Personal')
+  await button(page, 'Search').click()
+  const search = dialog(page).getByRole('combobox')
+  await search.fill('client')
+  await expect(dialog(page).getByRole('group', { name: 'Tags' }).getByRole('option')).toContainText(
+    'Open in Everything',
+  )
+  await search.fill('Business')
+  await dialog(page)
+    .getByRole('group', { name: 'Lists' })
+    .getByRole('option', { name: /Open in Everything/ })
+    .click()
+  await expect(rows(page)).toHaveText(['Proposal'])
+  await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
+  await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
 })
