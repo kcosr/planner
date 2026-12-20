@@ -1,0 +1,250 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixture'
+import { iso, name } from '../src/calendar'
+
+const today = () => Math.floor(Date.now() / 86400000)
+const tab = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const field = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
+const destination = (page: Page) => page.getByLabel('Save in list')
+const add = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Add', exact: true })
+const rows = (page: Page) => page.locator('.agendaTask .listTitle')
+
+test('quick entry and the editor agree on Inbox even after reordering lists, and only Day plans the task', async ({
+  page,
+  planner,
+}, info) => {
+  const inbox = (await planner.state()).lists[0]
+  const errands = await planner.op('create_list', { name: 'Errands' })
+  await planner.op('reorder_list', { id: errands.id, expected_revision: errands.revision, before: inbox.id })
+  await button(page, 'All tasks').click()
+  const input = field(page)
+  const target = destination(page)
+  await expect(target.locator('option')).toHaveText(['Errands', 'Inbox'])
+  await expect(target).toHaveValue('Inbox')
+  await button(page, 'New task').click()
+  await expect(page.getByRole('dialog').getByLabel('List', { exact: true })).toHaveValue('Inbox')
+  await page.keyboard.press('Escape')
+  await input.fill('Read the news')
+  await input.press('Enter')
+  await expect(input).toHaveValue('')
+  await expect(input).toBeFocused()
+  expect((await planner.state()).items).toMatchObject([{ title: 'Read the news', list: inbox.id, plans: [] }])
+  await tab(page, 'Day').click()
+  await button(page, 'Next day').click()
+  const tomorrow = today() + 1
+  await expect(target).toHaveValue('Inbox')
+  await input.fill('Breakfast')
+  await add(page).click()
+  await expect(rows(page)).toHaveText(['Breakfast'])
+  await expect(input).toBeFocused()
+  await expect(page.locator('.toast')).toHaveText('Added to Inbox · ' + name(tomorrow))
+  await target.selectOption('Errands')
+  await input.fill('Groceries')
+  await input.press('Enter')
+  await expect(rows(page)).toHaveText(['Breakfast', 'Groceries'])
+  await expect(target).toHaveValue('Errands')
+  await expect(input).toBeFocused()
+  const scheduled = (await planner.state()).items.filter((i) => i.plans.length)
+  expect(scheduled).toHaveLength(2)
+  expect(scheduled.find((i) => i.title === 'Breakfast')).toMatchObject({
+    list: inbox.id,
+    plans: [{ day: iso(tomorrow), start: null }],
+  })
+  expect(scheduled.find((i) => i.title === 'Groceries')).toMatchObject({
+    list: errands.id,
+    plans: [{ day: iso(tomorrow), start: null }],
+  })
+  await page.screenshot({ path: info.outputPath('day-desktop.png') })
+  await button(page, 'Undo last change').click()
+  await expect(rows(page)).toHaveText(['Breakfast'])
+  expect((await planner.state()).items.map((x) => x.title)).not.toContain('Groceries')
+  await button(page, 'Jump to today').click()
+  await expect(rows(page)).toHaveCount(0)
+  await tab(page, 'Lists').click()
+  await button(page, 'Inbox').click()
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Read the news', 'Breakfast'])
+})
+
+test('changing dates during a save preserves newly typed text without carrying the old task or toast forward', async ({
+  page,
+  planner,
+}) => {
+  await tab(page, 'Day').click()
+  const input = field(page)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/batch', async (route) => {
+    const result = await route.fetch()
+    await held
+    await route.fulfill({ response: result })
+  })
+  try {
+    await input.fill('Today only')
+    await input.press('Enter')
+    await expect(rows(page)).toHaveText('Today only')
+    await button(page, 'Next day').click()
+    await input.fill('Next draft')
+    await expect(add(page)).toBeDisabled()
+    release()
+    await expect(add(page)).toBeEnabled()
+    await expect(input).toHaveValue('Next draft')
+    await expect(rows(page)).toHaveCount(0)
+    expect(await page.locator('.toast').count()).toBe(0)
+    await input.press('Enter')
+    await expect(rows(page)).toHaveText('Next draft')
+    const { items } = await planner.state()
+    expect(items.map((i) => i.plans[0].day)).toEqual([iso(today()), iso(today() + 1)])
+  } finally {
+    release()
+  }
+})
+
+test('a failed Day addition keeps the title and chosen list for resubmission', async ({ page, planner }) => {
+  const work = await planner.op('create_list', { name: 'Work' })
+  await tab(page, 'Day').click()
+  await destination(page).selectOption('Work')
+  await field(page).fill('Review proposal')
+  await page.route(
+    '**/api/batch',
+    (route) =>
+      route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Check the latest changes.' } } }),
+    { times: 1 },
+  )
+  await add(page).click()
+  await expect(page.getByRole('alert')).toContainText('Check the latest changes.')
+  await expect(field(page)).toHaveValue('Review proposal')
+  await expect(destination(page)).toHaveValue('Work')
+  expect((await planner.state()).items).toHaveLength(0)
+  await field(page).press('Enter')
+  await expect(rows(page)).toHaveText('Review proposal')
+  await expect(field(page)).toHaveValue('')
+  expect((await planner.state()).items).toMatchObject([
+    { list: work.id, plans: [{ day: iso(today()), start: null }] },
+  ])
+})
+
+test('only a deliberate outside click dismisses Switch view and leaves the page behind it alone', async ({
+  page,
+  planner,
+}) => {
+  await planner.op('create_list', { name: 'Daily' })
+  await tab(page, 'Calendar').click()
+  const switcher = page.locator('.currentView')
+  const modal = page.getByRole('dialog', { name: 'Switch view' })
+  await switcher.click()
+  await expect(modal).toBeVisible()
+  const { x, y } = (await modal.boundingBox())!
+  await page.mouse.click(x + 4, y + 115)
+  await expect(modal).toBeVisible()
+  await page.mouse.move(x + 46, y + 24)
+  await page.mouse.down()
+  await page.mouse.move(8, 8, { steps: 5 })
+  await page.mouse.up()
+  await expect(modal).toBeVisible()
+  const day = (await tab(page, 'Day').boundingBox())!
+  await page.mouse.click(day.x + day.width / 2, day.y + day.height / 2)
+  await expect(modal).toHaveCount(0)
+  await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
+  await expect(switcher).toHaveText('Everything')
+  await expect(switcher).toBeFocused()
+  await switcher.click()
+  await modal.getByRole('button', { name: 'Daily', exact: true }).click()
+  await expect(switcher).toHaveText('Daily')
+  await switcher.click()
+  await page.keyboard.press('Escape')
+  await expect(modal).toHaveCount(0)
+})
+
+test.describe('Phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 640 } })
+  test('Day quick entry respects a saved view, keeps the title on outside dismissal and supports another tap to add', async ({
+    page,
+    planner,
+  }, info) => {
+    const inbox = (await planner.state()).lists[0]
+    const work = await planner.op('create_list', { name: 'Work' })
+    const required = await planner.op('create_tag', { name: 'project' })
+    const call = await planner.op('create_tag', { name: 'call' })
+    const email = await planner.op('create_tag', { name: 'email' })
+    await planner.op('create_view', {
+      name: 'Contact',
+      all_lists: true,
+      exclude_lists: [inbox.id],
+      tags_all: [required.id],
+      tags_any: [call.id, email.id],
+      focus: true,
+    })
+    await tab(page, 'Day').tap()
+    const input = field(page)
+    const scope = page.getByLabel('Day view')
+    await expect(destination(page)).toHaveValue('Inbox')
+    await scope.selectOption('Contact')
+    await expect(destination(page)).toHaveCount(0)
+    await expect(input).toHaveAttribute('placeholder', 'Add a task to Work')
+    await input.fill('Call Sam')
+    await add(page).tap()
+    const tag = page.getByRole('dialog', { name: 'Choose a tag' })
+    await expect(tag).toBeVisible()
+    await page.touchscreen.tap(3, 55)
+    await expect(tag).toHaveCount(0)
+    await expect(input).toHaveValue('Call Sam')
+    await expect(input).toBeFocused()
+    expect((await planner.state()).items).toHaveLength(0)
+    await add(page).tap()
+    await button(page, '#call').tap()
+    await expect(rows(page)).toHaveText('Call Sam')
+    await expect(input).toHaveValue('')
+    await expect(input).toBeFocused()
+    const item = (await planner.state()).items[0]
+    expect(item).toMatchObject({ list: work.id, focus: true, plans: [{ start: null, day: iso(today()) }] })
+    expect(item.tags.sort()).toEqual([call.id, required.id].sort())
+    await scope.selectOption('Everything')
+    await input.fill('Housework')
+    await expect(destination(page)).toHaveValue('Inbox')
+    await expect(add(page)).toBeInViewport({ ratio: 1 })
+    await add(page).tap()
+    await expect(rows(page)).toHaveText(['Call Sam', 'Housework'])
+    await expect(input).toBeFocused()
+    expect(await page.locator('.entryInput').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath('quick-phone.png') })
+  })
+
+  test('outside taps close lightweight panels and leave a draft and confirmation alone', async ({
+    page,
+    planner,
+  }) => {
+    await planner.op('create_list', { name: 'Work' })
+    await tab(page, 'Calendar').tap()
+    const modal = page.getByRole('dialog')
+    await page.locator('.currentView').tap()
+    await expect(modal).toHaveAccessibleName('Switch view')
+    await page.touchscreen.tap(3, 77)
+    await expect(modal).toHaveCount(0)
+    await tab(page, 'Day').tap()
+    for (const opener of [
+      page.getByRole('button', { name: /^Choose date ·/ }),
+      button(page, 'Reminders'),
+      button(page, 'Search'),
+    ]) {
+      await opener.tap()
+      await expect(modal).toBeVisible()
+      await page.touchscreen.tap(3, 77)
+      await expect(modal).toHaveCount(0)
+    }
+    await button(page, 'Add task to Today').tap()
+    await modal.getByLabel('Title', { exact: true }).fill('Still editing')
+    await page.touchscreen.tap(3, 77)
+    await expect(modal.getByLabel('Title', { exact: true })).toHaveValue('Still editing')
+    await modal.getByRole('button', { name: 'Cancel', exact: true }).tap()
+    const confirm = page.getByRole('dialog', { name: 'Discard changes?' })
+    await expect(confirm).toBeVisible()
+    await page.touchscreen.tap(3, 77)
+    await expect(confirm).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(modal.getByLabel('Title', { exact: true })).toHaveValue('Still editing')
+  })
+})

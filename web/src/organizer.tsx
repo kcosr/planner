@@ -38,8 +38,6 @@ import {
   planOrder,
   upcoming,
   matches,
-  initialTags,
-  viewLists,
   viewSummary,
   type View,
   clockLabel,
@@ -48,7 +46,6 @@ import {
   fromISO,
   iso,
   isMissed,
-  item,
   lastDate,
   name,
   overdue,
@@ -90,7 +87,12 @@ export type Organize = {
   newList: (list?: string) => void
   open: (i: Item, p?: Plan) => void
   complete: (i: Item) => void
-  capture: (i: Item) => Promise<boolean>
+  capture: {
+    view?: View
+    lists: string[]
+    defaultList?: string
+    add: (title: string, list: string, tag?: string) => Promise<boolean>
+  }
   deleteTask: (i: Item) => void
   openView: (v?: View) => void
   defer: (i: Item, p: Plan | undefined, week: boolean) => void
@@ -444,6 +446,70 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
     </div>
   )
 }
+function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdded?: () => void }) {
+  const { view, lists, defaultList } = capture
+  const input = useRef<HTMLInputElement>(null)
+  const [text, set] = useState('')
+  const [preferred, assign] = useState<{ scope?: string; list: string }>()
+  const [choosing, choose] = useState(false)
+  const [submitting, post] = useState(false)
+  const list =
+    preferred && preferred.scope === view?.name && lists.includes(preferred.list) ? preferred.list : defaultList
+
+  async function create(choice?: string) {
+    if (!text.trim() || submitting || !list) return
+    if (!choice && view?.tagsAny && view.tagsAny.length > 1) return choose(true)
+    choose(false)
+    post(true)
+    const ok = await capture.add(text.trim(), list, choice)
+    post(false)
+    if (ok) {
+      set((current) => (current === text ? '' : current))
+      onAdded?.()
+    }
+  }
+
+  if (!list) return <p>This view excludes every list. Edit the view or create a list to add tasks.</p>
+  return (
+    <>
+      {choosing && view?.tagsAny && (
+        <ChooseTag choices={view.tagsAny} close={() => choose(false)} choose={create} />
+      )}
+      <form
+        className="entryInput"
+        onSubmit={(e) => {
+          e.preventDefault()
+          input.current?.focus()
+          create()
+        }}
+      >
+        <Plus />
+        <input
+          ref={input}
+          aria-label="New task"
+          value={text}
+          onChange={(e) => set(e.target.value)}
+          placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
+        />
+        {lists.length > 1 && (
+          <select
+            value={list}
+            onChange={(e) => assign({ scope: view?.name, list: e.target.value })}
+            aria-label="Save in list"
+          >
+            {lists.map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </select>
+        )}
+        <button type="submit" disabled={!text.trim() || submitting}>
+          Add
+        </button>
+      </form>
+    </>
+  )
+}
+
 export function TaskLists({ o }: { o: Organize }) {
   const viewKey = JSON.stringify([o.selected, o.tag])
   const previous = o.listState.current
@@ -467,15 +533,9 @@ export function TaskLists({ o }: { o: Organize }) {
     o.listState.current.status = status
     o.listState.current.query = q
   }, [q, status])
-  const [text, set] = useState('')
   const named = o.lists.includes(o.selected)
-  const context = o.views.find((v) => v.name === o.selected)
-  const sources = viewLists(context, o.lists)
-  const [preferred, assign] = useState('')
-  const list = sources.includes(preferred) ? preferred : sources[0]
-  const [choosing, choose] = useState(false)
+  const context = o.capture.view
   const { settings } = usePreferences()
-  const [submitting, post] = useState(false)
   const rows = o.items.filter(
     (x) =>
       (context ? !x.event && matches(x, context) : listMatch(x, o.selected)) && (!o.tag || x.tags.includes(o.tag)),
@@ -513,24 +573,6 @@ export function TaskLists({ o }: { o: Organize }) {
   useEffect(() => {
     if (highlighted?.done) filter('All')
   }, [o.highlight])
-  async function create(choice?: string) {
-    if (!text.trim() || submitting || !list) return
-    if (!choice && context?.tagsAny && context.tagsAny.length > 1) return choose(true)
-    choose(false)
-    const x = item(text.trim(), list, [], {
-      tags: initialTags(context, choice || o.tag),
-      focus: !!context?.focus || o.selected === 'Starred',
-    })
-    post(true)
-    const ok = await o.capture(x)
-    post(false)
-    if (ok) {
-      set((current) => (current === text ? '' : current))
-      search('')
-      filter('Open')
-      scroll.current?.querySelector<HTMLInputElement>('.entryInput input')?.focus()
-    }
-  }
   return (
     <div
       className="scroll catalog"
@@ -580,38 +622,13 @@ export function TaskLists({ o }: { o: Organize }) {
             Browse <ChevronDown />
           </button>
         </div>
-        {choosing && context?.tagsAny && (
-          <ChooseTag choices={context.tagsAny} close={() => choose(false)} choose={create} />
-        )}
-        {!sources.length ? (
-          <p>This view excludes every list. Edit the view or create a list to add tasks.</p>
-        ) : (
-          <form
-            className="entryInput"
-            onSubmit={(e) => {
-              e.preventDefault()
-              create()
-            }}
-          >
-            <Plus />
-            <input
-              aria-label="New task"
-              value={text}
-              onChange={(e) => set(e.target.value)}
-              placeholder={named ? 'Add a task to ' + o.selected : 'Add a task'}
-            />
-            {!named && (
-              <select value={list} onChange={(e) => assign(e.target.value)} aria-label="Save in list">
-                {sources.map((l) => (
-                  <option key={l}>{l}</option>
-                ))}
-              </select>
-            )}
-            <button type="submit" disabled={!text.trim() || submitting}>
-              Add
-            </button>
-          </form>
-        )}
+        <QuickEntry
+          capture={o.capture}
+          onAdded={() => {
+            search('')
+            filter('Open')
+          }}
+        />
         <div className="row taskFilters">
           <div className="segment">
             {['Open', 'Done', 'All'].map((s) => (
@@ -749,7 +766,7 @@ function DayPicker({ date, choose }: { date: number; choose: (day: number) => vo
         </button>
       </div>
       {month !== null && (
-        <Dialog title="Choose date" close={() => showMonth(null)}>
+        <Dialog title="Choose date" close={() => showMonth(null)} dismissOnBackdrop>
           <div className="stack dayPicker">
             <Month selected={date} month={month} step={(n) => showMonth(nextMonth(month, n))} go={select} />
             <form
@@ -893,6 +910,7 @@ export function DayAgenda({
               <span className="count grow">{active.length} open</span>
               {addButton}
             </header>
+            <QuickEntry capture={o.capture} />
             <div className="dayEntries" onPointerDown={(e) => drag(e, rows, o.order)}>
               {daily.map(({ i, p }) => (
                 <div
@@ -934,12 +952,8 @@ export function DayAgenda({
                 </div>
               ))}
             </div>
-            {!daily.length && (
-              <p className="muted quietState">
-                {untimed.length
-                  ? 'All Day list tasks are on the calendar.'
-                  : 'Use + to create a task or pick an existing one.'}
-              </p>
+            {!daily.length && untimed.length > 0 && (
+              <p className="muted quietState">All Day list tasks are on the calendar.</p>
             )}
           </div>
           {blocks.length > 0 && (

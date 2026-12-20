@@ -327,7 +327,7 @@ export function Finder({
     document.getElementById('result' + active)?.scrollIntoView({ block: 'nearest' })
   }, [active, kind, q])
   return (
-    <Dialog title="Search everywhere" close={close}>
+    <Dialog title="Search everywhere" close={close} dismissOnBackdrop>
       <div className="stack finder">
         <label className="filter">
           <Search />

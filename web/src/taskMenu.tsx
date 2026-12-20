@@ -77,7 +77,7 @@ export function TaskActions({
     )
   if (panel === 'plans')
     return (
-      <Dialog key="plans" title="Planned work" close={back}>
+      <Dialog key="plans" title="Planned work" close={back} dismissOnBackdrop>
         <div className="stack taskPlans">
           <b>{i.title}</b>
           {i.plans

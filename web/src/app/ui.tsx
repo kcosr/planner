@@ -8,6 +8,7 @@ import {
   useId,
   type ReactNode,
   type ButtonHTMLAttributes,
+  type MouseEvent,
   type RefCallback,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -97,6 +98,13 @@ function Toast({ text, message }: { text: string; message: (text: string) => voi
   )
 }
 
+// Native dialog backdrops target the dialog itself, just like its padding.
+function onBackdrop(e: MouseEvent<HTMLDialogElement>) {
+  if (e.target !== e.currentTarget) return false
+  const r = e.currentTarget.getBoundingClientRect()
+  return e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom
+}
+
 export function Dialog({
   title,
   close,
@@ -104,6 +112,7 @@ export function Dialog({
   large,
   locked,
   menu,
+  dismissOnBackdrop,
 }: {
   title: string
   close: () => void
@@ -111,9 +120,11 @@ export function Dialog({
   large?: boolean
   locked?: boolean
   menu?: { anchor?: HTMLElement }
+  dismissOnBackdrop?: boolean
 }) {
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
+  const pressedOutside = useRef(false)
   const register = useContext(DialogStatus)
   useEffect(() => {
     const dialog = ref.current!
@@ -154,10 +165,17 @@ export function Dialog({
       className={menu ? 'actionMenu' : large ? 'large' : ''}
       ref={ref}
       aria-labelledby={id}
+      onPointerDown={(e) => {
+        pressedOutside.current =
+          !!(menu || dismissOnBackdrop) && !locked && e.button === 0 && e.isPrimary && onBackdrop(e)
+      }}
+      onPointerCancel={() => {
+        pressedOutside.current = false
+      }}
       onClick={(e) => {
-        if (!menu || e.target !== e.currentTarget) return
-        const r = e.currentTarget.getBoundingClientRect()
-        if (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom) close()
+        const outside = pressedOutside.current
+        pressedOutside.current = false
+        if (outside && !locked && onBackdrop(e)) close()
       }}
       onKeyDown={(e) => {
         const target = e.target

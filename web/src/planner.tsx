@@ -387,21 +387,23 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       notify('List deleted')
     }
   }
+  const taskView = main === 'Day' ? dayScope : views.find((v) => v.name === selected)
+  const eligible = viewLists(taskView, lists)
+  const defaultList = eligible.find((name) => name.toLowerCase() === 'inbox') ?? eligible[0]
+  function draftTask(title: string, list: string, choice?: string) {
+    return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
+      tags: initialTags(taskView, choice ?? (main === 'Lists' ? tag : undefined)),
+      focus: !!taskView?.focus || (main === 'Lists' && selected === 'Starred'),
+    })
+  }
   function newTask() {
     if (main === 'Calendar') return add(day, calendarPane === 'Schedule' ? 540 : null)
-    const context = main === 'Day' ? dayScope : views.find((v) => v.name === selected)
-    const eligible = viewLists(context, lists)
-    const inbox = main === 'Day' ? eligible.find((name) => name.toLowerCase() === 'inbox') : undefined
-    const list = inbox ?? eligible[0]
-    if (!list) return notify('This view excludes every list. Edit the view or create a list first.')
+    if (!defaultList) return notify('This view excludes every list. Edit the view or create a list first.')
     close()
     setEdit({
-      item: item('', list, main === 'Lists' ? [] : [plan(agendaDay)], {
-        tags: initialTags(context, main === 'Lists' ? tag : undefined),
-        focus: !!context?.focus || (main === 'Lists' && selected === 'Starred'),
-      }),
+      item: draftTask('', defaultList),
       fresh: true,
-      chooseTags: context?.tagsAny,
+      chooseTags: taskView?.tagsAny,
     })
   }
   function switchMode(m: Mode) {
@@ -834,11 +836,20 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     complete,
     open,
     sidebar: () => popup('sidebar'),
-    capture: async (task) => {
-      const message = 'Added to ' + task.list + ' · Unscheduled'
-      const ok = await persist({ ...library, items: [...items, task] }, message)
-      if (ok) notify(message)
-      return ok
+    capture: {
+      view: taskView,
+      lists: eligible,
+      defaultList,
+      add: async (title, list, choice) => {
+        const task = draftTask(title, list, choice)
+        const when = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
+        const message = 'Added to ' + list + ' · ' + when
+        // Clear successfully submitted text even if the user has moved to another date.
+        const current = visit.current
+        const ok = await storeSave({ ...library, items: [...items, task] }, message)
+        if (ok && current === visit.current) notify(message)
+        return ok
+      },
     },
     deleteTask,
     openView,
@@ -1012,7 +1023,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   if (screen === 'settings') modal = <PlanningPreferences close={close} open={popup} />
   if (screen === 'attention')
     modal = (
-      <Dialog title="Needs attention" close={close}>
+      <Dialog title="Needs attention" close={close} dismissOnBackdrop>
         <div className="stack attention">
           {late.length > 0 && (
             <div className="stack compact">
@@ -1131,7 +1142,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   if (screen === 'fields') modal = <FieldSettings close={close} />
   if (screen === 'views')
     modal = (
-      <Dialog title="Switch view" close={close}>
+      <Dialog title="Switch view" close={close} dismissOnBackdrop>
         <div className="stack options">
           {allViews.map((v) => (
             <button key={v.name} onClick={() => choose(v.name)}>

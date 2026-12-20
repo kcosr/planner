@@ -234,6 +234,17 @@ test('a live tag rename protects an open filter and excluding all current lists 
   await button(editor, 'Save view').click()
   await expect(page.getByText(/This view excludes every list/)).toBeVisible()
   await expect(page.getByLabel('New task', { exact: true })).toHaveCount(0)
+  await nav(page, 'Day')
+  await page.getByLabel('Day view').selectOption('Next')
+  await expect(page.getByText(/This view excludes every list/)).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'New task' })).toHaveCount(0)
   await label(planner, 'list', 'New list')
-  await expect(page.getByLabel('Save in list').locator('option')).toHaveText(['New list'])
+  await expect(page.getByRole('textbox', { name: 'New task' })).toHaveAttribute(
+    'placeholder',
+    'Add a task to New list',
+  )
+  await expect(page.getByLabel('Save in list')).toHaveCount(0)
+  await nav(page, 'Lists')
+  await expect(page.getByPlaceholder('Add a task to New list')).toBeVisible()
+  await expect(page.getByLabel('Save in list')).toHaveCount(0)
 })

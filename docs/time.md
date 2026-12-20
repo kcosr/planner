@@ -12,7 +12,11 @@ Use **+ → Existing task** to add an open task from the current view. The picke
 
 With one list selected, Day hides the repeated list name. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
 
-On phones the round **+** stays visible while you scroll. Choose **Task** to create an untimed task for the date you're viewing. It uses the selected list, or prefers **Inbox** when several lists qualify. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Day uses the first eligible list in your list order. You can change the list before adding the task.
+For quick entry, type a title and press **Enter** or tap **Add**. In **Lists** the task starts unscheduled. In **Day** the same action also adds one untimed entry to the date on screen. One **Undo** reverses both changes. The field stays ready for the next title.
+
+Quick entry and **+** use the selected list. If several lists qualify, they prefer **Inbox** and let you change the destination. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Planner uses the first eligible list in your list order. New tasks inherit required tags and stars from the view. If a view allows several **Any of** tags, choose one when prompted. Dismissing the tag picker keeps the title you typed.
+
+On phones the round **+** stays visible while you scroll. Use it for extra details, appointments or existing tasks.
 
 Tap the task title to edit it. For a new timed session, choose **⋯ → Schedule** or press **S** on an untimed task. Check the suggested time or use **Find free time**. **Edit task details** expands the same form and keeps your changes. To book more time on the same day, tap a session title and choose **Add session**.
 

@@ -315,7 +315,7 @@ export function Notifications({
   })
   const map = new Map(items.map((i) => [i.id, i]))
   return (
-    <Dialog title="Reminders" close={close}>
+    <Dialog title="Reminders" close={close} dismissOnBackdrop>
       <div className="stack alertPanel">
         <div className={'row pauseBar ' + (enabled ? '' : 'paused')}>
           {enabled ? <Bell /> : <BellOff />}
@@ -444,7 +444,7 @@ export function KeyboardGuide({ current, close }: { current: string; close: () =
   const { settings, patch } = usePreferences()
   const [q, search] = useState('')
   return (
-    <Dialog title="Keyboard shortcuts" close={close}>
+    <Dialog title="Keyboard shortcuts" close={close} dismissOnBackdrop>
       <div className="stack">
         <label className="check">
           <input

@@ -32,7 +32,7 @@ export function TagChoices({ choices, choose }: TagChoiceProps) {
 
 export function ChooseTag({ choices, choose, close }: TagChoiceProps & { close: () => void }) {
   return (
-    <Dialog title="Choose a tag" close={close}>
+    <Dialog title="Choose a tag" close={close} dismissOnBackdrop>
       <div className="stack">
         <p>This view matches any of these tags. Choose one for the new item.</p>
         <TagChoices choices={choices} choose={choose} />

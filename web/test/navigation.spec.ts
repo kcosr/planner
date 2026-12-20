@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect } from './fixture'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const button = (page: Page | Locator, name: string) => page.getByRole('button', { name, exact: true })
 const tab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true })
 const mode = (page: Page, name: string) =>
@@ -92,7 +92,7 @@ test.describe('Phone', () => {
     await expect(page.locator('dialog input[type=date]').first()).toHaveValue(iso(today() + 1))
     await list.selectOption('Travel')
     await page.getByLabel('Title', { exact: true }).fill('Print tickets')
-    await button(page, 'Add').tap()
+    await button(page.getByRole('dialog'), 'Add').tap()
     await expect(page.locator('.agendaTask')).toHaveCount(1)
     expect((await planner.state()).items[0]).toMatchObject({
       list: other.id,
@@ -109,7 +109,7 @@ test.describe('Phone', () => {
     await add.tap()
     await expect(list).toHaveValue('Travel')
     await page.getByLabel('Title', { exact: true }).fill('Pack socks')
-    await button(page, 'Add').tap()
+    await button(page.getByRole('dialog'), 'Add').tap()
     await expect(page.locator('.agendaTask .listTitle')).toHaveText('Pack socks')
     await scope.selectOption('Everything')
     await planner.op('rename_list', {
@@ -137,7 +137,7 @@ test.describe('Phone', () => {
     const add = button(page, 'Add task to Today')
     await add.tap()
     await page.getByLabel('Title', { exact: true }).fill('Pick up groceries')
-    await button(page, 'Add').tap()
+    await button(page.getByRole('dialog'), 'Add').tap()
     const toast = page.locator('.app > .toast-region .toast')
     await expect(toast).toContainText(name)
     const message = (await toast.boundingBox())!

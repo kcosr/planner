@@ -6,6 +6,7 @@ Keep a personal backlog in **Lists**, plan one date at a time in **Day** and res
 
 ## Plan from your lists
 
+- **Quick entry.** Type a title in **Lists** or **Day** and press **Enter** or tap **Add**. Lists leaves the task unscheduled. Day also places it on the date you’re viewing, without a time. If several lists qualify, choose one in the bar. The field stays ready for the next task.
 - **Work on several days.** Open the task’s **Planned work**. After the first Day list entry, use **+ Another day**, choose the new date, tap **Add day**, then **Save**. **Move to date** changes the selected entry. Each date can have one untimed entry and several timed sessions. [Planning and reminders](docs/time.md) explains how completion works.
 - **Day.** Open the [middle tab](docs/images/day.png) and use the arrows or tap the date to pick a day. Tap **Today** to return. Use **+** to create a task or appointment, or **+ → Existing task** to add a task from a list. Drag the dotted grip to change that day’s order or tap **×** to remove just that entry. Completed tasks stay available under **Done** or **All** in their original list.
 - **Task actions.** Tap the title to edit. Open **⋯** to schedule, move or delete a task, or manage **Planned work**. When you filter Day to a specific list, **⋯ → Show in** takes you to that list without repeating its name on every row.

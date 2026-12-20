@@ -509,6 +509,9 @@ button.doTask {
 .dayLayout > :only-child {
   grid-column: 1 / -1;
 }
+.dayLayout .entryInput {
+  margin-block: 12px 4px;
+}
 .groupTitle {
   border-bottom: 1px solid var(--line);
   padding: 4px 0 9px;
@@ -1025,10 +1028,11 @@ dialog .finder {
   .dayPage .groupTitle {
     padding: 2px 0 6px;
   }
-  .dayPage .groupTitle .icon {
-    min-width: 40px;
-    min-height: 40px;
-    background: var(--sel);
+  .dayPage .groupTitle:has(+ .entryInput) {
+    border-bottom: 0;
+  }
+  .dayPage .entryInput {
+    margin-block: 0;
   }
 }
 @container (max-width:440px) {
