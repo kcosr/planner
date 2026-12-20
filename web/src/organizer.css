@@ -818,10 +818,17 @@ dialog .finder {
     width: 20px;
   }
   .app > .toast-region {
-    bottom: 76px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .app:has(.fab) > .toast-region {
+    --clear-add: calc(var(--fab-size) + var(--fab-inset) + 12px);
+    left: 12px;
+    right: var(--clear-add);
+    margin-inline: auto;
+    max-width: calc(100% - var(--clear-add) - 12px);
   }
   .pageBody {
-    padding: 20px 16px 90px;
+    padding: 20px 16px calc(90px + env(safe-area-inset-bottom));
   }
   .catalogHead {
     margin-bottom: 16px;
@@ -862,12 +869,16 @@ dialog .finder {
     font-size: 14px;
   }
   .dayPage {
-    padding-top: 9px;
+    padding-block: 9px 12px;
   }
   .catalog:has(.dayPage) {
-    scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom));
+    /* Keep row menus and drag targets out from behind the floating add button. */
+    margin-bottom: calc(var(--fab-size) + var(--fab-bottom));
   }
-  .dayStepper {
+  .dayPage .catalogHead {
+    gap: 6px;
+  }
+  .dayPage .dayStepper {
     flex: 1 1 auto;
     gap: 0;
   }
@@ -875,19 +886,27 @@ dialog .finder {
     font-size: clamp(15px, 5cqi, 18px);
     overflow-wrap: normal;
   }
+  .dayStepper h1 button {
+    padding-inline: 1px;
+    gap: 1px;
+    min-height: 40px;
+  }
   .dayStepper .icon {
     min-width: 38px;
     min-height: 40px;
   }
   .dayStepper .border {
     margin-left: auto;
-    padding-inline: 9px;
-    min-height: 36px;
+    padding-inline: 7px;
+    min-height: 40px;
   }
-  .dayTools {
+  .dayPage .dayTools {
     flex-grow: 0;
     max-width: 100%;
     gap: 4px;
+  }
+  .dayTools .dayScope {
+    min-height: 40px;
   }
   .dayPage .agendaTask {
     padding-block: max(0px, calc(var(--row-padding) - 2px));
@@ -1004,7 +1023,7 @@ dialog .finder {
     margin-bottom: 8px;
   }
   .dayPage .groupTitle {
-    padding: 2px 0;
+    padding: 2px 0 6px;
   }
   .dayPage .groupTitle .icon {
     min-width: 40px;
@@ -1157,9 +1176,6 @@ button.gapReveal {
   }
   .planTools button.freeToggle {
     font-size: 11.5px;
-  }
-  .app > .toast-region {
-    bottom: 75px;
   }
 }
 @container layout (max-width:480px) {

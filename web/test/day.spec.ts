@@ -46,12 +46,13 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(tasks).toHaveText(['Departure'])
   await expect(calendarSection).toBeVisible()
   await expect(rows).toHaveCount(0)
-  await button(page, 'Add task to ' + name(tomorrow)).click()
+  const add = button(page, 'Add task to ' + name(tomorrow))
+  await add.click()
   await expect(dlg.locator('input[type=date]').first()).toHaveValue(iso(tomorrow))
   await dlg.getByLabel('Title').fill('Print tickets')
   await button(page, 'Add').click()
   await expect(rows).toHaveText(['Print tickets'])
-  await button(page, 'New item').click()
+  await add.click()
   await button(page, 'Existing task').click()
   const picker = dlg.getByRole('combobox', { name: 'Existing task', exact: true })
   await expect(picker.locator('option')).toHaveText(['Choose a task…', 'Pack · Travel'])
@@ -65,9 +66,10 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await picker.selectOption(task_id)
   await button(page, 'Add').click()
   await expect(rows).toHaveText(['Print tickets', 'Pack'])
-  await button(page, 'Add task to ' + name(tomorrow)).click()
+  await add.click()
   await button(page, 'Existing task').click()
   await expect(picker).toHaveCount(0)
+  await expect(find).toHaveCount(0)
   await expect(dlg).toContainText('All open tasks in this view are already on this Day list.')
   await expect(button(page, 'Add')).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -109,6 +111,65 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(rows).toHaveText(['Pack', 'Call Sam'])
 })
 
+test('browsing an existing task leaves no changes to discard, but editing its plan does', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
+  await nav(page, 'Day')
+  await expect(page.locator('.dayPage')).toContainText('Use + to create a task or pick an existing one.')
+  const pick = async () => {
+    await button(page, 'Add task to Today').click()
+    await button(page, 'Existing task').click()
+    await page.getByRole('combobox', { name: 'Existing task' }).selectOption(id)
+  }
+  await pick()
+  await button(page, 'Task').click()
+  await button(page, 'Cancel').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await pick()
+  await page.getByLabel('Day list reminder').fill('11:00')
+  await button(page, 'Task').click()
+  await button(page, 'Cancel').click()
+  await expect(page.getByRole('dialog', { name: 'Discard changes?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await button(page, 'Existing task').click()
+  await expect(page.getByLabel('Day list reminder')).toHaveValue('11:00')
+})
+
+test('Existing task adds just the new plan to a task renamed and planned elsewhere', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
+  await nav(page, 'Day')
+  await button(page, 'Add task to Today').click()
+  await button(page, 'Existing task').click()
+  const picker = page.getByRole('combobox', { name: 'Existing task' })
+  await picker.selectOption(id)
+  const date = iso(today() + 1)
+  const other = iso(today())
+  await page.getByLabel('Planned date').fill(date)
+  await page.getByLabel('Day list reminder').fill('10:30')
+  await planner.op('add_to_day_list', { task_id: id, day: other })
+  await planner.op('update_task', {
+    id,
+    expected_revision: (await planner.state()).items[0].revision,
+    title: 'Call Mom',
+  })
+  await expect(picker.locator('option:checked')).toHaveText('Call Mom · Inbox')
+  await expect(page.getByLabel('Planned date')).toHaveValue(date)
+  await button(page, 'Add').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const { items } = await planner.state()
+  expect(items).toHaveLength(1)
+  expect(items[0]).toMatchObject({ id, title: 'Call Mom', list: list_id })
+  expect(items[0].plans.map((p) => p.day).sort()).toEqual([other, date])
+  await button(page, 'Next day').click()
+  await button(page, 'Call Mom').click()
+  await expect(page.getByRole('dialog').getByLabel('Day list reminder')).toHaveValue('10:30')
+})
+
 test('checking Existing task preserves a new draft, its date and the discard warning', async ({
   page,
   planner,
@@ -122,6 +183,7 @@ test('checking Existing task preserves a new draft, its date and the discard war
   await title.fill('New errand')
   await date.fill(iso(today() + 2))
   await button(page, 'Existing task').click()
+  await expect(page.getByLabel('Find task for ' + name(today()))).toBeVisible()
   await button(page, 'Cancel').click()
   const discard = page.getByRole('dialog', { name: 'Discard changes?' })
   await expect(discard).toBeVisible()
@@ -217,6 +279,20 @@ test('a scheduled task keeps its Day list place and reminder through multiple se
   await expect(sessions).toHaveText([titles[1], titles[1]])
   await expect(reminder).toHaveCount(1)
   await page.screenshot({ path: info.outputPath('day-sessions.png'), animations: 'disabled' })
+  const menu = button(page, 'Actions for Replace cat water · 10 AM')
+  const finished = page.locator('.agendaRow').filter({ hasText: 'Finished' })
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Finish this session' }).click()
+  await expect(finished).toHaveCount(1)
+  await expect(finished).toContainText('10 – 10:30 AM')
+  await expect(button(page, 'Complete task · Replace cat water · 10:30 AM')).toBeVisible()
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Reopen this session' }).click()
+  await expect(finished).toHaveCount(0)
+  await button(page, 'Complete task · Replace cat water · 10 AM').click()
+  await expect(page.locator('.agendaRow.checked')).toHaveCount(2)
+  await button(page, 'Reopen task · Replace cat water · 10:30 AM').click()
+  await expect(page.locator('.agendaRow.checked')).toHaveCount(0)
   await button(page, 'Unschedule').first().click()
   await expect(sessions).toHaveCount(1)
   await expect(daily).toHaveText([titles[0], titles[2]])

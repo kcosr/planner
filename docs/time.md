@@ -8,7 +8,9 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 Planner remembers the last tab, list, tag, views and dates in this browser or Android app. Calendar remembers its range separately for narrow and wide screens. Reloading the same tab also keeps its list filter text, Open/Done/All choice and scroll position. A fresh window starts with a clean filter. Finish edits before reloading because open forms and unsaved input are temporary.
 
-Use **+ → Existing task** to add an open task from the current view. The picker skips tasks already on that date’s Day list. Set the filter to **All lists** to pick from anywhere. With one list selected, Day hides the repeated list name. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
+Use **+ → Existing task** to add an open task from the current view. The picker skips tasks already on that date’s Day list. Set the filter to **All lists** to pick from anywhere. **Task** and **Existing task** each start on the date you’re viewing and keep their own changes while you switch between them. **Add** saves only the choice on screen.
+
+With one list selected, Day hides the repeated list name. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
 
 On phones the round **+** stays visible while you scroll. Choose **Task** to create an untimed task for the date you're viewing. It uses the selected list, or prefers **Inbox** when several lists qualify. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Day uses the first eligible list in your list order. You can change the list before adding the task.
 
@@ -26,7 +28,7 @@ Opening Calendar from Day carries over the selected date and filter. Opening a p
 
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
 - Each date has its own manual order. New entries go to the end. Drag the dotted grip in Day or Calendar’s Day list or press Alt + ↑/↓ on the task. Day groups open tasks first and lets you reorder within each group. Reordering a day leaves other dates and the source list alone.
-- Checking off an ordinary task completes it across its dates and keeps its placements. Reopen it from **Done** in its list. To mark one session finished and keep the task open, finish the session. Untimed Day list entries have no separate completion state. A repeating monthly deadline advances on completion.
+- The circle beside a task completes it across its dates and keeps its placements. Reopen it from **Done** in its list. To finish one block and keep the task open, choose **⋯ → Finish this session** in Day or press **Space** on the session title. Use **Reopen this session** to reverse it. Untimed Day list entries have no separate completion state. A repeating monthly deadline advances on completion.
 - A block can end at midnight. Split overnight work across two dates. Planner permits overlapping commitments and treats two adjacent blocks as separate intervals. Free-time calculations include commitments outside the selected view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
 - A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.

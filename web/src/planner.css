@@ -9,6 +9,9 @@
   --nav: 242px;
   --hour: var(--hour-height, clamp(58px, 7.1vh, 84px));
   --gutter: 72px;
+  --fab-size: 48px;
+  --fab-inset: 16px;
+  --fab-bottom: max(var(--fab-inset), env(safe-area-inset-bottom));
   --muted-line: color-mix(in srgb, var(--line), transparent 35%);
 }
 #root {
@@ -1047,11 +1050,11 @@
 }
 button.fab {
   border-radius: 50%;
-  width: 48px;
-  height: 48px;
+  width: var(--fab-size);
+  height: var(--fab-size);
   position: absolute;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  right: 16px;
+  bottom: var(--fab-bottom);
+  right: var(--fab-inset);
   box-shadow: 0 3px 12px #1c2c4833;
   z-index: 5;
 }

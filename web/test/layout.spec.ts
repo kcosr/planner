@@ -81,6 +81,7 @@ test('Day fits six tasks and the calendar on a phone, with a grip, quick removal
   await expect(page.locator('.agendaTitle')).toBeInViewport({ ratio: 1 })
   await expect(button('Show Grocery pickup on calendar')).toBeInViewport({ ratio: 1 })
   await button('Show Grocery pickup on calendar').click({ trial: true })
+  await expect(button('Add task to Today')).toHaveClass(/fab/)
   await button('Add task to Today').click()
   await expect(page.getByRole('dialog', { name: 'New item' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -274,6 +275,12 @@ test('lists, week view, Day and phone schedules fit and keep their source tasks'
   }
   await nav.getByRole('button', { name: 'Day' }).click()
   await expect(page.locator('.agendaTask')).toHaveCount(3)
+  await expect(page.locator('.dayLayout .groupTitle .icon')).toHaveCount(0)
+  await expect(page.locator('button.fab')).toBeVisible()
+  const scroll = page.locator('.catalog')
+  const content = (await scroll.boundingBox())!
+  const add = (await page.locator('button.fab').boundingBox())!
+  expect(content.y + content.height).toBeLessThanOrEqual(add.y)
   await check('today-320')
   const lastAction = page.getByRole('button', { name: 'Show Collect prints on calendar' })
   await page.locator('.catalog').evaluate((el) => el.scrollTo(0, el.scrollHeight))
@@ -282,7 +289,14 @@ test('lists, week view, Day and phone schedules fit and keep their source tasks'
   await page.locator('.catalog').evaluate((el) => el.scrollTo(0, 0))
   await page.setViewportSize({ width: 390, height: 844 })
   await check('day-390')
+  const jump = (await page.getByRole('button', { name: 'Jump to today' }).boundingBox())!
+  const scope = (await page.getByLabel('Day view').boundingBox())!
+  expect(scope.y).toBe(jump.y)
+  expect(scope.height).toBeGreaterThanOrEqual(40)
+  expect(jump.height).toBeGreaterThanOrEqual(40)
   await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(page.locator('button.fab')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add task to Today' })).toBeVisible()
   await check('today')
   await nav.getByRole('button', { name: 'Lists' }).click()
   await expect(page.locator('.entries .listTitle')).toHaveCount(10)

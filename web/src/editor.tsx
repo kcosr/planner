@@ -45,7 +45,6 @@ import {
   suggestSession,
   time,
   today,
-  uid,
   type Item,
   type Plan,
 } from './calendar'
@@ -265,50 +264,54 @@ export function Details({
   const [expanded, expand] = useState(false)
   const [customize, configure] = useState(false)
   const [extra, reveal] = useState<Field[]>([])
-  // Browsing existing tasks leaves the new item and its selected plan intact.
-  const [selection, select] = useState<{ task: Item; planId: string }>()
+  // Keep only the placement being added. The task may change on another device.
+  const [selection, select] = useState<{ taskId: string; plan: Plan }>()
   const [find, filter] = useState('')
   const [existingMode, choose] = useState(false)
-  const existing = existingMode ? selection : undefined
-  const i = existing?.task ?? draft
-  const current = existing?.planId ?? draftPlan
-  const patch = (fields: Partial<Item>) => {
-    if (existing) select({ ...existing, task: { ...i, ...fields } })
-    else setDraft({ ...i, ...fields })
+  const initialPlan = item.plans[0]
+  const alreadyPlanned = (task: Item) => {
+    // Once the user changes the proposed date or time, a new entry on the
+    // original Day list doesn't invalidate that choice.
+    const target = selection?.taskId === task.id ? selection.plan : initialPlan
+    return target?.start === null && task.plans.some((entry) => entry.start === null && entry.day === target.day)
   }
-  const p = i.plans.find((x) => x.id === current) ?? i.plans[0]
-  const previous = item.plans.find((x) => x.id === p?.id)
-  const daily = p?.start === null
-  const dayEntries = i.plans.filter((x) => x.start === null)
-  const occupied = new Set(dayEntries.map((x) => x.day))
-  const taken = !!anotherDay && occupied.has(fromISO(anotherDay))
-  const alreadyPlanned = (task: Item) =>
-    item.plans[0]?.start === null &&
-    task.plans.some((entry) => entry.start === null && entry.day === item.plans[0].day)
   const matching = existingMode
     ? candidates.filter(
         (x) =>
           !x.event &&
           !x.done &&
-          (x.id === existing?.task.id || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
+          (x.id === selection?.taskId || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
       )
     : []
   const available = matching.filter((task) => !alreadyPlanned(task))
-  const picked = available.find((task) => task.id === existing?.task.id)
+  const picked = available.find((task) => task.id === selection?.taskId)
   const hasTarget = !existingMode || !!picked
+  const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : draft
+  const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
+  const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
+  const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
+  const daily = p?.start === null
+  const dayEntries = i.plans.filter((x) => x.start === null)
+  const occupied = new Set(dayEntries.map((x) => x.day))
+  const taken = !!anotherDay && occupied.has(fromISO(anotherDay))
   const tags = [...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))]
   const needsTag =
     !existingMode &&
     chooseTags &&
     chooseTags.length > 1 &&
     !chooseTags.some((tag) => tags.includes(tag.toLowerCase()))
-  useEffect(() => explainDate(''), [p?.id, p?.day, daily])
+  useEffect(() => explainDate(''), [i.id, p?.id, p?.day, daily])
   const reopenFirst = !daily && (p?.finished || previous?.finished)
   const scheduled = !!p && !daily
-  const editPlan = (fields: Partial<Plan>) =>
-    patch({ plans: i.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
+  function editPlan(fields: Partial<Plan>) {
+    if (picked && selection) select({ ...selection, plan: { ...selection.plan, ...fields } })
+    else patch({ plans: draft.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
+  }
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
-  const touched = !!(existingMode ? picked : selection) || JSON.stringify(initial) !== JSON.stringify(draft)
+  const touched =
+    !!picked ||
+    (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) ||
+    JSON.stringify(initial) !== JSON.stringify(draft)
   useEffect(() => {
     if (!touched) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -433,7 +436,11 @@ export function Details({
         <div className="stack compact planControls" key={p.id}>
           <div className={quick ? '' : 'fields'}>
             <label>
-              {quick ? 'Date' : daily && (previous || occupied.size > 1) ? 'Move to date' : 'Planned date'}
+              {quick
+                ? 'Date'
+                : daily && !existingMode && (previous || occupied.size > 1)
+                  ? 'Move to date'
+                  : 'Planned date'}
               <input
                 type="date"
                 required
@@ -774,24 +781,24 @@ export function Details({
             </div>
           ) : existingMode ? (
             <div className="stack compact">
-              <label>
-                Find task
-                <input
-                  type="search"
-                  value={find}
-                  onChange={(e) => filter(e.target.value)}
-                  placeholder="Search tasks"
-                />
-              </label>
+              {(available.length > 0 || find) && (
+                <label>
+                  Find task{!picked && initialPlan && ' for ' + name(initialPlan.day)}
+                  <input
+                    type="search"
+                    value={find}
+                    onChange={(e) => filter(e.target.value)}
+                    placeholder="Search tasks"
+                  />
+                </label>
+              )}
               {available.length > 0 ? (
                 <select
                   aria-label="Existing task"
                   value={picked?.id ?? ''}
                   onChange={(e) => {
-                    const row = available.find((x) => x.id === e.target.value)
-                    if (!row) return select(undefined)
-                    const entry = { ...item.plans[0]!, id: uid() }
-                    select({ task: { ...row, plans: [...row.plans, entry] }, planId: entry.id })
+                    const taskId = e.target.value
+                    select(taskId && initialPlan ? { taskId, plan: initialPlan } : undefined)
                   }}
                 >
                   <option value="">Choose a task…</option>

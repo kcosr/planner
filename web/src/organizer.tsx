@@ -266,10 +266,15 @@ export function Browser({ o }: { o: Organize }) {
     </div>
   )
 }
-function CheckTask({ o, i }: { o: Organize; i: Item }) {
+function CheckTask({ o, i, session }: { o: Organize; i: Item; session?: Plan }) {
+  const action = i.done ? 'Reopen' : 'Complete'
   return (
     <IconButton
-      label={(i.done ? 'Reopen ' : 'Complete ') + i.title}
+      label={
+        session?.start != null
+          ? action + ' task · ' + i.title + ' · ' + time(session.start)
+          : action + ' ' + i.title
+      }
       className="icon doTask"
       onClick={() => o.complete(i)}
     >
@@ -801,7 +806,7 @@ export function DayAgenda({
   chooseDay,
   context,
   filter,
-  add,
+  addButton,
   attention,
 }: {
   o: Organize
@@ -809,7 +814,7 @@ export function DayAgenda({
   chooseDay: (date: number) => void
   context: string
   filter: (v: string) => void
-  add: () => void
+  addButton: ReactNode
   attention: ReactNode
 }) {
   const entries = useRows('.agendaTask', '.listTitle')
@@ -886,9 +891,7 @@ export function DayAgenda({
               <ListTodo />
               <h2>Day list</h2>
               <span className="count grow">{active.length} open</span>
-              <IconButton label={'Add task to ' + label} onClick={add}>
-                <Plus />
-              </IconButton>
+              {addButton}
             </header>
             <div className="dayEntries" onPointerDown={(e) => drag(e, rows, o.order)}>
               {daily.map(({ i, p }) => (
@@ -933,7 +936,9 @@ export function DayAgenda({
             </div>
             {!daily.length && (
               <p className="muted quietState">
-                {untimed.length ? 'All Day list tasks are on the calendar.' : 'Nothing on the Day list yet.'}
+                {untimed.length
+                  ? 'All Day list tasks are on the calendar.'
+                  : 'Use + to create a task or pick an existing one.'}
               </p>
             )}
           </div>
@@ -960,7 +965,7 @@ export function DayAgenda({
                   }
                 >
                   <div className="row sessionHeading">
-                    {!i.event && <CheckTask o={o} i={i} />}
+                    {!i.event && <CheckTask o={o} i={i} session={p} />}
                     <button className="agendaTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
                       {i.event && <Users />}
                       <span className="grow">{i.title}</span>

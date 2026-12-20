@@ -24,7 +24,8 @@ test.describe('Phone', () => {
     await page.reload()
     await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
     await expect(page.getByLabel('Day view')).toHaveValue('Errands')
-    await expect(button(page, 'Add task to ' + name(today() + 1))).toBeVisible()
+    const heading = page.getByRole('button', { name: /^Choose date/ })
+    await expect(heading).toContainText(name(today() + 1))
     await tab(page, 'Calendar').tap()
     await mode(page, 'Week').tap()
     await button(page, 'Next week').tap()
@@ -45,7 +46,7 @@ test.describe('Phone', () => {
     await back(page)
     await expect(mode(page, 'Day')).toHaveAttribute('aria-pressed', 'true')
     await back(page)
-    await expect(button(page, 'Add task to ' + name(today() + 1))).toBeVisible()
+    await expect(heading).toContainText(name(today() + 1))
     await expect(page.getByLabel('Day view')).toHaveValue('Errands')
   })
 
@@ -82,6 +83,7 @@ test.describe('Phone', () => {
     await tab(page, 'Day').tap()
     await button(page, 'Next day').tap()
     const add = page.locator('button.fab')
+    await expect(add).toHaveAccessibleName('Add task to ' + name(today() + 1))
     const list = page.getByRole('combobox', { name: 'List', exact: true })
     const scope = page.getByLabel('Day view')
     await expect(scope.locator('option', { hasText: 'Suitcase' })).toHaveCount(1)
@@ -121,6 +123,30 @@ test.describe('Phone', () => {
     await page.keyboard.press('Escape')
     await tab(page, 'Calendar').tap()
     await expect(add).toHaveCount(0)
+  })
+
+  test('a long confirmation leaves the only Day add button clear on a narrow phone', async ({
+    page,
+    planner,
+  }, info) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    const name = 'Personal errands and household projects'
+    await planner.op('create_list', { name })
+    await tab(page, 'Day').tap()
+    await page.getByLabel('Day view').selectOption(name)
+    const add = button(page, 'Add task to Today')
+    await add.tap()
+    await page.getByLabel('Title', { exact: true }).fill('Pick up groceries')
+    await button(page, 'Add').tap()
+    const toast = page.locator('.app > .toast-region .toast')
+    await expect(toast).toContainText(name)
+    const message = (await toast.boundingBox())!
+    const control = (await add.boundingBox())!
+    expect(message.x).toBeGreaterThanOrEqual(0)
+    expect(message.x + message.width).toBeLessThan(control.x)
+    await page.screenshot({ path: info.outputPath('day-toast.png') })
+    await add.tap()
+    await expect(page.getByRole('dialog', { name: 'New item' })).toBeVisible()
   })
 })
 

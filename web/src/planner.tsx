@@ -1243,6 +1243,15 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       ? name(day, { weekday: mobile ? 'short' : 'long', month: mobile ? 'short' : 'long', day: 'numeric' })
       : name(day, { month: 'long', year: 'numeric' })
   const destinations = <Destinations selected={main} choose={navigate} />
+  const addButton = (
+    <IconButton
+      label={main === 'Day' ? 'Add task to ' + (agendaDay === today ? 'Today' : name(agendaDay)) : 'New item'}
+      className={mobile ? 'primary fab' : 'icon'}
+      onClick={newTask}
+    >
+      <Plus />
+    </IconButton>
+  )
   return (
     <ShellLayout toast={toast} message={notify}>
       <header className="toolbar topbar">
@@ -1398,7 +1407,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               chooseDay={chooseDay}
               context={dayScope.name}
               filter={setDayView}
-              add={newTask}
+              addButton={!mobile && addButton}
               attention={attention}
             />
           ) : (
@@ -1511,11 +1520,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               )}
             </>
           )}
-          {mobile && main !== 'Calendar' && (
-            <IconButton label="New item" className="primary fab" onClick={newTask}>
-              <Plus />
-            </IconButton>
-          )}
+          {mobile && main !== 'Calendar' && addButton}
         </main>
       </div>
       {mobile && destinations}

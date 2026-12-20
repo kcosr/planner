@@ -3,12 +3,14 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarMinus,
+  Check,
   ChevronRight,
   FolderInput,
   ListTodo,
   Pencil,
   Sun,
   Trash2,
+  Undo2,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
 import { name, planOrder, time, today, upcoming, type Item, type Plan } from './calendar'
@@ -103,6 +105,12 @@ export function TaskActions({
           <Pencil />
           Edit task and tags
         </button>
+        {!i.done && placement?.start != null && (
+          <button role="menuitem" onClick={() => o.finish(i, placement)}>
+            {placement.finished ? <Undo2 /> : <Check />}
+            {placement.finished ? 'Reopen this session' : 'Finish this session'}
+          </button>
+        )}
         {!i.done && !todaysEntry(i) && (
           <button role="menuitem" onClick={() => o.today(i)}>
             <Sun /> Add to Today {showKeys && <kbd aria-hidden="true">T</kbd>}
