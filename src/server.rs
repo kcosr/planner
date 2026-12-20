@@ -207,7 +207,7 @@ async fn snapshot(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
         &s,
         read_cookie(&h),
         json!({
-           "seq":snap.seq,"epoch":snap.epoch,"items":data.items,"lists":data.lists,
+           "device_id":device.id,"seq":snap.seq,"epoch":snap.epoch,"items":data.items,"lists":data.lists,
            "views":data.views,"tags":data.tags,"settings":crate::changes::settings_for(data,device.id)
         }),
     ))

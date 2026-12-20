@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
-import type { Destination, Organize } from './organizer'
+import { firstDate, lastDate, uid } from './calendar'
+import { shortcuts, type Destination, type Organize } from './organizer'
+import type { Snapshot } from './records'
 
-type Mode = 'Day' | '5 days' | 'Week'
+export type Mode = 'Day' | '5 days' | 'Week'
 type Route = {
   main: Destination
   selected: string
@@ -10,38 +12,170 @@ type Route = {
   view: string
   dayView: string
   agendaDate: number | null
-  day: number
+  calendarDate: number | null
   mode: Mode
   phoneMode: Mode
 }
-type Snapshot = { route: Route; list: Organize['listState']['current']; depth: number }
-function place(r: Route) {
+type Catalog = Pick<Snapshot, 'device_id' | 'lists' | 'tags' | 'views'>
+type ListState = Organize['listState']['current']
+// The shared browser profile only remembers identifiers and view choices.
+// Each history entry owns its own filter text, focused row and scroll offsets.
+type Saved = Omit<Route, 'highlight'> & { device: string; pinned: boolean }
+type Entry = { id: string; saved: Saved; list: ListState; depth: number; highlight: string }
+type Details = { id: string; list: ListState; scroll: [number, number][] }
+const key = 'planner-place'
+function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
+  const ref = (name: string) =>
+    c.lists.find((x) => x.name === name)?.id ??
+    c.views.find((x) => x.name === name)?.id ??
+    (shortcuts.includes(name) || name === 'Focus' || name === 'Everything' ? name : '')
+  return {
+    device: c.device_id,
+    main: r.main,
+    pinned,
+    selected: ref(r.selected),
+    tag: c.tags.find((x) => x.name === r.tag)?.id ?? '',
+    view: ref(r.view),
+    dayView: ref(r.dayView),
+    agendaDate: r.agendaDate,
+    calendarDate: r.calendarDate,
+    mode: r.mode,
+    phoneMode: r.phoneMode,
+  }
+}
+
+function readPlace(c: Catalog) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) ?? 'null')
+    if (stored?.device === c.device_id) return stored as Saved
+  } catch {
+    // A blocked or corrupt browser store must not prevent opening Planner.
+  }
+}
+
+function date(value: number | null | undefined) {
+  return value != null && Number.isInteger(value) && value >= firstDate && value <= lastDate ? value : null
+}
+
+function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
+  const name = (id?: string) => c.lists.find((x) => x.id === id)?.name ?? c.views.find((x) => x.id === id)?.name
+  const view = (id?: string) => name(id) ?? (id === 'Focus' ? 'Focus' : 'Everything')
+  const selected = saved
+    ? shortcuts.includes(saved.selected)
+      ? saved.selected
+      : name(saved.selected)
+    : c.lists[0]?.name
+  const tag = c.tags.find((x) => x.id === saved?.tag)?.name ?? ''
+  const main = saved?.main
+  const route: Route = {
+    main: main === 'Day' || main === 'Calendar' ? main : 'Lists',
+    selected: selected ?? 'All tasks',
+    tag,
+    highlight: entry?.highlight ?? '',
+    dayView: view(saved?.dayView),
+    view: view(saved?.view),
+    agendaDate: date(saved?.agendaDate),
+    calendarDate: date(saved?.calendarDate),
+    mode: saved?.mode === 'Day' || saved?.mode === '5 days' ? saved.mode : 'Week',
+    phoneMode: saved?.phoneMode === 'Week' ? 'Week' : 'Day',
+  }
+  const prior = details?.list ?? entry?.list
+  const list =
+    prior && selected && (!saved?.tag || tag)
+      ? { ...prior, key: JSON.stringify([route.selected, tag]) }
+      : { key: '', query: '', status: 'Open', top: 0, task: '' }
+  return { route, list, depth: entry?.depth ?? 0, pinned: saved?.pinned !== false, scroll: details?.scroll }
+}
+
+export function initialNavigation(c: Catalog) {
+  const entry = history.state as Entry | null
+  if (entry?.saved?.device === c.device_id) {
+    let details: Details | undefined
+    try {
+      const last = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+      if (last?.id === entry.id) details = last
+    } catch {
+      // The history entry also works if session storage is disabled.
+    }
+    return resume(c, entry.saved, entry, details)
+  }
+  const start = resume(c, readPlace(c))
+  if (location.hash === '#calendar') start.route.main = 'Calendar'
+  if (location.hash === '#day') start.route.main = 'Day'
+  return start
+}
+
+function place(r: Saved) {
   if (r.main === 'Lists') return JSON.stringify([r.main, r.selected, r.tag])
   if (r.main === 'Day') return JSON.stringify([r.main, r.dayView, r.agendaDate])
-  return JSON.stringify([r.main, r.view, r.day, r.mode, r.phoneMode])
+  return JSON.stringify([r.main, r.view, r.calendarDate, r.mode, r.phoneMode])
 }
 
 // Browser history holds only view state. Going Back never rolls back a data edit.
 export function useNavigation(
+  catalog: Catalog,
+  start: ReturnType<typeof initialNavigation>,
+  pinned: boolean,
   route: Route,
   list: Organize['listState'],
   sidebar: boolean,
   toggleSidebar: () => void,
   restore: (r: Route) => void,
 ) {
-  const previous = useRef<Snapshot | null>(null)
+  const previous = useRef<Entry | null>(null)
   const returning = useRef(false)
   // TaskLists updates its ref when it mounts. Capture the outgoing view before that happens.
   const departingList = { ...list.current }
   useLayoutEffect(() => {
     const prior = previous.current
-    const change = prior && place(prior.route) !== place(route) && !returning.current
-    const depth = returning.current ? (history.state?.depth ?? 0) : (prior?.depth ?? 0) + (change ? 1 : 0)
-    const current = { route, list: { ...list.current }, depth }
+    const saved = savedPlace(catalog, route, pinned)
+    const change = prior && place(prior.saved) !== place(saved) && !returning.current
+    const depth = returning.current
+      ? (history.state?.depth ?? 0)
+      : (prior?.depth ?? start.depth) + (change ? 1 : 0)
+    const changed = !prior || JSON.stringify(saved) !== JSON.stringify(prior.saved)
+    const current: Entry = {
+      id: changed || returning.current ? uid() : prior.id,
+      saved,
+      list: { ...list.current },
+      depth,
+      highlight: route.highlight,
+    }
     if (change) {
       history.replaceState({ ...prior, list: departingList }, '')
       history.pushState(current, '')
-    } else if (!prior || returning.current) history.replaceState(current, '')
+    } else if (changed || returning.current) history.replaceState(current, '')
+    if (changed) {
+      try {
+        localStorage.setItem(key, JSON.stringify(saved))
+      } catch {
+        // Reload and Back still work with browser history alone.
+      }
+    }
+    const panes = () => document.querySelectorAll<HTMLElement>('main [data-remember-scroll]')
+    if (!prior && start.scroll) {
+      panes().forEach((el, n) => {
+        const offset = start.scroll?.[n]
+        if (offset) el.scrollTo(...offset)
+      })
+    }
+    // At pagehide the browser has already picked the next history entry.
+    // Keep the final scroll and filter in this tab, tied to this exact visit.
+    function remember() {
+      const details: Details = {
+        id: current.id,
+        list: list.current,
+        scroll: Array.from(panes(), (el) => [el.scrollLeft, el.scrollTop]),
+      }
+      try {
+        sessionStorage.setItem(key, JSON.stringify(details))
+      } catch {
+        // The view itself is already in browser history.
+      }
+    }
+    const suspend = () => {
+      if (document.hidden) remember()
+    }
     previous.current = current
     returning.current = false
     function back() {
@@ -59,8 +193,8 @@ export function useNavigation(
       return true
     }
     function pop(e: PopStateEvent) {
-      const snapshot = e.state as Snapshot | null
-      if (!snapshot?.route) return
+      const snapshot = e.state as Entry | null
+      if (snapshot?.saved?.device !== catalog.device_id) return
       if (document.querySelector('dialog[open]') || sidebar) {
         // Preserve the current destination while dismissing the top layer.
         history.pushState(current, '')
@@ -68,14 +202,19 @@ export function useNavigation(
         return
       }
       returning.current = true
-      list.current = { ...snapshot.list }
-      restore(snapshot.route)
+      const restored = resume(catalog, snapshot.saved, snapshot)
+      list.current = restored.list
+      restore(restored.route)
     }
     window.plannerBack = back
     window.addEventListener('popstate', pop)
+    window.addEventListener('pagehide', remember)
+    document.addEventListener('visibilitychange', suspend)
     return () => {
       if (window.plannerBack === back) delete window.plannerBack
       window.removeEventListener('popstate', pop)
+      window.removeEventListener('pagehide', remember)
+      document.removeEventListener('visibilitychange', suspend)
     }
   })
 }

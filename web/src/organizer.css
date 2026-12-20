@@ -865,6 +865,7 @@ dialog .finder {
   }
   .dayPage {
     padding-top: 9px;
+    padding-bottom: 12px;
   }
   .dayStepper {
     flex: 1 1 auto;
@@ -888,8 +889,27 @@ dialog .finder {
     max-width: 100%;
     gap: 4px;
   }
-  .dayPage .goToList {
-    margin-top: 4px;
+  .dayCapture {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 16px;
+    border-top: 1px solid var(--line);
+  }
+  .dayCapture .goToList {
+    margin: 0;
+    min-height: 40px;
+  }
+  .dayCapture button.fab {
+    position: static;
+    flex: none;
+  }
+  .app:has(.dayCapture) > .toast-region {
+    bottom: calc(132px + env(safe-area-inset-bottom));
+  }
+  .dayPage .agendaTask {
+    padding-block: max(0px, calc(var(--row-padding) - 2px));
   }
   .dayPage .attentionButton {
     padding: 0;

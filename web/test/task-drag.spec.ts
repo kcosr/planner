@@ -297,6 +297,8 @@ test.describe('Touch task order', () => {
     await expect(titles).toHaveText(names)
     await expect(page.locator('.dragGhost')).toHaveCount(0)
     await page.reload()
+    await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    await scroll.evaluate((el) => el.scrollTo(0, 0))
     const grip = page.locator('.entries .reorder').first()
     await expect(grip).toBeInViewport()
     const box = (await scroll.boundingBox())!

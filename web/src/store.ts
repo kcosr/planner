@@ -95,7 +95,12 @@ async function refresh(force = false) {
   const current = epoch
   const next = await api<Snapshot>('/api/state')
   if (current !== epoch) return
-  if (state.status === 'ready' && raw.epoch === next.epoch && raw.seq >= next.seq) {
+  if (
+    state.status === 'ready' &&
+    raw.device_id === next.device_id &&
+    raw.epoch === next.epoch &&
+    raw.seq >= next.seq
+  ) {
     if (state.offline) emit({ offline: false })
     if (force) void refreshAlarms()
     return
@@ -220,7 +225,7 @@ export function useLibrary() {
   const base = raw
   return {
     library,
-    catalog: { lists: base.lists, tags: base.tags },
+    catalog: { device_id: base.device_id, lists: base.lists, tags: base.tags, views: base.views },
     busy,
     canUndo,
     save: async (next: Library, _message: string, options: SaveOptions = {}) => {

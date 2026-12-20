@@ -14,7 +14,7 @@ import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
-import { useNavigation } from './navigation'
+import { initialNavigation, useNavigation, type Mode } from './navigation'
 import { Finder } from './finder'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -99,7 +99,6 @@ import {
   type Plan,
   type View,
 } from './calendar'
-type Mode = 'Day' | '5 days' | 'Week'
 type Popup =
   | 'sidebar'
   | 'attention'
@@ -153,6 +152,7 @@ const themes = { System: SunMoon, Light: Sun, Dark: Moon }
 type Theme = keyof typeof themes
 export default function App() {
   const [mobile, setMobile] = useState(narrow.matches)
+  const { catalog } = useLibrary()
   const prefs = useSettingsData()
   const zone = typeof prefs.zone === 'string' ? prefs.zone : 'UTC'
   const [, tick] = useState(0)
@@ -181,7 +181,7 @@ export default function App() {
   }, [zone])
   return (
     <Preferences mobile={mobile}>
-      <Workspace mobile={mobile} zone={zone} />
+      <Workspace key={catalog.device_id} mobile={mobile} zone={zone} />
     </Preferences>
   )
 }
@@ -193,7 +193,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const [showBoth, setShowBoth] = useState(false)
   const calendarPane = showBoth ? 'Both' : settings.calendarPane
   useEffect(() => setShowBoth(false), [settings.calendarPane])
-  const { library, save: storeSave, undo, canUndo, busy } = useLibrary()
+  const { library, catalog, save: storeSave, undo, canUndo, busy } = useLibrary()
   // A save may finish after Back, navigation, or entry into a different editor.
   // The server change stands; only the original visit may close or navigate.
   const visit = useRef(0)
@@ -212,20 +212,19 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const theme = useAppearance()
   const ThemeIcon = themes[theme as Theme]
   const views: View[] = useMemo(() => [...groups, ...lists.map((l) => ({ name: l, lists: [l] }))], [groups, lists])
-  const [main, selectMain] = useState<Destination>(
-    location.hash === '#calendar' ? 'Calendar' : location.hash === '#day' ? 'Day' : 'Lists',
-  )
-  const [selected, selectList] = useState(lists[0] ?? 'All tasks')
-  const [tag, setTag] = useState('')
-  const listState = useRef({ key: '', query: '', status: 'Open', top: 0, task: '' })
+  const [start] = useState(() => initialNavigation(catalog))
+  const [main, selectMain] = useState(start.route.main)
+  const [selected, selectList] = useState(start.route.selected)
+  const [tag, setTag] = useState(start.route.tag)
+  const listState = useRef(start.list)
   const [highlight, reveal] = useState('')
   const [listEditor, setListEditor] = useState<{ previous?: string } | null>(null)
   const [selection, selectCommand] = useState<{ id: string; placement?: string } | null>(null)
   const [menu, options] = useState<({ i: Item } & MenuContext) | null>(null)
-  const [view, setView] = useState('Everything')
-  const [dayView, setDayView] = useState('Everything')
+  const [view, setView] = useState(start.route.view)
+  const [dayView, setDayView] = useState(start.route.dayView)
   // A null date follows midnight and zone changes. Browsing Calendar has its own cursor.
-  const [agendaDate, setAgendaDate] = useState<number | null>(null)
+  const [agendaDate, setAgendaDate] = useState(start.route.agendaDate)
   const agendaDay = agendaDate ?? today
   function chooseDay(d: number) {
     visit.current++
@@ -233,18 +232,20 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   const dayScope = views.find((v) => v.name === dayView) ?? views[0]!
   const scope = views.find((x) => x.name === view) ?? views[0]!
-  const [pinned, pin] = useState(!compact.matches)
-  const [mode, setMode] = useState<Mode>('Week')
-  const [phoneMode, setPhoneMode] = useState<Mode>('Day')
+  const [pinned, pin] = useState(start.pinned)
+  const [wide, setWide] = useState(!compact.matches)
+  const [mode, setMode] = useState<Mode>(start.route.mode)
+  const [phoneMode, setPhoneMode] = useState<Mode>(start.route.phoneMode)
   const layout = mobile ? phoneMode : mode
-  const [day, setDay] = useState(today)
-  const [month, setMonth] = useState(today)
+  const [calendarDate, setCalendarDate] = useState(start.route.calendarDate)
+  const day = calendarDate ?? today
+  const [month, setMonth] = useState(day)
   const lastToday = useRef(today)
   useEffect(() => {
     const prev = lastToday.current
     lastToday.current = today
     if (prev === today) return
-    if (day === prev) show(today)
+    if (calendarDate === null) show(today)
     else if (month === prev) setMonth(today)
   }, [today])
   const [toast, notify] = useState('')
@@ -279,7 +280,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     .sort((a, b) => planOrder(a.p, b.p))
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
-  const showSidebar = (pinned && !mobile) || screen === 'sidebar'
+  const showSidebar = (pinned && wide) || screen === 'sidebar'
   const allViews = views.filter((x) => !lists.includes(x.name))
   function close() {
     popup(null)
@@ -293,7 +294,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   function show(day: number, t?: number | null) {
     visit.current++
-    setDay(day)
+    setCalendarDate(day === today ? null : day)
     setMonth(day)
     if (t !== undefined && settings.calendarPane === (t === null ? 'Schedule' : 'Day list')) setShowBoth(true)
     scrollTo(t != null ? { d: day, t } : null)
@@ -393,7 +394,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   function beginTask(pickExisting: boolean) {
     const context = main === 'Day' ? dayScope : views.find((v) => v.name === selected)
-    const list = viewLists(context, lists)[0]
+    const eligible = viewLists(context, lists)
+    const inbox = main === 'Day' ? eligible.find((name) => name.toLowerCase() === 'inbox') : undefined
+    const list = inbox ?? eligible[0]
     if (!list) return notify('This view excludes every list. Edit the view or create a list first.')
     close()
     setEdit({
@@ -886,8 +889,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       notify(message)
     },
   }
-  const route = { main, selected, tag, highlight, view, dayView, agendaDate, day, mode, phoneMode }
+  const route = { main, selected, tag, highlight, view, dayView, agendaDate, calendarDate, mode, phoneMode }
   useNavigation(
+    catalog,
+    start,
+    pinned,
     route,
     listState,
     screen === 'sidebar',
@@ -905,8 +911,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       setView(r.view)
       setMode(r.mode)
       setPhoneMode(r.phoneMode)
-      setDay(r.day)
-      setMonth(r.day)
+      setCalendarDate(r.calendarDate)
+      setMonth(r.calendarDate ?? today)
       setShowBoth(false)
       scrollTo(null)
     },
@@ -932,7 +938,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     if (await undo()) notify('Change undone')
   }
   useEffect(() => {
-    const resize = () => pin(!compact.matches)
+    const resize = () => setWide(!compact.matches)
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.repeat) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

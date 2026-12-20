@@ -1,0 +1,225 @@
+import type { Page } from '@playwright/test'
+import { test, expect } from './fixture'
+import { iso, name } from '../src/calendar'
+
+const today = () => Math.floor(Date.now() / 86400000)
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const tab = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true })
+const mode = (page: Page, name: string) =>
+  page.getByRole('group', { name: 'Calendar range' }).getByRole('button', { name, exact: true })
+const filter = (page: Page) => page.getByRole('searchbox', { name: 'Filter tasks' })
+const back = (page: Page) => page.evaluate(() => window.plannerBack?.())
+
+test.describe('Phone', () => {
+  test.use({ isMobile: true, hasTouch: true, viewport: { width: 384, height: 730 } })
+  test('reload restores each tab, the Day filter, Calendar week and scroll, with a working Back stack', async ({
+    page,
+    planner,
+  }) => {
+    await planner.op('create_list', { name: 'Errands' })
+    await tab(page, 'Day').tap()
+    await page.getByLabel('Day view').selectOption('Errands')
+    await button(page, 'Next day').tap()
+    await page.reload()
+    await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByLabel('Day view')).toHaveValue('Errands')
+    await expect(button(page, 'Add task to ' + name(today() + 1))).toBeVisible()
+    await tab(page, 'Calendar').tap()
+    await mode(page, 'Week').tap()
+    await button(page, 'Next week').tap()
+    const grid = page.locator('.timeViewport')
+    const active = page.locator('.dayHead.selected')
+    await expect(active).toHaveAttribute('data-day', String(today() + 8))
+    await grid.evaluate((el) => el.scrollTo(80, 640))
+    const length = await page.evaluate(() => history.length)
+    await page.reload()
+    await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
+    await expect(mode(page, 'Week')).toHaveAttribute('aria-pressed', 'true')
+    await expect(active).toHaveAttribute('data-day', String(today() + 8))
+    await expect(page.locator('.currentView')).toHaveText('Errands')
+    await expect.poll(() => grid.evaluate((el) => [el.scrollLeft, el.scrollTop])).toEqual([80, 640])
+    expect(await page.evaluate(() => history.length)).toEqual(length)
+    expect(await back(page)).toBe(true)
+    await expect(active).toHaveAttribute('data-day', String(today() + 1))
+    await back(page)
+    await expect(mode(page, 'Day')).toHaveAttribute('aria-pressed', 'true')
+    await back(page)
+    await expect(button(page, 'Add task to ' + name(today() + 1))).toBeVisible()
+    await expect(page.getByLabel('Day view')).toHaveValue('Errands')
+  })
+
+  test('floating add on Day uses the chosen date, scope and tags, preferring Inbox within eligible lists', async ({
+    page,
+    planner,
+  }, info) => {
+    const inbox = (await planner.state()).lists[0]
+    const other = await planner.op('create_list', { name: 'Travel' })
+    await planner.op('reorder_list', { id: other.id, expected_revision: other.revision, before: inbox.id })
+    const tag = await planner.op('create_tag', { name: 'packing' })
+    await planner.op('create_view', {
+      name: 'Suitcase',
+      all_lists: true,
+      exclude_lists: [inbox.id],
+      tags_all: [tag.id],
+    })
+    await tab(page, 'Day').tap()
+    await button(page, 'Next day').tap()
+    const add = page.locator('button.fab')
+    const list = page.getByRole('combobox', { name: 'List', exact: true })
+    const scope = page.getByLabel('Day view')
+    await expect(scope.locator('option', { hasText: 'Suitcase' })).toHaveCount(1)
+    await add.tap()
+    await expect(list).toHaveValue('Inbox')
+    await expect(page.locator('dialog input[type=date]').first()).toHaveValue(iso(today() + 1))
+    await list.selectOption('Travel')
+    await page.getByLabel('Title', { exact: true }).fill('Print tickets')
+    await button(page, 'Add').tap()
+    await expect(page.locator('.agendaTask')).toHaveCount(1)
+    expect((await planner.state()).items[0]).toMatchObject({
+      list: other.id,
+      plans: [{ day: iso(today() + 1), start: null }],
+    })
+    await scope.selectOption('Travel')
+    await button(page, 'Pick tasks from Lists').tap({ trial: true })
+    await page.screenshot({ path: info.outputPath('day-plus.png'), animations: 'disabled' })
+    await add.tap()
+    await expect(list).toHaveValue('Travel')
+    await page.keyboard.press('Escape')
+    await scope.selectOption('Suitcase')
+    await add.tap()
+    await expect(list).toHaveValue('Travel')
+    await page.getByLabel('Title', { exact: true }).fill('Pack socks')
+    await button(page, 'Add').tap()
+    await expect(page.locator('.agendaTask .listTitle')).toHaveText('Pack socks')
+    await scope.selectOption('Everything')
+    await planner.op('rename_list', {
+      id: inbox.id,
+      expected_revision: (await planner.state()).lists.find((l) => l.id === inbox.id)!.revision,
+      name: 'Personal',
+    })
+    await expect(scope.locator('option', { hasText: 'Personal' })).toHaveCount(1)
+    await add.tap()
+    await expect(list).toHaveValue('Travel')
+    await page.keyboard.press('Escape')
+    await tab(page, 'Calendar').tap()
+    await expect(add).toHaveCount(0)
+  })
+})
+
+test('a list reload keeps the status, query and scroll in this window only', async ({ page, planner }) => {
+  const { id: list_id } = await planner.op('create_list', { name: 'Office' })
+  for (let i = 0; i < 18; i++) await planner.op('create_task', { list_id, title: 'Meeting ' + i })
+  await button(page, 'Office').click()
+  await button(page, 'All').click()
+  await filter(page).fill('Meet')
+  const scroll = page.locator('.catalog')
+  await scroll.evaluate((el) => (el.scrollTop = 232))
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(232)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Office' })).toBeVisible()
+  await expect(filter(page)).toHaveValue('Meet')
+  await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(232)
+  const other = await page.context().newPage()
+  await other.goto(planner.origin)
+  await expect(other.getByRole('heading', { name: 'Office' })).toBeVisible()
+  await expect(filter(other)).toHaveValue('')
+  await tab(other, 'Calendar').click()
+  await mode(other, '5 days').click()
+  await button(other, 'Toggle sidebar').click()
+  await other.reload()
+  await expect(mode(other, '5 days')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(other, 'Toggle sidebar')).toHaveAttribute('aria-expanded', 'false')
+  await page.reload()
+  await expect(filter(page)).toHaveValue('Meet')
+  await other.close()
+})
+
+test('reopening follows a renamed view by ID, drops a deleted one and starts fresh after pairing again', async ({
+  page,
+  planner,
+}) => {
+  const { id: list } = (await planner.state()).lists[0]
+  const v = await planner.op('create_view', { name: 'Work', lists: [list] })
+  await tab(page, 'Day').click()
+  await page.getByLabel('Day view').selectOption('Work')
+  await button(page, 'Next day').click()
+  const seq = (await planner.state()).seq
+  await tab(page, 'Calendar').click()
+  await mode(page, 'Day').click()
+  expect((await planner.state()).seq).toBe(seq)
+  await page.goto('about:blank')
+  const renamed = await planner.op('rename_view', {
+    id: v.id,
+    expected_revision: v.revision,
+    name: 'Office hours',
+  })
+  await planner.op('create_view', { name: 'Work', lists: [list] })
+  await page.goto(planner.origin)
+  await expect(mode(page, 'Day')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.currentView')).toHaveText('Office hours')
+  await page.goto('about:blank')
+  await planner.op('delete_view', { id: v.id, expected_revision: renamed.revision })
+  await page.goto(planner.origin + '/#day')
+  await expect(page.getByLabel('Day view')).toHaveValue('Everything')
+  await expect(button(page, 'Add task to ' + name(today() + 1))).toBeVisible()
+  await page.goto('about:blank')
+  await planner.pair(page)
+  await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+  await tab(page, 'Calendar').click()
+  await expect(mode(page, 'Week')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a fresh day advances on reload, a chosen date remains fixed and Today resumes following', async ({
+  page,
+  planner,
+}) => {
+  const day = today()
+  const setDay = async (n: number) => {
+    await page.clock.setFixedTime(new Date((day + n + 0.5) * 86400000))
+    await page.reload()
+  }
+  await tab(page, 'Day').click()
+  const heading = page.getByRole('button', { name: /^Choose date/ })
+  await setDay(1)
+  await expect(heading).toContainText(name(day + 1))
+  await button(page, 'Next day').click()
+  await setDay(3)
+  await expect(heading).toContainText(name(day + 2))
+  await button(page, 'Jump to today').click()
+  await setDay(4)
+  await expect(heading).toContainText(name(day + 4))
+  await tab(page, 'Calendar').click()
+  await setDay(5)
+  await expect(page.locator('.dayHead.selected')).toHaveAttribute('data-day', String(day + 5))
+  expect((await planner.state()).items).toHaveLength(0)
+})
+
+test('a notification link opens the item without restoring an editor, even when storage is unavailable', async ({
+  page,
+  planner,
+}) => {
+  const { id } = await planner.op('create_task', {
+    title: 'Check-in',
+    list_id: (await planner.state()).lists[0].id,
+  })
+  await page.addInitScript(() => {
+    for (const key of ['localStorage', 'sessionStorage'])
+      Object.defineProperty(window, key, {
+        get() {
+          throw new Error('Unavailable')
+        },
+      })
+  })
+  await page.goto(planner.origin + '/?item=' + id + '#calendar')
+  await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toHaveValue('Check-in')
+  await page.reload()
+  await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await tab(page, 'Day').click()
+  await page.reload()
+  await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+  await back(page)
+  await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
+})

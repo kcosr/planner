@@ -13,6 +13,7 @@ The setup follows the Dispatch Android wrapper’s connection form, inset handli
 
 ## Back and notifications
 
+- **Reopening Planner** restores this phone’s last tab, views, dates and Calendar range. A new pairing starts fresh. In Day, use the round **+** next to **Pick tasks from Lists** to create a task for the selected date.
 - **Back** closes the current sheet or dialog, then follows the open view’s history. From **Lists → Atlas → Calendar**, go back to Atlas with its filters. At the root, Back opens the sidebar. Press Back once more to leave Planner. Back from **This phone** returns to the same open Planner page.
 - **Allow notifications** pauses or resumes delivery across Planner without changing reminder rules. A disconnected phone follows the last setting it received. It may show alerts that have since moved or been cancelled on the server. Reconnect and refresh to update the schedule. Resuming skips trigger times that passed during the pause. Background refresh stays available so each phone can learn of a change made elsewhere.
 - **This phone → Background reminders** is on by default. Turn it off to cancel this phone’s periodic refresh, scheduled alarms and existing notifications, even while offline. You keep in-app reminders while Planner is open and your other devices keep their own settings. Turning it back on requests a fresh schedule. Connect to the server before relying on alarms again.

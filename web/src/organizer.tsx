@@ -817,6 +817,7 @@ export function DayAgenda({
   const entries = useRows('.agendaTask', '.listTitle')
   const agenda = useRows('.agendaRow', '.agendaTitle')
   const {
+    device,
     settings: { singleKeys },
   } = usePreferences()
   const all = plansFor(o.items, date, date)
@@ -861,8 +862,13 @@ export function DayAgenda({
       if (!i.done && !todaysEntry(i)) o.today(i)
     } else o.more(i, { placement: p, moveOnly: key === 'm' })
   }
-  return (
-    <div className="scroll catalog">
+  const picker = (
+    <button className="goToList" onClick={pick}>
+      <ListTodo /> Pick tasks from Lists
+    </button>
+  )
+  const content = (
+    <div className="scroll catalog" data-remember-scroll>
       <div className="pageBody dayPage">
         <div className="row wrap catalogHead">
           <DayPicker date={date} choose={chooseDay} />
@@ -938,10 +944,7 @@ export function DayAgenda({
                 {untimed.length ? 'All Day list tasks are on the calendar.' : 'Nothing on the Day list yet.'}
               </p>
             )}
-            <button className="goToList" onClick={pick}>
-              <Plus />
-              Pick tasks from Lists
-            </button>
+            {device === 'desktop' && picker}
           </div>
           <div {...agenda}>
             <header className="row groupTitle">
@@ -990,6 +993,18 @@ export function DayAgenda({
         </div>
       </div>
     </div>
+  )
+  if (device === 'desktop') return content
+  return (
+    <>
+      {content}
+      <div className="dayCapture">
+        {picker}
+        <IconButton label="New item" className="primary fab" onClick={add}>
+          <Plus />
+        </IconButton>
+      </div>
+    </>
   )
 }
 export function ListDialog({

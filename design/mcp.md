@@ -47,15 +47,15 @@
 
 **Later option, under discussion.** “Show me open #design tasks in Work, grouped by list” should show the same selection on a phone and desktop, each in its own layout. “Show Thursday in Calendar” switches to a specific date. Reading with `query_view` or refreshing data always leaves the screen alone.
 
-### What the server remembers
+### Where the current view lives
 
 | Kind | Recommended behavior |
 | --- | --- |
 | Saved view | Store its definition and revision in SQLite. The same named Work view is available everywhere. Temporarily selecting a tag leaves the saved definition intact. |
-| Current place | A device can remember its last list, filters and date on the server under its pairing ID. Each open window keeps its own history, scroll, focus and unfinished edits locally. Regular browsing on the phone leaves the desktop where it was. |
+| Current place | The browser or Android app remembers the last selection locally for its pairing. A reload restores the current window’s history entry, filters and scroll position. Ordinary navigation leaves other clients alone and creates no server writes. |
 | Show now | Keep only the latest explicit display request, with a short lifetime, request ID and increasing sequence. Deliver it to currently connected Planner windows. Ignore expired or superseded requests. A device that was offline should not jump to an old screen on reconnect. |
 
-A possible **Follow shared view** setting would let the owner deliberately mirror ordinary navigation too. If adopted, store one latest shared selection on the server. A following client can resume from that selection. It must not publish an incoming change back as a new user gesture. Whether to mirror, and whether to restore a place per device, remain open.
+A possible **Follow shared view** setting would let the owner deliberately mirror ordinary navigation too. If adopted, store one latest shared selection on the server. A following client can resume from that selection. It must not publish an incoming change back as a new user gesture. Mirroring remains open.
 
 ### Proposed tool and delivery
 

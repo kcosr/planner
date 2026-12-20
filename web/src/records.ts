@@ -41,6 +41,7 @@ type RawItem = Entity & {
   timing: string
 }
 export type Snapshot = {
+  device_id: string
   epoch: string
   seq: number
   settings: Record<string, unknown>

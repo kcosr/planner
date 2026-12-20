@@ -480,7 +480,7 @@ function TimeBlock({
 function DayItems({ children }: { children: React.ReactNode }) {
   const rows = useRows('.task', '.taskName')
   return (
-    <div {...rows} className="dayItems">
+    <div {...rows} className="dayItems" data-remember-scroll>
       {children}
     </div>
   )
@@ -703,6 +703,7 @@ export function Schedule({
       >
         <div
           className="listViewport"
+          data-remember-scroll
           hidden={full && !showList}
           ref={top}
           onScroll={(e) => {
@@ -767,6 +768,7 @@ export function Schedule({
         </div>
         <div
           className="timeViewport"
+          data-remember-scroll
           hidden={listOnly}
           tabIndex={-1}
           ref={viewport}

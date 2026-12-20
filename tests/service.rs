@@ -154,7 +154,12 @@ impl Service {
         (s, desk, mobile)
     }
     async fn state(&self, owner: &Device) -> Value {
-        ok(self.read(owner, "state")).await
+        let mut snapshot = ok(self.read(owner, "state")).await;
+        // Verify the pairing separately so callers can compare the actual
+        // Planner data across browsers and renewed WebView sessions.
+        let id = snapshot.as_object_mut().unwrap().remove("device_id");
+        assert_eq!(id.as_ref(), Some(&owner.id));
+        snapshot
     }
     async fn changes(&self, device: &Device) -> Events {
         let res = response(self.read(device, "changes"), 200).await;
@@ -305,6 +310,7 @@ async fn cli_pair_replaces_unused_code_and_native_web_sessions_share_revocation(
         cookie: cookie(&response(session(), 200).await),
     };
     assert_eq!(ok(s.read(&old, "access")).await["current"], native["id"]);
+    s.state(&old).await;
     let phone = Device {
         id: native["id"].clone(),
         cookie: cookie(&response(session(), 200).await),

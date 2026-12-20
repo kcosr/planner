@@ -5,6 +5,7 @@ import { commandsFor, library, type Snapshot } from '../src/records.ts'
 function data(): Snapshot {
   return {
     seq: 8,
+    device_id: 'browser',
     epoch: 'one',
     settings: {},
     lists: [

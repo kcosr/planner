@@ -4,9 +4,13 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 ## Scheduling rules
 
-**Day** opens on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs. Back restores the previous date and filter.
+**Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back restores the previous date and filter.
+
+Planner remembers the last tab, list, tag, views and dates in this browser or Android app. Calendar remembers its range separately for narrow and wide screens. Reloading the same tab also keeps its list filter text, Open/Done/All choice and scroll position. A fresh window starts with a clean filter. Finish edits before reloading because open forms and unsaved input are temporary.
 
 Use **+** to create a task for the selected date or **Pick tasks from Lists** to add an open task from the current view. Set the filter to **All lists** to pick from anywhere. With one list selected, Day hides the repeated list name. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
+
+On phones the round **+** stays next to **Pick tasks from Lists** while you scroll. Day creates an untimed task for the date you're viewing. It uses the selected list, or prefers **Inbox** when several lists qualify. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Day uses the first eligible list in your list order. You can change the list before adding the task.
 
 Tap the task title to edit it. For a new timed session, choose **⋯ → Schedule** or press **S** on an untimed task. Check the suggested time or use **Find free time**. **Edit task details** expands the same form and keeps your changes. To book more time on the same day, tap a session title and choose **Add session**.
 
