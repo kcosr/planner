@@ -110,7 +110,7 @@ export function TaskActions({
           <Star fill={i.focus ? 'currentColor' : 'none'} />
           {i.focus ? 'Unstar task' : 'Star task'}
         </button>
-        <button role="menuitem" onClick={() => o.open(i, placement)}>
+        <button role="menuitem" onClick={() => o.open(i, placement, { showPlan: false })}>
           <Pencil />
           Edit task and tags
         </button>

@@ -115,6 +115,7 @@ type Popup =
   | null
 type Editing = {
   newSession?: Plan
+  showPlan?: boolean
   chooseTags?: string[]
   source?: Plan
   item: Item
@@ -415,7 +416,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   function movePage(direction: number) {
     show(day + (layout === 'Day' ? 1 : 7) * direction)
   }
-  function open(i: Item, p?: Plan, newSession?: Plan) {
+  function open(
+    i: Item,
+    p?: Plan,
+    { newSession, showPlan = !!p }: { newSession?: Plan; showPlan?: boolean } = {},
+  ) {
     close()
     const source = p?.repeat && !p.series ? upcoming(p) : p
     // A detached first occurrence can make the original start date an exception.
@@ -431,12 +436,13 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       selected: newSession?.id ?? (source ? seriesKey(source) : undefined),
       source,
       fresh: false,
+      showPlan: showPlan || !!newSession,
       newSession,
     })
   }
   function schedule(i: Item, p?: Plan) {
     const date = p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
-    open(i, p, suggestSession(items, date, p))
+    open(i, p, { newSession: suggestSession(items, date, p) })
   }
   function add(d: number, start: number | null, unplanned = false, target?: string) {
     const context = target ? undefined : scope
@@ -447,7 +453,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       focus: !!context?.focus,
       tags: initialTags(context),
     })
-    setEdit({ item: i, fresh: true, chooseTags: context?.tagsAny })
+    setEdit({ item: i, fresh: true, showPlan: !unplanned, chooseTags: context?.tagsAny })
   }
   async function commit({ i, show: target, message, jump, why, series, beforeId }: Update) {
     const existing = items.find((x) => x.id === i.id)

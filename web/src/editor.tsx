@@ -220,6 +220,7 @@ function Note({ value, change }: { value: string; change: (text: string) => void
 }
 type Props = {
   newSession?: Plan
+  showPlan?: boolean
   addAt: (day: number, time: number) => void
   item: Item
   items: Item[]
@@ -244,6 +245,7 @@ function focusTitleOnOpen(input: HTMLInputElement | null) {
 export function Details({
   item,
   newSession,
+  showPlan,
   items,
   candidates,
   chooseTags,
@@ -269,8 +271,10 @@ export function Details({
   const [anotherDay, chooseDay] = useState<string | null>(null)
   const [dateNotice, explainDate] = useState('')
   const [expanded, expand] = useState(false)
-  const [customize, configure] = useState(false)
-  const [extra, reveal] = useState<Field[]>([])
+  const [customize, configure] = useState<typeof layout | null>(null)
+  // Opening a calendar slot reveals it for this edit. A task can also have a
+  // selected day just to keep the right placement ready under More options.
+  const [extra, reveal] = useState<Field[]>(showPlan ? ['schedule'] : [])
   // Keep only the placement being added. The task may change on another device.
   const [selection, select] = useState<{ taskId: string; plan: Plan }>()
   const [find, filter] = useState('')
@@ -374,15 +378,20 @@ export function Details({
     timing: i.timing ? timingLabel(i.timing) : '',
     schedule: i.plans.length
       ? [
-          i.plans.filter((x) => x.start === null).length ? 'Day list' : '',
+          dayEntries.length === 1
+            ? 'Day list · ' + dateLabel(dayEntries[0].day)
+            : dayEntries.length
+              ? dayEntries.length + ' Day lists'
+              : '',
           i.plans.some((x) => x.start != null) ? i.plans.filter((x) => x.start !== null).length + ' timed' : '',
         ]
           .filter(Boolean)
           .join(' · ')
       : '',
   }
-  const fixed = !!i.event || !!selected || (fresh && !!item.plans.length)
-  const visible = (f: Field) => layout.pinned.includes(f) || extra.includes(f) || (f === 'schedule' && fixed)
+  const fixed = !!i.event || quick || existingMode || (!!showPlan && extra.includes('schedule'))
+  const visible = (f: Field) =>
+    layout.pinned.includes(f) || extra.includes(f) || (f === 'schedule' && (fixed || invalid))
   const allowed = layout.order.filter((f) => !i.event || !['deadline', 'timing'].includes(f))
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
@@ -903,7 +912,7 @@ export function Details({
                     {expanded ? 'Fewer options' : 'More options'}
                   </button>
                   <span className="grow" />
-                  <Customize open={() => configure(true)} />
+                  <Customize open={() => configure(layout)} />
                 </div>
                 {expanded && hidden.map(render)}
               </>
@@ -977,7 +986,18 @@ export function Details({
           close={() => promptDiscard(false)}
         />
       )}
-      {customize && <FieldSettings close={() => configure(false)} />}
+      {customize && (
+        <FieldSettings
+          close={() => {
+            configure(null)
+            if (JSON.stringify(layout) === JSON.stringify(customize)) return
+            // Return to the quick layout, including when a user unpinned a field
+            // that was temporarily open via its summary or More options.
+            expand(false)
+            reveal([])
+          }}
+        />
+      )}
     </>
   )
 }

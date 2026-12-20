@@ -88,7 +88,7 @@ export type Organize = {
   highlight: string
   browse: (list: string, tag?: string, id?: string) => void
   newList: (list?: string) => void
-  open: (i: Item, p?: Plan) => void
+  open: (i: Item, p?: Plan, options?: { showPlan: boolean }) => void
   complete: (i: Item) => void
   capture: {
     view?: View
@@ -960,7 +960,11 @@ export function DayAgenda({
                     <CheckTask o={o} i={i} />
                   </div>
                   <div className="agendaSummary">
-                    <button className="listTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
+                    <button
+                      className="listTitle"
+                      onKeyDown={keyFor(i, p)}
+                      onClick={() => o.open(i, p, { showPlan: false })}
+                    >
                       {i.title}
                     </button>
                     {(showSource || p.alert || i.due !== null) && (

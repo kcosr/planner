@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, type Planner } from './fixture'
+import { dateLabel, iso } from '../src/calendar'
 
 const task = 'Draft FAQ'
 const order = ['list', 'deadline', 'notes', 'tags', 'schedule', 'timing']
@@ -22,6 +23,82 @@ async function customize(page: Page) {
   await control(page, 'Customize').click()
   await expect(dialog(page)).toHaveAccessibleName('Customize task fields')
 }
+
+test('unpinning Planned work in Day collapses the controls and keeps the selected date and reminder', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 360, height: 720 })
+  const day = Math.floor(Date.now() / 86400000) + 1
+  const tomorrow = iso(day)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  await page.getByRole('button', { name: 'Next day' }).click()
+  await page.locator('.fab').click()
+  await dialog(page).getByLabel('Title', { exact: true }).fill(task)
+  await customize(page)
+  await control(page, 'This phone only').click()
+  await control(page, 'Pin Planned work').click()
+  await expect(control(page, 'Unpin Planned work')).toHaveAttribute('aria-pressed', 'true')
+  await control(page, 'Done').click()
+  await expect(dialog(page).getByLabel('Move to date')).toHaveValue(tomorrow)
+  await dialog(page).getByLabel('Day list reminder').fill('08:15')
+  await control(page, 'Add').click()
+  const row = page.locator('.agendaTask .listTitle')
+  await row.click()
+  await expect(dialog(page).getByLabel('Day list reminder')).toHaveValue('08:15')
+  await customize(page)
+  await control(page, 'Unpin Planned work').click()
+  await expect(control(page, 'Pin Planned work')).toHaveAttribute('aria-pressed', 'false')
+  await control(page, 'Done').click()
+  await expect(dialog(page).locator('[data-field=schedule]')).toHaveCount(0)
+  await expect(control(page, 'Show Planned work')).toContainText(dateLabel(day))
+  await page.screenshot({ path: info.outputPath('day-unpinned.png') })
+  await expect.poll(async () => (await planner.state()).settings.phone).toEqual(defaults)
+  await page.reload()
+  await row.click()
+  await expect(dialog(page).locator('[data-field=schedule]')).toHaveCount(0)
+  await control(page, 'Show Planned work').click()
+  await expect(dialog(page).getByLabel('Move to date')).toHaveValue(tomorrow)
+  await expect(dialog(page).getByLabel('Day list reminder')).toHaveValue('08:15')
+  await control(page, 'Cancel').click()
+  await page.locator('.fab').click()
+  await expect(dialog(page).locator('[data-field=schedule]')).toHaveCount(0)
+  await control(page, 'Show Planned work').click()
+  await expect(dialog(page).getByLabel('Move to date')).toHaveValue(tomorrow)
+})
+
+test('unpinning a revealed schedule keeps draft changes and opens the right day on a multi-day task', async ({
+  page,
+  planner,
+}) => {
+  const today = Math.floor(Date.now() / 86400000)
+  const { id } = await planner.op('create_task', { title: task, list_id: (await planner.state()).lists[0].id })
+  for (const date of [today, today + 1]) {
+    await planner.op('add_to_day_list', { task_id: id, day: iso(date) })
+  }
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  await page.getByRole('button', { name: 'Next day' }).click()
+  await page.locator('.agendaTask .listTitle').click()
+  await control(page, 'Show Planned work').click()
+  await expect(dialog(page).getByLabel('Move to date')).toHaveValue(iso(today + 1))
+  await dialog(page).getByLabel('Day list reminder').fill('11:30')
+  await customize(page)
+  await control(page, 'Done').click()
+  await expect(dialog(page).getByLabel('Day list reminder')).toHaveValue('11:30')
+  await customize(page)
+  await control(page, 'Pin Planned work').click()
+  await control(page, 'Done').click()
+  await control(page, 'More options').click()
+  await customize(page)
+  await control(page, 'Unpin Planned work').click()
+  await control(page, 'Done').click()
+  await expect(dialog(page).locator('[data-field=schedule]')).toHaveCount(0)
+  await control(page, 'Save').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const { plans } = (await planner.state()).items[0]
+  expect(plans).toContainEqual(expect.objectContaining({ day: iso(today + 1), alert: '11:30' }))
+  expect(plans).toContainEqual(expect.objectContaining({ day: iso(today), alert: '' }))
+})
 
 test('Customize reorders pinned fields, resets and undoes independently of unsaved task changes', async ({
   page,

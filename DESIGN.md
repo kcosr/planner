@@ -106,7 +106,9 @@ For a recurring schedule, offer **This occurrence**, **This and future occurrenc
 
 ### Quick task editor
 
-Keep task capture simple. The one-line Add control still works. Opening an editor shows the title, list, due date and notes by default. **More options** reveals the other fields in place. Pin any of them to the quick editor and use **Customize** to reorder fields or reset the layout. Show a compact, selectable summary for populated fields that are tucked away. Opening a specific time from the calendar also exposes that schedule directly.
+Keep task capture simple. The one-line Add control still works. Opening an editor shows the title, list, due date and notes by default. **More options** reveals the other fields in place. Pin any of them to the quick editor and use **Customize** to reorder fields or reset the layout. Show a compact, selectable summary for populated fields that are tucked away.
+
+Honor the **Planned work** pin when adding a task from Day, opening a Day list title or editing task details from the menu. Unpinning keeps the selected day, draft changes and reminders. Select the summary to reopen the relevant placement. Opening a specific schedule from Calendar or **Planned work** shows its controls directly. Appointments, scheduling a session and placing an existing task always show the fields needed for that action.
 
 **Preference scope.** Use the owner’s shared layout by default and allow an override on a device. Apply layout changes immediately, independently of saving the task. The mockup simulates shared, desktop and phone layouts within one browser. Open **Draft FAQ** and switch between desktop and phone layouts to try it. The standalone file remembers the layouts locally when storage is available. The Sedes preview resets on reload.
 
