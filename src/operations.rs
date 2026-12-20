@@ -23,10 +23,13 @@ pub async fn run(db: &Database, key: &Key, name: &str, args: Value) -> Result<Va
     let mut tx = db.pool.begin().await?;
     let actor = key.verify(&mut tx).await?;
     let s = db.snapshot(&mut tx).await?;
+    // Page cursors track planning data. The snapshot cache, write revisions
+    // and change stream still track every committed change, including layout.
+    let planning_seq = changes::planning_sequence(&mut tx).await?;
     tx.commit().await?;
     let ctx = Context {
         now: Utc::now(),
-        seq: s.seq,
+        seq: planning_seq,
         epoch: s.epoch,
         grants: actor.grants,
     };
@@ -111,6 +114,7 @@ async fn mutate(
         .ok_or_else(|| Error::invalid("Expected operation arguments"))?
         .remove("operation_id");
     let mut action = name.to_owned();
+    let mut presentation_only = false;
     let mut result = if let Some(t) = tool {
         let (value, used) = registry::with_grants(|| commands::run(t.name, args, &mut data, &ctx))?;
         required = used;
@@ -118,7 +122,11 @@ async fn mutate(
         value
     } else {
         match name {
-            "preference" => changes::preference(&mut data, actor.id, registry::input(args)?)?,
+            "preference" => {
+                let patch: changes::Preference = registry::input(args)?;
+                presentation_only = patch.presentation_only();
+                changes::preference(&mut data, actor.id, patch)?;
+            }
             "batch" => action = crate::batch::run(&mut data, &ctx, args)?,
             "undo" => {
                 let undo = uuid(&args["undo_id"])?;
@@ -145,7 +153,12 @@ async fn mutate(
     };
     changes::validate(&data)?;
     db::normalize(&mut data);
-    let removed = crate::time::prune_overrides(&mut data, ctx.now);
+    // A preference such as theme selection should never change reminder data.
+    let removed = if presentation_only {
+        Default::default()
+    } else {
+        crate::time::prune_overrides(&mut data, ctx.now)
+    };
     let unchanged = data == *s.data;
     let seq = if unchanged { s.seq } else { seq };
     if unchanged && tool.is_none() {

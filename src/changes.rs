@@ -40,6 +40,27 @@ fn local(key: &str) -> bool {
         "desktop" | "phone" | "appearance" | "singleKeys" | "folded" | "compact"
     )
 }
+impl Preference {
+    pub(crate) fn presentation_only(&self) -> bool {
+        local(&self.key) || matches!(self.key.as_str(), "themes" | "shared")
+    }
+}
+
+/// Read the latest planning change in the same snapshot as the query. The
+/// (seq,kind,id) primary key covers this backwards walk. Device preferences,
+/// shared editor layout and theme definitions only affect presentation.
+pub(crate) async fn planning_sequence(tx: &mut Tx<'_>) -> Result<i64> {
+    let latest = sqlx::query_scalar(
+        "SELECT seq FROM change_records
+         WHERE kind <> 'settings' OR (id NOT GLOB 'device/*' AND id NOT IN ('shared', 'themes'))
+         ORDER BY seq DESC LIMIT 1",
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    // Bootstrapping the first list and calendar zone starts at revision 1.
+    Ok(latest.unwrap_or(1))
+}
+
 pub fn settings_for(data: &Data, actor: Uuid) -> std::collections::BTreeMap<String, &Value> {
     let prefix = format!("device/{actor}/");
     data.settings
@@ -188,10 +209,7 @@ fn unique(name: &str, names: &mut HashSet<String>) -> Result<()> {
         ));
     }
     if !names.insert(name.case_fold().nfc().collect()) {
-        return Err(Error::new(
-            "conflict",
-            format!("The name {name} is already used"),
-        ));
+        return Err(Error::new("conflict", "Choose a different name."));
     }
     Ok(())
 }

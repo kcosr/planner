@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto'
+import type { Page } from '@playwright/test'
+import { test, expect, type Planner } from './fixture'
+
+// Keep the server clock real. Tomorrow's schedule is already in the service's
+// 30-day window. The browser clock can advance through it deterministically.
+async function prepare(page: Page, planner: Planner) {
+  const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  const list_id = (await planner.state()).lists[0].id
+  const id = randomUUID(),
+    plan_id = randomUUID()
+  const session = { day, start: '09:00', minutes: 30 }
+  await planner.op('create_event', { id, plan_id, title: 'Team sync', list_id, ...session })
+  const slot = (await planner.state()).items.find((item) => item.id === id)!.plans[0]
+  await planner.op('set_reminder', {
+    id: plan_id,
+    expected_revision: slot.revision,
+    source: 'plan',
+    minutes_before: [5, 0],
+  })
+  await planner.op('create_task', { list_id, title: 'Write report', session })
+  const at = (time: string) => new Date(day + 'T' + time + 'Z')
+  await page.clock.install({ time: at('08:45:00') })
+  await page.clock.pauseAt(at('08:54:58'))
+  const alarms = schedule(page)
+  await page.reload()
+  expect((await (await alarms).json()).alarms).toHaveLength(3)
+  await expect(page.locator('main').first()).toBeVisible()
+  return page.locator('.plannerAlerts article')
+}
+const schedule = (page: Page) => page.waitForResponse((r) => r.url().endsWith('/api/alarms') && r.ok())
+test('reminder leads, simultaneous starts, snooze and dismissal survive refresh without repeated delivery', async ({
+  page,
+  planner,
+}) => {
+  const alerts = await prepare(page, planner)
+  await page.clock.fastForward(3000)
+  await expect(alerts).toHaveCount(1)
+  await expect(alerts).toContainText('Team sync')
+  const alarms = schedule(page)
+  await page.reload()
+  await alarms
+  await expect(page.locator('main').first()).toBeVisible()
+  await expect(alerts).toHaveCount(0)
+  await page.clock.fastForward(300000)
+  await expect(alerts).toHaveCount(2)
+  const sync = alerts.filter({ hasText: 'Team sync' })
+  await sync.getByText('Dismiss').click()
+  await expect(sync).toHaveCount(0)
+  const report = alerts.filter({ hasText: 'Write report' })
+  await report.getByText('Snooze 10 min').click()
+  await expect(report).toHaveCount(0)
+  await page.clock.fastForward(590000)
+  await expect(alerts).toHaveCount(0)
+  await page.clock.fastForward(11000)
+  await expect(report).toHaveCount(1)
+  await report.getByText('Dismiss').click()
+  await expect(alerts).toHaveCount(0)
+})
+test('pause skips triggers without cancelling the next session or replaying recent missed alerts', async ({
+  page,
+  planner,
+}) => {
+  const alerts = await prepare(page, planner)
+  await page.getByRole('button', { name: 'Reminders', exact: true }).click()
+  async function toggle(label: string, enabled: boolean) {
+    const alarms = page.waitForResponse(
+      async (r) => r.url().endsWith('/api/alarms') && r.ok() && (await r.json()).enabled === enabled,
+    )
+    await page.getByRole('button', { name: label, exact: true }).click()
+    expect((await (await alarms).json()).alarms).toHaveLength(3)
+  }
+  await toggle('Pause all', false)
+  await page.clock.fastForward(17000)
+  await expect(alerts).toHaveCount(0)
+  await toggle('Resume', true)
+  await page.keyboard.press('Escape')
+  await page.clock.fastForward(1000)
+  await expect(alerts).toHaveCount(0)
+  await page.clock.fastForward(285000)
+  await expect(alerts).toHaveCount(2)
+})

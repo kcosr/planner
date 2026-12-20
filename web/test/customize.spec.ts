@@ -1,0 +1,131 @@
+import type { Page } from '@playwright/test'
+import { test, expect, type Planner } from './fixture'
+
+const task = 'Draft FAQ'
+const order = ['list', 'deadline', 'notes', 'tags', 'schedule', 'timing']
+const defaults = { order, pinned: ['list', 'deadline', 'notes'] }
+const dialog = (page: Page) => page.getByRole('dialog').last()
+const control = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true })
+const fields = (page: Page) =>
+  dialog(page)
+    .locator('[data-field]')
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute('data-field')))
+
+async function seed(planner: Planner) {
+  await planner.op('create_task', { title: task, list_id: (await planner.state()).lists[0].id })
+}
+async function open(page: Page) {
+  await page.locator('.entries .listTitle').filter({ hasText: task }).click()
+  await expect(dialog(page).getByLabel('Title')).toHaveValue(task)
+}
+async function customize(page: Page) {
+  await control(page, 'Customize').click()
+  await expect(dialog(page)).toHaveAccessibleName('Customize task fields')
+}
+
+test('Customize reorders pinned fields, resets and undoes independently of unsaved task changes', async ({
+  page,
+  planner,
+}) => {
+  await seed(planner)
+  await open(page)
+  await expect.poll(() => fields(page)).toEqual(defaults.pinned)
+  await dialog(page).getByLabel('Notes', { exact: true }).fill('Keep the draft while customizing')
+  await customize(page)
+  await expect(control(page, 'Shared layout')).toHaveAttribute('aria-pressed', 'true')
+  await expect(control(page, 'Move List up')).toBeDisabled()
+  await expect(control(page, 'Move Task reminders down')).toBeDisabled()
+  await control(page, 'Pin Tags').click()
+  await control(page, 'Move Tags up').click()
+  await control(page, 'Move Deadline down').click()
+  await control(page, 'Unpin Notes').click()
+  const custom = {
+    order: ['list', 'tags', 'deadline', 'notes', 'schedule', 'timing'],
+    pinned: ['list', 'deadline', 'tags'],
+  }
+  const saved = async () => (await planner.state()).settings.shared
+  await expect.poll(saved).toEqual(custom)
+  await expect(dialog(page).locator('.fieldOrder b')).toHaveText([
+    'List',
+    'Tags',
+    'Deadline',
+    'Notes',
+    'Planned work',
+    'Task reminders',
+  ])
+  await control(page, 'Reset layout').click()
+  await expect.poll(saved).toEqual(defaults)
+  await expect(control(page, 'Pin Tags')).toBeVisible()
+  await control(page, 'Undo reset').click()
+  await expect.poll(saved).toEqual(custom)
+  await control(page, 'Done').click()
+  await expect.poll(() => fields(page)).toEqual(['list', 'tags', 'deadline'])
+  await control(page, 'Show Notes').click()
+  await expect(dialog(page).locator('.renderNote')).toContainText('Keep the draft while customizing')
+  await control(page, 'Edit').click()
+  await expect(dialog(page).getByLabel('Notes', { exact: true })).toHaveValue('Keep the draft while customizing')
+  await control(page, 'Cancel').click()
+  await control(page, 'Discard changes').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.reload()
+  await open(page)
+  await expect.poll(() => fields(page)).toEqual(['list', 'tags', 'deadline'])
+  await expect(control(page, 'Show Notes')).toHaveCount(0)
+  await control(page, 'More options').click()
+  await expect(dialog(page).getByLabel('Notes', { exact: true })).toHaveValue('')
+  await expect.poll(() => fields(page)).toEqual(custom.order)
+})
+
+test('paired phone follows shared fields, stores its own override and can rejoin the shared layout', async ({
+  page,
+  browser,
+  planner,
+}) => {
+  await seed(planner)
+  const phone = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+  try {
+    await planner.pair(phone)
+    await open(page)
+    await open(phone)
+    const device = async () => (await (await phone.request.get(planner.origin + '/api/state')).json()).settings
+    await customize(page)
+    await control(page, 'Pin Tags').click()
+    await expect.poll(() => fields(phone)).toEqual([...defaults.pinned, 'tags'])
+    await control(page, 'This desktop only').click()
+    await control(page, 'Unpin Deadline').click()
+    await control(page, 'Done').click()
+    await expect.poll(() => fields(page)).toEqual(['list', 'notes', 'tags'])
+    await expect
+      .poll(async () => (await planner.state()).settings.desktop)
+      .toEqual({ order, pinned: ['list', 'notes', 'tags'] })
+    expect((await device()).desktop).toBeUndefined()
+    await customize(phone)
+    await control(phone, 'This phone only').tap()
+    await control(phone, 'Unpin Notes').tap()
+    await expect.poll(async () => (await device()).phone).toEqual({ order, pinned: ['list', 'deadline', 'tags'] })
+    await control(phone, 'Done').tap()
+    await expect.poll(() => fields(phone)).toEqual(['list', 'deadline', 'tags'])
+    await page.reload()
+    await phone.reload()
+    await open(page)
+    await open(phone)
+    await expect.poll(() => fields(page)).toEqual(['list', 'notes', 'tags'])
+    await expect.poll(() => fields(phone)).toEqual(['list', 'deadline', 'tags'])
+    expect((await planner.state()).settings.phone).toBeUndefined()
+    await customize(page)
+    await control(page, 'Shared layout').click()
+    await control(page, 'Pin Planned work').click()
+    await control(page, 'Done').click()
+    const shared = [...defaults.pinned, 'tags', 'schedule']
+    await expect.poll(async () => (await device()).shared).toEqual({ order, pinned: shared })
+    await expect.poll(() => fields(page)).toEqual(shared)
+    await expect.poll(() => fields(phone)).toEqual(['list', 'deadline', 'tags'])
+    await customize(phone)
+    await control(phone, 'Shared layout').tap()
+    await expect.poll(async () => (await device()).phone).toBeUndefined()
+    await control(phone, 'Done').tap()
+    await expect.poll(() => fields(phone)).toEqual(shared)
+  } finally {
+    await phone.close()
+  }
+})

@@ -862,3 +862,238 @@ fn get_view_describes_actual_sources_grouping_order_and_date_defaults() {
     assert_eq!(one, read(&d, &later, "query_view", args));
     assert!(one["next_cursor"].is_string());
 }
+
+mod stored_reads {
+    use axum::http::{HeaderMap, header};
+    use planner::{
+        auth::{self, Key},
+        changes,
+        db::Database,
+        operations,
+    };
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    async fn paired() -> (tempfile::TempDir, Database, Key) {
+        let temp = tempfile::tempdir().unwrap();
+        let db = Database::open(&temp.path().join("planner.db"), chrono_tz::UTC)
+            .await
+            .unwrap();
+        let code = auth::issue(&mut db.pool.acquire().await.unwrap())
+            .await
+            .unwrap()
+            .code;
+        let (_, token) = auth::pair(
+            &db,
+            auth::Pair {
+                code,
+                name: "Query fixture".into(),
+                native: false,
+            },
+        )
+        .await
+        .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("{}={}", auth::COOKIE, token.unwrap())
+                .parse()
+                .unwrap(),
+        );
+        (temp, db, Key::parse(&headers).unwrap())
+    }
+
+    async fn continuation(db: &Database, key: &Key) -> Value {
+        let first = operations::run(db, key, "list_views", json!({"limit":1}))
+            .await
+            .unwrap();
+        assert!(first["next_cursor"].is_string());
+        json!({"limit":1,"cursor":first["next_cursor"]})
+    }
+
+    async fn stale(db: &Database, key: &Key, args: Value) {
+        assert_eq!(
+            operations::run(db, key, "list_views", args)
+                .await
+                .unwrap_err()
+                .code,
+            "stale_cursor"
+        );
+    }
+
+    #[tokio::test]
+    async fn display_changes_refresh_snapshot_but_preserve_continuation_across_connections() {
+        let (temp, db, owner) = paired().await;
+        let second = Database::open(&temp.path().join("planner.db"), chrono_tz::UTC)
+            .await
+            .unwrap();
+        let args = continuation(&second, &owner).await;
+        let expected = operations::run(&second, &owner, "list_views", args.clone())
+            .await
+            .unwrap();
+        let layout = json!({
+            "order":["list","deadline","notes","tags","schedule","timing"],
+            "pinned":["tags"]
+        });
+        let mut seq = 1_i64;
+        for (name, value) in [
+            ("appearance", json!("dark")),
+            ("themes", json!([])),
+            ("shared", layout.clone()),
+            ("desktop", layout.clone()),
+            ("phone", layout),
+            ("singleKeys", json!(false)),
+            ("folded", json!(true)),
+            ("compact", json!(true)),
+        ] {
+            let patch =
+                json!({"operation_id":Uuid::new_v4(),"key":name,"previous":null,"value":value});
+            let edit = operations::edit(&db, &owner, "preference", patch)
+                .await
+                .unwrap();
+            seq += 1;
+            assert_eq!(edit["seq"], seq);
+            let mut tx = second.pool.begin().await.unwrap();
+            let actor = owner.verify(&mut tx).await.unwrap();
+            let snapshot = second.snapshot(&mut tx).await.unwrap();
+            tx.commit().await.unwrap();
+            assert_eq!(snapshot.seq, seq);
+            assert_eq!(
+                changes::settings_for(&snapshot.data, actor.id)[name],
+                &value
+            );
+            let page = operations::run(&second, &owner, "list_views", args.clone())
+                .await
+                .unwrap();
+            assert_eq!(page, expected, "{name}");
+        }
+        let list = operations::run(
+            &db,
+            &owner,
+            "create_list",
+            json!({"operation_id":Uuid::new_v4(),"name":"Project"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(list["revision"], seq + 1);
+        stale(&second, &owner, args).await;
+        let args = continuation(&second, &owner).await;
+        let delete = json!({
+            "operation_id":Uuid::new_v4(),
+            "id":list["id"],"expected_revision":list["revision"]
+        });
+        operations::run(&db, &owner, "delete_list", delete)
+            .await
+            .unwrap();
+        stale(&second, &owner, args).await;
+        second.pool.close().await;
+        db.pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn scheduling_settings_and_reminder_overrides_invalidate_cursors() {
+        let (_temp, db, owner) = paired().await;
+        for (key, previous, value) in [
+            ("zone", json!("UTC"), json!("America/New_York")),
+            ("defaults", Value::Null, json!("15")),
+            ("due_time", Value::Null, json!("08:45")),
+            ("enabled", Value::Null, json!(false)),
+        ] {
+            let args = continuation(&db, &owner).await;
+            let patch =
+                json!({"operation_id":Uuid::new_v4(),"key":key,"previous":previous,"value":value});
+            operations::edit(&db, &owner, "preference", patch)
+                .await
+                .unwrap();
+            stale(&db, &owner, args).await;
+        }
+        let inbox = operations::run(&db, &owner, "get_list", json!({"id":"Inbox"}))
+            .await
+            .unwrap();
+        let day = chrono::Utc::now().date_naive() + chrono::Days::new(7);
+        let task = json!({
+            "operation_id":Uuid::new_v4(), "list_id":inbox["id"], "title":"Demo",
+            "session":{"day":day,"start":"14:00"}
+        });
+        operations::run(&db, &owner, "create_task", task)
+            .await
+            .unwrap();
+        let reminders = operations::run(&db, &owner, "list_reminders", json!({"date":day}))
+            .await
+            .unwrap();
+        let reminder = &reminders["rows"][0];
+        let args = continuation(&db, &owner).await;
+        let dismiss = json!({
+            "operation_id":Uuid::new_v4(),
+            "id":reminder["id"], "expected_revision":reminder["revision"]
+        });
+        operations::run(&db, &owner, "dismiss_reminder", dismiss)
+            .await
+            .unwrap();
+        stale(&db, &owner, args).await;
+        db.pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn rename_without_read_and_owner_validation_return_the_same_generic_conflict() {
+        let (_temp, db, owner) = paired().await;
+        let target = operations::run(
+            &db,
+            &owner,
+            "create_list",
+            json!({"operation_id":Uuid::new_v4(),"name":"Public"}),
+        )
+        .await
+        .unwrap();
+        operations::run(
+            &db,
+            &owner,
+            "create_view",
+            json!({"operation_id":Uuid::new_v4(),"lists":[target["id"]],"name":"Straße"}),
+        )
+        .await
+        .unwrap();
+        let minted = auth::administer(
+            &db,
+            &owner,
+            "agents",
+            json!({"name":"Rename only","preset":"custom","tools":["rename_list"]}),
+        )
+        .await
+        .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {}", minted["token"].as_str().unwrap())
+                .parse()
+                .unwrap(),
+        );
+        let agent = Key::parse(&headers).unwrap();
+        assert_eq!(
+            operations::run(&db, &agent, "list_views", json!({}))
+                .await
+                .unwrap_err()
+                .code,
+            "forbidden"
+        );
+        let rename = json!({
+            "operation_id":Uuid::new_v4(), "name":"STRASSE",
+            "id":target["id"], "expected_revision":target["revision"]
+        });
+        let denied = operations::run(&db, &agent, "rename_list", rename)
+            .await
+            .unwrap_err();
+        assert_eq!(denied.code, "conflict");
+        assert_eq!(denied.message, "Choose a different name.");
+        assert!(denied.details.is_none());
+        let snapshot = db
+            .snapshot(&mut db.pool.acquire().await.unwrap())
+            .await
+            .unwrap();
+        let mut data = (*snapshot.data).clone();
+        let attempted = data.lists.iter_mut().find(|l| l.name == "Public").unwrap();
+        attempted.name = "STRASSE".into();
+        assert_eq!(changes::validate(&data).unwrap_err(), denied);
+        db.pool.close().await;
+    }
+}

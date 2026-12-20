@@ -34,4 +34,4 @@ target/release/planner call query_view '{"layout":"agenda","date":"today"}'
 target/release/planner schema
 ```
 
-[Search and queries](docs/queries.md) · [Write operations](docs/commands.md) · [Time and reminders](docs/time.md) · [Product requirements](DESIGN.md)
+[Android app](docs/android.md) · [Search and queries](docs/queries.md) · [Write operations](docs/commands.md) · [Time and reminders](docs/time.md) · [Product requirements](DESIGN.md)

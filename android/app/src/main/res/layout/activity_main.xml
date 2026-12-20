@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/screen" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="0dp">
+    <FrameLayout android:id="@+id/browser" android:layout_width="match_parent" android:layout_height="match_parent" />
+    <ScrollView android:id="@+id/panel" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground">
+        <LinearLayout android:orientation="vertical" android:padding="24dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <ImageView android:contentDescription="@null" android:src="@drawable/ic_planner"
+                android:layout_marginBottom="16dp" android:layout_width="48dp" android:layout_height="48dp" />
+            <TextView android:id="@+id/title" android:textSize="26sp" android:accessibilityHeading="true"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="?android:attr/textColorPrimary" android:textStyle="bold" />
+            <TextView android:id="@+id/problem" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite" android:paddingTop="12dp" android:textSize="16sp" />
+            <LinearLayout android:id="@+id/setup" android:orientation="vertical"
+                android:layout_width="match_parent" android:layout_height="wrap_content">
+                <TextView android:text="@string/pair_explanation" android:layout_marginVertical="16dp"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <TextView android:text="@string/server_label" android:labelFor="@+id/server"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <EditText android:id="@id/server" android:inputType="textUri" android:imeOptions="actionNext" android:importantForAutofill="no"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:minHeight="48dp" />
+                <TextView android:text="@string/device_name" android:labelFor="@+id/name"
+                    android:layout_marginTop="8dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <EditText android:id="@id/name" android:inputType="textCapWords" android:importantForAutofill="no"
+                    android:imeOptions="actionNext"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:singleLine="true" android:minHeight="48dp" />
+                <TextView android:text="@string/pair_code" android:labelFor="@+id/code"
+                    android:layout_marginTop="8dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <EditText android:id="@id/code" android:inputType="numberPassword" android:saveEnabled="false"
+                    android:imeOptions="actionDone"
+                    android:importantForAutofill="no" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:hint="@string/code_hint" android:singleLine="true" android:minHeight="48dp" />
+                <Button android:textAllCaps="false" android:id="@+id/pair" android:text="@string/pair" android:layout_marginTop="12dp"
+                    android:backgroundTint="?android:attr/colorAccent" android:textColor="?android:attr/colorBackground"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <LinearLayout android:id="@+id/device" android:orientation="vertical"
+                android:layout_width="match_parent" android:layout_height="wrap_content">
+                <TextView android:id="@+id/details" android:textSize="16sp" android:lineSpacingExtra="3dp"
+                    android:layout_marginVertical="16dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <Button android:textAllCaps="false" android:id="@+id/open" android:text="@string/open"
+                    android:backgroundTint="?android:attr/colorAccent" android:textColor="?android:attr/colorBackground"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <Button android:textAllCaps="false" android:id="@+id/refresh" android:text="@string/refresh"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <Button android:textAllCaps="false" android:id="@+id/notifications" android:text="@string/notification_settings"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <Button android:textAllCaps="false" android:id="@+id/timing" android:text="@string/timing_settings"
+                    android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <Button android:textAllCaps="false" android:id="@+id/unpair" android:text="@string/unpair"
+                    android:layout_marginTop="24dp" android:layout_width="match_parent" android:layout_height="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

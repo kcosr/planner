@@ -11,6 +11,7 @@ import type { Snapshot } from '../src/store'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const binary = process.env.PLANNER_BINARY ?? path.join(root, 'target/debug/planner')
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PLANNER_')))
 export type Planner = {
   origin: string
   code: () => Promise<string>
@@ -25,6 +26,7 @@ export const test = base.extend<{ planner: Planner }>({
     const proc = spawn(binary, ['serve', '--database', db, '--listen', '127.0.0.1:0', '--zone', 'UTC'], {
       stdio: ['ignore', 'pipe', 'inherit'],
       cwd: root,
+      env,
     })
     try {
       const line = createInterface({ input: proc.stdout })
@@ -38,7 +40,7 @@ export const test = base.extend<{ planner: Planner }>({
       line.close()
       if (!origin) throw Error('Planner exited before readiness')
       const code = async () =>
-        execFileSync(binary, ['pair', '--database', db], { encoding: 'utf8' }).match(/\b\d{6}\b/)![0]
+        execFileSync(binary, ['pair', '--database', db], { env, encoding: 'utf8' }).match(/\b\d{6}\b/)![0]
       const pair = async (p: Page) => {
         const res = await p.request.post(origin + '/api/pair', {
           data: { code: await code(), name: 'Test browser' },

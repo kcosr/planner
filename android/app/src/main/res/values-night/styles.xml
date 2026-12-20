@@ -1,0 +1,5 @@
+<resources>
+    <style name="PlannerTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#A8C6FF</item>
+    </style>
+</resources>

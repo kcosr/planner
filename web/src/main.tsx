@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { X, AlarmClock } from 'lucide-react'
@@ -13,8 +13,30 @@ type Alarm = Schedule['alarms'][number]
 function openItem(id: string) {
   window.dispatchEvent(new CustomEvent('planner:open', { detail: id }))
 }
+// A reload, event stream update or second tab can see the same 30-day
+// schedule. Keep just trigger keys for the short delivery grace period.
+const seen = new Map<string, number>()
+function firstDelivery(a: Alarm, now: number) {
+  const key = a.id + '@' + a.at
+  if (seen.has(key)) return false
+  for (const [k, t] of seen) if (t < now - 60000) seen.delete(k)
+  seen.set(key, a.at)
+  try {
+    const stored: [string, number][] = JSON.parse(localStorage.getItem('planner-deliveries') ?? '[]')
+    if (stored.some(([k]) => k === key)) return false
+    localStorage.setItem(
+      'planner-deliveries',
+      JSON.stringify([...stored.filter(([, t]) => t >= now - 60000), [key, a.at]]),
+    )
+  } catch {
+    // Storage can be disabled. The in-memory keys still cover this tab.
+  }
+  return true
+}
 function Alerts() {
   const { alarms, settings } = useStore()
+  const paused = useRef(false)
+  const earliest = useRef(0)
   const [visible, show] = useState<Alarm[]>([])
   useEffect(() => {
     const item = new URL(location.href).searchParams.get('item')
@@ -24,9 +46,15 @@ function Alerts() {
     }
   }, [])
   useEffect(() => {
-    if (!alarms?.enabled || settings.enabled === false) {
+    if (!alarms) return
+    if (!alarms.enabled || settings.enabled === false) {
+      paused.current = true
       show([])
       return
+    }
+    if (paused.current) {
+      earliest.current = Date.now()
+      paused.current = false
     }
     let timer: number
     const queue = alarms.alarms.slice()
@@ -42,7 +70,13 @@ function Alerts() {
       const firing: Alarm[] = []
       while (queue.length && queue[0].at <= now) {
         const alert = queue.shift()!
-        if ((!window.PlannerAndroid || !document.hidden) && alert.at >= now - 60000) firing.push(alert)
+        if (
+          (!window.PlannerAndroid || !document.hidden) &&
+          alert.at >= earliest.current &&
+          alert.at >= now - 60000 &&
+          firstDelivery(alert, now)
+        )
+          firing.push(alert)
       }
       if (firing.length)
         show((active) => [...active, ...firing.filter((x) => !active.some((a) => a.id === x.id && a.at === x.at))])

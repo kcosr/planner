@@ -295,7 +295,7 @@ export async function actOnAlarm(id: string, minutes?: number, revision?: number
       expected_revision: rev,
       until: minutes ? Date.now() + minutes * 60000 : undefined,
     })
-    await refresh(true)
+    await refresh(true).catch(() => emit({ offline: true }))
     return true
   } catch (e) {
     fail(e)

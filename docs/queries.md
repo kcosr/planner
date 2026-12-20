@@ -74,7 +74,9 @@ Use the returned `revision` to edit the record. An occurrence also supplies `sch
 
 ## Pagination and permissions
 
-Collections return `rows`, `zone`, `as_of`, date bounds when expanding occurrences, `excluded` and `next_cursor`. Request 1–500 rows with `limit` (default 50). Repeat the same operation and filters with the returned `cursor` until `next_cursor` is null. You can change page size. The cursor pins the initial clock, including across midnight. A plan change, restore, filter change or permission change can return `stale_cursor`. Restart from the first page. To bound work for repeating schedules, request up to 366 days per explicit range and continue with the day after the previous `to`.
+Collections return `rows`, `zone`, `as_of`, date bounds when expanding occurrences, `excluded` and `next_cursor`. Request 1–500 rows with `limit` (default 50). Repeat the same operation and filters with the returned `cursor` until `next_cursor` is null. You can change page size. The cursor pins the initial clock, including across midnight. To bound work for repeating schedules, request up to 366 days per explicit range and continue with the day after the previous `to`.
+
+Changes to themes, editor layouts, keyboard shortcuts or calendar display options leave a cursor usable. Edits to planning data, time zone or reminder settings can return `stale_cursor`, as can a database restore or a change to filters or permissions. Restart from the first page if this happens.
 
 The read-only preset covers all planning data. Custom agents need each operation they call. Collections also define the data available in combined results.
 
