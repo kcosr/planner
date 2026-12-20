@@ -1258,7 +1258,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         <div className="brandline">
           <IconButton
             label="Toggle sidebar"
-            className={'icon' + (activeId !== 'Everything' ? ' filtered' : '')}
+            title={scheduleList ? 'Showing ' + scheduleList + ' on Day and Calendar' : 'Toggle sidebar'}
+            className={'icon' + (activeId !== 'Everything' || scheduleList ? ' filtered' : '')}
             aria-expanded={showSidebar}
             onClick={toggleSidebar}
           >

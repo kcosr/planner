@@ -195,7 +195,14 @@ export function Browser({
     )
   }
   const overview = (
-    <div className="quick overview">{shortcuts.map((s, n) => row(s, [<Layers />, <Inbox />, <Star />][n]))}</div>
+    <div className="quick overview">
+      {main === 'Day' && (
+        <div className="sectionLabel">
+          <b>Open in Lists</b>
+        </div>
+      )}
+      {shortcuts.map((s, n) => row(s, [<Layers />, <Inbox />, <Star />][n]))}
+    </div>
   )
   return (
     <div
@@ -305,7 +312,7 @@ export function Browser({
       {main !== 'Calendar' && tags.length > 0 && (
         <div className="quick tagShelf">
           <div className="sectionLabel">
-            <b>Tags</b>
+            <b>{main === 'Day' ? 'Tags in Lists' : 'Tags'}</b>
           </div>
           {tags.map((t) => (
             <button

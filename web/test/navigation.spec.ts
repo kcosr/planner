@@ -81,6 +81,31 @@ test.describe('Phone', () => {
     await expect(page.getByPlaceholder('Add a task to Errands')).toBeVisible()
   })
 
+  test('the sidebar signals a selected list on Day and Calendar and labels shortcuts to Lists', async ({
+    page,
+    planner,
+  }, info) => {
+    await planner.op('create_list', { name: 'Travel' })
+    const toggle = button(page, 'Toggle sidebar')
+    await tab(page, 'Day').tap()
+    await expect(toggle).not.toHaveClass(/filtered/)
+    await chooseScheduleList(page, 'Travel')
+    await expect(toggle).toHaveClass(/filtered/)
+    await expect(toggle).toHaveAccessibleDescription('Showing Travel on Day and Calendar')
+    await tab(page, 'Calendar').tap()
+    await page.reload()
+    await expect(toggle).toHaveClass(/filtered/)
+    await expect(page.locator('.activeView')).toHaveCount(0)
+    await chooseScheduleList(page, 'All lists')
+    await expect(toggle).not.toHaveClass(/filtered/)
+    await tab(page, 'Day').tap()
+    await toggle.tap()
+    await expect(page.locator('.overview .sectionLabel')).toHaveText('Open in Lists')
+    await page.screenshot({ path: info.outputPath('day-shortcuts.png'), animations: 'disabled' })
+    await button(page, 'All tasks').tap()
+    await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+  })
+
   test('reopening a Week on Monday keeps the new day in view after Sunday', async ({ page, planner }) => {
     await page.clock.setFixedTime(new Date('2026-12-20T12:00:00Z'))
     await page.goto(planner.origin)
