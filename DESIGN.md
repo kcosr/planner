@@ -246,7 +246,7 @@ Keep the latest valid choice when changes happen quickly. If saving fails, indic
 
 **Recommended interaction.** Use a desktop side panel or collapsible phone sheet. Show inline examples for states missing from the current screen, such as an overdue task or meeting. Let the owner inspect each palette independently of their System, Light or Dark preference.
 
-**Acceptance check.** From Calendar, select two presets in turn. Customize the task font, session color and hour height. Verify immediate updates, one custom copy and unchanged presets. Close with Escape or Android Back and reopen Planner. The edited theme should still be selected. Switch back to the original preset and verify the custom theme remains available. On desktop and phone, repeat the [palette and drag checks](#theme-support), recover from poor contrast with Undo or Reset, and confirm that changing themes preserves an unfinished task edit.
+**Acceptance check.** From Calendar, select two presets in turn. Customize the task font, session color and hour height. Verify immediate updates, one custom copy and unchanged presets. Close with Escape or Android Back and reopen Planner. The edited theme should still be selected. Switch back to the original preset and verify the custom theme remains available. On desktop and phone, repeat the [palette and drag checks](#theme-support), recover from poor contrast with Undo or Reset, and confirm that changing themes preserves an unfinished task edit in another tab or paired device. Appearance belongs in the toolbar and stays outside the task editor.
 
 The prototype demonstrates appearance modes. The [appearance guide](docs/appearance.md) describes preset selection and customization in the app.
 

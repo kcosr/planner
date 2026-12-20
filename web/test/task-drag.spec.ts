@@ -25,7 +25,17 @@ test('mouse drag still reorders tasks and moves them to a sidebar list', async (
   await expect(titles).toHaveText(['Draft', 'Review'])
   await grip.dragTo(titles.last())
   await expect(titles).toHaveText(['Review', 'Draft'])
-  await grip.dragTo(page.getByRole('button', { name: 'Work', exact: true }))
+  const grips = page.locator('.entries .reorder')
+  await grips.last().hover()
+  await page.mouse.down()
+  // Chromium needs a second mouse move over the target to deliver dragover.
+  await titles.first().hover()
+  await titles.first().hover()
+  await expect(page.locator('[data-insert="before"] .listTitle')).toHaveText('Review')
+  await page.mouse.up()
+  await expect(titles).toHaveText(['Draft', 'Review'])
+  await expect(page.locator('[data-native-drag], [data-insert]')).toHaveCount(0)
+  await grips.last().dragTo(page.getByRole('button', { name: 'Work', exact: true }))
   await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible()
   await expect(titles).toHaveText(['Review'])
   await page.getByRole('button', { name: 'Inbox', exact: true }).click()
@@ -51,6 +61,28 @@ test.describe('Touch task order', () => {
     await expect(page.getByRole('button', { name: 'Undo last change' })).toHaveCount(0)
   })
 
+  test('filtered drops use visible neighbors and leave hidden tasks in order', async ({ page, planner }) => {
+    const names = ['Keep 1', 'Hidden 1', 'Keep 2', 'Hidden 2', 'Keep 3']
+    await seed(planner, names)
+    const titles = page.locator('.entries .listTitle')
+    await expect(titles).toHaveText(names)
+    const filter = page.getByRole('searchbox', { name: 'Filter tasks' })
+    await filter.fill('Keep')
+    const grips = page.locator('.entries .reorder')
+    await expect(grips).toHaveCount(3)
+    await filter.blur()
+    const touch = await finger(page)
+    await touch('touchStart', await center(grips.first()))
+    await touch('touchMove', await center(grips.nth(1)))
+    await expect(page.locator('[data-insert="after"] .listTitle')).toHaveText('Keep 2')
+    await touch('touchEnd')
+    await expect(titles).toHaveText(['Keep 2', 'Keep 1', 'Keep 3'])
+    await filter.clear()
+    await expect(titles).toHaveText(['Hidden 1', 'Keep 2', 'Keep 1', 'Hidden 2', 'Keep 3'])
+    await page.getByRole('button', { name: 'Undo last change' }).tap()
+    await expect(titles).toHaveText(names)
+  })
+
   test('drag either way, cancel and undo without changing the task or its plans', async ({
     page,
     planner,
@@ -60,7 +92,7 @@ test.describe('Touch task order', () => {
     const titles = page.locator('.entries .listTitle')
     const grips = page.locator('.entries .reorder')
     await expect(titles).toHaveText(names)
-    await page.getByRole('button', { name: 'Add to Today' }).first().tap()
+    await page.getByRole('button', { name: 'Add to Today · Draft brief' }).tap()
     await expect(page.getByRole('button', { name: 'Remove from Today · Draft brief' })).toBeVisible()
     const first = (await planner.state()).items.find((i) => i.title === names[0])!
     const touch = await finger(page)

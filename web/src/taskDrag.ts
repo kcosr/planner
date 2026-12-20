@@ -2,6 +2,13 @@ import type { PointerEvent as ReactPointerEvent } from 'react'
 import type { Item } from './calendar'
 import type { Organize } from './organizer'
 
+// Match the before/after edge sent to reorder_task, even in a filtered list.
+export function markInsertion(source: Element, target: HTMLElement) {
+  if (source === target) return
+  const below = source.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING
+  target.dataset.insert = below ? 'after' : 'before'
+}
+
 // Mouse drags still use native drag and drop, including moves to the sidebar.
 export function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organize['order']) {
   const grip = (e.target as Element).closest<HTMLElement>('.reorder')
@@ -40,10 +47,7 @@ export function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organiz
     if (target !== next) {
       target?.removeAttribute('data-insert')
       target = next
-      if (target) {
-        const below = source.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING
-        target.dataset.insert = below ? 'after' : 'before'
-      }
+      if (target) markInsertion(source, target)
     }
     if (!inside) return
     const speed = Math.max(0, y - bounds.bottom + 48) - Math.max(0, bounds.top + 48 - y)

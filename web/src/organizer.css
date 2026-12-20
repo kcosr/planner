@@ -139,9 +139,6 @@ button.globalFind svg.lucide {
   background: var(--sel);
   outline: 1px dashed var(--accent);
 }
-.library-row.insertLine {
-  box-shadow: 0 2px var(--accent);
-}
 .listTask[data-insert]::after {
   content: '';
   position: absolute;
@@ -835,7 +832,11 @@ dialog .finder {
     margin-left: auto;
   }
   .placements:has(.idle) {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .placement button {
     min-height: 30px;
@@ -853,16 +854,15 @@ dialog .finder {
   .dayBadge button:first-child svg.lucide {
     display: none;
   }
-  .taskBody:has(.timedBadge) {
+  .taskBody:has(.timedBadge, .placement + .placement) {
     display: contents;
   }
-  .taskBody:has(.timedBadge) .itemMeta:not(:empty),
-  .taskBody:has(.timedBadge) .placements {
+  .taskBody:has(.timedBadge, .placement + .placement) :is(.itemMeta:not(:empty), .placements) {
     display: flex;
     grid-column: 2 / -1;
     margin: 0;
   }
-  .listTask:has(.timedBadge) .rowTools {
+  .listTask:has(.timedBadge, .placement + .placement) .rowTools {
     grid-area: 1 / 3;
   }
 }

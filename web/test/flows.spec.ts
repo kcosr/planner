@@ -33,9 +33,9 @@ test('list identities survive scheduling, removing from Today and unscheduling, 
   await list(page, 'Atlas')
   await add(page, 'Draft FAQ')
   const id = (await planner.state()).items[0].id
-  await button(page, 'Add to Today').click()
+  await button(page, 'Add to Today · Draft FAQ').click()
   await expect(button(page, 'Remove from Today · Draft FAQ')).toBeVisible()
-  await button(page, 'Schedule').click()
+  await button(page, 'Schedule · Draft FAQ').click()
   await dialog(page).getByLabel('Start time').fill('11:30')
   await button(page, 'Add to Calendar').click()
   await expect(page.locator('.blockItem')).toContainText('Draft FAQ')
@@ -61,7 +61,7 @@ test('list identities survive scheduling, removing from Today and unscheduling, 
   await button(page, 'Atlas').click()
   await expect(title(page, 'Draft FAQ')).toBeVisible()
   await expect(page.locator('.placements')).toContainText('11:30')
-  await expect(button(page, 'Add to Today')).toBeVisible()
+  await expect(button(page, 'Add to Today · Draft FAQ')).toBeVisible()
 })
 
 test('independent task, session and due reminders, recurrence and stale deadline warning', async ({
@@ -74,7 +74,7 @@ test('independent task, session and due reminders, recurrence and stale deadline
   await dialog(page).getByLabel('Due reminder').selectOption('before')
   await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
   await expect(dialog(page)).toHaveCount(0)
-  await button(page, 'Schedule').click()
+  await button(page, 'Schedule · Monthly statement').click()
   await dialog(page).getByLabel('Start time').fill('09:15')
   await dialog(page).getByLabel('Session reminder').selectOption('15')
   await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
@@ -292,7 +292,7 @@ test('Command-K offers actions for the focused task, keyboard navigation and dat
   await page.keyboard.press('Control+k')
   await search.fill('Remove from Today')
   await search.press('Enter')
-  await expect(button(page, 'Add to Today')).toBeVisible()
+  await expect(button(page, 'Add to Today · Dress rehearsal')).toBeVisible()
   expect((await planner.state()).items[0].plans).toHaveLength(0)
   await page.keyboard.press('g')
   await search.fill(days(20))

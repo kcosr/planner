@@ -62,7 +62,7 @@ import {
 } from './calendar'
 import { Origin, Overlap, RepeatRule } from './editor'
 import { Timing, usePreferences } from './preferences'
-import { startTaskDrag } from './taskDrag'
+import { markInsertion, startTaskDrag } from './taskDrag'
 import './organizer.css'
 
 export type Destination = 'Lists' | 'Today' | 'Calendar'
@@ -336,13 +336,14 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('application/x-planner-task')) {
           e.preventDefault()
-          e.currentTarget.classList.add('insertLine')
+          const source = e.currentTarget.parentElement?.querySelector('[data-native-drag]')
+          if (source) markInsertion(source, e.currentTarget)
         }
       }}
-      onDragLeave={(e) => e.currentTarget.classList.remove('insertLine')}
+      onDragLeave={(e) => e.currentTarget.removeAttribute('data-insert')}
       onDrop={(e) => {
         e.preventDefault()
-        e.currentTarget.classList.remove('insertLine')
+        e.currentTarget.removeAttribute('data-insert')
         const x = rows.find((x) => x.id === e.dataTransfer.getData('application/x-planner-task'))
         if (x && x !== i && o.lists.includes(o.selected)) o.order(rows, x, i)
       }}
@@ -353,10 +354,12 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
           title="Drag to reorder or move to another list"
           draggable={o.lists.includes(o.selected)}
           onDragStart={(e) => {
+            ref.current!.dataset.nativeDrag = ''
             e.dataTransfer.effectAllowed = 'move'
             e.dataTransfer.setData('application/x-planner-task', i.id)
             e.dataTransfer.setDragImage(ref.current!, 16, 24)
           }}
+          onDragEnd={() => ref.current?.removeAttribute('data-native-drag')}
         >
           <GripVertical />
         </span>
@@ -397,12 +400,12 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
       </div>
       <div className="rowTools">
         {!i.done && !nowEntry && (
-          <IconButton label="Add to Today" aria-description={i.title} onClick={() => o.today(i)}>
+          <IconButton label={'Add to Today · ' + i.title} onClick={() => o.today(i)}>
             <Sun />
           </IconButton>
         )}
         {!i.done && (
-          <IconButton label="Schedule" aria-description={i.title} onClick={() => o.schedule(i)}>
+          <IconButton label={'Schedule · ' + i.title} onClick={() => o.schedule(i)}>
             <CalendarClock />
           </IconButton>
         )}

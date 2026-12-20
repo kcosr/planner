@@ -188,7 +188,7 @@ test('calendar keyboard books at an occupied time and keeps appointment, task an
 
 test('move only one open occurrence to Day list, showing the timed reminder change', async ({ page, planner }) => {
   await create(planner, 'Review drawings')
-  await button(page, 'Schedule').click()
+  await button(page, 'Schedule · Review drawings').click()
   await dialog(page).getByLabel('Start time').fill('10:00')
   await dialog(page).getByLabel('Session reminder').selectOption('15')
   await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
@@ -228,7 +228,7 @@ test('appointments in a different list still warn of a conflict, without blockin
   const input = page.getByLabel('New task', { exact: true })
   await input.fill('Read proposals')
   await input.press('Enter')
-  await button(page, 'Schedule').click()
+  await button(page, 'Schedule · Read proposals').click()
   await dialog(page)
     .getByLabel('Date', { exact: true })
     .fill(iso(today() + 1))
