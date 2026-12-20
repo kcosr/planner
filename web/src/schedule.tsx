@@ -110,6 +110,24 @@ type Interact = {
   add: (d: number, t: number | null) => void
 }
 type Block = { i: Item; p: Plan }
+// Crossing the boundary between panes must not move a slot under the pointer.
+// Start scrolling only after a short hold at the same edge of the same pane.
+function edgeScroller(axis: 'scrollTop' | 'scrollLeft') {
+  let previous: HTMLElement | null = null
+  let step = 0
+  let since = 0
+  return (pane: HTMLElement | null, delta: number, now: number) => {
+    if (pane !== previous || delta !== step) {
+      previous = pane
+      step = delta
+      since = now
+    }
+    if (!pane || !delta || now - since < 180) return false
+    const before = pane[axis]
+    pane[axis] += delta
+    return pane[axis] !== before
+  }
+}
 function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, actions: Interact) {
   if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('.checkTask'))) return
   if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('.handleGrip')) return
@@ -126,7 +144,9 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
   let lastKey = '',
     hint = ''
   let overEvent: PointerEvent | undefined
-  function pan() {
+  const vertical = edgeScroller('scrollTop')
+  const horizontal = edgeScroller('scrollLeft')
+  function pan(timestamp: number) {
     if (!overEvent) return
     if (!el.isConnected) return cancel()
     const timed = document.querySelector<HTMLElement>('.timeViewport:not([hidden])')
@@ -145,17 +165,14 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
               ? 6
               : 0
       const inside = document.elementFromPoint(x, y)?.closest<HTMLElement>('.dayItems')
-      let scroll = 0
+      let scroll = delta
       if (inside) {
         const edge = inside.getBoundingClientRect()
         scroll = y < edge.top + 18 ? -4 : y > edge.bottom - 18 ? 4 : 0
-        inside.scrollTop += scroll
       }
-      if (delta || across || scroll) {
-        if (timed) timed.scrollTop += delta
-        surface.scrollLeft += across
-        over(overEvent)
-      }
+      const movedY = vertical(inside ?? timed, scroll, timestamp)
+      const movedX = horizontal(surface, across, timestamp)
+      if (movedY || movedX) over(overEvent)
     }
     animation = requestAnimationFrame(pan)
   }

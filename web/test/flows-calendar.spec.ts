@@ -266,6 +266,12 @@ test('320px Week keeps Add clear of grip and pans when dragging to the edge', as
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
   await page.mouse.down()
   try {
+    // Crossing the upper edge on the way to a slot must not shift that slot.
+    await page.mouse.move(r.x + r.width - 60, r.y + 10)
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
+    expect(await target.evaluate((el) => el.scrollTop)).toBe(before)
     await page.mouse.move(r.x + r.width - 60, r.y + r.height - 10, { steps: 4 })
     await expect.poll(() => target.evaluate((el) => el.scrollTop)).toBeGreaterThan(before)
     await page.keyboard.press('Escape')
