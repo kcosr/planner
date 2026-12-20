@@ -13,6 +13,33 @@ One process serves the browser app, HTTP operations, event stream and MCP. SQLit
 
 A proxy must preserve the public Host and browser Origin, stream `/api/changes` without buffering, and forward both `/api` and `/mcp`. Give each installation a distinct hostname or IP to keep browser cookies separate. Use a local filesystem. Keep the database and backups private. WAL and SHM files beside the database are part of normal operation.
 
+### LAN and Tailscale
+
+Use one Planner process for all clients so they share a database and live updates. The listener chooses where TCP connections arrive. An explicit origin restricts which public address the client may use.
+
+| How to reach Planner | Listener | Origin |
+| --- | --- | --- |
+| Only this machine | `127.0.0.1:4180` | Leave unset |
+| Only one assigned IPv4 address | That IP and port, such as `100.90.10.20:4180` | Leave unset for the numeric URL |
+| Both the LAN IP and [Tailscale IP](https://tailscale.com/docs/concepts/tailscale-ip-addresses) | `0.0.0.0:4180` | Leave unset. Use each IP with the same HTTP port |
+| One [MagicDNS name](https://tailscale.com/docs/features/magicdns) or reverse proxy URL | An address reachable directly or by the proxy | Set the exact public URL, including scheme and any nonstandard port |
+
+With the wildcard listener, both `http://192.168.1.25:4180` and `http://100.90.10.20:4180` can serve the same plan. Replace both examples with the host’s addresses. The wildcard covers **every IPv4 interface**. Restrict incoming connections to the desired networks on the host. Planner currently has one listener and accepts one explicit origin. Setting an explicit name excludes direct numeric URLs. A specific bind address must exist when the server starts.
+
+Each browser address has its own cookie. The [Android app](android.md) uses the server URL it paired with and does not switch automatically. If the phone can reach the Tailscale address both at home and away, pair it with that address. A desktop can use the LAN IP. Make sure the phone can reach the server before relying on new or changed reminders.
+
+### Long-running Linux service
+
+Use the [example systemd unit](planner.service) as a starting point. It assumes a dedicated `planner` user and group, the release binary at `/usr/local/bin/planner` and a system service. Build with `scripts/build`. Only `target/release/planner` is needed at runtime. Choose the listener and initial calendar zone before starting it. The example starts on loopback and uses UTC.
+
+[systemd’s StateDirectory](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#RuntimeDirectory=) keeps the database in `/var/lib/planner` across restarts. The unit discards startup stdout to keep pairing codes out of the journal. Errors go to the journal. To obtain a code privately, run the following as the service account after startup.
+
+```sh
+/usr/local/bin/planner pair --database /var/lib/planner/planner.sqlite
+```
+
+Check `GET /health` at each intended address, pair a test client and verify that changes reach another open view. Confirm that a restart retains the data and pairing. Choose a backup schedule, destination and retention period, then test a restore into a separate file before relying on the installation.
+
 ## Pairing and recovery
 
 On startup the service prints a code when there are no paired owner devices. To replace a lost or expired code run `planner pair --database /path/to/planner.sqlite`. A fresh code invalidates the previous code. Ten incorrect guesses invalidate it as well. Every paired device can manage this personal installation. Keep pairing codes and displayed agent credentials private. Revoke unused devices and agents in **Devices and agents**.

@@ -1,0 +1,22 @@
+[Unit]
+Description=Planner personal calendar and tasks
+After=network.target
+
+[Service]
+Type=simple
+User=planner
+Group=planner
+StateDirectory=planner
+StateDirectoryMode=0700
+UMask=0077
+Environment=PLANNER_DATABASE=/var/lib/planner/planner.sqlite
+Environment=PLANNER_LISTEN=127.0.0.1:4180
+ExecStart=/usr/local/bin/planner serve --zone UTC
+Restart=on-failure
+RestartSec=5
+# Issue a pairing code from a terminal. Startup can print one on stdout.
+StandardOutput=null
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
