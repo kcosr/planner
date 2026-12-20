@@ -22,7 +22,7 @@ type ListState = Organize['listState']['current']
 // Each history entry owns its own filter text, focused row and scroll offsets.
 type Saved = Omit<Route, 'highlight'> & { device: string; pinned: boolean }
 type Entry = { id: string; saved: Saved; list: ListState; depth: number; highlight: string }
-type Details = { id: string; list: ListState; scroll: [number, number][] }
+type Details = { id: string; list: ListState; scroll: Record<string, [number, number]> }
 const key = 'planner-place'
 function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
   const ref = (name: string) =>
@@ -154,9 +154,10 @@ export function useNavigation(
     }
     const panes = () => document.querySelectorAll<HTMLElement>('main [data-remember-scroll]')
     if (!prior && start.scroll) {
-      panes().forEach((el, n) => {
-        const offset = start.scroll?.[n]
-        if (offset) el.scrollTo(...offset)
+      // A different day or layout should keep the calendar's own initial position.
+      panes().forEach((el) => {
+        const offset = start.scroll?.[el.dataset.rememberScroll!]
+        if (offset) el.scrollTo(offset[0], offset[1])
       })
     }
     // At pagehide the browser has already picked the next history entry.
@@ -165,7 +166,9 @@ export function useNavigation(
       const details: Details = {
         id: current.id,
         list: list.current,
-        scroll: Array.from(panes(), (el) => [el.scrollLeft, el.scrollTop]),
+        scroll: Object.fromEntries(
+          Array.from(panes(), (el) => [el.dataset.rememberScroll!, [el.scrollLeft, el.scrollTop]]),
+        ),
       }
       try {
         sessionStorage.setItem(key, JSON.stringify(details))

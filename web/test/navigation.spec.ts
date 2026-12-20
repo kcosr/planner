@@ -49,6 +49,22 @@ test.describe('Phone', () => {
     await expect(page.getByLabel('Day view')).toHaveValue('Errands')
   })
 
+  test('reopening a Week on Monday keeps the new day in view after Sunday', async ({ page, planner }) => {
+    await page.clock.setFixedTime(new Date('2026-12-20T12:00:00Z'))
+    await page.goto(planner.origin)
+    await tab(page, 'Calendar').tap()
+    await mode(page, 'Week').tap()
+    const selected = page.locator('.dayHead.selected')
+    await expect(selected).toContainText('20')
+    await expect(selected).toBeInViewport({ ratio: 1 })
+    // Advance the clock while Planner is closed so the old page can't handle midnight.
+    await page.goto('about:blank')
+    await page.clock.setFixedTime(new Date('2026-12-21T12:00:00Z'))
+    await page.goBack()
+    await expect(selected).toContainText('21')
+    await expect(selected).toBeInViewport({ ratio: 1 })
+  })
+
   test('floating add on Day uses the chosen date, scope and tags, preferring Inbox within eligible lists', async ({
     page,
     planner,

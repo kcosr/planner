@@ -477,10 +477,10 @@ function TimeBlock({
   )
 }
 
-function DayItems({ children }: { children: React.ReactNode }) {
+function DayItems({ day, children }: { day: number; children: React.ReactNode }) {
   const rows = useRows('.task', '.taskName')
   return (
-    <div {...rows} className="dayItems" data-remember-scroll>
+    <div {...rows} className="dayItems" data-remember-scroll={'day-' + day}>
       {children}
     </div>
   )
@@ -647,6 +647,7 @@ export function Schedule({
     blocks.filter(({ p }) => p.day === d && p.start === null).sort((a, b) => planOrder(a.p, b.p))
   const vars = { '--days': days.length, '--slots': segments.length } as CSSProperties
   const hoursLabel = dragging && compact ? 'All hours open' : compact ? 'Show all hours' : 'Hide empty hours'
+  const scrollKey = [active, days.length, mobile, pane, tight].join('-')
   return (
     <>
       <div className="planTools">
@@ -703,7 +704,7 @@ export function Schedule({
       >
         <div
           className="listViewport"
-          data-remember-scroll
+          data-remember-scroll={'header-' + scrollKey}
           hidden={full && !showList}
           ref={top}
           onScroll={(e) => {
@@ -743,7 +744,7 @@ export function Schedule({
                   data-drop="list"
                   className={'dayTasks ' + (d === today ? 'today' : '')}
                 >
-                  <DayItems>
+                  <DayItems day={d}>
                     {daily(d).map(({ i, p }) => (
                       <Task key={p.id} i={i} p={p} full={full} actions={actions} />
                     ))}
@@ -768,7 +769,7 @@ export function Schedule({
         </div>
         <div
           className="timeViewport"
-          data-remember-scroll
+          data-remember-scroll={'time-' + scrollKey}
           hidden={listOnly}
           tabIndex={-1}
           ref={viewport}

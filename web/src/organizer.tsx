@@ -868,7 +868,7 @@ export function DayAgenda({
     </button>
   )
   const content = (
-    <div className="scroll catalog" data-remember-scroll>
+    <div className="scroll catalog" data-remember-scroll={'agenda-' + date}>
       <div className="pageBody dayPage">
         <div className="row wrap catalogHead">
           <DayPicker date={date} choose={chooseDay} />
