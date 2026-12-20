@@ -83,7 +83,9 @@ final class Reminders {
                     if (Device.current(context) == null) return;
                     var state = current(context);
                     var change = state.advance(System.currentTimeMillis());
-                    if (!change.due().isEmpty()) install(context, change);
+                    // A wakeup may have consumed only stale entries. Save their removal
+                    // before arming the next one, even when no notification is due.
+                    if (change.next() != state) install(context, change);
                     else arm(context, state.nextTime());
                 }
             } catch (IllegalArgumentException | IOException | JSONException unavailable) {

@@ -84,6 +84,28 @@ public final class AlarmQueueTest {
         assertTrue(change.next().replace(snapshot, 11).due().isEmpty());
     }
 
+    @Test public void wakeAndRefreshConsumeStaleNotificationsWithoutBurstingOrRearmingThem() throws Exception {
+        long now = 3L * 86400000;
+        long boundary = now - 30 * 60000;
+        var json = new JSONObject().put("through", now + 10000).put("enabled", true)
+                .put("alarms", new JSONArray().put(alert("stale", 1)).put(alert("late", boundary - 1))
+                        .put(alert("meeting", boundary)).put(alert("due", now)).put(alert("next", now + 1000)));
+        var queue = AlarmQueue.read(json.toString(), 1);
+        var incoming = new JSONObject().put("through", now + 10000).put("enabled", true)
+                .put("alarms", new JSONArray().put(alert("next", now + 1000)));
+        for (var change : List.of(queue.advance(now), queue.replace(AlarmQueue.read(incoming.toString(), now), now))) {
+            assertEquals(List.of("meeting", "due"), change.due().stream().map(AlarmQueue.Alert::id).toList());
+            assertEquals(now + 1000, change.next().nextTime());
+            assertTrue(change.next().advance(now).due().isEmpty());
+        }
+        var old = schedule(true, alert("old", 100));
+        var stale = old.advance(now);
+        assertTrue(stale.due().isEmpty());
+        assertNotSame(old, stale.next());
+        assertEquals(0, stale.next().nextTime());
+        assertSame(stale.next(), stale.next().advance(now).next());
+    }
+
     @Test public void badSnapshotsCannotPartiallyInstall() throws Exception {
         assertThrows(JSONException.class, () -> AlarmQueue.read("{\"alarms\":[]}", 1));
         assertThrows(JSONException.class, () -> schedule(true, alert("one", 20), new JSONObject()));

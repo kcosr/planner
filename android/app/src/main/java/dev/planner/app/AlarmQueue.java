@@ -13,6 +13,9 @@ import java.util.UUID;
 
 /** A complete server snapshot minus triggers already consumed by this device. */
 record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pending) {
+    // Allow one background refresh interval for Android to wake a delayed alarm.
+    // A reboot after days away must not replay every "starting now" message.
+    private static final long LATE_WINDOW_MS = 30 * 60 * 1000L;
     static final AlarmQueue EMPTY = new AlarmQueue(false, 0, 0, Collections.emptyList());
     record Alert(String id, long revision, long at, String title, String body, UUID item) {}
     record Change(AlarmQueue next, List<Alert> due) {}
@@ -67,7 +70,9 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         while (end < pending.size() && pending.get(end).at <= now) end++;
         if (end == 0) return new Change(this, Collections.emptyList());
         var next = new AlarmQueue(true, refreshed, through, pending.subList(end, pending.size()));
-        return new Change(next, pending.subList(0, end));
+        int first = 0;
+        while (first < end && pending.get(first).at < now - LATE_WINDOW_MS) first++;
+        return new Change(next, pending.subList(first, end));
     }
 
     // Android can delay a trigger until a refresh has already started. Dispatch a pending
