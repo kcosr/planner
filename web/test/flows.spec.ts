@@ -153,6 +153,42 @@ test('rename, reorder and delete empty lists and saved views, guarding lists wit
   await expect(button(page, 'Delete list')).toHaveCount(0)
 })
 
+test('the first task action toggles the same star from Lists and Day without changing plans', async ({
+  page,
+  planner,
+}) => {
+  await add(page, 'Review agenda')
+  await button(page, 'Add to Today · Review agenda').click()
+  await expect(button(page, 'Remove from Today · Review agenda')).toBeVisible()
+  const original = (await planner.state()).items[0]
+  const trigger = button(page, 'Actions for Review agenda')
+  const menu = page.getByRole('menu', { name: 'Task actions' })
+  const first = menu.getByRole('menuitem').first()
+  await trigger.click()
+  await expect(first).toHaveText('Star task')
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(menu).toHaveCount(0)
+  await button(page, 'Starred').click()
+  await expect(title(page, 'Review agenda').locator('.star')).toBeVisible()
+  await page.setViewportSize({ width: 360, height: 720 })
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  await page.getByLabel('Day view').selectOption('Focus')
+  await trigger.click()
+  await expect(first).toHaveText('Unstar task')
+  await first.click()
+  await expect(menu).toHaveCount(0)
+  await expect(page.locator('.agendaTask')).toHaveCount(0)
+  expect((await planner.state()).items[0]).toMatchObject({
+    id: original.id,
+    focus: false,
+    list: original.list,
+    plans: original.plans,
+  })
+  await button(page, 'Undo last change').click()
+  await expect(trigger).toBeVisible()
+})
+
 test('phone actions open plans, move a task and confirm deletion separately from the editor', async ({
   page,
   planner,
@@ -241,6 +277,8 @@ test('keyboard-only ordering, completion, menus, scheduling, shortcut search and
   await expect(title(page, 'Morning plan')).toBeFocused()
   await page.keyboard.press('Shift+F10')
   const actions = page.getByRole('menu', { name: 'Task actions' })
+  await expect(actions.getByRole('menuitem', { name: 'Star task' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(actions.getByRole('menuitem', { name: 'Edit task and tags' })).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(actions.getByRole('menuitem', { name: 'Add to Today' })).toBeFocused()

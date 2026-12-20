@@ -8,6 +8,7 @@ import {
   FolderInput,
   ListTodo,
   Pencil,
+  Star,
   Sun,
   Trash2,
   Undo2,
@@ -101,6 +102,14 @@ export function TaskActions({
   return (
     <Dialog key="actions" title={i.title} close={close} menu={{ anchor }}>
       <div className="taskActions" role="menu" aria-label="Task actions">
+        <button
+          role="menuitem"
+          className={i.focus ? 'focused' : undefined}
+          onClick={() => o.save({ ...i, focus: !i.focus }, i.focus ? 'Task unstarred' : 'Task starred')}
+        >
+          <Star fill={i.focus ? 'currentColor' : 'none'} />
+          {i.focus ? 'Unstar task' : 'Star task'}
+        </button>
         <button role="menuitem" onClick={() => o.open(i, placement)}>
           <Pencil />
           Edit task and tags
