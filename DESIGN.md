@@ -295,7 +295,9 @@ The bundled Android UI, full local copy of planning data, two-way synchronizatio
 
 ### Android navigation
 
-Android Back follows the app’s actual view history. **Lists → Atlas → Calendar → Back** restores Atlas. Repeat with another list or filtered view and restore that specific view. Navigating back preserves saved changes, Today entries and time blocks. At the root, Back opens the sidebar. Pressing Back again with the root sidebar open hands control to Android to leave Planner. Keep the existing Today and scheduling actions available.
+In the Android wrapper, keep the current destination and the two most recently visited distinct destinations in this window. Identify each by tab and list or saved view ID, including built-in views. Move a revisit to the front and remove its older entry. A date, Calendar range, text, tag or task status change updates the current visit. Back restores the previous destination’s date, range, filters and scroll positions. Follow renamed lists and views by ID and skip deleted destinations. A reload retains this short history. Ordinary web browsers keep their native page history.
+
+Back first dismisses the active dialog or overlay and respects unsaved edits. **Inbox → Day → Inbox → Calendar** returns to Inbox and then Day. Navigating back preserves saved changes, Today entries and time blocks. At the root, Back opens the sidebar. Pressing Back again with the root sidebar open hands control to Android to leave Planner.
 
 Use Dispatch’s connection setup, shared web UI, keyboard and system insets, and retry or edit-connection flow as references. Its current Android HTTP settings permit loopback only for cleartext traffic. Planner must also allow its configured LAN HTTP server. Verify system appearance, native controls and Back behavior on Android during implementation.
 

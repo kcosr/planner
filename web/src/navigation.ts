@@ -23,8 +23,13 @@ type ListState = Organize['listState']['current']
 // Each history entry owns its own filter text, focused row and scroll offsets.
 type Saved = Omit<Route, 'highlight' | 'dayFilter'> & { device: string; pinned: boolean }
 type WindowFilters = { list: ListState; dayFilter: TaskFilter }
-type Entry = WindowFilters & { id: string; saved: Saved; depth: number; highlight: string }
-type Details = WindowFilters & { id: string; scroll: Record<string, [number, number]> }
+type Scroll = Record<string, [number, number]>
+type Visit =
+  | { main: 'Lists'; scope: string; tag: string; list: ListState }
+  | { main: 'Day'; scope: string; date: number | null; filter: TaskFilter; scroll: Scroll }
+  | { main: 'Calendar'; scope: string; date: number | null; mode: Mode; phoneMode: Mode; scroll: Scroll }
+type Entry = WindowFilters & { id: string; saved: Saved; depth: number; highlight: string; recent?: Visit[] }
+type Details = WindowFilters & { id: string; scroll: Scroll }
 const key = 'planner-place'
 function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
   const ref = (name: string) =>
@@ -59,14 +64,14 @@ function date(value: number | null | undefined) {
   return value != null && Number.isInteger(value) && value >= firstDate && value <= lastDate ? value : null
 }
 
+function scopeName(c: Catalog, id: string) {
+  if (shortcuts.includes(id) || id === 'Everything' || id === 'Focus') return id
+  return c.lists.find((x) => x.id === id)?.name ?? c.views.find((x) => x.id === id)?.name
+}
+
 function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
-  const name = (id?: string) => c.lists.find((x) => x.id === id)?.name ?? c.views.find((x) => x.id === id)?.name
-  const view = (id?: string) => name(id) ?? (id === 'Focus' ? 'Focus' : 'Everything')
-  const selected = saved
-    ? shortcuts.includes(saved.selected)
-      ? saved.selected
-      : name(saved.selected)
-    : c.lists[0]?.name
+  const view = (id?: string) => (id && scopeName(c, id)) || 'Everything'
+  const selected = saved ? scopeName(c, saved.selected) : c.lists[0]?.name
   const tag = c.tags.find((x) => x.id === saved?.tag)?.name ?? ''
   const main = saved?.main
   const route: Route = {
@@ -87,7 +92,14 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
     prior && selected && (!saved?.tag || tag)
       ? { ...prior, key: JSON.stringify([route.selected, tag]) }
       : { key: '', query: '', status: 'Open', top: 0, task: '' }
-  return { route, list, depth: entry?.depth ?? 0, pinned: saved?.pinned !== false, scroll: details?.scroll }
+  return {
+    route,
+    list,
+    depth: entry?.depth ?? 0,
+    recent: entry?.recent ?? [],
+    pinned: saved?.pinned !== false,
+    scroll: details?.scroll,
+  }
 }
 
 export function initialNavigation(c: Catalog) {
@@ -114,6 +126,28 @@ function place(r: Saved) {
   return JSON.stringify([r.main, r.view, r.calendarDate, r.mode, r.phoneMode])
 }
 
+// The Android wrapper owns Back. Store just two earlier destinations beside the
+// current one in this WebView's history entry, so reload keeps them in this window.
+function leaving({ saved: r, dayFilter }: Entry, list: ListState, scroll: Scroll): Visit {
+  const { main } = r
+  if (main === 'Lists') return { main, scope: r.selected, tag: r.tag, list }
+  if (main === 'Day') return { main, scope: r.dayView, date: r.agendaDate, filter: dayFilter, scroll }
+  return { main, scope: r.view, date: r.calendarDate, mode: r.mode, phoneMode: r.phoneMode, scroll }
+}
+
+function earlierVisits(c: Catalog, current: Saved, visits: Visit[]) {
+  const scope =
+    current.main === 'Lists' ? current.selected : current.main === 'Day' ? current.dayView : current.view
+  return visits.filter((v) => (v.main !== current.main || v.scope !== scope) && scopeName(c, v.scope)).slice(0, 2)
+}
+
+const panes = () => document.querySelectorAll<HTMLElement>('main [data-remember-scroll]')
+function scrollPositions(): Scroll {
+  return Object.fromEntries(
+    Array.from(panes(), (el) => [el.dataset.rememberScroll!, [el.scrollLeft, el.scrollTop]]),
+  )
+}
+
 // Browser history holds only view state. Going Back never rolls back a data edit.
 export function useNavigation(
   catalog: Catalog,
@@ -127,16 +161,38 @@ export function useNavigation(
 ) {
   const previous = useRef<Entry | null>(null)
   const returning = useRef(false)
+  const android = !!window.PlannerAndroid
+  const recent = useRef(start.recent)
+  const pendingScroll = useRef(start.scroll)
+  const offsets = useRef<Scroll>({})
+  // The outgoing Day and Calendar panes have unmounted by the time the next
+  // layout runs. Track their offsets locally without writing history on scroll.
+  useLayoutEffect(() => {
+    if (!android) return
+    function scrolled(e: Event) {
+      const el = e.target
+      if (el instanceof HTMLElement && el.dataset.rememberScroll)
+        offsets.current[el.dataset.rememberScroll] = [el.scrollLeft, el.scrollTop]
+    }
+    document.addEventListener('scroll', scrolled, true)
+    return () => document.removeEventListener('scroll', scrolled, true)
+  }, [android])
   // TaskLists updates its ref when it mounts. Capture the outgoing view before that happens.
   const departingList = { ...list.current }
   useLayoutEffect(() => {
     const prior = previous.current
     const saved = savedPlace(catalog, route, pinned)
     const change = prior && place(prior.saved) !== place(saved) && !returning.current
-    const depth = returning.current
-      ? (history.state?.depth ?? 0)
-      : (prior?.depth ?? start.depth) + (change ? 1 : 0)
     const changed = !prior || JSON.stringify(saved) !== JSON.stringify(prior.saved)
+    if (android) {
+      const visits = change ? [leaving(prior, departingList, offsets.current), ...recent.current] : recent.current
+      recent.current = earlierVisits(catalog, saved, visits)
+    }
+    const depth = android
+      ? recent.current.length
+      : returning.current
+        ? (history.state?.depth ?? 0)
+        : (prior?.depth ?? start.depth) + (change ? 1 : 0)
     const current: Entry = {
       id: changed || returning.current ? uid() : prior.id,
       saved,
@@ -144,8 +200,9 @@ export function useNavigation(
       dayFilter: route.dayFilter,
       depth,
       highlight: route.highlight,
+      recent: android ? recent.current : undefined,
     }
-    if (change) {
+    if (change && !android) {
       history.replaceState({ ...prior, list: departingList }, '')
       history.pushState(current, '')
     } else if (changed || returning.current) history.replaceState(current, '')
@@ -156,14 +213,16 @@ export function useNavigation(
         // Reload and Back still work with browser history alone.
       }
     }
-    const panes = () => document.querySelectorAll<HTMLElement>('main [data-remember-scroll]')
-    if (!prior && start.scroll) {
+    const scroll = pendingScroll.current
+    if (scroll) {
       // A different day or layout should keep the calendar's own initial position.
       panes().forEach((el) => {
-        const offset = start.scroll?.[el.dataset.rememberScroll!]
+        const offset = scroll[el.dataset.rememberScroll!]
         if (offset) el.scrollTo(offset[0], offset[1])
       })
+      pendingScroll.current = undefined
     }
+    if (android && (changed || returning.current)) offsets.current = scrollPositions()
     // At pagehide the browser has already picked the next history entry.
     // Keep the final scroll and filter in this tab, tied to this exact visit.
     function remember() {
@@ -171,9 +230,7 @@ export function useNavigation(
         id: current.id,
         list: list.current,
         dayFilter: current.dayFilter,
-        scroll: Object.fromEntries(
-          Array.from(panes(), (el) => [el.dataset.rememberScroll!, [el.scrollLeft, el.scrollTop]]),
-        ),
+        scroll: scrollPositions(),
       }
       try {
         sessionStorage.setItem(key, JSON.stringify(details))
@@ -196,6 +253,31 @@ export function useNavigation(
         // control to Android, which can leave the app normally.
         if (depth === 0) return false
         toggleSidebar()
+      } else if (android && depth > 0) {
+        if (returning.current) return true
+        const [visit, ...rest] = recent.current
+        recent.current = rest
+        returning.current = true
+        const scope = scopeName(catalog, visit.scope)!
+        const main = visit.main
+        if (visit.main === 'Lists') {
+          const tag = catalog.tags.find((t) => t.id === visit.tag)?.name ?? ''
+          list.current = { ...visit.list, key: JSON.stringify([scope, tag]) }
+          restore({ ...route, main, selected: scope, tag, highlight: '' })
+        } else {
+          pendingScroll.current = visit.scroll
+          if (visit.main === 'Day')
+            restore({ ...route, main, dayView: scope, agendaDate: visit.date, dayFilter: visit.filter })
+          else
+            restore({
+              ...route,
+              main,
+              view: scope,
+              calendarDate: visit.date,
+              mode: visit.mode,
+              phoneMode: visit.phoneMode,
+            })
+        }
       } else if (depth > 0) history.back()
       else toggleSidebar()
       return true
@@ -215,7 +297,7 @@ export function useNavigation(
       restore(restored.route)
     }
     window.plannerBack = back
-    window.addEventListener('popstate', pop)
+    if (!android) window.addEventListener('popstate', pop)
     window.addEventListener('pagehide', remember)
     document.addEventListener('visibilitychange', suspend)
     return () => {
