@@ -75,7 +75,13 @@ pub(super) struct ContextView {
 impl ContextView {
     pub fn matches(&self, item: &Item) -> bool {
         (self.view.lists.is_empty() || self.view.lists.contains(&item.list))
-            && self.view.tag.is_none_or(|id| item.tags.contains(&id))
+            && !self.view.exclude_lists.contains(&item.list)
+            && crate::model::matches_tags(
+                &item.tags,
+                &self.view.tags_all,
+                &self.view.tags_any,
+                &self.view.tags_none,
+            )
             && (!self.view.focus || item.focus)
             && (!self.unscheduled || (!item.event && item.plans.is_empty()))
     }
@@ -193,26 +199,28 @@ impl<'a> Catalog<'a> {
         let mut row = Row::new(Kind::View, v.view.id, &v.view.name, v.view.revision);
         row.zone = Some(self.data.zone().to_string());
         let can_list = self.ctx.can("list_lists");
+        let lists = |ids: &[Uuid]| {
+            can_list.then(|| {
+                let mut labels: Vec<_> = ids.iter().filter_map(|id| self.list_label(*id)).collect();
+                labels.sort_by_key(|l| (self.lists[&l.id].order, l.id));
+                labels
+            })
+        };
+        let tags = |ids: &[Uuid]| {
+            self.ctx
+                .can("list_tags")
+                .then(|| ids.iter().filter_map(|id| self.tag_label(*id)).collect())
+        };
         row.view = Some(ViewInfo {
             source: v.source,
             focus: v.view.focus,
             unscheduled: v.unscheduled,
             all_lists: can_list.then_some(v.view.lists.is_empty()),
-            lists: can_list.then(|| {
-                let mut sources: Vec<_> = v
-                    .view
-                    .lists
-                    .iter()
-                    .filter_map(|id| self.list_label(*id))
-                    .collect();
-                sources.sort_by_key(|l| (self.lists[&l.id].order, l.id));
-                sources
-            }),
-            tag: v
-                .view
-                .tag
-                .filter(|_| self.ctx.can("list_tags"))
-                .and_then(|id| self.tag_label(id)),
+            lists: lists(&v.view.lists),
+            exclude_lists: lists(&v.view.exclude_lists),
+            tags_all: tags(&v.view.tags_all),
+            tags_any: tags(&v.view.tags_any),
+            tags_none: tags(&v.view.tags_none),
             default_layout: Layout::default_for(false),
             default_dated_layout: Layout::default_for(true),
             today: self.today,

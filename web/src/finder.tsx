@@ -21,6 +21,7 @@ import {
   planOrder,
   fromISO,
   upcoming,
+  viewSummary,
   allPlans,
   dateLabel,
   isMissed,
@@ -200,7 +201,7 @@ export function Finder({
       .map((v) => ({
         text: v.name,
         kind: 'Views',
-        hint: v.lists.join(' · ') + (v.tag ? ' · #' + v.tag : ''),
+        hint: viewSummary(v),
         icon: <ListTodo />,
         action: () => o.browse(v.name),
       })),

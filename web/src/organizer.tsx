@@ -41,6 +41,9 @@ import {
   planOrder,
   upcoming,
   matches,
+  initialTags,
+  viewLists,
+  viewSummary,
   type View,
   clock,
   dateLabel,
@@ -63,6 +66,7 @@ import {
 import { Origin, Overlap, RepeatRule } from './editor'
 import { Timing, usePreferences } from './preferences'
 import { markInsertion, startTaskDrag } from './taskDrag'
+import { ChooseTag } from './views'
 import './organizer.css'
 
 export type Destination = 'Lists' | 'Today' | 'Calendar'
@@ -238,6 +242,7 @@ export function Browser({ o }: { o: Organize }) {
               key={x.name}
               className="sourceRow"
               aria-current={o.selected === x.name ? 'page' : undefined}
+              title={viewSummary(x)}
               onClick={() => o.browse(x.name)}
             >
               <Layers />
@@ -442,12 +447,12 @@ export function TaskLists({ o }: { o: Organize }) {
   const [text, set] = useState('')
   const named = o.lists.includes(o.selected)
   const context = o.views.find((v) => v.name === o.selected)
-  const [list, assign] = useState(context?.lists[0] ?? o.lists[0]!)
+  const sources = viewLists(context, o.lists)
+  const [preferred, assign] = useState('')
+  const list = sources.includes(preferred) ? preferred : sources[0]
+  const [choosing, choose] = useState(false)
   const { settings } = usePreferences()
   const [submitting, post] = useState(false)
-  useEffect(() => {
-    if (!(context?.lists ?? o.lists).includes(list)) assign(context?.lists[0] ?? o.lists[0]!)
-  }, [list, context, o.lists])
   const rows = o.items.filter(
     (x) =>
       (context ? !x.event && matches(x, context) : listMatch(x, o.selected)) && (!o.tag || x.tags.includes(o.tag)),
@@ -492,10 +497,12 @@ export function TaskLists({ o }: { o: Organize }) {
   useEffect(() => {
     if (highlighted?.done) filter('All')
   }, [o.highlight])
-  async function create() {
-    if (!text.trim() || submitting) return
+  async function create(choice?: string) {
+    if (!text.trim() || submitting || !list) return
+    if (!choice && context?.tagsAny && context.tagsAny.length > 1) return choose(true)
+    choose(false)
     const x = item(text.trim(), list, [], {
-      tags: context?.tag ? [context.tag] : o.tag ? [o.tag] : [],
+      tags: initialTags(context, choice || o.tag),
       focus: !!context?.focus || o.selected === 'Starred',
     })
     post(true)
@@ -557,31 +564,38 @@ export function TaskLists({ o }: { o: Organize }) {
             Browse <ChevronDown />
           </button>
         </div>
-        <form
-          className="entryInput"
-          onSubmit={(e) => {
-            e.preventDefault()
-            create()
-          }}
-        >
-          <Plus />
-          <input
-            aria-label="New task"
-            value={text}
-            onChange={(e) => set(e.target.value)}
-            placeholder={named ? 'Add a task to ' + o.selected : 'Add a task'}
-          />
-          {!named && (
-            <select value={list} onChange={(e) => assign(e.target.value)} aria-label="Save in list">
-              {(context?.lists ?? o.lists).map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
-          )}
-          <button type="submit" disabled={!text.trim() || submitting}>
-            Add
-          </button>
-        </form>
+        {choosing && context?.tagsAny && (
+          <ChooseTag choices={context.tagsAny} close={() => choose(false)} choose={create} />
+        )}
+        {!sources.length ? (
+          <p>This view excludes every list. Edit the view or create a list to add tasks.</p>
+        ) : (
+          <form
+            className="entryInput"
+            onSubmit={(e) => {
+              e.preventDefault()
+              create()
+            }}
+          >
+            <Plus />
+            <input
+              aria-label="New task"
+              value={text}
+              onChange={(e) => set(e.target.value)}
+              placeholder={named ? 'Add a task to ' + o.selected : 'Add a task'}
+            />
+            {!named && (
+              <select value={list} onChange={(e) => assign(e.target.value)} aria-label="Save in list">
+                {sources.map((l) => (
+                  <option key={l}>{l}</option>
+                ))}
+              </select>
+            )}
+            <button type="submit" disabled={!text.trim() || submitting}>
+              Add
+            </button>
+          </form>
+        )}
         <div className="row taskFilters">
           <div className="segment">
             {['Open', 'Done', 'All'].map((s) => (

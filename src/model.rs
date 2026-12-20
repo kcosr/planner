@@ -15,7 +15,30 @@ macro_rules! record{
 }
 record!(List {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,#[serde(default)]pub order:i64,});
 record!(Tag {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,});
-record!(View {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,#[serde(default)]pub lists:Vec<Uuid>,pub tag:Option<Uuid>,#[serde(default)]pub focus:bool,});
+record!(View {
+    pub id:Uuid, pub revision:i64, pub name:String,
+    // An empty inclusion set follows all current and future lists.
+    pub lists:Vec<Uuid>, pub exclude_lists:Vec<Uuid>,
+    pub tags_all:Vec<Uuid>, pub tags_any:Vec<Uuid>, pub tags_none:Vec<Uuid>,
+    pub focus:bool,
+});
+impl View {
+    pub fn list_ids(&self) -> impl Iterator<Item = &Uuid> {
+        self.lists.iter().chain(&self.exclude_lists)
+    }
+    pub fn tag_ids(&self) -> impl Iterator<Item = &Uuid> {
+        self.tags_all
+            .iter()
+            .chain(&self.tags_any)
+            .chain(&self.tags_none)
+    }
+}
+
+pub fn matches_tags(tags: &[Uuid], all: &[Uuid], any: &[Uuid], none: &[Uuid]) -> bool {
+    all.iter().all(|id| tags.contains(id))
+        && (any.is_empty() || any.iter().any(|id| tags.contains(id)))
+        && !none.iter().any(|id| tags.contains(id))
+}
 record!(Item {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub title:String,pub list:Uuid,
     #[serde(default)]pub order:i64,#[serde(default)]pub tags:Vec<Uuid>,#[serde(default)]pub plans:Vec<Plan>,

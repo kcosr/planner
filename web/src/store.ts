@@ -220,6 +220,7 @@ export function useLibrary() {
   const base = raw
   return {
     library,
+    catalog: { lists: base.lists, tags: base.tags },
     busy,
     canUndo,
     save: async (next: Library, _message: string, options: SaveOptions = {}) => {

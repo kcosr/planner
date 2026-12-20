@@ -71,7 +71,7 @@ fn fixture() -> (Data, Context) {
                 revision: 2,
                 name: "Design".into(),
                 lists: vec![],
-                tag: Some(id(5)),
+                tags_all: vec![id(5)],
                 ..Default::default()
             },
         ],
@@ -822,7 +822,7 @@ fn get_view_describes_actual_sources_grouping_order_and_date_defaults() {
     );
     let design = read(&d, &c, "get_view", json!({"id":"Design"}));
     assert_eq!(design["view"]["all_lists"], true);
-    assert_eq!(design["view"]["tag"]["name"], "design");
+    assert_eq!(design["view"]["tags_all"][0]["name"], "design");
     let mut finished = task(99, "Finished", 1, vec![plan(30, "2027-01-13", None)]);
     finished.done = true;
     d.items.push(finished);
@@ -1095,5 +1095,93 @@ mod stored_reads {
         attempted.name = "STRASSE".into();
         assert_eq!(changes::validate(&data).unwrap_err(), denied);
         db.pool.close().await;
+    }
+}
+
+#[test]
+fn saved_groups_filter_tasks_events_and_future_lists_without_broadening_grants() {
+    let (mut d, c) = fixture();
+    d.tags.push(Tag {
+        id: id(10),
+        revision: 1,
+        name: "waiting".into(),
+    });
+    let rule = &mut d.views[0];
+    rule.lists.clear();
+    rule.exclude_lists = vec![id(3)];
+    rule.tags_all = vec![id(5)];
+    rule.tags_any = vec![id(6), id(7)];
+    rule.tags_none = vec![id(10)];
+    // One matching task per alternative, one without either, one excluded by
+    // list, and one otherwise matching item vetoed by its waiting tag.
+    d.items[1].tags = vec![id(5), id(6), id(10)];
+    d.items[2].tags = vec![id(5), id(7)];
+    d.items[3].tags = vec![id(5), id(6)];
+    d.items[5].tags.push(id(6));
+    let names = |d: &Data| read(d, &c, "query_view", json!({"view":"Work"}));
+    assert_eq!(
+        titles(&names(&d)),
+        ["Launch brief", "Review onboarding checklist"]
+    );
+    let day = read(&d, &c, "query_view", json!({"view":"Work","date":"today"}));
+    assert_eq!(titles(&day), ["Launch review", "Launch brief"]);
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "list_tasks",
+            json!({"view":"Work","tags_any":["alt"]})
+        )),
+        ["Review onboarding checklist"]
+    );
+    let detail = read(&d, &c, "get_view", json!({"id":"Work"}));
+    let filter = &detail["view"];
+    assert_eq!(filter["all_lists"], true);
+    assert_eq!(filter["exclude_lists"][0]["id"], id(3).to_string());
+    assert_eq!(filter["tags_all"][0]["name"], "design");
+    assert_eq!(filter["tags_any"][1]["name"], "alt");
+    assert_eq!(filter["tags_none"][0]["name"], "waiting");
+    let mut future = task(61, "In a new list", 60, vec![]);
+    future.tags = vec![id(5), id(6)];
+    d.lists.push(List {
+        id: id(60),
+        revision: 1,
+        name: "Future".into(),
+        order: 200,
+    });
+    d.items.push(future);
+    assert_eq!(
+        titles(&names(&d)),
+        [
+            "Launch brief",
+            "Review onboarding checklist",
+            "In a new list"
+        ]
+    );
+    let private = restricted(&c, &["get_view", "list_views", "search"]);
+    for term in ["#waiting", "#alt", "Work Home"] {
+        let filter = json!({"text":term,"kinds":["view"]});
+        assert_eq!(titles(&read(&d, &c, "search", filter.clone())), ["Work"]);
+        assert!(titles(&read(&d, &private, "search", filter)).is_empty());
+    }
+    let redacted = read(&d, &private, "get_view", json!({"id":"Work"}));
+    for key in [
+        "lists",
+        "all_lists",
+        "exclude_lists",
+        "tags_any",
+        "tags_all",
+        "tags_none",
+    ] {
+        assert!(redacted["view"][key].is_null());
+    }
+    for grant in ["list_lists", "list_tags"] {
+        let partial = restricted(&c, &["query_view", "list_tasks", "list_views", grant]);
+        assert_eq!(
+            run(&d, &partial, "query_view", json!({"view":"Work"}))
+                .unwrap_err()
+                .code,
+            "forbidden"
+        );
     }
 }

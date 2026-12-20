@@ -32,7 +32,9 @@ One task can have several search hits. A task result opens the source. Each sess
 
 Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags, views, tasks and events also accept a unique exact name, ignoring case. If titles collide, `ambiguous_name` returns the permitted candidate IDs. Day entries and sessions accept their plan UUID or the `occurrence_id` from an expanded schedule. Pass an alert ID unchanged to `get_reminder`.
 
-`query_view` runs the same filters against a context. Supply a name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view can select multiple lists and an optional tag. An empty source list with `all_lists: true` includes lists added later. `get_view` exposes the sources and tag, Planner’s time zone and local date, the default layouts and each layout’s record kinds, grouping, sort keys and date rule. Additional filters only narrow the current call.
+`query_view` runs the same filters against a context. Supply a name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view selects specific `lists` or uses `all_lists: true` to include future lists too, omitting any `exclude_lists`. Its `tags_all`, `tags_any`, `tags_none` and `focus` rules apply together. Additional filters only narrow the current call.
+
+`get_view` describes these groups as arrays of labels with IDs and names. It also returns Planner’s time zone and local date, the default layouts and each layout’s record kinds, grouping, sort keys and date rule. Without `list_lists` the source fields are null, and without `list_tags` the three tag groups are null. Running a view with explicit list or tag references, including exclusions, requires the corresponding collection grants.
 
 | Layout | Behavior without an explicit date |
 | --- | --- |
@@ -47,7 +49,7 @@ Omitting `layout` selects tasks. Supplying dates changes that default to agenda.
 
 ## Narrow the result
 
-Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, labels, dates, visible scheduling information and alert text. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event` and `reminder`. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
+Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event` and `reminder`. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
 
 | Filter | Meaning |
 | --- | --- |

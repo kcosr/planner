@@ -213,7 +213,7 @@ fn unique(name: &str, names: &mut HashSet<String>) -> Result<()> {
     }
     Ok(())
 }
-fn check_refs(refs: &[Uuid], all: &HashSet<Uuid>) -> Result<()> {
+fn check_refs<'a>(refs: impl IntoIterator<Item = &'a Uuid>, all: &HashSet<Uuid>) -> Result<()> {
     let mut seen = HashSet::new();
     for id in refs {
         if !all.contains(id) || !seen.insert(id) {
@@ -221,6 +221,14 @@ fn check_refs(refs: &[Uuid], all: &HashSet<Uuid>) -> Result<()> {
         }
     }
     Ok(())
+}
+pub(crate) fn validate_view(v: &View, lists: &HashSet<Uuid>, tags: &HashSet<Uuid>) -> Result<()> {
+    if !v.lists.is_empty() && !v.exclude_lists.is_empty() {
+        return Err(Error::invalid("Use exclusions only with all lists."));
+    }
+    check_refs(v.list_ids(), lists)?;
+    check_refs(v.tag_ids(), tags)
+        .map_err(|_| Error::invalid("Choose existing tags and use each in only one group."))
 }
 pub fn validate(data: &Data) -> Result<()> {
     time::validate_settings(data)?;
@@ -264,13 +272,7 @@ pub fn validate(data: &Data) -> Result<()> {
     for v in &data.views {
         identity(v.id)?;
         unique(&v.name, &mut names)?;
-        if v.lists.is_empty() {
-            return Err(Error::invalid("Choose at least one list for a saved view"));
-        }
-        check_refs(&v.lists, &lists)?;
-        if v.tag.is_some_and(|t| !tags.contains(&t)) {
-            return Err(Error::invalid("Saved view refers to a missing tag"));
-        }
+        validate_view(v, &lists, &tags)?;
     }
     for i in &data.items {
         identity(i.id)?;

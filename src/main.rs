@@ -109,7 +109,9 @@ async fn run(o: Options) -> Result<(), Failure> {
     match o.command {
         Command::Schema => println!(
             "{}",
-            serde_json::to_string_pretty(&json!({"version":1,"tools":registry::tools()}))?
+            serde_json::to_string_pretty(
+                &json!({"version":registry::CATALOG_VERSION,"tools":registry::tools()})
+            )?
         ),
         Command::Call {
             url,

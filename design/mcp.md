@@ -27,6 +27,7 @@
 **Filter coverage.** Make each planning field and relationship available for its meaningful operations. Document supported filters and sorts in each tool’s schema. Include new fields such as priority or subtasks if adopted.
 
 - Combine view, project, list, entity kind, text and tag filters. Support any, all, excluded and untagged matches. Different filter categories combine with AND.
+- The [saved view commands](../docs/commands.md#manage-lists-and-saved-views) choose fixed list IDs or all current and future lists with optional exclusions. Persist `tags_all`, `tags_any`, `tags_none` and `focus` in the definition. Query filters further narrow the matches. Reading the label groups and filtering by them uses the same list and tag grants as direct queries.
 - Distinguish open, completed, starred, overdue and missed work. Query tasks with no placements, untimed entries, timed sessions or both. A deadline alone leaves a task unscheduled. Allow independent filters for a task’s completion and each session’s status.
 - Distinguish due dates, placement dates, event or session intervals, and reminder times. Support missing due dates, upcoming occurrences and recurring items. Resolve relative dates in Planner’s calendar time zone and return the resolved range and zone. Use the same date boundaries as the UI.
 - Return a task’s one-time schedules, repeat rules and exceptions without expanding an endless series. Calendar queries expand occurrences in the requested range with stable identifiers for the source task or event, series and occurrence as applicable.

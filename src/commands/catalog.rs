@@ -45,14 +45,8 @@ pub(super) struct Label {
 pub(super) struct CreateView {
     id: Option<Uuid>,
     name: String,
-    /// UUIDs of source lists.
-    #[schemars(length(min = 1))]
-    lists: Vec<Uuid>,
-    /// Narrow to this tag.
-    tag: Option<Uuid>,
-    /// Show only starred items.
-    #[serde(default)]
-    focus: bool,
+    #[serde(flatten)]
+    filter: ViewFilter,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -60,12 +54,31 @@ pub(super) struct CreateView {
 pub(super) struct UpdateView {
     id: Uuid,
     expected_revision: i64,
-    /// All lists for the new filter.
-    #[schemars(length(min = 1))]
+    #[serde(flatten)]
+    filter: ViewFilter,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ViewFilter {
+    /// Fixed list UUIDs. Choose one or more, or use all_lists instead.
+    #[serde(default)]
     lists: Vec<Uuid>,
-    /// Omit to clear the tag filter.
-    tag: Option<Uuid>,
-    /// Omit to include unstarred items too.
+    /// Include current and future lists. Leave lists empty in this mode.
+    #[serde(default)]
+    all_lists: bool,
+    /// List UUIDs to omit when all_lists is true.
+    #[serde(default)]
+    exclude_lists: Vec<Uuid>,
+    /// Require every tag UUID. Use each UUID in only one group.
+    #[serde(default)]
+    tags_all: Vec<Uuid>,
+    /// Require at least one of these tag UUIDs when nonempty.
+    #[serde(default)]
+    tags_any: Vec<Uuid>,
+    /// Exclude items with any of these tag UUIDs.
+    #[serde(default)]
+    tags_none: Vec<Uuid>,
+    /// Show only starred items.
     #[serde(default)]
     focus: bool,
 }
@@ -156,7 +169,10 @@ pub(super) fn delete_list(a: Edit, data: &mut Data, _: &Context) -> Result<Chang
     check_revision(l.revision, a.expected_revision)?;
     if data.lists.len() == 1
         || data.items.iter().any(|i| i.list == a.id)
-        || data.views.iter().any(|v| v.lists.contains(&a.id))
+        || data
+            .views
+            .iter()
+            .any(|v| v.list_ids().any(|id| *id == a.id))
     {
         return Err(Error::new(
             "conflict",
@@ -174,7 +190,7 @@ pub(super) fn delete_tag(a: Edit, data: &mut Data, _: &Context) -> Result<Change
         .find(|t| t.id == a.id)
         .ok_or_else(not_found)?;
     check_revision(t.revision, a.expected_revision)?;
-    if data.views.iter().any(|v| v.tag == Some(a.id)) {
+    if data.views.iter().any(|v| v.tag_ids().any(|id| *id == a.id)) {
         return Err(Error::new(
             "conflict",
             "Remove this tag from saved filters before deleting it.",
@@ -226,48 +242,54 @@ pub(super) fn check_source(data: &Data, list: Uuid, tags: &[Uuid]) -> Result<()>
     Ok(())
 }
 
-fn check_view(data: &Data, lists: &[Uuid], tag: Option<Uuid>) -> Result<()> {
-    if lists.is_empty() || lists.iter().collect::<HashSet<_>>().len() != lists.len() {
-        return Err(Error::invalid("Choose one or more distinct source lists."));
+impl ViewFilter {
+    fn build(self, data: &Data, id: Uuid, name: String, revision: i64) -> Result<View> {
+        if self.lists.is_empty() != self.all_lists {
+            return Err(Error::invalid(
+                "Choose one or more lists or set all_lists to true.",
+            ));
+        }
+        let view = View {
+            id,
+            name,
+            revision,
+            lists: self.lists,
+            exclude_lists: self.exclude_lists,
+            tags_all: self.tags_all,
+            tags_any: self.tags_any,
+            tags_none: self.tags_none,
+            focus: self.focus,
+        };
+        crate::changes::validate_view(
+            &view,
+            &data.lists.iter().map(|l| l.id).collect(),
+            &data.tags.iter().map(|t| t.id).collect(),
+        )?;
+        Ok(view)
     }
-    for &list in lists {
-        check_source(data, list, tag.as_slice())?;
-    }
-    Ok(())
 }
 
 pub(super) fn create_view(a: CreateView, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
     let name = check_name(data, &a.name, id, false)?;
-    check_view(data, &a.lists, a.tag)?;
-    data.views.push(View {
-        id,
-        name,
-        lists: a.lists,
-        tag: a.tag,
-        focus: a.focus,
-        ..Default::default()
-    });
+    data.views.push(a.filter.build(data, id, name, 0)?);
     Ok(Change::row(id, Kind::View, ctx.seq + 1))
 }
 
 pub(super) fn update_view(a: UpdateView, data: &mut Data, ctx: &Context) -> Result<Change> {
-    check_view(data, &a.lists, a.tag)?;
-    let view = data
+    let idx = data
         .views
-        .iter_mut()
-        .find(|x| x.id == a.id)
+        .iter()
+        .position(|v| v.id == a.id)
         .ok_or_else(not_found)?;
+    let view = &data.views[idx];
     check_revision(view.revision, a.expected_revision)?;
-    let differs = view.lists != a.lists || view.tag != a.tag || view.focus != a.focus;
-    view.lists = a.lists;
-    view.tag = a.tag;
-    view.focus = a.focus;
-    Ok(Change::row(
-        view.id,
-        Kind::View,
-        changed(view.revision, differs, ctx),
-    ))
+    let next = a
+        .filter
+        .build(data, a.id, view.name.clone(), view.revision)?;
+    let revision = changed(view.revision, *view != next, ctx);
+    data.views[idx] = next;
+    Ok(Change::row(a.id, Kind::View, revision))
 }
 
 pub(super) fn delete_view(a: Edit, data: &mut Data, _: &Context) -> Result<Change> {

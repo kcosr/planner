@@ -969,3 +969,68 @@ async fn simultaneous_time_and_repeat_edits_split_once_and_require_both_grants()
     assert_eq!(h.plan(exception).repeat, None);
     assert_eq!(h.plan(exception).day, date("2027-01-23"));
 }
+
+#[tokio::test]
+async fn saved_view_rules_round_trip_and_protect_all_list_and_tag_references() {
+    let mut h = Harness::new().await;
+    let home = id(&h.call("create_list", json!({"name":"Home"})).await);
+    let mut tags = Vec::new();
+    for name in ["work", "email", "calls", "waiting"] {
+        tags.push(h.call("create_tag", json!({"name":name})).await);
+    }
+    let ids = tags.iter().map(id).collect::<Vec<_>>();
+    for bad in [
+        json!({}),
+        json!({"lists":[]}),
+        json!({"lists":[home,home]}),
+        json!({"all_lists":true,"lists":[home]}),
+        json!({"lists":[home],"exclude_lists":[h.inbox]}),
+        json!({"all_lists":true,"exclude_lists":[home,home]}),
+        json!({"all_lists":true,"exclude_lists":[Uuid::new_v4()]}),
+        json!({"all_lists":true,"tags_none":[Uuid::new_v4()]}),
+        json!({"all_lists":true,"tags_all":[ids[0]],"tags_any":[ids[0]]}),
+        json!({"all_lists":true,"tags_any":[ids[1]],"tags_none":[ids[1]]}),
+        json!({"lists":[home],"tag":ids[0]}),
+    ] {
+        let mut args = bad;
+        args["name"] = json!("Invalid view");
+        h.reject("create_view", args, "invalid_input");
+    }
+    let created = h
+        .call(
+            "create_view",
+            json!({"name":"Outreach","all_lists":true,"exclude_lists":[home],
+        "tags_all":[ids[0]],"tags_any":[ids[1],ids[2]],"tags_none":[ids[3]],"focus":true}),
+        )
+        .await;
+    let view = &h.data.views[0];
+    assert!(view.lists.is_empty() && view.focus);
+    assert_eq!(view.exclude_lists, [home]);
+    assert_eq!(view.tags_all, ids[0..1]);
+    assert_eq!(view.tags_any, ids[1..3]);
+    assert_eq!(view.tags_none, ids[3..]);
+    for t in &tags {
+        h.reject(
+            "delete_tag",
+            json!({"id":t["id"],"expected_revision":t["revision"]}),
+            "conflict",
+        );
+    }
+    let del = json!({"id":home,"expected_revision":h.data.lists.iter().find(|l|l.id==home).unwrap().revision});
+    h.reject("delete_list", del.clone(), "conflict");
+    let edit =
+        json!({"id":created["id"],"expected_revision":created["revision"],"lists":[h.inbox]});
+    h.call("update_view", edit.clone()).await;
+    h.reject("update_view", edit, "conflict");
+    let v = &h.data.views[0];
+    assert_eq!(v.lists, [h.inbox]);
+    assert!(v.exclude_lists.is_empty() && v.tag_ids().next().is_none() && !v.focus);
+    h.call("delete_list", del).await;
+    for t in &tags {
+        h.call(
+            "delete_tag",
+            json!({"id":t["id"],"expected_revision":t["revision"]}),
+        )
+        .await;
+    }
+}

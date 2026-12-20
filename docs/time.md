@@ -4,7 +4,9 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 ## Scheduling rules
 
-- A Day list entry reserves no time. A task can appear on the same day's list once and can have any number of timed work sessions. A meeting or appointment uses its own scheduled times.
+- A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
+- Each date has its own manual order. New entries go to the end. Calendar shows that order and Today groups open tasks first. Drag a grip in Calendar’s Day list or use Alt + ↑/↓ on a task in Today or Calendar. Reordering a day leaves other dates and the source list alone.
+- Checking off an ordinary task completes it across its dates and keeps its placements. Reopen it from **Done** in its list. To mark one session finished and keep the task open, finish the session. Untimed Day list entries have no separate completion state. A repeating monthly deadline advances on completion.
 - A block can end at midnight. Split overnight work across two dates. Planner permits overlapping commitments and treats two adjacent blocks as separate intervals. Free-time calculations include commitments outside the selected view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
 - A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.

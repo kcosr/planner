@@ -222,7 +222,14 @@ pub(super) struct ViewInfo {
     pub all_lists: Option<bool>,
     /// Explicit sources in manual list order. Empty when all_lists is true.
     pub lists: Option<Vec<Label>>,
-    pub tag: Option<Label>,
+    /// Lists omitted from the dynamic all-lists scope. Null without list metadata.
+    pub exclude_lists: Option<Vec<Label>>,
+    /// Every tag is required. Each tag group is null without tag metadata.
+    pub tags_all: Option<Vec<Label>>,
+    /// At least one tag is required when this group is nonempty.
+    pub tags_any: Option<Vec<Label>>,
+    /// Any of these tags excludes the item.
+    pub tags_none: Option<Vec<Label>>,
     pub focus: bool,
     pub unscheduled: bool,
     pub default_layout: Layout,

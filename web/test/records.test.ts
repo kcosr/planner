@@ -12,7 +12,19 @@ function data(): Snapshot {
       { id: 'b', name: 'Home', order: 1024, revision: 3 },
     ],
     tags: [],
-    views: [{ id: 'v', name: 'All projects', lists: ['a', 'b'], revision: 4, tag: null, focus: false }],
+    views: [
+      {
+        id: 'v',
+        name: 'All projects',
+        lists: ['a', 'b'],
+        revision: 4,
+        exclude_lists: [],
+        tags_all: [],
+        tags_any: [],
+        tags_none: [],
+        focus: false,
+      },
+    ],
     items: ['first', 'second', 'last'].map((id, k) => ({
       id,
       list: 'a',
@@ -57,6 +69,31 @@ test('renaming a list never rewrites tasks or views linked by ID', () => {
   assert.deepEqual(commandsFor(raw, ui, { renameList: { from: 'Work', to: 'Studio' } }).steps, [
     { name: 'rename_list', arguments: { id: 'a', expected_revision: 2, name: 'Studio' } },
   ])
+})
+test('a dynamic view retains its exclusions and tag groups when a list is renamed or added', () => {
+  const raw = data()
+  raw.tags = ['project', 'calls', 'email', 'waiting'].map((name, n) => ({ id: 'tag' + n, name, revision: 3 }))
+  Object.assign(raw.views[0], {
+    lists: [],
+    exclude_lists: ['b'],
+    tags_all: ['tag0'],
+    tags_any: ['tag1', 'tag2'],
+    tags_none: ['tag3'],
+  })
+  const ui = library(raw)
+  const view = ui.views.find((v) => v.id === 'v')!
+  assert.deepEqual(view.excludeLists, ['Home'])
+  assert.deepEqual(view.tagsAny, ['calls', 'email'])
+  assert.deepEqual(commandsFor(raw, ui, {}).steps, [])
+  ui.lists[1] = 'Personal'
+  view.excludeLists = ['Personal']
+  ui.lists.push('Studio')
+  const { steps } = commandsFor(raw, ui, { renameList: { from: 'Home', to: 'Personal' } })
+  assert.deepEqual(
+    steps.map((s) => s.name),
+    ['rename_list', 'create_list'],
+  )
+  assert.deepEqual(steps[0].arguments, { id: 'b', expected_revision: 3, name: 'Personal' })
 })
 test('deadline removal clears its own reminder and recurrence in the same guarded form', () => {
   const raw = data()

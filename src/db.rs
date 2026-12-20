@@ -293,24 +293,29 @@ pub async fn save_record(
     .bind(encode(&body)?)
     .execute(&mut *db)
     .await?;
-    let relation = match table {
-        "items" => ("item_tags", "item", "tags"),
-        "views" => ("view_lists", "view", "lists"),
+    let relations: &[(&str, &str, &[&str])] = match table {
+        "items" => &[("item_tags", "item", &["tags"])],
+        "views" => &[
+            ("view_lists", "view", &["lists", "exclude_lists"]),
+            ("view_tags", "view", &["tags_all", "tags_any", "tags_none"]),
+        ],
         _ => return Ok(()),
     };
-    sqlx::query(&format!(
-        "DELETE FROM {} WHERE {}=?",
-        relation.0, relation.1
-    ))
-    .bind(&key)
-    .execute(&mut *db)
-    .await?;
-    for linked in body[relation.2].as_array().expect("serialized links") {
-        sqlx::query(&format!("INSERT INTO {} VALUES(?,?)", relation.0))
+    for (relation, owner, fields) in relations {
+        sqlx::query(&format!("DELETE FROM {relation} WHERE {owner}=?"))
             .bind(&key)
-            .bind(linked.as_str())
             .execute(&mut *db)
             .await?;
+        for linked in fields
+            .iter()
+            .flat_map(|field| body[*field].as_array().expect("serialized links"))
+        {
+            sqlx::query(&format!("INSERT INTO {relation} VALUES(?,?)"))
+                .bind(&key)
+                .bind(linked.as_str())
+                .execute(&mut *db)
+                .await?;
+        }
     }
     Ok(())
 }

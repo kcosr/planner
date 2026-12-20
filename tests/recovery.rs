@@ -161,3 +161,114 @@ async fn wrong_or_incomplete_backup_never_publishes_a_database() {
     cli(&target, "restore", &incomplete, false);
     assert!(!target.exists());
 }
+
+#[tokio::test]
+async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("before.sqlite");
+    let mut old = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.migrations.to_mut().retain(|m| m.version == 1);
+    migrations.run(&mut old).await.unwrap();
+    let (home, tag, view, plain) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    sqlx::query("INSERT INTO meta VALUES(1,?,7)")
+        .bind(Uuid::new_v4().to_string())
+        .execute(&mut old)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO lists VALUES(?,?)")
+        .bind(home.to_string())
+        .bind(json!({"id":home,"revision":1,"name":"Inbox","order":1024}).to_string())
+        .execute(&mut old)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO tags VALUES(?,?)")
+        .bind(tag.to_string())
+        .bind(json!({"id":tag,"revision":2,"name":"daily"}).to_string())
+        .execute(&mut old)
+        .await
+        .unwrap();
+    let tagged =
+        json!({"id":view,"name":"Routine","lists":[home],"revision":7,"tag":tag,"focus":true});
+    let all =
+        json!({"id":plain,"name":"Backlog","lists":[home],"revision":6,"tag":null,"focus":false});
+    for body in [&tagged, &all] {
+        sqlx::query("INSERT INTO views(id,body) VALUES(?,?)")
+            .bind(body["id"].as_str())
+            .bind(body.to_string())
+            .execute(&mut old)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO view_lists VALUES(?,?)")
+            .bind(body["id"].as_str())
+            .bind(home.to_string())
+            .execute(&mut old)
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO devices(id,name,kind,registered,token_hash,grants) VALUES('a','Browser','device','2027-01-13',x'00','[]')").execute(&mut old).await.unwrap();
+    let undo = json!([[
+        {"kind":"views","id":view,"revision":7,"value":tagged},
+        {"kind":"views","id":plain,"revision":6,"value":all},
+        {"kind":"items","id":Uuid::new_v4(),"revision":7,"value":null},
+        {"kind":"views","id":Uuid::new_v4(),"revision":7,"value":null}
+    ],{"keep":"intact"}]);
+    sqlx::query("INSERT INTO receipts VALUES('a','op',x'00',x'00','{}',?,7)")
+        .bind(undo.to_string())
+        .execute(&mut old)
+        .await
+        .unwrap();
+    old.close().await.unwrap();
+
+    let db = Database::open(&path, chrono_tz::UTC).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    let snapshot = db.snapshot(&mut tx).await.unwrap();
+    planner::changes::validate(&snapshot.data).unwrap();
+    let v = snapshot.data.views.iter().find(|v| v.id == view).unwrap();
+    assert_eq!(v.lists, [home]);
+    assert_eq!(v.tags_all, [tag]);
+    assert!(
+        v.focus && v.tags_any.is_empty() && v.tags_none.is_empty() && v.exclude_lists.is_empty()
+    );
+    assert_eq!(v.revision, 7);
+    let p = snapshot.data.views.iter().find(|v| v.id == plain).unwrap();
+    assert!(p.tag_ids().next().is_none());
+    let prior: String = sqlx::query_scalar("SELECT undo FROM receipts")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let migrated: serde_json::Value = serde_json::from_str(&prior).unwrap();
+    assert_eq!(migrated[0][0]["value"], json!(v));
+    assert_eq!(migrated[0][1]["value"], json!(p));
+    assert_eq!(migrated[0][2], undo[0][2]);
+    assert_eq!(migrated[0][3], undo[0][3]);
+    assert_eq!(migrated[1], undo[1]);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM view_tags WHERE view=? AND tag=?")
+            .bind(view.to_string())
+            .bind(tag.to_string())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM view_lists")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        2
+    );
+}

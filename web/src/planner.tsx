@@ -12,7 +12,7 @@ import {
   type Organize,
   type Destination,
 } from './organizer'
-import { useLibrary, useSettingsData, useAlarms, useStore } from './store'
+import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
@@ -57,7 +57,8 @@ import './planner.css'
 import { Preferences, usePreferences, Notifications, FieldSettings } from './preferences'
 import './revision.css'
 import './workspace.css'
-import { Details, Later, Origin, State, toClock } from './editor'
+import { ChooseTag, ViewEditor } from './views'
+import { Details, Later, State, toClock } from './editor'
 import { Month, Schedule, Task } from './schedule'
 import {
   plansFor,
@@ -78,6 +79,9 @@ import {
   item,
   sourceColor,
   matches,
+  viewLists,
+  viewSummary,
+  initialTags,
   monday,
   name,
   nextMonth,
@@ -108,7 +112,7 @@ type Popup =
   | 'fields'
   | 'shortcuts'
   | null
-type Editing = { source?: Plan; item: Item; selected?: string; fresh: boolean }
+type Editing = { chooseTags?: string[]; source?: Plan; item: Item; selected?: string; fresh: boolean }
 type SeriesChange = { id: string; day: number; scope: Scope; change?: Plan; exceptionId?: string }
 type Update = {
   i: Item
@@ -313,7 +317,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
           lists: next,
           views: groups.map((g) => ({
             ...g,
-            lists: ['Everything', 'Focus'].includes(g.name) ? next : g.lists.map((l) => (l === was ? value : l)),
+            lists: g.lists.map((l) => (l === was ? value : l)),
+            excludeLists: g.excludeLists?.map((l) => (l === was ? value : l)),
           })),
           items: was ? items.map((x) => (x.list === was ? { ...x, list: value } : x)) : items,
         },
@@ -343,7 +348,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       notify('Task deleted')
     }
   }
-  const dependentViews = groups.filter((g) => g.id && g.lists.includes(listEditor?.previous ?? ''))
+  const dependentViews = groups.filter(
+    (g) => g.id && [...g.lists, ...(g.excludeLists ?? [])].includes(listEditor?.previous ?? ''),
+  )
   function deleteList() {
     const name = listEditor?.previous
     if (!name || !lists.includes(name) || dependentViews.length) return
@@ -363,14 +370,16 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   function newTask() {
     if (main === 'Calendar') return add(day, null)
     const context = main === 'Today' ? todayScope : views.find((v) => v.name === selected)
-    const list = context?.lists[0] ?? lists[0]!
+    const list = viewLists(context, lists)[0]
+    if (!list) return notify('This view excludes every list. Edit the view or create a list first.')
     close()
     setEdit({
       item: item('', list, main === 'Lists' ? [] : [plan(today)], {
-        tags: context?.tag ? [context.tag] : main === 'Lists' && tag ? [tag] : [],
+        tags: initialTags(context, main === 'Lists' ? tag : undefined),
         focus: !!context?.focus || (main === 'Lists' && selected === 'Starred'),
       }),
       fresh: true,
+      chooseTags: context?.tagsAny,
     })
   }
   function switchMode(m: Mode) {
@@ -393,13 +402,16 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     }
     setEdit({ item: current, selected: source ? seriesKey(source) : undefined, source, fresh: false })
   }
-  function add(d: number, start: number | null, unplanned = false, list = scope.lists[0] ?? lists[0]!) {
+  function add(d: number, start: number | null, unplanned = false, target?: string) {
+    const context = target ? undefined : scope
+    const list = target ?? viewLists(context, lists)[0]
+    if (!list) return notify('This view excludes every list. Edit the view or create a list first.')
     close()
     const i = item('', list, unplanned ? [] : [plan(d, start, start !== null && start > 1380 ? 30 : 60)], {
-      focus: !!scope.focus,
-      tags: scope.tag ? [scope.tag] : [],
+      focus: !!context?.focus,
+      tags: initialTags(context),
     })
-    setEdit({ item: i, fresh: true })
+    setEdit({ item: i, fresh: true, chooseTags: context?.tagsAny })
   }
   async function commit({ i, show: target, message, jump, why, series, beforeId }: Update) {
     const existing = items.find((x) => x.id === i.id)
@@ -893,9 +905,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         className="grow"
         aria-current={view === v.name ? 'page' : undefined}
         onClick={() => choose(v.name)}
-        title={
-          v.name === 'Focus' ? 'Starred items from all lists' : v.lists.join(' + ') + (v.tag ? ' · #' + v.tag : '')
-        }
+        title={viewSummary(v)}
       >
         {lists.includes(v.name) ? <i className={'dot ' + sourceColor(v.name)} /> : iconFor(v.name, lists)}
         <span className="grow clip">{v.name}</span>
@@ -1059,7 +1069,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               {iconFor(v.name, lists)}
               <span className="grow">
                 {v.name}
-                <small>{v.focus ? 'Starred items' : v.lists.join(' + ') + (v.tag ? ' · #' + v.tag : '')}</small>
+                <small>{viewSummary(v)}</small>
               </span>
               {v.name === view && <Check />}
             </button>
@@ -1084,8 +1094,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     modal = (
       <ViewEditor
         current={builder}
-        all={views}
-        lists={lists}
+        blocked={[
+          ...views.filter((v) => !builder || v.id !== builder.id).map((v) => v.name),
+          ...shortcuts,
+          ...tabs,
+        ]}
         close={close}
         remove={
           builder
@@ -1124,7 +1137,17 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         }}
       />
     )
-  if (edit)
+  if (edit?.chooseTags && edit.chooseTags.length > 1)
+    modal = (
+      <ChooseTag
+        choices={edit.chooseTags}
+        close={close}
+        choose={(tag) =>
+          setEdit({ ...edit, chooseTags: undefined, item: { ...edit.item, tags: [...edit.item.tags, tag] } })
+        }
+      />
+    )
+  else if (edit)
     modal = (
       <Details
         key={edit.item.id}
@@ -1463,85 +1486,5 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         </Dialog>
       )}
     </ShellLayout>
-  )
-}
-function ViewEditor({
-  lists,
-  all,
-  current,
-  close,
-  save,
-  remove,
-}: {
-  lists: string[]
-  all: View[]
-  current: View | null
-  close: () => void
-  save: (v: View) => void
-  remove?: () => void
-}) {
-  const { busy } = useStore()
-  const [v, set] = useState<View>(current ?? { name: '', lists })
-  const clash = [...all.map((x) => x.name).filter((n) => n !== current?.name), ...shortcuts, ...tabs].some(
-    (n) => n.toLowerCase() === v.name.trim().toLowerCase(),
-  )
-  return (
-    <Dialog title={current ? 'Edit view' : 'Save a view'} close={close}>
-      <form
-        inert={busy}
-        aria-busy={busy}
-        className="stack"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!clash && v.name.trim() && v.lists.length)
-            save({ ...v, name: v.name.trim(), tag: v.tag?.trim().replace(/^#/, '') })
-        }}
-      >
-        <label>
-          View name
-          <input
-            value={v.name}
-            required
-
-            onChange={(e) => set({ ...v, name: e.target.value })}
-            placeholder="Design work"
-          />
-        </label>
-        {clash && <small className="danger">Choose another name.</small>}
-        <fieldset className="stack compact">
-          <b>Include lists</b>
-          {lists.map((l) => (
-            <label className="check" key={l}>
-              <input
-                type="checkbox"
-                checked={v.lists.includes(l)}
-                onChange={(e) =>
-                  set({ ...v, lists: e.target.checked ? [...v.lists, l] : v.lists.filter((x) => x !== l) })
-                }
-              />
-              <Origin list={l} />
-            </label>
-          ))}
-        </fieldset>
-        <label>
-          Filter by tag (optional)
-          <input placeholder="design" value={v.tag ?? ''} onChange={(e) => set({ ...v, tag: e.target.value })} />
-        </label>
-        <small>Changes to an item appear everywhere it’s shown. A view never copies items.</small>
-        <div className="actions">
-          {remove && (
-            <button type="button" className="danger" onClick={remove}>
-              Delete view
-            </button>
-          )}
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="primary" disabled={!v.name.trim() || !v.lists.length || clash}>
-            Save view
-          </button>
-        </div>
-      </form>
-    </Dialog>
   )
 }

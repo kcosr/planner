@@ -270,9 +270,9 @@ commands! {
     write catalog::attach_tag(catalog::Label) => "Add a tag to one task or event. Does not change list membership.";
     write catalog::detach_tag(catalog::Label) => "Remove a tag from one task or event without deleting either record.";
     delete catalog::delete_tag(Edit) => "Remove a tag and detach it from all items. Update any saved view that filters by it first.";
-    write catalog::create_view(catalog::CreateView) => "Save a named filter for one or more lists, optionally narrowed to a tag or starred items.";
+    write catalog::create_view(catalog::CreateView) => "Save a view with explicit lists or all_lists and optional exclude_lists. Combine tags_all, tags_any, tags_none and starred-only focus.";
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
-    write catalog::update_view(catalog::UpdateView) => "Replace a saved filter definition. Tasks and events keep their original lists.";
+    write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions and focus clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
     write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, tags, deadline or first session. Extra actions need their own permissions.";
     write tasks::update_task(tasks::TextEdit) => "Change just the task title or full notes. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";

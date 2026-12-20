@@ -290,7 +290,9 @@ async fn tools(State(s): State<Service>, h: HeaderMap) -> Result<Json<Value>> {
         .iter()
         .filter(|t| a.grants.as_ref().is_none_or(|g| g.contains(t.name)))
         .collect::<Vec<_>>();
-    Ok(Json(json!({"version":1,"tools":list})))
+    Ok(Json(
+        json!({"version":registry::CATALOG_VERSION,"tools":list}),
+    ))
 }
 async fn owner(
     State(s): State<Service>,

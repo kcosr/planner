@@ -4,6 +4,12 @@ Keep a personal backlog in **Lists**, pick a few tasks for **Today** and reserve
 
 ![Week in Planner with untimed Day lists, meetings and two work sessions for Launch brief](docs/images/week.png)
 
+## Plan from your lists
+
+- **Work on several days.** Open the task’s **Planned work**. After the first Day list entry, use **+ Another day**, choose the new date, tap **Add day**, then **Save**. **Move to date** changes the selected entry. Each date can have one untimed entry and several timed sessions. [Planning and reminders](docs/time.md) explains how completion works.
+- **Today.** Tap the calendar icon to schedule time or **×** to remove only that Day list entry. Tap the source list to return to the task. The **+** beside Day list adds a task for today. A completed task moves below open tasks and stays available under **Done** or **All** in its original list. Tap its checkmark to reopen it.
+- **Save a view.** In Lists, open the sidebar (**Browse** on a phone) and tap **+** beside **Saved views**. Pick specific lists or **Everything except**. For a view of occasional chores, put `#daily` in **None of**. For work that needs a reply, require `#project` in **All of**, put `#calls` and `#email` in **Any of**, and exclude `#waiting` in **None of**. The preview counts matching tasks and events. Use the view in Lists, Today or Calendar.
+
 ## Run locally
 
 Use the Rust toolchain in `rust-toolchain.toml`, Node from `.node-version`, npm and a C compiler for bundled SQLite. The build script installs the locked web dependencies and embeds the UI in the service.

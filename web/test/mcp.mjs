@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 1)
+assert.equal(catalog.version, 2)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')
@@ -326,6 +326,51 @@ async function checkLifecycle({ write, call }, { brief, faq, atlas, sessions, ev
   return args
 }
 
+async function checkSavedFilters(agent, { atlas, home }) {
+  const { write } = agent
+  const required = await write('create_tag', { name: 'outreach' })
+  const email = await write('create_tag', { name: 'email' })
+  const calls = await write('create_tag', { name: 'calls' })
+  const waiting = await write('create_tag', { name: 'waiting' })
+  const filter = {
+    all_lists: true,
+    exclude_lists: [home.id],
+    tags_all: [required.id],
+    tags_any: [email.id, calls.id],
+    tags_none: [waiting.id],
+  }
+  const view = await write('create_view', { name: 'Follow up', ...filter })
+  const added = await write('create_list', { name: 'Later project' })
+  const task = (title, list, tags) =>
+    write('create_task', { title, list_id: list.id, tags: tags.map((t) => t.id) })
+  const a = await task('Send brief', atlas, [required, email])
+  const b = await task('Call Sam', added, [required, calls])
+  await task('Waiting on an answer', added, [required, calls, waiting])
+  await task('Home email', home, [required, email])
+  await task('No medium', added, [required])
+  await task('No project', added, [email])
+  const definition = (await compare(agent, 'get_view', { id: view.id })).view
+  assert.equal(definition.all_lists, true)
+  assert.deepEqual(
+    definition.exclude_lists.map((x) => x.id),
+    filter.exclude_lists,
+  )
+  for (const key of ['tags_all', 'tags_any', 'tags_none'])
+    assert.deepEqual(
+      definition[key].map((x) => x.id),
+      filter[key],
+    )
+  assert.deepEqual(ids(await compare(agent, 'query_view', { view: view.id })), [a.id, b.id])
+  assert.deepEqual(ids(await compare(agent, 'list_tasks', { view: 'Follow up', tags_any: ['email'] })), [a.id])
+  const edited = await write('update_view', { ...edit(view), lists: [added.id], tags_all: [email.id] })
+  assert.deepEqual(
+    (await compare(agent, 'query_view', { view: view.id })).rows.map((r) => r.title),
+    ['No project'],
+  )
+  await write('delete_view', edit(edited))
+  assert.equal((await compare(agent, 'get_task', { id: b.id })).list.id, added.id)
+}
+
 async function checkDelete(agent, { work, atlas, brief, home }) {
   const { write, call, unavailable, grants } = agent
   const detail = await call('get_task', { id: brief.id })
@@ -444,6 +489,7 @@ async function run() {
   await checkDelete(planner, week)
   // Compare the remaining delete schemas too. These grants affect only the test database.
   await planner.grants('custom', all)
+  await checkSavedFilters(planner, week)
   // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
   const replacement = await agent('Replacement', { preset: 'write' }, writes)
   const detail = { id: week.brief.id }

@@ -96,7 +96,7 @@ test('availability spans contexts, respects intervals and distinguishes overdue 
     missing = plan(today, 540)
   const task = item('Brief', 'Atlas', [missing, planned], { tags: ['design'], due: today })
   const event = item('Lunch', 'Home', [plan(today, 720)], { event: true })
-  assert.ok(matches(task, { name: 'Work', lists: ['Atlas'], tag: 'design' }))
+  assert.ok(matches(task, { name: 'Work', lists: ['Atlas'], tagsAll: ['design'] }))
   assert.ok(!matches(event, { name: 'Work', lists: ['Atlas'] }))
   assert.equal(freeTime([task, event], today, 30), 780)
   assert.equal(freeTime([task, event], today, 300), null)

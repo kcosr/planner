@@ -3,7 +3,14 @@ import { fromISO, iso, uid, type View, type Item, type Plan } from './calendar.t
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
 type List = Label & { order: number }
-type RawView = Label & { lists: string[]; tag: string | null; focus: boolean }
+type RawView = Label & {
+  lists: string[]
+  exclude_lists: string[]
+  tags_all: string[]
+  tags_any: string[]
+  tags_none: string[]
+  focus: boolean
+}
 type RawPlan = Entity & {
   day: string
   start: number | null
@@ -96,14 +103,17 @@ export function library(state: Snapshot): Library {
     tag = names(state.tags)
   const lists = state.lists.map((x) => x.name)
   const views: View[] = [
-    { name: 'Everything', lists },
-    { name: 'Focus', lists, focus: true },
+    { name: 'Everything', lists: [] },
+    { name: 'Focus', lists: [], focus: true },
     ...state.views.map((v) => ({
       id: v.id,
       revision: v.revision,
       name: v.name,
-      lists: v.lists.length ? v.lists.map(list) : lists,
-      tag: v.tag ? tag(v.tag) : undefined,
+      lists: v.lists.map(list),
+      excludeLists: v.exclude_lists.map(list),
+      tagsAll: v.tags_all.map(tag),
+      tagsAny: v.tags_any.map(tag),
+      tagsNone: v.tags_none.map(tag),
       focus: v.focus,
     })),
   ]
@@ -191,7 +201,10 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
         revision: v.revision ?? 0,
         name: v.name,
         lists: sources,
-        tag: v.tag ? resolveTag(v.tag) : null,
+        exclude_lists: (v.excludeLists ?? []).map(resolveList),
+        tags_all: (v.tagsAll ?? []).map(resolveTag),
+        tags_any: (v.tagsAny ?? []).map(resolveTag),
+        tags_none: (v.tagsNone ?? []).map(resolveTag),
         focus: !!v.focus,
       }
     })
@@ -316,12 +329,12 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
         v = value as RawView | null
       if (!v) add('delete_view', ref)
       else {
-        const filter = { lists: v.lists, tag: v.tag, focus: v.focus }
+        const { lists, exclude_lists, tags_all, tags_any, tags_none, focus } = v
+        const filter = { lists, exclude_lists, tags_all, tags_any, tags_none, focus, all_lists: !lists.length }
         if (!before) add('create_view', { id, name: v.name, ...filter })
         else {
           if (before.name !== v.name) add('rename_view', { ...ref, name: v.name })
-          if (!equivalent(before.lists, v.lists) || before.tag !== v.tag || before.focus !== v.focus)
-            add('update_view', { ...ref, ...filter })
+          if (!equivalent({ ...before, name: v.name }, v)) add('update_view', { ...ref, ...filter })
         }
       }
       continue

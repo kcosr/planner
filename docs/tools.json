@@ -587,6 +587,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -613,14 +623,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -1114,6 +1144,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -1140,14 +1180,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -1963,6 +2023,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -1989,14 +2059,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -2490,6 +2580,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -2516,14 +2616,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -3339,6 +3459,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -3365,14 +3495,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -3866,6 +4016,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -3892,14 +4052,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -4987,6 +5167,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -5013,14 +5203,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -5514,6 +5724,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -5540,14 +5760,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -6635,6 +6875,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -6661,14 +6911,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -7162,6 +7432,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -7188,14 +7468,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -8283,6 +8583,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -8309,14 +8619,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -8810,6 +9140,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -8836,14 +9176,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -9931,6 +10291,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -9957,14 +10327,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -10458,6 +10848,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -10484,14 +10884,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -11579,6 +11999,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -11605,14 +12035,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -12106,6 +12556,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -12132,14 +12592,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -13227,6 +13707,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -13253,14 +13743,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -14221,6 +14731,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -14247,14 +14767,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -15215,6 +15755,16 @@
               "default_layout": {
                 "$ref": "#/$defs/Layout"
               },
+              "exclude_lists": {
+                "description": "Lists omitted from the dynamic all-lists scope. Null without list metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "focus": {
                 "type": "boolean"
               },
@@ -15241,14 +15791,34 @@
               "source": {
                 "$ref": "#/$defs/ViewSource"
               },
-              "tag": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Label"
-                  },
-                  {
-                    "type": "null"
-                  }
+              "tags_all": {
+                "description": "Every tag is required. Each tag group is null without tag metadata.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_any": {
+                "description": "At least one tag is required when this group is nonempty.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "tags_none": {
+                "description": "Any of these tags excludes the item.",
+                "items": {
+                  "$ref": "#/$defs/Label"
+                },
+                "type": [
+                  "array",
+                  "null"
                 ]
               },
               "today": {
@@ -17845,11 +18415,25 @@
       }
     },
     {
-      "description": "Save a named filter for one or more lists, optionally narrowed to a tag or starred items.",
+      "description": "Save a view with explicit lists or all_lists and optional exclude_lists. Combine tags_all, tags_any, tags_none and starred-only focus.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "all_lists": {
+            "default": false,
+            "description": "Include current and future lists. Leave lists empty in this mode.",
+            "type": "boolean"
+          },
+          "exclude_lists": {
+            "default": [],
+            "description": "List UUIDs to omit when all_lists is true.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "focus": {
             "default": false,
             "description": "Show only starred items.",
@@ -17863,12 +18447,12 @@
             ]
           },
           "lists": {
-            "description": "UUIDs of source lists.",
+            "default": [],
+            "description": "Fixed list UUIDs. Choose one or more, or use all_lists instead.",
             "items": {
               "format": "uuid",
               "type": "string"
             },
-            "minItems": 1,
             "type": "array"
           },
           "name": {
@@ -17879,18 +18463,36 @@
             "format": "uuid",
             "type": "string"
           },
-          "tag": {
-            "description": "Narrow to this tag.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
+          "tags_all": {
+            "default": [],
+            "description": "Require every tag UUID. Use each UUID in only one group.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tags_any": {
+            "default": [],
+            "description": "Require at least one of these tag UUIDs when nonempty.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tags_none": {
+            "default": [],
+            "description": "Exclude items with any of these tag UUIDs.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "name",
-          "lists",
           "operation_id"
         ],
         "title": "CreateView",
@@ -18371,18 +18973,32 @@
       }
     },
     {
-      "description": "Replace a saved filter definition. Tasks and events keep their original lists.",
+      "description": "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions and focus clear. Tasks and events keep their original lists.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "all_lists": {
+            "default": false,
+            "description": "Include current and future lists. Leave lists empty in this mode.",
+            "type": "boolean"
+          },
+          "exclude_lists": {
+            "default": [],
+            "description": "List UUIDs to omit when all_lists is true.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
           },
           "focus": {
             "default": false,
-            "description": "Omit to include unstarred items too.",
+            "description": "Show only starred items.",
             "type": "boolean"
           },
           "id": {
@@ -18390,12 +19006,12 @@
             "type": "string"
           },
           "lists": {
-            "description": "All lists for the new filter.",
+            "default": [],
+            "description": "Fixed list UUIDs. Choose one or more, or use all_lists instead.",
             "items": {
               "format": "uuid",
               "type": "string"
             },
-            "minItems": 1,
             "type": "array"
           },
           "operation_id": {
@@ -18403,19 +19019,37 @@
             "format": "uuid",
             "type": "string"
           },
-          "tag": {
-            "description": "Omit to clear the tag filter.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
+          "tags_all": {
+            "default": [],
+            "description": "Require every tag UUID. Use each UUID in only one group.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tags_any": {
+            "default": [],
+            "description": "Require at least one of these tag UUIDs when nonempty.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tags_none": {
+            "default": [],
+            "description": "Exclude items with any of these tag UUIDs.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "id",
           "expected_revision",
-          "lists",
           "operation_id"
         ],
         "title": "UpdateView",
@@ -28644,5 +29278,5 @@
       }
     }
   ],
-  "version": 1
+  "version": 2
 }

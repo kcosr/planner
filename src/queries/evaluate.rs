@@ -158,10 +158,10 @@ impl Catalog<'_> {
         let view = if let Some(needle) = f.view.as_deref() {
             self.ctx.require("list_views")?;
             let v = self.resolve_view(needle)?;
-            if !v.view.lists.is_empty() {
+            if v.view.list_ids().next().is_some() {
                 self.ctx.require("list_lists")?
             }
-            if v.view.tag.is_some() {
+            if v.view.tag_ids().next().is_some() {
                 self.ctx.require("list_tags")?
             }
             if v.unscheduled {
@@ -270,9 +270,7 @@ impl Catalog<'_> {
             || f.item_id.is_some_and(|id| id != i.id)
             || f.starred.is_some_and(|b| b != i.focus)
             || f.untagged.is_some_and(|b| b != i.tags.is_empty())
-            || !q.all.iter().all(|tag| i.tags.contains(tag))
-            || !q.any.is_empty() && !q.any.iter().any(|tag| i.tags.contains(tag))
-            || q.none.iter().any(|tag| i.tags.contains(tag))
+            || !crate::model::matches_tags(&i.tags, &q.all, &q.any, &q.none)
         {
             return false;
         }
@@ -484,11 +482,31 @@ impl Catalog<'_> {
                     continue;
                 }
                 for row in self.metadata(kind) {
-                    let key = if kind == Kind::Tag {
+                    let mut key = if kind == Kind::Tag {
                         format!("#{}", row.title)
                     } else {
                         row.title.clone()
                     };
+                    // Command-K also searches the list and tag names in a
+                    // view's definition. Only index labels visible in this row.
+                    if let Some(view) = &row.view {
+                        for label in [&view.lists, &view.exclude_lists]
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                        {
+                            key.push(' ');
+                            key.push_str(&label.name);
+                        }
+                        for tag in [&view.tags_all, &view.tags_any, &view.tags_none]
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                        {
+                            key.push_str(" #");
+                            key.push_str(&tag.name);
+                        }
+                    }
                     if q.text_matches(&key) {
                         hits.push(Hit::Other(Box::new(row)))
                     }

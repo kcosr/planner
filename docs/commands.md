@@ -34,10 +34,14 @@ A list owns tasks and events. A saved view selects items from one or more lists.
 | Object | Create | Change | Delete |
 | --- | --- | --- | --- |
 | List | `create_list` with `name` | `rename_list` with `name`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
-| Saved view | `create_view` with `name`, `lists` (list UUIDs), optional `tag` (tag UUID) and `focus` (starred only) | `rename_view` changes the name alone. `update_view` replaces the filter using `lists`, `tag` and `focus`. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
+| Saved view | `create_view` with `name`, a list selection and optional tag groups and star requirement | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
 | Tag | `create_tag` with `name`, without the leading # | `rename_tag` with `name`. Use `attach_tag` or `detach_tag` on the task or event ID with `tag_id`. | `delete_tag` detaches the label everywhere. Update any saved views using this tag first. |
 
 Supply `id` and `expected_revision` for edits and deletes. Use the record's current revision, including after a rename. A create can supply a new UUID as `id`. The list and view names share a namespace. Everything, Focus, All tasks, Unscheduled and Starred are reserved. Built-in views cannot be renamed or deleted.
+
+In catalog version 2, `create_view` and `update_view` accept two ways to choose lists. Supply a nonempty `lists` array for fixed sources, or set `all_lists: true` for all current and future lists and optionally supply `exclude_lists`. Excluding every current list gives an empty view until an eligible list exists. Remove references from both fixed selections and exclusions before deleting a list.
+
+Use UUID arrays for `tags_all` (every tag required), `tags_any` (one or more required) and `tags_none` (any match disqualifies). Each tag may appear once across the groups. Empty groups impose no condition. All three groups, the list selection and the optional `focus: true` (starred only) must pass. For a single required tag use `tags_all` with one ID. Planner migrates existing views automatically on startup, retaining their original lists and required tag.
 
 For example, to create **Client work** from two lists, call `create_view` with arguments like these.
 
