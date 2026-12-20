@@ -108,6 +108,7 @@ function onBackdrop(e: MouseEvent<HTMLDialogElement>) {
 export function Dialog({
   title,
   close,
+  onBack = close,
   children,
   large,
   locked,
@@ -116,6 +117,7 @@ export function Dialog({
 }: {
   title: string
   close: () => void
+  onBack?: () => void
   children: ReactNode
   large?: boolean
   locked?: boolean
@@ -211,7 +213,7 @@ export function Dialog({
       }}
       onCancel={(e) => {
         e.preventDefault()
-        if (!locked) close()
+        if (!locked) onBack()
       }}
     >
       <header className="row">
