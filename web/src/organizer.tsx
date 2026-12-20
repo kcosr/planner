@@ -774,43 +774,37 @@ export function Today({
                 data-source={i.list}
                 className={'todayItem ' + (i.done ? 'checked' : '')}
               >
-                <div className="row">
-                  <CheckTask o={o} i={i} />
-                  <div className="grow">
-                    <button className="listTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
-                      {i.title}
-                    </button>
-                    <div className="itemMeta">
-                      <Source o={o} i={i} />
-                      {p.alert && (
-                        <span className="dueText">
-                          <Bell />
-                          {time(+p.alert.split(':')[0]! * 60 + +p.alert.split(':')[1]!)}
-                        </span>
-                      )}
-                      {i.due !== null && (
-                        <span className={'dueText' + (overdue(i) ? ' overdue' : '')}>
-                          <Flag />
-                          Due {dateLabel(i.due)}
-                        </span>
-                      )}
-                    </div>
+                <CheckTask o={o} i={i} />
+                <div className="todaySummary">
+                  <button className="listTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
+                    {i.title}
+                  </button>
+                  <div className="itemMeta">
+                    <Source o={o} i={i} />
+                    {p.alert && (
+                      <span className="dueText">
+                        <Bell />
+                        {time(+p.alert.split(':')[0]! * 60 + +p.alert.split(':')[1]!)}
+                      </span>
+                    )}
+                    {i.due !== null && (
+                      <span className={'dueText' + (overdue(i) ? ' overdue' : '')}>
+                        <Flag />
+                        Due {dateLabel(i.due)}
+                      </span>
+                    )}
                   </div>
-                  {i.done && (
-                    <IconButton label={'Remove ' + i.title + ' from Today'} onClick={() => o.remove(i, p)}>
-                      <X />
+                </div>
+                <div className="rowTools">
+                  {!i.done && (
+                    <IconButton label={'Schedule · ' + i.title} onClick={() => o.schedule(i)}>
+                      <CalendarClock />
                     </IconButton>
                   )}
+                  <IconButton label={'Remove from Today · ' + i.title} onClick={() => o.remove(i, p)}>
+                    <X />
+                  </IconButton>
                 </div>
-                {!i.done && (
-                  <div className="todayActions">
-                    <button onClick={() => o.schedule(i)}>
-                      <CalendarPlus />
-                      Schedule
-                    </button>
-                    <button onClick={() => o.remove(i, p)}>Remove from Today</button>
-                  </div>
-                )}
               </div>
             ))}
             {!daily.length && <p className="muted quietState">Nothing on the Day list yet.</p>}
@@ -840,11 +834,11 @@ export function Today({
                   {i.event ? <Users /> : <Timer />}
                   <span className="grow">{i.title}</span>
                 </button>
-                <small>
-                  {range(p.start!, p.minutes)}
-                  {isMissed(i, p) ? ' · Missed' : ''}
-                </small>
                 <div className="itemMeta">
+                  <small>
+                    {range(p.start!, p.minutes)}
+                    {isMissed(i, p) ? ' · Missed' : ''}
+                  </small>
                   {i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />}
                   <span className="grow" />
                   {!i.event && <button onClick={() => o.remove(i, p)}>Unschedule</button>}

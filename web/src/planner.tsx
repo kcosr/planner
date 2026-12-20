@@ -1425,7 +1425,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               )}
             </>
           )}
-          {mobile && main !== 'Calendar' && (
+          {mobile && main === 'Lists' && (
             <IconButton label="New item" className="primary fab" onClick={newTask}>
               <Plus />
             </IconButton>

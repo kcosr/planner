@@ -1,6 +1,77 @@
 import { test, expect } from './fixture'
 import { randomUUID } from 'node:crypto'
 
+test('Today fits six tasks and the calendar on a phone, with separate schedule and remove actions', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 730 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const day = new Date().toISOString().slice(0, 10)
+  const list_id = (await planner.state()).lists[0].id
+  const titles = [
+    'Dishes',
+    'Breakfast',
+    'Treadmill',
+    'Empty litter boxes',
+    'Pick up cigarette butts',
+    'Replace cat water',
+  ]
+  for (const title of titles) {
+    const id = randomUUID()
+    await planner.op('create_task', { id, list_id, title })
+    await planner.op('add_to_day_list', { task_id: id, day })
+  }
+  await planner.op('create_event', { title: 'Grocery pickup', day, list_id, start: '15:00', minutes: 30 })
+  await button('Appearance').click()
+  await button('Paper').click()
+  await expect(button('Paper')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Today' }).click()
+  await page.mouse.move(1, 1)
+  const rows = page.locator('.todayItem')
+  await expect(rows.locator('.listTitle')).toHaveText(titles)
+  await expect(rows.locator('.sourceLink')).toHaveCount(6)
+  await expect(rows.getByText(/Schedule|Remove from Today/)).toHaveCount(0)
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: info.outputPath('compact-today-384.png'), animations: 'disabled' })
+  expect(await rows.evaluateAll((els) => Math.max(...els.map((el) => el.clientHeight)))).toBeLessThan(60)
+  await expect(page.locator('.agendaTitle')).toBeInViewport({ ratio: 1 })
+  await expect(button('Show Grocery pickup on calendar')).toBeInViewport({ ratio: 1 })
+  await button('Show Grocery pickup on calendar').click({ trial: true })
+  await button('Add task to Today').click()
+  await expect(page.getByRole('dialog', { name: 'New item' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  const actions = rows.locator('.rowTools button')
+  await expect(actions).toHaveCount(12)
+  expect(
+    await actions.evaluateAll((els) => els.every((el) => el.clientWidth >= 36 && el.clientHeight >= 40)),
+  ).toBe(true)
+  await button('Schedule · Dishes').click()
+  await expect(page.getByRole('dialog', { name: 'Schedule a work session' })).toContainText('Dishes')
+  await page.keyboard.press('Escape')
+  await button('Remove from Today · Dishes').click()
+  await expect(rows).toHaveCount(5)
+  expect((await planner.state()).items.find((i) => i.title === 'Dishes')).toMatchObject({
+    done: false,
+    list: list_id,
+    plans: [],
+  })
+  await button('Undo last change').click()
+  await expect(rows).toHaveCount(6)
+  await page.setViewportSize({ width: 320, height: 640 })
+  await button('Complete Breakfast').click()
+  await expect(rows.last().locator('.listTitle')).toHaveText('Breakfast')
+  await expect(button('Schedule · Breakfast')).toHaveCount(0)
+  await expect(button('Remove from Today · Breakfast')).toBeVisible()
+  await expect(button('Reopen Breakfast')).toBeVisible()
+  expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.screenshot({ path: info.outputPath('compact-today-320.png'), animations: 'disabled' })
+  await button('Show Dishes in Inbox').click()
+  await expect(page.locator('.entries .listTitle').first()).toHaveText('Dishes')
+})
+
 test('compact task rows use one Today chip and keep Schedule and the home list accessible', async ({
   page,
   planner,

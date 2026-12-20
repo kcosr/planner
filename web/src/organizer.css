@@ -24,7 +24,7 @@
 .catalogHead h1,
 .detach,
 .agendaTitle,
-.todayActions,
+.todaySummary,
 .schedTask,
 .dueText {
   display: flex;
@@ -433,23 +433,10 @@ button.doTask {
   gap: 4px;
   color: var(--sub);
 }
-.todayActions button {
-  gap: 6px;
-  color: var(--sub);
-  font-weight: 520;
-  font-size: 12.5px;
-  padding-inline: 8px;
-  white-space: nowrap;
-}
 .rowTools .icon:hover,
-.todayActions button:hover,
 .agendaRow .itemMeta button:hover {
   color: var(--accent);
   background: var(--sel);
-}
-.todayActions button svg.lucide {
-  height: 15px;
-  width: 15px;
 }
 .quietState {
   padding: 45px 16px;
@@ -490,23 +477,27 @@ button.doTask {
   padding-inline: 5px;
 }
 .todayItem {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px;
   border-bottom: 1px solid var(--line);
-  padding: 12px 0;
+  padding: var(--row-padding) 0;
 }
-.todayItem > .row {
-  gap: 5px;
+.todaySummary {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
 }
-.todayItem > .row > .icon:last-child {
-  color: var(--sub);
+.todaySummary .listTitle {
+  min-height: 32px;
+  padding-inline: 0;
 }
-.todayActions {
-  padding-left: 31px;
-  margin-top: 6px;
-  gap: 10px;
+.todaySummary .itemMeta {
+  display: contents;
 }
-.todayActions button {
-  font-size: 12px;
-  min-height: 28px;
+.todaySummary .sourceLink {
+  min-height: 26px;
 }
 .goToList {
   color: var(--accent);
@@ -807,6 +798,7 @@ dialog .finder {
     display: none;
   }
   .taskInfo button.doTask,
+  .todayItem button.doTask,
   .rowTools button.icon {
     min-width: 36px;
     min-height: 40px;
@@ -847,7 +839,21 @@ dialog .finder {
   }
   .todayLayout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+    gap: 14px;
+  }
+  .todayItem .rowTools {
+    align-self: center;
+  }
+  .todayPage .catalogHead {
+    margin-bottom: 8px;
+  }
+  .todayPage .groupTitle {
+    padding: 2px 0;
+  }
+  .todayPage .groupTitle .icon {
+    min-width: 40px;
+    min-height: 40px;
+    background: var(--sel);
   }
 }
 @container (max-width:440px) {
@@ -873,13 +879,6 @@ dialog .finder {
   .taskFilters .segment button {
     padding-inline: 6px;
     min-width: 34px;
-  }
-  .todayActions {
-    padding-left: 15px;
-    gap: 2px;
-  }
-  .todayActions button {
-    padding-inline: 6px;
   }
   .entryInput select {
     max-width: 25%;

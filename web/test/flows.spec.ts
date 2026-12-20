@@ -42,7 +42,7 @@ test('list identities survive scheduling, removing from Today and unscheduling, 
   await expect(page.locator('.dayItems .task')).toContainText('Draft FAQ')
   await page.getByRole('navigation').getByRole('button', { name: 'Today' }).click()
   await expect(page.locator('.todayItem')).toContainText('Atlas')
-  await button(page, 'Remove from Today').click()
+  await button(page, 'Remove from Today · Draft FAQ').click()
   await expect(page.locator('.todayItem')).toHaveCount(0)
   await expect(page.locator('.agendaTitle')).toContainText('Draft FAQ')
   await button(page, 'Unschedule').click()
