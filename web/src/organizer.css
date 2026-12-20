@@ -186,9 +186,6 @@ button.globalFind svg.lucide {
   margin-top: 6px;
   line-height: 1.5;
 }
-.mobileLists {
-  display: none;
-}
 .entryInput {
   padding: 6px 7px 6px 14px;
   border: 1px solid var(--line);
@@ -840,10 +837,6 @@ dialog .finder {
   .catalogHead .icon {
     min-width: 26px;
   }
-  .mobileLists {
-    display: flex;
-    font-size: 12px;
-  }
   .taskFilters {
     margin: 16px 0 12px;
     gap: 4px;
@@ -912,7 +905,13 @@ dialog .finder {
     min-height: 40px;
   }
   .dayPage .agendaTask {
-    padding-block: max(0px, calc(var(--row-padding) - 2px));
+    padding-block: max(0px, calc(var(--row-padding) - 5px));
+  }
+  .dayPage .taskFilters {
+    margin: 7px 0 0;
+  }
+  .dayPage .agendaRow {
+    padding-block: 6px 3px;
   }
   .dayPage .attentionButton {
     padding: 0;

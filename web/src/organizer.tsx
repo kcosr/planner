@@ -75,8 +75,11 @@ export const listMatch = (i: Item, list: string) =>
     (list === 'Starred' && i.focus) ||
     (list === 'Unscheduled' && !i.plans.length))
 export const tabs: Destination[] = ['Lists', 'Day', 'Calendar']
+const statuses = ['Open', 'Done', 'All'] as const
+export type TaskFilter = { status: (typeof statuses)[number]; query: string }
+export const openTasks: TaskFilter = { status: 'Open', query: '' }
 export type Organize = {
-  listState: { current: { key: string; query: string; status: string; top: number; task: string } }
+  listState: { current: TaskFilter & { key: string; top: number; task: string } }
   views: View[]
   items: Item[]
   lists: string[]
@@ -106,7 +109,6 @@ export type Organize = {
   move: (i: Item, list: string) => void
   more: (i: Item, context?: MenuContext) => void
   finish: (i: Item, p: Plan) => void
-  sidebar: () => void
 }
 export function Destinations({
   selected,
@@ -510,13 +512,47 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   )
 }
 
+function taskPredicate({ status, query }: TaskFilter) {
+  const text = query.toLowerCase().trim()
+  return (i: Item) =>
+    (i.event || status === 'All' || (status === 'Done') === i.done) &&
+    (!text || [i.title, i.notes, i.list, ...i.tags.map((tag) => '#' + tag)].join(' ').toLowerCase().includes(text))
+}
+
+function TaskFilters({ value, change }: { value: TaskFilter; change: (next: TaskFilter) => void }) {
+  return (
+    <div className="row taskFilters">
+      <div className="segment" role="group" aria-label="Task status">
+        {statuses.map((status) => (
+          <button key={status} aria-pressed={status === value.status} onClick={() => change({ ...value, status })}>
+            {status}
+          </button>
+        ))}
+      </div>
+      <span className="grow" />
+      <label className="filter">
+        <Search />
+        <input
+          type="search"
+          aria-label="Filter tasks"
+          placeholder="Filter tasks"
+          value={value.query}
+          onChange={(e) => change({ ...value, query: e.target.value })}
+        />
+      </label>
+    </div>
+  )
+}
+
 export function TaskLists({ o }: { o: Organize }) {
   const viewKey = JSON.stringify([o.selected, o.tag])
   const previous = o.listState.current
   const returning = previous.key === viewKey
   const scroll = useRef<HTMLDivElement>(null)
-  const [q, search] = useState(returning ? previous.query : '')
-  const [status, filter] = useState(returning ? previous.status : 'Open')
+  const [filters, setFilters] = useState<TaskFilter>(
+    returning ? { query: previous.query, status: previous.status } : openTasks,
+  )
+  const { query: q, status } = filters
   useLayoutEffect(() => {
     const s = o.listState.current
     if (s.key === viewKey) {
@@ -541,14 +577,7 @@ export function TaskLists({ o }: { o: Organize }) {
       (context ? !x.event && matches(x, context) : listMatch(x, o.selected)) && (!o.tag || x.tags.includes(o.tag)),
   )
   const active = rows.filter((x) => !x.done)
-  const filtered = rows.filter(
-    (x) =>
-      (status === 'All' || (status === 'Done') === x.done) &&
-      [x.title, x.notes, x.list, ...x.tags.map((t) => '#' + t)]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.toLowerCase().trim()),
-  )
+  const filtered = rows.filter(taskPredicate(filters))
   const region = useRef<HTMLDivElement>(null)
   const drag = useTaskDrag(o.items, status + q)
   const roving = useRef('')
@@ -571,7 +600,7 @@ export function TaskLists({ o }: { o: Organize }) {
   })
   const highlighted = o.items.find((i) => i.id === o.highlight)
   useEffect(() => {
-    if (highlighted?.done) filter('All')
+    if (highlighted?.done) setFilters((f) => ({ ...f, status: 'All' }))
   }, [o.highlight])
   return (
     <div
@@ -618,37 +647,9 @@ export function TaskLists({ o }: { o: Organize }) {
               <Pencil />
             </IconButton>
           ) : null}
-          <button className="border mobileLists" onClick={o.sidebar}>
-            Browse <ChevronDown />
-          </button>
         </div>
-        <QuickEntry
-          capture={o.capture}
-          onAdded={() => {
-            search('')
-            filter('Open')
-          }}
-        />
-        <div className="row taskFilters">
-          <div className="segment">
-            {['Open', 'Done', 'All'].map((s) => (
-              <button key={s} aria-pressed={s === status} onClick={() => filter(s)}>
-                {s}
-              </button>
-            ))}
-          </div>
-          <span className="grow" />
-          <label className="filter">
-            <Search />
-            <input
-              type="search"
-              aria-label="Filter tasks"
-              placeholder="Filter tasks"
-              value={q}
-              onChange={(e) => search(e.target.value)}
-            />
-          </label>
-        </div>
+        <QuickEntry capture={o.capture} onAdded={() => setFilters(openTasks)} />
+        <TaskFilters value={filters} change={setFilters} />
         <div className="listCols">
           <span />
           <span>Task</span>
@@ -823,6 +824,8 @@ export function DayAgenda({
   chooseDay,
   context,
   filter,
+  taskFilter,
+  setTaskFilter,
   addButton,
   attention,
 }: {
@@ -831,31 +834,52 @@ export function DayAgenda({
   chooseDay: (date: number) => void
   context: string
   filter: (v: string) => void
+  taskFilter: TaskFilter
+  setTaskFilter: (next: TaskFilter) => void
   addButton: ReactNode
   attention: ReactNode
 }) {
   const entries = useRows('.agendaTask', '.listTitle')
   const agenda = useRows('.agendaRow', '.agendaTitle')
+  const completing = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    // Space can remove the focused row from Open or Done. Keep keyboard
+    // navigation in the list unless the user has moved on during the save.
+    const index = completing.current
+    completing.current = null
+    const group = entries.ref.current
+    if (index === null || !group || document.activeElement !== document.body) return
+    const remaining = group.querySelectorAll<HTMLButtonElement>('.listTitle')
+    const next =
+      remaining[Math.min(index, remaining.length - 1)] ??
+      group.querySelector<HTMLButtonElement>('.taskFilters [aria-pressed=true]')
+    next?.focus()
+  }, [o.items])
   const {
     settings: { singleKeys },
   } = usePreferences()
   const all = plansFor(o.items, date, date)
+  const matchesTask = taskPredicate(taskFilter)
   const showSource = !o.lists.includes(context)
-  const blocks = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
+  const timed = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
+  const blocks = timed.filter(({ i }) => matchesTask(i))
   // Keep the stored Day list intact. Only a session visible on this date
   // takes its task out of the untimed section of the agenda.
   const firstSession = new Map<string, Plan>()
-  for (const { i, p } of blocks) if (!firstSession.has(i.id)) firstSession.set(i.id, p)
+  for (const { i, p } of timed) if (!firstSession.has(i.id)) firstSession.set(i.id, p)
   const untimed = all.filter((x) => x.p.start === null)
   const dayEntries = new Map(untimed.map(({ i, p }) => [i.id, p]))
-  const daily = untimed
-    .filter(({ i }) => !firstSession.has(i.id))
+  const standalone = untimed.filter(({ i }) => !firstSession.has(i.id))
+  const doneCount = standalone.filter(({ i }) => i.done).length
+  const daily = standalone
+    .filter(({ i }) => matchesTask(i))
     .sort((a, b) => Number(a.i.done) - Number(b.i.done) || planOrder(a.p, b.p))
   const rows = daily.map(({ i }) => i)
   const active = rows.filter((i) => !i.done)
   const completed = rows.filter((i) => i.done)
   const group = (i: Item) => (i.done ? completed : active)
-  const drag = useTaskDrag(o.items, String(date))
+  const drag = useTaskDrag(o.items, JSON.stringify([date, taskFilter.status, taskFilter.query]))
+  const noTasks = !daily.length && !blocks.some(({ i }) => !i.event)
   const label = date === today ? 'Today' : name(date)
   const keyFor = (i: Item, p: Plan) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
@@ -874,8 +898,11 @@ export function DayAgenda({
     e.preventDefault()
     if (e.repeat) return
     if (i.event) o.open(i, p)
-    else if (key === ' ') p.start === null ? o.complete(i) : o.finish(i, p)
-    else if (key === 's' && p.start === null && !i.done) o.schedule(i, p)
+    else if (key === ' ') {
+      if (p.start !== null) return o.finish(i, p)
+      if (taskFilter.status !== 'All') completing.current = rows.indexOf(i)
+      o.complete(i)
+    } else if (key === 's' && p.start === null && !i.done) o.schedule(i, p)
     else if (key === 's' || key === 'd') o.open(i, p)
     else if (key === 't') {
       if (!i.done && !todaysEntry(i)) o.today(i)
@@ -907,10 +934,13 @@ export function DayAgenda({
             <header className="row groupTitle">
               <ListTodo />
               <h2>Day list</h2>
-              <span className="count grow">{active.length} open</span>
+              <span className="count grow">
+                {standalone.length - doneCount} open{doneCount > 0 && ' · ' + doneCount + ' done'}
+              </span>
               {addButton}
             </header>
             <QuickEntry capture={o.capture} />
+            <TaskFilters value={taskFilter} change={setTaskFilter} />
             <div className="dayEntries" onPointerDown={(e) => drag(e, rows, o.order)}>
               {daily.map(({ i, p }) => (
                 <div
@@ -952,8 +982,17 @@ export function DayAgenda({
                 </div>
               ))}
             </div>
-            {!daily.length && untimed.length > 0 && (
+            {!standalone.length && blocks.some(({ i }) => dayEntries.has(i.id)) && (
               <p className="muted quietState">All Day list tasks are on the calendar.</p>
+            )}
+            {noTasks && (taskFilter.query.trim() || taskFilter.status === 'Done' || doneCount > 0) && (
+              <p className="muted quietState">
+                {taskFilter.query.trim()
+                  ? 'No matching tasks'
+                  : taskFilter.status === 'Done'
+                    ? 'No completed tasks'
+                    : 'No open tasks'}
+              </p>
             )}
           </div>
           {blocks.length > 0 && (

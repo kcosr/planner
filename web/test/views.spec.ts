@@ -174,7 +174,7 @@ test('phone view editor excludes a tag, creates a new tag, and can edit and undo
   const daily = await label(planner, 'tag', 'daily')
   await planner.op('create_task', { title: 'Dishes', list_id, tags: [daily] })
   await planner.op('create_task', { title: 'Call dentist', list_id })
-  await button(page, 'Browse').click()
+  await button(page, 'Toggle sidebar').click()
   await button(page, 'Save a view').click()
   const editor = dialog(page)
   await editor.getByLabel('View name').fill('Occasional')

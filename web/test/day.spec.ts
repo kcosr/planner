@@ -9,6 +9,97 @@ const nav = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
 const heading = (page: Page) => page.getByRole('button', { name: /^Choose date ·/ })
 
+test('Day keeps completed tasks on each date and moves keyboard focus to the next visible task', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 730 })
+  const list_id = (await planner.state()).lists[0].id
+  const day = iso(today())
+  const tomorrow = iso(today() + 1)
+  const task = await planner.op('create_task', { list_id, title: 'Read the brief' })
+  for (const date of [day, tomorrow]) await planner.op('add_to_day_list', { task_id: task.id, day: date })
+  const plans = async () => (await planner.state()).items.find((i) => i.id === task.id)!.plans
+  const original = await plans()
+  const other = await planner.op('create_task', { list_id, title: 'Buy milk' })
+  await planner.op('add_to_day_list', { task_id: other.id, day })
+  await nav(page, 'Day')
+  const rows = page.locator('.agendaTask .listTitle')
+  await expect(button(page, 'Open')).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows).toHaveText(['Read the brief', 'Buy milk'])
+  await rows.first().press('Space')
+  await expect(rows).toHaveText(['Buy milk'])
+  await expect(rows).toBeFocused()
+  await button(page, 'All').click()
+  await expect(rows).toHaveText(['Buy milk', 'Read the brief'])
+  await button(page, 'Done').click()
+  await expect(rows).toHaveText(['Read the brief'])
+  await expect(page.locator('.dayPage .count').first()).toHaveText('1 open · 1 done')
+  await page.screenshot({ path: info.outputPath('day-done.png'), animations: 'disabled' })
+  await button(page, 'Next day').click()
+  await expect(rows).toHaveText(['Read the brief'])
+  await expect(button(page, 'Reopen Read the brief')).toBeVisible()
+  expect(await plans()).toEqual(original)
+  await rows.press('Space')
+  await expect(button(page, 'Done')).toBeFocused()
+  await expect(page.getByText('No completed tasks')).toBeVisible()
+  await button(page, 'Open').click()
+  await expect(rows).toHaveText(['Read the brief'])
+  expect(await plans()).toEqual(original)
+})
+
+test('Day filters both sections by text, keeps appointments across statuses and reveals quick additions', async ({
+  page,
+  planner,
+}, info) => {
+  const list_id = (await planner.state()).lists[0].id
+  const office = await planner.op('create_list', { name: 'Office' })
+  const tag = await planner.op('create_tag', { name: 'budget' })
+  const day = iso(today())
+  const task = await planner.op('create_task', {
+    list_id,
+    title: 'Check receipts',
+    notes: 'Scan invoices',
+    tags: [tag.id],
+  })
+  await planner.op('add_to_day_list', { task_id: task.id, day })
+  const session = await planner.op('create_task', { list_id: office.id, title: 'Write report', tags: [tag.id] })
+  await planner.op('add_to_day_list', { task_id: session.id, day })
+  await planner.op('schedule_session', { task_id: session.id, day, start: '09:00', minutes: 30 })
+  await planner.op('create_event', { list_id: office.id, title: 'Team meeting', day, start: '10:00', minutes: 30 })
+  await nav(page, 'Day')
+  const rows = page.locator('.agendaTask .listTitle')
+  const blocks = page.locator('.agendaTitle')
+  const filter = page.getByRole('searchbox', { name: 'Filter tasks' })
+  await expect(rows).toHaveText(['Check receipts'])
+  await expect(blocks).toHaveText(['Write report', 'Team meeting'])
+  await filter.fill('  INVoices  ')
+  await expect(rows).toHaveText(['Check receipts'])
+  await expect(page.getByRole('heading', { name: 'On the calendar' })).toHaveCount(0)
+  await filter.fill('office')
+  await expect(rows).toHaveCount(0)
+  await expect(blocks).toHaveText(['Write report', 'Team meeting'])
+  await expect(page.getByText('All Day list tasks are on the calendar.')).toHaveCount(0)
+  await filter.fill('#BuDgEt')
+  await expect(rows).toHaveText(['Check receipts'])
+  await expect(blocks).toHaveText(['Write report'])
+  await page.screenshot({ path: info.outputPath('day-filter.png'), animations: 'disabled' })
+  await filter.clear()
+  await button(page, 'Done').click()
+  await expect(rows).toHaveCount(0)
+  await expect(blocks).toHaveText(['Team meeting'])
+  await filter.fill('unrelated')
+  await expect(blocks).toHaveCount(0)
+  await expect(page.getByText('No matching tasks')).toBeVisible()
+  const input = page.getByRole('textbox', { name: 'New task', exact: true })
+  await input.fill('Buy stamps')
+  await input.press('Enter')
+  await expect(rows).toHaveText(['Check receipts', 'Buy stamps'])
+  await expect(input).toBeFocused()
+  await expect(filter).toHaveValue('')
+  await expect(button(page, 'Open')).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('Day plans a selected date, keeps source tasks and opens Calendar on that date and view', async ({
   page,
   planner,
@@ -293,8 +384,13 @@ test('a scheduled task keeps its Day list place and reminder through multiple se
   await page.getByRole('menuitem', { name: 'Reopen this session' }).click()
   await expect(finished).toHaveCount(0)
   await button(page, 'Complete task · Replace cat water · 10 AM').click()
+  await expect(sessions).toHaveCount(0)
+  await button(page, 'Done').click()
   await expect(page.locator('.agendaRow.checked')).toHaveCount(2)
   await button(page, 'Reopen task · Replace cat water · 10:30 AM').click()
+  await expect(sessions).toHaveCount(0)
+  await button(page, 'Open').click()
+  await expect(sessions).toHaveCount(2)
   await expect(page.locator('.agendaRow.checked')).toHaveCount(0)
   await button(page, 'Unschedule').first().click()
   await expect(sessions).toHaveCount(1)

@@ -45,7 +45,7 @@ Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags
 | `overdue` | Open tasks past their deadline, earliest deadline first |
 | `missed` | Unfinished earlier Day list entries and sessions that ended unfinished, through today |
 
-To match the **Day** tab for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. The tab’s selection stays on that device.
+To match **Day → All** for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. For **Open** or **Done**, keep all event rows and the task placements whose `done` value is `false` or `true`, respectively. Reading the parent task’s status requires `list_tasks`. Passing `status` directly returns only task rows and placements, excluding appointments. The UI’s status and text selections stay in that window.
 
 When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
 

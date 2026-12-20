@@ -4,6 +4,7 @@ import {
   ListDialog,
   TaskLists,
   DayAgenda,
+  openTasks,
   shortcuts,
   todaysEntry,
   type Organize,
@@ -222,6 +223,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const [menu, options] = useState<({ i: Item } & MenuContext) | null>(null)
   const [view, setView] = useState(start.route.view)
   const [dayView, setDayView] = useState(start.route.dayView)
+  const [dayFilter, setDayFilter] = useState(start.route.dayFilter)
   // A null date follows midnight and zone changes. Browsing Calendar has its own cursor.
   const [agendaDate, setAgendaDate] = useState(start.route.agendaDate)
   const agendaDay = agendaDate ?? today
@@ -467,6 +469,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     const edits = target && target.start === null ? normalizeDayOrder(updated, target, beforeId) : updated
     const options = { allowLate: !!why, series, completeMonthly }
     if (!(await persist({ ...library, items: edits }, message, options))) return
+    if (main === 'Day' && edit?.fresh) setDayFilter(openTasks)
     warning(null)
     close()
     if (main === 'Lists') listState.current.task = i.id
@@ -835,7 +838,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     save,
     complete,
     open,
-    sidebar: () => popup('sidebar'),
     capture: {
       view: taskView,
       lists: eligible,
@@ -847,7 +849,10 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         // Clear successfully submitted text even if the user has moved to another date.
         const current = visit.current
         const ok = await storeSave({ ...library, items: [...items, task] }, message)
-        if (ok && current === visit.current) notify(message)
+        if (ok && current === visit.current) {
+          if (main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
+          notify(message)
+        }
         return ok
       },
     },
@@ -897,7 +902,19 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       notify(message)
     },
   }
-  const route = { main, selected, tag, highlight, view, dayView, agendaDate, calendarDate, mode, phoneMode }
+  const route = {
+    main,
+    selected,
+    tag,
+    highlight,
+    view,
+    dayView,
+    dayFilter,
+    agendaDate,
+    calendarDate,
+    mode,
+    phoneMode,
+  }
   useNavigation(
     catalog,
     start,
@@ -915,6 +932,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       setTag(r.tag)
       reveal(r.highlight)
       setDayView(r.dayView)
+      setDayFilter(r.dayFilter)
       setAgendaDate(r.agendaDate)
       setView(r.view)
       setMode(r.mode)
@@ -1420,6 +1438,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               chooseDay={chooseDay}
               context={dayScope.name}
               filter={setDayView}
+              taskFilter={dayFilter}
+              setTaskFilter={setDayFilter}
               addButton={!mobile && addButton}
               attention={attention}
             />

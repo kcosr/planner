@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { firstDate, lastDate, uid } from './calendar'
-import { shortcuts, type Destination, type Organize } from './organizer'
+import { openTasks, shortcuts, type Destination, type Organize, type TaskFilter } from './organizer'
 import type { Snapshot } from './records'
 
 export type Mode = 'Day' | '5 days' | 'Week'
@@ -11,6 +11,7 @@ type Route = {
   highlight: string
   view: string
   dayView: string
+  dayFilter: TaskFilter
   agendaDate: number | null
   calendarDate: number | null
   mode: Mode
@@ -20,9 +21,10 @@ type Catalog = Pick<Snapshot, 'device_id' | 'lists' | 'tags' | 'views'>
 type ListState = Organize['listState']['current']
 // The shared browser profile only remembers identifiers and view choices.
 // Each history entry owns its own filter text, focused row and scroll offsets.
-type Saved = Omit<Route, 'highlight'> & { device: string; pinned: boolean }
-type Entry = { id: string; saved: Saved; list: ListState; depth: number; highlight: string }
-type Details = { id: string; list: ListState; scroll: Record<string, [number, number]> }
+type Saved = Omit<Route, 'highlight' | 'dayFilter'> & { device: string; pinned: boolean }
+type WindowFilters = { list: ListState; dayFilter: TaskFilter }
+type Entry = WindowFilters & { id: string; saved: Saved; depth: number; highlight: string }
+type Details = WindowFilters & { id: string; scroll: Record<string, [number, number]> }
 const key = 'planner-place'
 function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
   const ref = (name: string) =>
@@ -73,6 +75,7 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
     tag,
     highlight: entry?.highlight ?? '',
     dayView: view(saved?.dayView),
+    dayFilter: details?.dayFilter ?? entry?.dayFilter ?? openTasks,
     view: view(saved?.view),
     agendaDate: date(saved?.agendaDate),
     calendarDate: date(saved?.calendarDate),
@@ -80,7 +83,7 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
     phoneMode: saved?.phoneMode === 'Week' ? 'Week' : 'Day',
   }
   const prior = details?.list ?? entry?.list
-  const list =
+  const list: ListState =
     prior && selected && (!saved?.tag || tag)
       ? { ...prior, key: JSON.stringify([route.selected, tag]) }
       : { key: '', query: '', status: 'Open', top: 0, task: '' }
@@ -138,6 +141,7 @@ export function useNavigation(
       id: changed || returning.current ? uid() : prior.id,
       saved,
       list: { ...list.current },
+      dayFilter: route.dayFilter,
       depth,
       highlight: route.highlight,
     }
@@ -166,6 +170,7 @@ export function useNavigation(
       const details: Details = {
         id: current.id,
         list: list.current,
+        dayFilter: current.dayFilter,
         scroll: Object.fromEntries(
           Array.from(panes(), (el) => [el.dataset.rememberScroll!, [el.scrollLeft, el.scrollTop]]),
         ),

@@ -272,11 +272,17 @@ async function checkBrowser({ call }, { brief }) {
     const appointments = page.locator('[data-day-entry], [data-appointment]')
     async function checkDay(date) {
       const plan = await call('query_view', { ...agenda, date })
-      await expect(appointments).toHaveCount(plan.rows.length)
-      assert.deepEqual(
-        await appointments.evaluateAll((rs) => rs.map((r) => r.dataset.dayEntry ?? r.dataset.appointment)),
-        plan.rows.map((r) => (r.kind === 'day_entry' ? r.item_id : r.schedule.plan_id)),
-      )
+      for (const name of ['Open', 'Done', 'All']) {
+        await page.getByRole('group', { name: 'Task status' }).getByRole('button', { name, exact: true }).click()
+        const visible = plan.rows.filter(
+          (r) => r.kind === 'event' || name === 'All' || r.done === (name === 'Done'),
+        )
+        await expect(appointments).toHaveCount(visible.length)
+        assert.deepEqual(
+          await appointments.evaluateAll((rs) => rs.map((r) => r.dataset.dayEntry ?? r.dataset.appointment)),
+          visible.map((r) => (r.kind === 'day_entry' ? r.item_id : r.schedule.plan_id)),
+        )
+      }
     }
     await checkDay(wednesday)
     const nextDay = page.getByRole('button', { name: 'Next day', exact: true })

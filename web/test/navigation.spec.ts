@@ -13,6 +13,36 @@ const back = (page: Page) => page.evaluate(() => window.plannerBack?.())
 
 test.describe('Phone', () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 384, height: 730 } })
+  test('Day and Lists keep independent status and text through tab switches, Back and reload', async ({
+    page,
+    planner,
+  }) => {
+    await button(page, 'All').tap()
+    await filter(page).fill('Travel')
+    await tab(page, 'Day').tap()
+    await expect(filter(page)).toHaveValue('')
+    const length = await page.evaluate(() => history.length)
+    await button(page, 'Done').tap()
+    await filter(page).fill('report')
+    expect(await page.evaluate(() => history.length)).toBe(length)
+    await page.reload()
+    await expect(filter(page)).toHaveValue('report')
+    await expect(button(page, 'Done')).toHaveAttribute('aria-pressed', 'true')
+    await tab(page, 'Lists').tap()
+    await expect(filter(page)).toHaveValue('Travel')
+    await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+    await back(page)
+    await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+    await expect(filter(page)).toHaveValue('report')
+    await expect(button(page, 'Done')).toHaveAttribute('aria-pressed', 'true')
+    const other = await page.context().newPage()
+    await other.goto(planner.origin)
+    await expect(tab(other, 'Day')).toHaveAttribute('aria-current', 'page')
+    await expect(filter(other)).toHaveValue('')
+    await expect(button(other, 'Open')).toHaveAttribute('aria-pressed', 'true')
+    await other.close()
+  })
+
   test('reload restores each tab, the Day filter, Calendar week and scroll, with a working Back stack', async ({
     page,
     planner,
