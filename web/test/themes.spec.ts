@@ -60,7 +60,7 @@ for (const phone of [false, true]) {
       await page.clock.setFixedTime(morning)
       await addTask(page)
       await button(page, 'Add to Today').click()
-      await expect(button(page, 'Remove from Today')).toBeVisible()
+      await expect(button(page, 'Remove from Today · Launch brief')).toBeVisible()
       await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).click()
       const viewport = page.locator('.timeViewport')
       await expect(page.locator('.dayItems .task')).toContainText('Launch brief')

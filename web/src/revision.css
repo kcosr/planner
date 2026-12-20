@@ -328,10 +328,6 @@ button.noteIcon svg.lucide {
   font-size: 11.5px;
   gap: 4px;
 }
-.library-row.listTask {
-  min-height: calc(48px + 2 * var(--row-padding));
-  padding-block: var(--row-padding);
-}
 .combined .reorder {
   visibility: hidden;
   pointer-events: none;

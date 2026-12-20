@@ -11,7 +11,6 @@ import {
   CalendarDays,
   CalendarMinus,
   CalendarPlus,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -362,7 +361,9 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
           <GripVertical />
         </span>
         <CheckTask o={o} i={i} />
-        <div className="grow">
+      </div>
+      <div className="taskBody">
+        <div className="taskSummary">
           <button className="listTitle" onClick={() => o.open(i)}>
             {i.title}
             {i.focus && <Star className="star" fill="currentColor" />}
@@ -373,8 +374,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
                 <NotebookPen />
               </button>
             )}
-            <Source o={o} i={i} />
-            {!i.plans.length && <span className="mobileUnplanned">Unscheduled</span>}
+            {o.selected !== i.list && <Source o={o} i={i} />}
             {i.tags.map((t) => (
               <button
                 key={t}
@@ -393,25 +393,23 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
             )}
           </div>
         </div>
+        <Placements o={o} i={i} />
       </div>
-      <Placements o={o} i={i} />
       <div className="rowTools">
-        {!i.done && (
-          <>
-            <button className={'rowAction' + (nowEntry ? ' onToday' : '')} onClick={() => o.today(i)}>
-              {nowEntry ? <Check /> : <Sun />}
-              {nowEntry ? 'Remove from Today' : 'Add to Today'}
-            </button>
-            <button className="rowAction" onClick={() => o.schedule(i)}>
-              <CalendarClock />
-              Schedule
-            </button>
-          </>
+        {!i.done && !nowEntry && (
+          <IconButton label="Add to Today" aria-description={i.title} onClick={() => o.today(i)}>
+            <Sun />
+          </IconButton>
         )}
+        {!i.done && (
+          <IconButton label="Schedule" aria-description={i.title} onClick={() => o.schedule(i)}>
+            <CalendarClock />
+          </IconButton>
+        )}
+        <IconButton label={'Actions for ' + i.title} onClick={() => o.more(i, rows)}>
+          <Ellipsis />
+        </IconButton>
       </div>
-      <IconButton label={'Actions for ' + i.title} onClick={() => o.more(i, rows)}>
-        <Ellipsis />
-      </IconButton>
     </div>
   )
 }
@@ -602,9 +600,9 @@ export function TaskLists({ o }: { o: Organize }) {
           </label>
         </div>
         <div className="listCols">
+          <span />
           <span>Task</span>
           <span>Plan</span>
-          <span />
         </div>
         <div
           className={'entries' + (named ? '' : ' combined')}

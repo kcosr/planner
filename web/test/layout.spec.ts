@@ -1,6 +1,68 @@
 import { test, expect } from './fixture'
 import { randomUUID } from 'node:crypto'
 
+test('compact task rows use one Today chip and keep Schedule and the home list accessible', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 790 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const day = new Date().toISOString().slice(0, 10)
+  const list_id = (await planner.state()).lists[0].id
+  const daily = randomUUID()
+  await planner.op('create_tag', { name: 'daily', id: daily })
+  for (const title of ['Dishes', 'Breakfast', 'Treadmill', 'Empty litter boxes', 'Walk the dog', 'Read']) {
+    const id = randomUUID()
+    const tags = ['Breakfast', 'Treadmill'].includes(title) ? [daily] : []
+    await planner.op('create_task', { id, list_id, title, tags })
+    await planner.op('add_to_day_list', { task_id: id, day })
+  }
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Appearance').click()
+  await button('Paper').click()
+  await expect(button('Paper')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await button('Appearance').blur()
+  await page.mouse.move(1, 1)
+  const rows = page.locator('.entries .listTask')
+  await expect(rows).toHaveCount(6)
+  await expect(rows.last()).toBeInViewport({ ratio: 1 })
+  await page.evaluate(() => document.fonts.ready)
+  expect(await rows.evaluateAll((els) => Math.max(...els.map((el) => el.clientHeight)))).toBeLessThan(60)
+  await expect(rows.locator('.sourceLink')).toHaveCount(0)
+  await expect(rows.getByRole('button', { name: /^Remove from Today/ })).toHaveCount(6)
+  await expect(rows.getByRole('button', { name: 'Add to Today' })).toHaveCount(0)
+  await expect(rows.getByRole('button', { name: 'Schedule', exact: true })).toHaveCount(6)
+  await expect(rows.getByText(/Schedule|Remove from Today/)).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('compact-384.png') })
+  await button('Remove from Today · Breakfast').click()
+  await expect(button('Add to Today')).toBeVisible()
+  await expect(button('Breakfast')).toBeVisible()
+  await button('Add to Today').click()
+  await expect(button('Remove from Today · Breakfast')).toBeVisible()
+  await rows.first().getByRole('button', { name: 'Schedule' }).click()
+  await expect(page.getByRole('dialog', { name: 'Schedule a work session' })).toContainText('Dishes')
+  await page.keyboard.press('Escape')
+  const id = randomUUID()
+  await planner.op('create_task', {
+    id,
+    list_id,
+    title: 'Write up notes from the meeting',
+    tags: [daily],
+    due: day,
+  })
+  await planner.op('schedule_session', { task_id: id, day, start: '10:20', minutes: 20 })
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(rows.last().locator('.timedBadge')).toBeVisible()
+  await expect(rows.last().locator('.dueText')).toBeVisible()
+  await rows.last().scrollIntoViewIfNeeded()
+  expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.screenshot({ path: info.outputPath('compact-320.png') })
+  await button('Browse').click()
+  await button('All tasks').click()
+  await expect(button('Show Breakfast in Inbox')).toBeVisible()
+})
+
 test('lists, week view, Today and phone schedules fit and keep their source tasks', async ({
   page,
   planner,

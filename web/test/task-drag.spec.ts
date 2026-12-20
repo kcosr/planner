@@ -61,7 +61,7 @@ test.describe('Touch task order', () => {
     const grips = page.locator('.entries .reorder')
     await expect(titles).toHaveText(names)
     await page.getByRole('button', { name: 'Add to Today' }).first().tap()
-    await expect(page.getByRole('button', { name: 'Remove from Today', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Remove from Today · Draft brief' })).toBeVisible()
     const first = (await planner.state()).items.find((i) => i.title === names[0])!
     const touch = await finger(page)
     await touch('touchStart', await center(grips.first()))
