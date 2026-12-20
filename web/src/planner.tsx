@@ -756,6 +756,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   function removeFromRow(i: Item, p: Plan) {
     const daily = p.start === null
     const enabled = daily ? settings.confirmDayRemoval : settings.confirmUnschedule
+    // A previous save may still be in flight when the next prompt opens.
+    if (enabled || p.repeat || i.event) visit.current++
     // Repeating sessions already ask which occurrences to remove.
     if (!enabled || p.repeat || i.event) return detach(i, p)
     const when = name(p.day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })

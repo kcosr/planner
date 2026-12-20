@@ -100,6 +100,71 @@ test('confirmation defaults follow touch input, and overrides, resets and undo s
 
 test.describe('Touch removal', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 384, height: 730 } })
+  async function removeFirstOfTwo(page: Page, planner: Planner) {
+    const list_id = (await planner.state()).lists[0].id
+    const day = iso(Math.floor(Date.now() / 86400000))
+    for (const title of ['Dishes', 'Treadmill']) {
+      const { id: task_id } = await planner.op('create_task', { list_id, title })
+      await planner.op('add_to_day_list', { task_id, day })
+    }
+    await onDay(page)
+    await button(page, 'Remove from Today · Dishes').tap()
+    await button(page, 'Remove').tap()
+  }
+
+  test('a quick second removal opens a clean prompt and gets its own notice', async ({ page, planner }, info) => {
+    await removeFirstOfTwo(page, planner)
+    const toast = page.locator('.app > .toast-region .toast')
+    await expect(toast).toHaveText('Removed from Today · Still in Inbox')
+    const second = button(page, 'Remove from Today · Treadmill')
+    await second.tap()
+    const prompt = dialog(page, 'Remove from Day list?')
+    await expect(prompt).toContainText('Treadmill')
+    await page.screenshot({ path: info.outputPath('second-removal.png'), animations: 'disabled' })
+    // Check immediately. A retry could pass just because the first toast expired.
+    expect(await page.locator('.toast').count()).toBe(0)
+    await button(page, 'Cancel').tap()
+    await expect(prompt).toHaveCount(0)
+    expect(await page.locator('.toast').count()).toBe(0)
+    await second.tap()
+    await button(page, 'Remove').tap()
+    await expect(second).toHaveCount(0)
+    await expect(toast).toHaveText('Removed from Today · Still in Inbox')
+    expect((await planner.state()).items.map((i) => i.plans)).toEqual([[], []])
+    await page.getByRole('button', { name: /^Choose date/ }).tap()
+    await expect(dialog(page, 'Choose date')).toBeVisible()
+    expect(await page.locator('.toast').count()).toBe(0)
+  })
+
+  test('a delayed removal response leaves the next prompt open', async ({ page, planner }) => {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/api/batch', async (route) => {
+      const result = await route.fetch()
+      await held
+      await route.fulfill({ response: result })
+    })
+    try {
+      await removeFirstOfTwo(page, planner)
+      await button(page, 'Remove from Today · Treadmill').tap()
+      const prompt = dialog(page, 'Remove from Day list?')
+      await expect(prompt).toContainText('Treadmill')
+      await expect(button(page, 'Remove')).toBeDisabled()
+      release()
+      await expect(button(page, 'Remove')).toBeEnabled()
+      await expect(prompt).toContainText('Treadmill')
+      expect(await page.locator('.toast').count()).toBe(0)
+      await expect(page.locator('.agendaTask .listTitle')).toHaveText('Treadmill')
+      await button(page, 'Remove').tap()
+      await expect(page.locator('.agendaTask')).toHaveCount(0)
+      await expect(page.locator('.app > .toast-region .toast')).toHaveText('Removed from Today · Still in Inbox')
+    } finally {
+      release()
+    }
+  })
+
   test('Lists chips and both Day actions protect only the chosen placement', async ({ page, planner }, info) => {
     await page.emulateMedia({ colorScheme: 'dark' })
     const id = await plans(planner)

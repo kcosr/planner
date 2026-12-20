@@ -36,14 +36,18 @@ export function ShellLayout({
   toast: string
   message: (text: string) => void
 }) {
-  // showModal makes everything outside the top dialog inert. Keep one notice in
-  // its live region and return to the previous region when that dialog closes.
+  // A new dialog starts with an empty live region. Subsequent notices go
+  // inside the active dialog because showModal makes the page inert.
   const [regions, setRegions] = useState<HTMLDivElement[]>([])
-  const register = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return
-    setRegions((current) => [...current, node])
-    return () => setRegions((current) => current.filter((region) => region !== node))
-  }, [])
+  const register = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node) return
+      message('')
+      setRegions((current) => [...current, node])
+      return () => setRegions((current) => current.filter((region) => region !== node))
+    },
+    [message],
+  )
   const active = regions.at(-1)
   const notice = toast && <Toast text={toast} message={message} />
   return (
