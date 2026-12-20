@@ -156,6 +156,10 @@ test('phone view editor excludes a tag, creates a new tag, and can edit and undo
   await button(page, 'Undo last change').click()
   await expect(rows(page)).toHaveText(['Call dentist'])
   expect((await planner.state()).items).toEqual(original.items)
+  await button(page, 'Complete Call dentist').click()
+  await expect(rows(page)).toHaveCount(0)
+  await button(page, 'Edit view').click()
+  await expect(editor.locator('.viewEditor').getByRole('status')).toContainText('1 task (1 completed) · 0 events')
 })
 
 test('a live tag rename protects an open filter and excluding all current lists never writes to a hidden list', async ({

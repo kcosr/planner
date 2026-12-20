@@ -36,6 +36,11 @@
 .viewChoices .dot {
   margin: 0 3px;
 }
+.viewChoices[data-excluding='true'] button[aria-pressed='true'] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--paper));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
 .viewGroup {
   border-top: 1px solid var(--line);
   padding: 5px 0;

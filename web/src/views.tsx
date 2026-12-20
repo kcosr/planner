@@ -95,6 +95,7 @@ export function ViewEditor({
   const results = missingSource || stale ? [] : items.filter((i) => matches(i, view))
   const events = results.filter((i) => i.event).length
   const tasks = results.length - events
+  const completed = results.filter((i) => !i.event && i.done).length
   function closePicker() {
     find('')
     pick(undefined)
@@ -141,7 +142,7 @@ export function ViewEditor({
               ? 'Include new lists automatically. Select lists to exclude.'
               : 'Select the lists to include.'}
           </small>
-          <div className="row wrap viewChoices">
+          <div className="row wrap viewChoices" data-excluding={dynamic}>
             {lists.map((l) => {
               const active = sources.includes(l)
               const next = active ? sources.filter((s) => s !== l) : [...sources, l]
@@ -254,8 +255,9 @@ export function ViewEditor({
           </small>
         ) : (
           <small role="status">
-            {tasks} {tasks === 1 ? 'task' : 'tasks'} · {events} {events === 1 ? 'event' : 'events'} · Originals
-            stay in their lists.
+            {tasks} {tasks === 1 ? 'task' : 'tasks'}
+            {completed > 0 && ' (' + completed + ' completed)'} · {events} {events === 1 ? 'event' : 'events'} ·
+            Originals stay in their lists.
           </small>
         )}
         <div className="actions">
