@@ -138,7 +138,7 @@ pub async fn handle(db: &Database, headers: &HeaderMap, body: &[u8]) -> Result<R
             json!(InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
                 .with_protocol_version(version)
                 .with_server_info(Implementation::new("planner",env!("CARGO_PKG_VERSION")))
-                .with_instructions("A task stays in its home list. Today and scheduled sessions are independent placements. Use query_view to inspect a view and search for discovery. Use a fresh operation_id UUID per write and reuse it unchanged on retries. Use the returned revision on the next edit."))
+                .with_instructions("A task stays in its home list. Day list entries and scheduled sessions are independent placements. Use query_view with layout agenda and a date to match the Day tab. The date defaults to today. Use search for discovery. Use a fresh operation_id UUID per write and reuse it unchanged on retries. Use the returned revision on the next edit."))
         }
         "ping" => json!({}),
         "tools/list" => {
