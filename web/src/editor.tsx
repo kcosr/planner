@@ -247,6 +247,8 @@ export function Details({
   const [discard, promptDiscard] = useState(false)
   const { busy } = useStore()
   const [current, pick] = useState(selected ?? item.plans[0]?.id)
+  const [anotherDay, chooseDay] = useState<string | null>(null)
+  const [dateNotice, explainDate] = useState('')
   const [expanded, expand] = useState(false)
   const [customize, configure] = useState(false)
   const [extra, reveal] = useState<Field[]>([])
@@ -257,6 +259,13 @@ export function Details({
   const p = i.plans.find((x) => x.id === current) ?? i.plans[0]
   const previous = item.plans.find((x) => x.id === p?.id)
   const daily = p?.start === null
+  const dayEntries = i.plans.filter((x) => x.start === null)
+  const occupied = new Set(dayEntries.map((x) => x.day))
+  const taken = !!anotherDay && occupied.has(fromISO(anotherDay))
+  const alreadyPlanned = (task: Item) =>
+    item.plans[0]?.start === null &&
+    task.plans.some((entry) => entry.start === null && entry.day === item.plans[0].day)
+  useEffect(() => explainDate(''), [p?.id, p?.day, daily])
   const reopenFirst = !daily && (p?.finished || previous?.finished)
   const scheduled = !!p && !daily
   const editPlan = (fields: Partial<Plan>) =>
@@ -290,8 +299,14 @@ export function Details({
     set({ ...task, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
     pick(changed?.id)
   }
-  function add(timed = true) {
-    const entry = plan(p ? p.day + (timed ? 1 : 0) : day, timed ? (p?.start ?? 540) : null, p?.minutes ?? 60)
+  function add(timed = true, date = p ? p.day + (timed ? 1 : 0) : day) {
+    if (!timed && occupied.has(date)) {
+      while (occupied.has(date)) date++
+      chooseDay(iso(date))
+      return
+    }
+    const entry = plan(date, timed ? (p?.start ?? 540) : null, p?.minutes ?? 60)
+    chooseDay(null)
     patch({ plans: [...i.plans, entry] })
     pick(entry.id)
   }
@@ -300,9 +315,7 @@ export function Details({
     patch({ plans: keep })
     pick(keep[0]?.id)
   }
-  const duplicate = i.plans.some(
-    (x, k) => x.start === null && i.plans.some((y, l) => l < k && y.day === x.day && y.start === null),
-  )
+  const duplicate = dayEntries.length !== occupied.size
   const invalid =
     duplicate ||
     i.plans.some((x) => x.start !== null && (x.start + x.minutes > 1440 || (x.until != null && x.day > x.until)))
@@ -383,7 +396,16 @@ export function Details({
                 type="date"
                 required
                 value={iso(p.day)}
-                onChange={(e) => e.target.value && editPlan({ day: fromISO(e.target.value) })}
+                onChange={(e) => {
+                  if (!e.target.value) return
+                  const date = fromISO(e.target.value)
+                  if (daily && date !== p.day && occupied.has(date)) {
+                    explainDate('Already on the ' + dateLabel(date) + ' Day list. Kept ' + dateLabel(p.day) + '.')
+                    return
+                  }
+                  explainDate('')
+                  editPlan({ day: date })
+                }}
               />
             </label>
             {!i.event ? (
@@ -406,7 +428,9 @@ export function Details({
                     })
                   }}
                 >
-                  <option value="day">Day list</option>
+                  <option value="day" disabled={!daily && occupied.has(p.day)}>
+                    {!daily && occupied.has(p.day) ? 'Already on Day list' : 'Day list'}
+                  </option>
                   <option value="slot">Time block</option>
                 </select>
               </label>
@@ -417,6 +441,7 @@ export function Details({
               </label>
             )}
           </div>
+          {dateNotice && <small role="status">{dateNotice}</small>}
           {reopenFirst && <small>Reopen this session and save before moving it to the Day list.</small>}
           {daily && previous?.start != null && (
             <small>
@@ -716,8 +741,9 @@ export function Details({
                       (x.id === existing || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
                   )
                   .map((x) => (
-                    <option key={x.id} value={x.id}>
+                    <option key={x.id} value={x.id} disabled={alreadyPlanned(x)}>
                       {x.title} · {x.list}
+                      {alreadyPlanned(x) ? ' · Already on this Day list' : ''}
                     </option>
                   ))}
               </select>
@@ -813,6 +839,39 @@ export function Details({
           </div>
         </form>
       </Dialog>
+      {anotherDay !== null && (
+        <Dialog title="Add to another Day list" close={() => chooseDay(null)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (anotherDay && !taken) add(false, fromISO(anotherDay))
+            }}
+          >
+            <p>This task is already on the {dateLabel(p.day)} Day list. Choose another date to keep both days.</p>
+            <label>
+              Another date
+              <input
+                type="date"
+                required
+                min="0001-01-01"
+                max="9999-12-31"
+                value={anotherDay}
+                onChange={(e) => chooseDay(e.target.value)}
+              />
+            </label>
+            {taken && <small role="status">This task is already on that Day list.</small>}
+            <div className="actions">
+              <button type="button" onClick={() => chooseDay(null)}>
+                Cancel
+              </button>
+              <button className="primary" disabled={!anotherDay || taken}>
+                Add day
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
       {discard && (
         <Confirm
           title={busy ? 'Leave while saving?' : 'Discard changes?'}

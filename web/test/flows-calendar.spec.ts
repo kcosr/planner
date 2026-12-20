@@ -472,3 +472,44 @@ test('saved response from a prior task must not close the next editor', async ({
     release()
   }
 })
+
+test('a second Day list needs another date and preserves the first reminder and timed sessions', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 790 })
+  const date = today() + 1
+  const id = await create(planner, 'Replace cat water', date)
+  await button(page, 'Replace cat water').click()
+  await button(page, 'Show Planned work').click()
+  await dialog(page).getByLabel('Day list reminder').fill('08:30')
+  const another = page.getByRole('dialog', { name: 'Add to another Day list' })
+  await button(page, 'Day list').click()
+  await expect(another.getByLabel('Another date')).toHaveValue(iso(date + 1))
+  await another.getByLabel('Another date').fill(iso(date))
+  await expect(button(page, 'Add day')).toBeDisabled()
+  await page.screenshot({ path: info.outputPath('second-day.png') })
+  await another.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog(page).getByLabel('Day list reminder')).toHaveValue('08:30')
+  await expect(button(page, 'Save')).toBeEnabled()
+  await button(page, 'Day list').click()
+  await button(page, 'Add day').click()
+  const chips = page.locator('dialog .sessions button')
+  await expect(chips).toHaveCount(2)
+  await dialog(page).getByLabel('Planned date').fill(iso(date))
+  await expect(dialog(page).getByLabel('Planned date')).toHaveValue(iso(date + 1))
+  await expect(dialog(page)).toContainText('Already on the')
+  await button(page, 'Day list').click()
+  await expect(another.getByLabel('Another date')).toHaveValue(iso(date + 2))
+  await page.keyboard.press('Escape')
+  await button(page, 'Add session').click()
+  await dialog(page).getByLabel('Planned date').fill(iso(date))
+  await expect(dialog(page).locator('option[value="day"]')).toHaveJSProperty('disabled', true)
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const plans = (await planner.state()).items.find((i) => i.id === id)!.plans
+  expect(plans).toHaveLength(3)
+  expect(plans).toContainEqual(expect.objectContaining({ day: iso(date), start: null, alert: '08:30' }))
+  expect(plans).toContainEqual(expect.objectContaining({ day: iso(date + 1), start: null }))
+  expect(plans).toContainEqual(expect.objectContaining({ day: iso(date), start: 540 }))
+})
