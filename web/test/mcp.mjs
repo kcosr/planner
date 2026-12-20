@@ -464,6 +464,34 @@ async function checkPermissions(planner, week, args) {
   assert.equal((await call('get_task', { id: faq.id })).title, rename.title)
 }
 
+async function checkManualOrders({ write, call, grants, unavailable }) {
+  const list = (await write('create_list', { name: 'Routine' })).id
+  const names = ['Dishes', 'Breakfast', 'Treadmill']
+  for (const title of names) {
+    const task = await write('create_task', { list_id: list, title })
+    for (const day of [wednesday, friday]) await write('add_to_day_list', { task_id: task.id, day })
+  }
+  const tasks = () => call('list_tasks', { list })
+  const entries = (date) => call('get_day_list', { list, date })
+  const browse = ['list_lists', 'list_tasks', 'get_day_list']
+  await grants('custom', [...browse, 'reorder_day_entry'])
+  const { rows: day } = await entries(wednesday)
+  const { rows: home } = await tasks()
+  const changeList = { ...edit(home[2]), before: home[0].id, operation_id: randomUUID() }
+  await unavailable('reorder_task', changeList)
+  await write('reorder_day_entry', { ...edit(day[1]), before: day[0].id })
+  assert.deepEqual(titles(await entries(wednesday)), ['Breakfast', 'Dishes', 'Treadmill'])
+  assert.deepEqual(titles(await entries(friday)), names)
+  assert.deepEqual(titles(await tasks()), names)
+  await grants('custom', [...browse, 'reorder_task'])
+  await unavailable('reorder_day_entry', { ...edit(day[2]), before: day[0].id, operation_id: randomUUID() })
+  await write('reorder_task', changeList)
+  assert.deepEqual(titles(await tasks()), ['Treadmill', 'Dishes', 'Breakfast'])
+  assert.deepEqual(titles(await entries(wednesday)), ['Breakfast', 'Dishes', 'Treadmill'])
+  assert.deepEqual(titles(await entries(friday)), names)
+  await grants('custom', all)
+}
+
 async function run() {
   const { code } = await request('codes', {})
   const phone = await request('pair', { native: true, code, name: 'Phone' })
@@ -490,6 +518,7 @@ async function run() {
   // Compare the remaining delete schemas too. These grants affect only the test database.
   await planner.grants('custom', all)
   await checkSavedFilters(planner, week)
+  await checkManualOrders(planner)
   // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
   const replacement = await agent('Replacement', { preset: 'write' }, writes)
   const detail = { id: week.brief.id }
