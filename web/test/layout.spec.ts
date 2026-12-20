@@ -2,6 +2,38 @@ import { test, expect, scheduleTask } from './fixture'
 import { randomUUID } from 'node:crypto'
 import type { Locator } from '@playwright/test'
 
+test('Day and Lists leave the same space around quick entry and the task filters', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const day = new Date().toISOString().slice(0, 10)
+  const { id: task_id } = await planner.op('create_task', { list_id, title: 'Buy milk' })
+  await planner.op('add_to_day_list', { task_id, day })
+  const title = 'Discuss the upcoming launch with the marketing and design teams'
+  await planner.op('create_event', { title, day, list_id, start: '10:00', minutes: 30 })
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  async function gaps(tab: string) {
+    await nav.getByRole('button', { name: tab, exact: true }).click()
+    await expect(page.locator('.listTitle')).toHaveText('Buy milk')
+    return page.locator('.entryInput').evaluate((field) => {
+      const above = field.previousElementSibling!.getBoundingClientRect()
+      const input = field.getBoundingClientRect()
+      const filters = field.nextElementSibling!
+      const bar = filters.getBoundingClientRect()
+      const below = filters.nextElementSibling!
+      const start = below.getClientRects().length ? below : below.nextElementSibling!
+      return [input.top - above.bottom, bar.top - input.bottom, start.getBoundingClientRect().top - bar.bottom]
+    })
+  }
+  for (const width of [320, 384, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    const lists = await gaps('Lists')
+    expect(lists).toEqual(width <= 760 ? [16, 16, 12] : [24, 24, 19])
+    expect(await gaps('Day')).toEqual(lists)
+    await expect(page.locator('.agendaTitle')).toHaveText(title)
+    expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    await page.getByRole('button', { name: 'Show ' + title + ' on calendar' }).click({ trial: true })
+  }
+})
+
 test('wide Lists and Day put metadata below the task, label actions and follow theme density', async ({
   page,
   planner,

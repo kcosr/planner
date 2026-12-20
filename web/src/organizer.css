@@ -156,13 +156,14 @@ button.globalFind svg.lucide {
   text-overflow: ellipsis;
 }
 .pageBody {
+  --quick-entry-gap: 24px;
   margin: 0 auto;
   width: min(100%, 1250px);
   padding: clamp(24px, 3vw, 46px) clamp(26px, 3.4vw, 54px) 68px;
   container-type: inline-size;
 }
 .catalogHead {
-  margin-bottom: 24px;
+  margin-bottom: var(--quick-entry-gap);
   gap: 12px;
 }
 .catalogHead .icon {
@@ -231,7 +232,7 @@ button.globalFind svg.lucide {
   max-width: 30%;
 }
 .taskFilters {
-  margin: 24px 0 19px;
+  margin: var(--quick-entry-gap) 0 19px;
 }
 .taskFilters .filter {
   width: 225px;
@@ -507,7 +508,7 @@ button.doTask {
   grid-column: 1 / -1;
 }
 .dayLayout .entryInput {
-  margin-block: 12px 4px;
+  margin-top: var(--quick-entry-gap);
 }
 .groupTitle {
   border-bottom: 1px solid var(--line);
@@ -538,6 +539,9 @@ button.doTask {
 }
 .agendaTask .taskInfo {
   justify-content: flex-end;
+}
+.dayEntries:not(:empty) {
+  border-top: 1px solid var(--line);
 }
 .dayEntries:has(.reorder) .taskInfo {
   min-width: 48px;
@@ -828,17 +832,17 @@ dialog .finder {
     max-width: calc(100% - var(--clear-add) - 12px);
   }
   .pageBody {
+    --quick-entry-gap: 16px;
     padding: 20px 16px calc(90px + env(safe-area-inset-bottom));
   }
   .catalogHead {
-    margin-bottom: 16px;
     gap: 6px;
   }
   .catalogHead .icon {
     min-width: 26px;
   }
   .taskFilters {
-    margin: 16px 0 12px;
+    margin-bottom: 12px;
     gap: 4px;
   }
   .taskFilters .filter {
@@ -907,11 +911,25 @@ dialog .finder {
   .dayPage .agendaTask {
     padding-block: max(0px, calc(var(--row-padding) - 5px));
   }
-  .dayPage .taskFilters {
-    margin: 7px 0 0;
-  }
   .dayPage .agendaRow {
     padding-block: 6px 3px;
+  }
+  /* Keep short appointments on one line when the time and list fit beside the title. */
+  .dayPage .agendaRow.appt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    padding-block: 4px;
+  }
+  .agendaRow.appt::before {
+    top: 8px;
+    bottom: 8px;
+  }
+  .agendaRow.appt .sessionHeading,
+  .agendaRow.appt .itemMeta {
+    flex: auto;
+    margin-top: 0;
   }
   .dayPage .attentionButton {
     padding: 0;
@@ -1029,9 +1047,7 @@ dialog .finder {
   }
   .dayPage .groupTitle:has(+ .entryInput) {
     border-bottom: 0;
-  }
-  .dayPage .entryInput {
-    margin-block: 0;
+    padding-bottom: 0;
   }
 }
 @container (max-width:440px) {
