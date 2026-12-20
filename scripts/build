@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The service embeds the Vite production bundle at compile time.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:---release}" in
+    --debug) flags=() ;;
+    --release) flags=(--release) ;;
+    *) echo "Usage: scripts/build [--debug|--release]" >&2; exit 2 ;;
+esac
+npm ci --prefix web --prefer-offline --no-audit --no-fund
+npm run build --prefix web
+cargo build --locked "${flags[@]}"

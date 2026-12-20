@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Run from a checkout with Playwright Chromium installed. Release adds Android.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:---debug}" in
+    --debug) profile=debug; flags=() ;;
+    --release) profile=release; flags=(--release) ;;
+    *) echo "Usage: scripts/verify [--debug|--release]" >&2; exit 2 ;;
+esac
+# Do not inherit an operator's running service or database.
+unset PLANNER_TOKEN PLANNER_DATABASE PLANNER_LISTEN PLANNER_URL PLANNER_ORIGIN
+if git rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    git log -1 --format='Verifying %H (%T)'
+    git status --short
+fi
+node --version
+npm --version
+rustc --version
+scripts/build "--$profile"
+target_dir=$(cargo metadata --format-version=1 --locked --no-deps | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")
+export PLANNER_BINARY="$target_dir/$profile/planner"
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked "${flags[@]}"
+npm run format:check --prefix web
+npm test --prefix web
+node web/test/docs.mjs
+npm run test:browser --prefix web -- --workers=2
+node web/test/mcp.mjs
+
+if [[ "$profile" = release ]]; then
+    gradle_flags=()
+    if [[ "${PLANNER_GRADLE_OFFLINE:-}" = 1 ]]; then gradle_flags+=(--offline); fi
+    (
+        cd android
+        ./gradlew "${gradle_flags[@]}" --max-workers=3 -PplannerBinary="$PLANNER_BINARY" \
+          :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+        tail -n 1 app/build/reports/lint-results-debug.txt
+    )
+fi
+echo "Planner $profile verification passed"

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -135,7 +135,14 @@ async function compare({ token, call }, name, args) {
 
 async function sampleWeek({ write, call, unavailable }) {
   const create = (name) => write('create_list', { name })
-  const source = await create('Product')
+  const example = (await readFile(path.join(root, 'docs/commands.md'), 'utf8')).split('## A complete exchange')[1]
+  const [createArgs, receipt, failure] = Array.from(example.matchAll(/```json\n([\s\S]*?)\n```/g), (m) =>
+    JSON.parse(m[1]),
+  )
+  const source = await call('create_list', createArgs)
+  assert.deepEqual(source, receipt)
+  assert.deepEqual(await call('create_list', createArgs), receipt)
+  assert.deepEqual(await write('create_list', { name: createArgs.name }, 'conflict'), failure.error)
   const atlas = await write('rename_list', { ...edit(source), name: 'Atlas' })
   assert.equal(atlas.id, source.id)
   await write('rename_list', { ...edit(source), name: 'Stale edit' }, 'conflict')

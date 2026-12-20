@@ -24,25 +24,6 @@
   width: 17px;
   height: 17px;
 }
-dialog:has(.appearance) {
-  width: min(406px, calc(100% - 24px));
-}
-.themeChoices {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.themeChoices button {
-  flex-direction: column;
-  font-size: 13px;
-  padding: 5px 5px 9px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-}
-.themeChoices button[aria-pressed='true'] {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
 .themeName {
   display: flex;
   align-items: center;
@@ -80,9 +61,6 @@ dialog:has(.appearance) {
   .themeName {
     font-size: 12px;
     gap: 3px;
-  }
-  dialog > .stack.appearance {
-    padding: 14px;
   }
 }
 .brandline {

@@ -37,6 +37,6 @@ Dismissing or snoozing one alert affects that trigger alone. A snooze can cross 
 
 ### Reminder history and Undo
 
-Planner keeps a dismissal for 30 days after the original alert time and a snooze for 30 days after the delayed time. The next successful write clears expired records. Pausing notifications leaves future snoozes and dismissals intact. Queries for older dates show the original schedule once that history expires.
+Planner keeps a dismissal for 30 days after the original alert time and a snooze for 30 days after the delayed time. The next planning change clears expired records. Pausing notifications leaves future snoozes and dismissals intact. Queries for older dates show the original schedule once that history expires.
 
 If a change removes a trigger, Planner clears its snooze or dismissal in the same transaction. This includes completing a task, skipping an occurrence and changing the reminder's time or time zone. Unrelated reminders stay in place. Undoing the edit restores the unexpired actions for triggers that exist again, preserving any newer action. Retrying a committed request with the same operation ID returns its original receipt and leaves the current reminder schedule alone.

@@ -113,10 +113,18 @@ export const modeFor = (mode: unknown): Mode => (mode === 'Light' || mode === 'D
 
 export function renderTheme(theme: Theme, mode: Mode) {
   const style = document.documentElement.style
+  // Preserve the first visible time (including partially visible compressed slots).
+  const viewport =
+    style.getPropertyValue('--hour-height') === theme.layout['hour-height'] + 'px'
+      ? null
+      : document.querySelector<HTMLElement>('.timeViewport')
+  const grid = viewport?.querySelector<HTMLElement>('.timeGrid')
+  const position = viewport && grid?.offsetHeight ? viewport.scrollTop / grid.offsetHeight : null
   style.colorScheme = mode === 'System' ? 'light dark' : mode.toLowerCase()
   for (const [key, value] of Object.entries(variables(theme))) {
     if (style.getPropertyValue(key) !== value) style.setProperty(key, value)
   }
+  if (position !== null && viewport && grid) viewport.scrollTop = position * grid.offsetHeight
 }
 
 // Pairing and startup have no authenticated settings yet.

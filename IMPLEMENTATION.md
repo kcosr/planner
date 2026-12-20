@@ -25,3 +25,11 @@ The [Android app](docs/android.md) pairs once, shares revocation across native a
 The staged source export passed formatting, strict Clippy, the locked build and 66 Rust tests, 11 Node tests, 29 Chromium tests and the official MCP SDK scenario (`work/gate3-complete.log`). Playwright advanced a clock through a lead time, two simultaneous starts, dismissal, snooze, pause and resumption. The editor tests ran with separate desktop and phone registrations. Appearance and field changes no longer invalidate an agent's cursor. A planning edit or permission change still requires a fresh query.
 
 The Android build used JDK 21 and SDK 36. Gradle ran 12 JVM tests including the live service contract, lint, debug and unsigned release packaging and the instrumentation APK build. Lint notes the required allowance for plain HTTP on a trusted LAN. An Android 11 emulator retained its next alarm through an app update and a reboot with the server offline. The stock WebView 83 on this image cannot render the modern web bundle. Use a current Android System WebView. Device testing and the final build are recorded separately from the JVM suite.
+
+## 4 · Theme builder
+
+The last feature milestone includes four presets, named copies, separate light and dark palettes, typography by role, row and calendar density, a live preview, Undo and reset. The theme library follows the owner. The display mode stays with the device. [Appearance](docs/appearance.md) covers using and recovering a theme.
+
+The staged export passed the same checks as milestone 3 with 35 Playwright tests (`work/gate4.log`). Theme scenarios included changing calendar geometry during a planning session, dropping a task at the right time on desktop and touch layouts, preserving a task edit, recovering poor contrast, sharing changes across devices and retrying a failed preference write. The SDK scenario checks the example in [the command reference](docs/commands.md#a-complete-exchange) and all 65 tool schemas. The [catalog](docs/tools.json) was generated from the executable and checked against it. The [README](README.md) screenshot came from the live Playwright layout scenario.
+
+Use `scripts/verify` for a debug check or `scripts/verify --release` for the optimized build plus Android. Native device tests require a disposable emulator and run separately to keep personal devices and data untouched.

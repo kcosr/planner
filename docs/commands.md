@@ -95,3 +95,52 @@ A generated alert has its own opaque ID and revision. Pass them to `dismiss_remi
 ## Change time and recurrence together
 
 Use `reschedule_session` or `reschedule_event` to move one time and change its repeat rule in a single operation. Include `"rule":{"action":"set","repeat":"weekly","until":"2027-04-30"}` with `set_recurrence` permission or `"rule":{"action":"remove"}` with `delete_recurrence` permission. Omit the rule to keep the existing pattern. When editing a series, supply its original `occurrence`, then choose `scope` of `future` or `all` for a rule change. An edit with `scope` of `once` detaches only one occurrence.
+
+## A complete exchange
+
+[Download the versioned JSON Schema catalog](tools.json). It includes every input and both success and error results. The server filters discovery by the current credential. The following example uses the `create_list` tool on a new installation. Supply fresh UUIDs in your own requests.
+
+```json
+{
+  "operation_id": "1850675a-1f63-4915-8059-164e74113865",
+  "id": "fcacec01-449e-4dd1-b25a-48bb03764100",
+  "name": "Product"
+}
+```
+
+The result is in MCP’s `structuredContent` or the HTTP and CLI JSON body. Use the returned `id` and `revision` to rename or delete this list. The revision depends on earlier edits.
+
+```json
+{
+  "id": "fcacec01-449e-4dd1-b25a-48bb03764100",
+  "kind": "list",
+  "revision": 2,
+  "removed": false,
+  "item_id": null,
+  "item_revision": null,
+  "plan_id": null,
+  "series_id": null,
+  "series_revision": null,
+  "series_removed": false,
+  "day": null,
+  "start": null,
+  "minutes": null,
+  "overlaps": null,
+  "alarm_id": null,
+  "alarm_revision": null,
+  "snoozed_until": null
+}
+```
+
+Resending the same request returns the same receipt. Trying to create another “Product” list with new identifiers returns HTTP 409. MCP sets `isError` and the CLI exits unsuccessfully. Pick a different name for the new list.
+
+```json
+{
+  "error": {
+    "code": "conflict",
+    "message": "Choose a different name.",
+    "details": null,
+    "retryable": false
+  }
+}
+```

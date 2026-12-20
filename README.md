@@ -2,14 +2,14 @@
 
 Keep a personal backlog in **Lists**, pick a few tasks for **Today** and reserve time alongside meetings in **Calendar**. Each task lives in one list. It can have an optional deadline, several Day list entries and any number of work sessions. Removing a placement leaves the original task intact.
 
+![Week in Planner with untimed Day lists, meetings and two work sessions for Launch brief](docs/images/week.png)
+
 ## Run locally
 
-Use the Rust toolchain in `rust-toolchain.toml`, Node from `.node-version`, npm and a C compiler for bundled SQLite. Build the web bundle before the service so the executable includes the UI.
+Use the Rust toolchain in `rust-toolchain.toml`, Node from `.node-version`, npm and a C compiler for bundled SQLite. The build script installs the locked web dependencies and embeds the UI in the service.
 
 ```sh
-npm ci --prefix web
-npm run build --prefix web
-cargo build --locked --release
+scripts/build
 target/release/planner serve --zone America/New_York
 ```
 
@@ -34,4 +34,10 @@ target/release/planner call query_view '{"layout":"agenda","date":"today"}'
 target/release/planner schema
 ```
 
-[Android app](docs/android.md) · [Search and queries](docs/queries.md) · [Write operations](docs/commands.md) · [Time and reminders](docs/time.md) · [Product requirements](DESIGN.md)
+[Android app](docs/android.md) · [Themes](docs/appearance.md) · [Tool schemas](docs/tools.json) · [Search and queries](docs/queries.md) · [Write operations](docs/commands.md) · [Time and reminders](docs/time.md) · [Product requirements](DESIGN.md)
+
+## Verify changes
+
+Run `npm ci --prefix web` and `(cd web && npx playwright install chromium)` to set up the browser tests. Use `scripts/verify` for the embedded app, Rust tests, Chromium, MCP client and documentation checks. Use `scripts/verify --release` to test optimized binaries and include the [Android build and live service tests](docs/android.md#build-and-verify). The latter uses JDK 21 and Android SDK 36. Use `PLANNER_GRADLE_OFFLINE=1` when Gradle dependencies are cached. Instrumentation runs separately on a disposable emulator.
+
+After changing tool contracts, rebuild and run `target/release/planner schema > docs/tools.json`. Review the output with the [agent guide](design/mcp.md). The SDK test uses the [documented list example](docs/commands.md#a-complete-exchange) against a disposable database.
