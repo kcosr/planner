@@ -299,16 +299,17 @@ export function Details({
     set({ ...task, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
     pick(changed?.id)
   }
-  function add(timed = true, date = p ? p.day + (timed ? 1 : 0) : day) {
-    if (!timed && occupied.has(date)) {
-      while (occupied.has(date)) date++
-      chooseDay(iso(date))
-      return
-    }
+  function add(timed: boolean, date: number) {
     const entry = plan(date, timed ? (p?.start ?? 540) : null, p?.minutes ?? 60)
     chooseDay(null)
     patch({ plans: [...i.plans, entry] })
     pick(entry.id)
+  }
+  function addDay() {
+    let date = p?.day ?? day
+    if (!occupied.size) return add(false, date)
+    while (occupied.has(date)) date++
+    chooseDay(iso(date))
   }
   function remove() {
     const keep = i.plans.filter((x) => x.id !== p?.id)
@@ -360,10 +361,10 @@ export function Details({
         <h3 className="grow">{i.event ? 'Appointment time' : 'Planned work'}</h3>
         {!i.event && !existingMode && (
           <>
-            <button type="button" className="addSession" onClick={() => add(false)}>
-              <Plus /> Day list
+            <button type="button" className="addSession" onClick={addDay}>
+              <Plus /> {occupied.size ? 'Another day' : 'Day list'}
             </button>
-            <button type="button" className="addSession" onClick={() => add()}>
+            <button type="button" className="addSession" onClick={() => add(true, p ? p.day + 1 : day)}>
               <Plus />
               Add session
             </button>
@@ -391,7 +392,7 @@ export function Details({
         <div className="stack compact planControls" key={p.id}>
           <div className="fields">
             <label>
-              Planned date
+              {daily && (previous || occupied.size > 1) ? 'Move to date' : 'Planned date'}
               <input
                 type="date"
                 required
@@ -848,7 +849,7 @@ export function Details({
               if (anotherDay && !taken) add(false, fromISO(anotherDay))
             }}
           >
-            <p>This task is already on the {dateLabel(p.day)} Day list. Choose another date to keep both days.</p>
+            <p>Choose a date to add. This task will stay on its other Day lists.</p>
             <label>
               Another date
               <input
