@@ -198,6 +198,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const [highlight, reveal] = useState('')
   const [listEditor, setListEditor] = useState<{ previous?: string } | null>(null)
   const [scheduling, schedule] = useState<Item | null>(null)
+  const [selection, selectCommand] = useState<{ id: string; placement?: string } | null>(null)
   const [menu, options] = useState<{ i: Item; rows: Item[]; moveOnly?: boolean } | null>(null)
   const [view, setView] = useState('Everything')
   const [todayView, setTodayView] = useState('Everything')
@@ -465,6 +466,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       }
       if (change && JSON.stringify({ ...base, finished: change.finished }) === JSON.stringify(change))
         return accept('once')
+      const goingToDay = change?.start === null
       const isRule = change && (change.repeat !== root.repeat || change.until !== root.until)
       ask(
         <Dialog title={change ? 'Change repeating time' : 'Remove repeating time'} close={() => ask(null)}>
@@ -476,21 +478,28 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               </small>
             </div>
             <p>
-              {isRule
-                ? 'Choose which dates should follow this schedule.'
-                : 'Which occurrences should this affect?'}
+              {goingToDay
+                ? 'Move just this occurrence to the Day list? Session alerts will be removed.' +
+                  (change.alert ? ' The Day list reminder will be at ' + change.alert + '.' : '')
+                : isRule
+                  ? 'Choose which dates should follow this schedule.'
+                  : 'Which occurrences should this affect?'}
             </p>
             {(!isRule || !change?.repeat) && (
               <button className="border" onClick={() => accept('once')}>
                 This occurrence
               </button>
             )}
-            <button className="border" onClick={() => accept('future')}>
-              This and future occurrences
-            </button>
-            <button className="border" onClick={() => accept('all')}>
-              Entire series
-            </button>
+            {!goingToDay && (
+              <>
+                <button className="border" onClick={() => accept('future')}>
+                  This and future occurrences
+                </button>
+                <button className="border" onClick={() => accept('all')}>
+                  Entire series
+                </button>
+              </>
+            )}
             <small>
               {i.event
                 ? 'Other appointments stay in place.'
@@ -549,6 +558,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   function move(i: Item, p: Plan | undefined, d: number, t: number | null, before?: string, later = false) {
     if (i.event && t === null) return
+    if (p?.finished && t === null) return notify('Reopen this session before moving it to the Day list.')
     if (later && t === null && now + 1 >= 1440) return notify('No time left today. Choose another day.')
     const origin = p?.series ? p : undefined
     if (origin) {
@@ -587,7 +597,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       alert,
       order: t == null ? order : slot.order,
       carry,
-      ...(t === null ? { repeat: undefined, skip: undefined, until: undefined } : {}),
+      ...(t === null ? { repeat: undefined, monthAnchor: undefined, skip: undefined, until: undefined } : {}),
     }
     save(
       { ...i, plans: [...rest, dest] },
@@ -596,6 +606,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         : 'Moved to ' +
             dateLabel(d) +
             (t === null ? ' · Day list' : ' · ' + time(t)) +
+            (t === null && slot.start !== null
+              ? ' · Session alerts removed' + (alert ? ' · Reminder at ' + alert : '')
+              : '') +
             (conversion && carry
               ? ' · Kept ' + time(+carry.split(':')[0]! * 60 + +carry.split(':')[1]!) + ' reminder'
               : ''),
@@ -646,6 +659,27 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const actions = {
     edit: open,
     shift,
+    preview: (i: Item, p: Plan | undefined, d: number, t: number | null) => {
+      const descriptions: string[] = []
+      if (t !== null) {
+        const block = {
+          ...(p ?? { id: '', alert: '', order: 0, minutes: 60, finished: false }),
+          day: d,
+          start: t,
+          repeat: undefined,
+        }
+        const overlap = overlaps(items, i, block)[0]
+        if (overlap) descriptions.push('Overlaps ' + overlap.i.title)
+        if (p?.start === null && p.alert) descriptions.push('Keeps ' + p.alert + ' reminder')
+      } else if (p?.start != null) {
+        if (p.finished) return 'Reopen this session first'
+        descriptions.push('Removes session alerts')
+        const clock = p.carry || toClock(p.start, p.alert || i.timing || settings.defaults)
+        if (clock) descriptions.push('Reminder at ' + clock)
+      }
+      if (i.due != null && d > i.due) descriptions.push('After deadline')
+      return descriptions.join(' · ')
+    },
     pickList: (i: Item) => more(i, [], true),
     today: (i: Item) => {
       if (!i.done && !todaysEntry(i)) organizer.today(i)
@@ -662,6 +696,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     popup('view')
   }
   function search() {
+    const row = document.activeElement?.closest<HTMLElement>('[data-task],[data-owner]')
+    const id = row?.dataset.task ?? row?.dataset.owner
+    selectCommand(id ? { id, placement: row?.dataset.placement } : null)
     close()
     popup('search')
   }
@@ -745,13 +782,13 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     },
     order: async (rows, i, dest) => {
       if (!lists.includes(selected) || !rows.includes(i) || !rows.includes(dest) || i === dest) return
-      const visible = new Set(rows)
-      const ordered = rows.slice()
-      ordered.splice(rows.indexOf(i), 1)
-      ordered.splice(rows.indexOf(dest), 0, i)
-      let n = 0
-      const next = items.map((x) => (visible.has(x) ? ordered[n++]! : x))
-      if (!(await persist({ ...library, items: next }, 'Task order updated'))) return
+      const edge = rows.indexOf(i) < rows.indexOf(dest) ? 'after' : 'before'
+      if (
+        !(await persist(library, 'Task order updated', {
+          reorder: { kind: 'task', target: i.id, neighbor: dest.id, edge },
+        }))
+      )
+        return
       close()
       notify('Task order updated')
     },
@@ -889,7 +926,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               </h3>
               <small>Only changing the due date moves a deadline.</small>
               {late.map((i) => {
-                const p = i.plans.find((x) => !x.finished && x.day >= today) ?? i.plans.find((x) => !x.finished)
+                const unfinished = i.plans
+                  .filter((x) => !x.finished)
+                  .map(upcoming)
+                  .sort(planOrder)
+                const p = unfinished.find((x) => x.day >= today) ?? unfinished.at(-1)
                 return (
                   <div key={i.id} className="reminderRow">
                     <button onClick={() => open(i, p)}>
@@ -932,6 +973,15 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     modal = (
       <Finder
         o={organizer}
+        selection={selection}
+        undo={
+          canUndo
+            ? () => {
+                close()
+                void undoLast()
+              }
+            : undefined
+        }
         go={navigate}
         close={close}
         create={newTask}
@@ -950,12 +1000,14 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         atEnd={lists.at(-1) === listEditor.previous}
         order={async (direction) => {
           const name = listEditor.previous!
-          const next = lists.slice()
-          const from = next.indexOf(name)
-          if (from < 0) return
-          next.splice(from, 1)
-          next.splice(from + direction, 0, name)
-          if (await persist({ ...library, lists: next }, 'List order updated')) {
+          const from = lists.indexOf(name)
+          const neighbor = lists[from + direction]
+          if (from < 0 || !neighbor) return
+          if (
+            await persist(library, 'List order updated', {
+              reorder: { kind: 'list', target: name, neighbor, edge: direction < 0 ? 'before' : 'after' },
+            })
+          ) {
             close()
             notify('List order updated')
           }

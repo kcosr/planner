@@ -183,6 +183,19 @@ pub(super) struct ConvertSession {
     confirm_past_due: Option<Deadline>,
 }
 
+/// A simultaneous time and repeat change must use one series split.
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum RuleEdit {
+    /// Requires set_recurrence.
+    Set {
+        repeat: Frequency,
+        until: Option<NaiveDate>,
+    },
+    /// Requires delete_recurrence.
+    Remove,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Reschedule {
@@ -202,6 +215,8 @@ pub(super) struct Reschedule {
     /// Optional new duration in minutes.
     #[schemars(range(min = 1, max = 1440))]
     minutes: Option<i32>,
+    /// Omit to keep the schedule's repeat rule. Only applies to future or all.
+    rule: Option<RuleEdit>,
     confirm_past_due: Option<Deadline>,
 }
 
@@ -611,6 +626,27 @@ fn reschedule(a: Reschedule, data: &mut Data, ctx: &Context, event: bool) -> Res
     }
     if let Some(minutes) = a.minutes {
         p.minutes = minutes;
+    }
+    if let Some(rule) = a.rule {
+        if t.scope == Scope::Once || p.finished {
+            return Err(Error::invalid(
+                "Change a repeat rule on an open block with scope future or all.",
+            ));
+        }
+        match rule {
+            RuleEdit::Set { repeat, until } => {
+                ctx.require("set_recurrence")?;
+                p.repeat = Some(repeat.name());
+                p.until = until;
+            }
+            RuleEdit::Remove => {
+                ctx.require("delete_recurrence")?;
+                if p.repeat.take().is_none() {
+                    return Err(not_found());
+                }
+                p.until = None;
+            }
+        }
     }
     t.move_to(data, ctx, p, a.confirm_past_due)
 }

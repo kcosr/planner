@@ -940,3 +940,32 @@ async fn split_receipts_return_exception_and_source_series_revisions() {
     assert!(moved["series_revision"].is_null());
     assert!(h.item(task).plans.iter().all(|p| p.id != source));
 }
+
+#[tokio::test]
+async fn simultaneous_time_and_repeat_edits_split_once_and_require_both_grants() {
+    let mut h = Harness::new().await;
+    let task = h.task("Proofread").await;
+    let plan = id(&h
+        .call(
+            "schedule_session",
+            json!({"task_id":task,"day":"2027-01-13","start":"09:00","repeat":"weekly"}),
+        )
+        .await);
+    let exception = Uuid::new_v4();
+    let req = json!({"id":plan,"expected_revision":h.plan(plan).revision,"day":"2027-01-21","start":"15:00","scope":"future","occurrence":"2027-01-20","exception_id":exception,"rule":{"action":"set","repeat":"daily","until":"2027-01-31"}});
+    h.allow(&["reschedule_session"]);
+    h.reject("reschedule_session", req.clone(), "forbidden");
+    h.allow(&["reschedule_session", "set_recurrence"]);
+    let change = h.call("reschedule_session", req).await;
+    assert_eq!(id(&change), exception);
+    assert_eq!(h.item(task).plans.len(), 2);
+    assert_eq!(h.plan(plan).until, Some(date("2027-01-19")));
+    assert_eq!(h.plan(exception).repeat.as_deref(), Some("daily"));
+    assert_eq!(h.plan(exception).start, Some(900));
+    let req = json!({"id":exception,"expected_revision":h.plan(exception).revision,"day":"2027-01-23","scope":"all","occurrence":"2027-01-21","rule":{"action":"remove"}});
+    h.reject("reschedule_session", req.clone(), "forbidden");
+    h.allow(&["reschedule_session", "delete_recurrence"]);
+    h.call("reschedule_session", req).await;
+    assert_eq!(h.plan(exception).repeat, None);
+    assert_eq!(h.plan(exception).day, date("2027-01-23"));
+}

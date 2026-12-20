@@ -71,6 +71,11 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
             ));
         }
     } else {
+        if plan.finished {
+            return Err(Error::invalid(
+                "Only a timed session can be marked finished.",
+            ));
+        }
         if plan.repeat.is_some() || plan.carry.as_ref().is_some_and(|v| !v.is_empty()) {
             return Err(Error::invalid(
                 "A Day list entry has one date and one optional clock reminder.",

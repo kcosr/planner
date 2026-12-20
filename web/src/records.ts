@@ -44,6 +44,7 @@ export type Snapshot = {
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type SaveOptions = {
+  reorder?: { kind: 'task' | 'list'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
   renameList?: { from: string; to: string }
@@ -143,44 +144,6 @@ function equivalent(a: unknown, b: unknown): boolean {
   }
   return false
 }
-// Only reindex a collection on actual reordering. Ordinary edits preserve
-// server order and revisions, even if a different list changed in another tab.
-function ordered<T extends Entity & { order: number }>(rows: T[]) {
-  // Preserve a longest increasing subsequence of existing order keys.
-  // Give moved rows the available integers between their stable neighbors.
-  const tails: number[] = [],
-    prev: number[] = []
-  for (let i = 0; i < rows.length; i++) {
-    const key = rows[i].order
-    if (!Number.isSafeInteger(key)) continue
-    let lo = 0,
-      hi = tails.length
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2)
-      if (rows[tails[mid]].order < key) lo = mid + 1
-      else hi = mid
-    }
-    prev[i] = tails[lo - 1]
-    tails[lo] = i
-  }
-  const fixed: number[] = []
-  for (let i = tails.at(-1); i !== undefined; i = prev[i]) fixed.push(i)
-  const out = rows.slice()
-  let start = -1
-  for (const stop of [...fixed.reverse(), rows.length]) {
-    const width = stop - start
-    if (width > 1) {
-      const a = start < 0 ? (rows[stop]?.order ?? 0) - 1024 * width : rows[start].order
-      const b = stop === rows.length ? a + 1024 * width : rows[stop].order
-      const step = Math.floor((b - a) / width)
-      if (step < 1 || !Number.isSafeInteger(a) || !Number.isSafeInteger(b))
-        return rows.map((row, k) => ({ ...row, order: (k + 1) * 1024 }))
-      for (let i = start + 1; i < stop; i++) out[i] = { ...rows[i], order: a + step * (i - start) }
-    }
-    start = stop
-  }
-  return out
-}
 export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
   const changes: Edit[] = []
   function compare<T extends Entity>(kind: Kind, old: T[], next: T[]) {
@@ -193,17 +156,15 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
     for (const prev of byId.values()) changes.push({ kind, id: prev.id, revision: prev.revision, value: null })
   }
   const rename = options.renameList
-  const lists = ordered(
-    lib.lists.map((name, k) => {
-      const prior = state.lists.find((v) => v.name === (rename?.to === name ? rename.from : name))
-      return {
-        name,
-        id: prior?.id ?? uid(),
-        revision: prior?.revision ?? 0,
-        order: prior?.order ?? (state.lists.at(-1)?.order ?? 0) + 1024 * (k + 1),
-      }
-    }),
-  )
+  const lists = lib.lists.map((name) => {
+    const prior = state.lists.find((v) => v.name === (rename?.to === name ? rename.from : name))
+    return {
+      name,
+      id: prior?.id ?? uid(),
+      revision: prior?.revision ?? 0,
+      order: prior?.order ?? 0,
+    }
+  })
   const homes = new Map(lists.map((x) => [x.name, x.id]))
   function resolveList(name: string) {
     const id = homes.get(name)
@@ -234,11 +195,10 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
         focus: !!v.focus,
       }
     })
-  const groups = new Map<string, RawItem[]>()
+  const items: RawItem[] = []
   const oldItems = new Map(state.items.map((i) => [i.id, i]))
   for (const i of lib.items) {
     const list = resolveList(i.list)
-    const items = groups.get(list) ?? []
     const was = oldItems.get(i.id)
     items.push({
       id: i.id,
@@ -258,12 +218,11 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
       notes: i.notes ?? '',
       timing: i.timing ?? '',
     })
-    groups.set(list, items)
   }
   compare('lists', state.lists, lists)
   compare('views', state.views, views)
   compare('tags', state.tags, tags)
-  compare('items', state.items, [...groups.values()].flatMap(ordered))
+  compare('items', state.items, items)
   return changes
 }
 
@@ -282,22 +241,26 @@ function slot(p: RawPlan) {
     until: p.until,
   }
 }
-function fields(p: RawPlan) {
-  return {
-    day: p.day,
-    start: p.start,
-    minutes: p.minutes,
-    alert: p.alert,
-    carry: p.carry,
-    finished: p.finished,
-    repeat: p.repeat,
-    until: p.until,
-  }
-}
 function leads(value: string) {
   return value === 'off' ? { off: true } : { minutes_before: value.split(',').map(Number) }
 }
 export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions) {
+  // Send the selected row and its visible neighbor. Only the database can
+  // decide if a rebalance is needed, including hidden rows and tied keys.
+  if (options.reorder) {
+    const { kind, target, neighbor, edge } = options.reorder
+    const lookup = (key: string) =>
+      kind === 'list' ? state.lists.find((l) => l.name === key) : state.items.find((i) => i.id === key)
+    const row = lookup(target),
+      dest = lookup(neighbor)
+    if (!row || !dest || row === dest) throw Error('The order changed. Refresh and try again.')
+    return {
+      steps: [
+        { name: 'reorder_' + kind, arguments: { id: row.id, expected_revision: row.revision, [edge]: dest.id } },
+      ] as Step[],
+      guard: [],
+    }
+  }
   const edits = diff(state, lib, options)
   const steps: Step[] = [],
     ordering: Step[] = []
@@ -333,7 +296,6 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
     add('create_tag', { id: tag.id, name: tag.name })
   }
   const oldItems = new Map(state.items.map((i) => [i.id, i]))
-  const newLists = new Map(state.lists.map((x) => [x.name, x.id]))
   for (const { kind, id, revision, value } of edits) {
     const ref = { id, expected_revision: revision }
     if (kind === 'tags') continue
@@ -342,16 +304,9 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
         after = value as List | null
       if (!after) add('delete_list', ref)
       else {
-        newLists.set(after.name, id)
         if (!before) add('create_list', { id, name: after.name })
         else {
           if (before.name !== after.name) add('rename_list', { ...ref, name: after.name })
-          if (before.order !== after.order)
-            position(
-              'reorder_list',
-              ref,
-              lib.lists.map((l) => newLists.get(l)!),
-            )
         }
       }
       continue
@@ -393,13 +348,6 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
         })
       }
       if (!i.event && old.list !== i.list) add('move_task_to_list', { ...ref, list_id: i.list })
-      else if (!i.event && old.order !== i.order) {
-        position(
-          'reorder_task',
-          ref,
-          lib.items.filter((t) => !t.event && newLists.get(t.list) === i.list).map((t) => t.id),
-        )
-      }
       for (const tag of old.tags) if (!i.tags.includes(tag)) add('detach_tag', { ...ref, tag_id: tag })
       for (const tag of i.tags) if (!old.tags.includes(tag)) add('attach_tag', { ...ref, tag_id: tag })
     }
@@ -430,14 +378,81 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
         else add('unschedule_session', { ...planRef, ...choice })
         continue
       }
-      if (sel || !equivalent(fields(p), fields(newPlan))) {
-        add('edit_placement', {
-          ...planRef,
-          occurrence: sel ? iso(sel.day) : p.day,
-          scope: sel?.scope ?? 'all',
-          exception_id: sel?.exceptionId,
-          changes: fields(newPlan),
+      // The first edit in a series can split it. All following operations
+      // apply to the resulting plan, in this same transaction, before the
+      // server stamps the new revisions. A new exception starts at revision 0.
+      let currentRef = planRef
+      let day = sel ? iso(sel.day) : p.day
+      let alert = p.alert,
+        carry = p.carry ?? ''
+      let scope = sel?.scope ?? 'all'
+      let exception = sel?.exceptionId
+      let repeats = !!p.repeat
+      function target(withScope = true) {
+        return repeats ? { occurrence: day, exception_id: exception, ...(withScope ? { scope } : {}) } : {}
+      }
+      function applied() {
+        if (exception) currentRef = { id: exception, expected_revision: 0 }
+        repeats = scope !== 'once' && !!newPlan?.repeat
+        day = newPlan!.day
+        scope = 'all'
+        exception = undefined
+      }
+      if (p.start === null) {
+        if (newPlan.start !== null) {
+          add('schedule_day_entry', {
+            ...currentRef,
+            day: newPlan.day,
+            start: slot(newPlan).start,
+            minutes: newPlan.minutes,
+          })
+          carry = alert
+          alert = ''
+          if (newPlan.repeat)
+            add('set_recurrence', { ...currentRef, repeat: newPlan.repeat, until: newPlan.until })
+          applied()
+        } else if (newPlan.day !== p.day) add('move_day_entry', { ...currentRef, day: newPlan.day })
+      } else if (newPlan.start === null) {
+        // The server checks that this is an open session and restores
+        // any carried clock. Treat a further clock edit as a separate step.
+        add('move_session_to_day_list', {
+          ...currentRef,
+          ...target(false),
+          day: newPlan.day,
+          clear_timed_alert: !!p.alert,
         })
+        alert = carry
+        carry = ''
+        applied()
+      } else {
+        const ruleChanged = scope !== 'once' && (p.repeat !== newPlan.repeat || p.until !== newPlan.until)
+        if (day !== newPlan.day || p.start !== newPlan.start || p.minutes !== newPlan.minutes || ruleChanged) {
+          const rule = !ruleChanged
+            ? undefined
+            : newPlan.repeat
+              ? { action: 'set', repeat: newPlan.repeat, until: newPlan.until }
+              : { action: 'remove' }
+          add(i.event ? 'reschedule_event' : 'reschedule_session', {
+            ...currentRef,
+            ...target(),
+            day: newPlan.day,
+            start: slot(newPlan).start,
+            minutes: newPlan.minutes,
+            rule,
+          })
+          applied()
+        }
+      }
+      if (newPlan.finished !== p.finished) {
+        add(newPlan.finished ? 'finish_session' : 'reopen_session', { ...currentRef, ...target(false) })
+        applied()
+      }
+      if (newPlan.alert !== alert) {
+        adjust('plan', currentRef, newPlan.alert, target())
+        applied()
+      }
+      if ((newPlan.carry ?? '') !== carry && newPlan.start !== null) {
+        adjust('carried_clock', currentRef, newPlan.carry ?? '', target())
       }
       if (newPlan.start === null && (p.order !== newPlan.order || p.start !== null || p.day !== newPlan.day)) {
         const same = lib.items

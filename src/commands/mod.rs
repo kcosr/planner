@@ -17,10 +17,6 @@ mod reminders;
 mod schedule;
 mod tasks;
 
-pub(crate) fn deadline(item: &Item, plan: &Plan, ack: Option<Value>, ctx: &Context) -> Result<()> {
-    schedule::deadline(item, plan, ack.map(input).transpose()?, ctx)
-}
-
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum Kind {
@@ -164,7 +160,7 @@ impl Change {
         start: i32,
         minutes: i32,
     ) -> Self {
-        if ctx.can("list_events") && ctx.can("list_sessions") {
+        if ctx.can_all(&["list_events", "list_sessions"]) {
             self.overlaps = Some(
                 time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)))
                     .into_iter()

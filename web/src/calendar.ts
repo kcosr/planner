@@ -2,13 +2,13 @@ export const at = (d: number) => new Date(d * 86400000)
 export const iso = (d: number) => at(d).toISOString().slice(0, 10)
 export const fromISO = (value: string) =>
   Math.round((Date.parse(value + 'T00:00:00Z') - at(0).getTime()) / 86400000)
-const labelFormats=new Map<string,Intl.DateTimeFormat>()
+const labelFormats = new Map<string, Intl.DateTimeFormat>()
 export function name(
   d: number,
   opts: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' },
 ) {
-  const key=JSON.stringify(opts)
-  if (!labelFormats.has(key))labelFormats.set(key,new Intl.DateTimeFormat('en-US',{...opts,timeZone:'UTC'}))
+  const key = JSON.stringify(opts)
+  if (!labelFormats.has(key)) labelFormats.set(key, new Intl.DateTimeFormat('en-US', { ...opts, timeZone: 'UTC' }))
   return labelFormats.get(key)!.format(at(d))
 }
 export const weekday = (d: number) => name(d, { weekday: 'short' })
@@ -231,32 +231,40 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
 // Check a pair of civil-time rules without expanding all days in the calendar.
 // Weekly and daily intersections repeat immediately. A Gregorian month paired
 // with a weekday repeats on the 400-year calendar cycle, including leap days.
-function firstSharedDay(a:Plan,b:Plan) {
-  const start=Math.max(a.day,b.day)
-  const end=Math.min(a.repeat?a.until??Infinity:a.day,b.repeat?b.until??Infinity:b.day)
-  if(start>end)return null
-  const spacing=(p:Plan)=>p.repeat==='monthly'?31:p.repeat==='weekly'?7:1
-  const [stepping,tested]=spacing(a)>spacing(b)?[a,b]:[b,a]
-  const first=ordinal(stepping,start)
-  const skips=new Set([...(a.skip??[]),...(b.skip??[])])
-  const cycle=stepping.repeat==='monthly'?4800:1
+function firstSharedDay(a: Plan, b: Plan) {
+  const start = Math.max(a.day, b.day)
+  const end = Math.min(a.repeat ? (a.until ?? Infinity) : a.day, b.repeat ? (b.until ?? Infinity) : b.day)
+  if (start > end) return null
+  const spacing = (p: Plan) => (p.repeat === 'monthly' ? 31 : p.repeat === 'weekly' ? 7 : 1)
+  const [stepping, tested] = spacing(a) > spacing(b) ? [a, b] : [b, a]
+  const first = ordinal(stepping, start)
+  const skips = new Set([...(a.skip ?? []), ...(b.skip ?? [])])
+  const cycle = stepping.repeat === 'monthly' ? 4800 : 1
   // Each skipped matching occurrence may require trying the next full cycle.
-  const final=first+(1+skips.size)*cycle+1
-  for(let k=first;k<=final;k++){
-    const day=nth(stepping,k)
-    if(day>end || !Number.isFinite(day)) break
-    if(day>=start && !skips.has(day) && nth(tested,ordinal(tested,day))===day)return day
+  const final = first + (1 + skips.size) * cycle + 1
+  for (let k = first; k <= final; k++) {
+    const day = nth(stepping, k)
+    if (day > end || !Number.isFinite(day)) break
+    if (day >= start && !skips.has(day) && nth(tested, ordinal(tested, day)) === day) return day
   }
   return null
 }
 export function overlaps(items: Item[], i: Item, p: Plan) {
   if (p.start === null) return []
-  const candidates=allPlans([...items.filter((x)=>x.id!==i.id),i])
-  return candidates.flatMap(({i:owner,p:other})=>{
-    if (seriesKey(other)===seriesKey(p)||other.start===null||other.start>=p.start!+p.minutes||other.start+other.minutes<=p.start!)return []
-    const day=firstSharedDay(p,other)
-    return day===null?[]:[{i:owner,p:{...other,day}}]
-  }).sort((a,b)=>planOrder(a.p,b.p))
+  const candidates = allPlans([...items.filter((x) => x.id !== i.id), i])
+  return candidates
+    .flatMap(({ i: owner, p: other }) => {
+      if (
+        seriesKey(other) === seriesKey(p) ||
+        other.start === null ||
+        other.start >= p.start! + p.minutes ||
+        other.start + other.minutes <= p.start!
+      )
+        return []
+      const day = firstSharedDay(p, other)
+      return day === null ? [] : [{ i: owner, p: { ...other, day } }]
+    })
+    .sort((a, b) => planOrder(a.p, b.p))
 }
 export function alertTimes(p: Plan, i: Item, defaults: string) {
   const value = p.alert || i.timing || defaults

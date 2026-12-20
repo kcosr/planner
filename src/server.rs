@@ -49,6 +49,9 @@ impl Service {
         Ok(Self { db, addr, origin })
     }
     fn accepts(&self, headers: &HeaderMap) -> bool {
+        if headers.get_all(header::HOST).iter().count() != 1 {
+            return false;
+        }
         let Some(host) = headers.get(header::HOST).and_then(|x| x.to_str().ok()) else {
             return false;
         };
@@ -88,7 +91,7 @@ impl Service {
     pub fn router(self) -> Router {
         Router::new()
             .route("/health", get(health))
-            .route("/api/pair", post(pair))
+            .route("/api/pair", post(pair).layer(DefaultBodyLimit::max(8192)))
             .route("/api/session", post(session))
             .route("/api/access", get(access))
             .route("/api/state", get(snapshot))
@@ -100,7 +103,7 @@ impl Service {
             .route("/api/{action}", post(owner))
             .route("/mcp", post(rpc))
             .fallback(get(asset))
-            .layer(DefaultBodyLimit::disable())
+            .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
             .layer(middleware::from_fn_with_state(self.clone(), boundary))
             .with_state(self)
     }
@@ -137,6 +140,9 @@ async fn boundary(State(s): State<Service>, req: Request, next: Next) -> Respons
         return auth::forbidden().into_response();
     }
     let mut res = next.run(req).await;
+    if res.status() == StatusCode::PAYLOAD_TOO_LARGE {
+        res=(StatusCode::PAYLOAD_TOO_LARGE,Json(json!({"error":Error::new("request_too_large","The request is too large. Send less than 16 MiB per change, or 8 KiB for pairing. Nothing was saved.")}))).into_response();
+    }
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, "private, no-store".parse().unwrap());
     h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());

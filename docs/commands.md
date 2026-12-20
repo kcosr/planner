@@ -91,3 +91,7 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 | `carried_clock` | Timed plan ID and revision | Fixed local `clock` retained on conversion |
 
 A generated alert has its own opaque ID and revision. Pass them to `dismiss_reminder` or `snooze_reminder`, including a future UTC millisecond timestamp as `until` for snooze. These change one alert and leave the scheduler and global delivery switch alone.
+
+## Change time and recurrence together
+
+Use `reschedule_session` or `reschedule_event` to move one time and change its repeat rule in a single operation. Include `"rule":{"action":"set","repeat":"weekly","until":"2027-04-30"}` with `set_recurrence` permission or `"rule":{"action":"remove"}` with `delete_recurrence` permission. Omit the rule to keep the existing pattern. When editing a series, supply its original `occurrence`, then choose `scope` of `future` or `all` for a rule change. An edit with `scope` of `once` detaches only one occurrence.

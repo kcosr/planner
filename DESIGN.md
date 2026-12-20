@@ -1,21 +1,21 @@
 # Planner requirements
 
-[Lists](Planner.html) · [Today](Planner.html#today) · [Calendar](Planner.html#calendar) · [Phone layout](Planner.html#phone) · [MCP permissions and tool coverage](design/mcp.md) · [Design review](design/review.md)
+[Lists](design/Planner.html) · [Today](design/Planner.html#today) · [Calendar](design/Planner.html#calendar) · [Phone layout](design/Planner.html#phone) · [MCP permissions and tool coverage](design/mcp.md) · [Design review](design/review.md)
 
 [Workstream scope](#workstream-scope) · [Deferred work](#deferred-work) · [Keyboard shortcuts](#keyboard-shortcuts) · [Settings](#settings) · [Theme builder](#theme-builder) · [Preparing for offline use](#preparing-for-offline-use) · [Android reminders](#android-reminders) · [Electron follow-up](#electron-desktop-follow-up) · [Decisions still open](#decisions-still-open)
 
-**Design draft · 20 December 2026**  
+**Product requirements · 20 December 2026**
 Planner is a personal task manager and calendar. Keep a substantial backlog in lists, choose a few things to work on today, then reserve time around meetings. **A task has one home list. Planning it adds a reference to that task.** Moving or removing the reference leaves the task in its list.
 
-The only working artifact today is an [interactive browser prototype](#try-the-mockup) with sample data. **Mockup** describes behavior Kevin can try. **Proposed** choices and **open questions** still need a decision.
+Run the [standalone application](README.md) with your own database. The [interactive prototype](#try-the-mockup) preserves the earlier sample week for design comparisons. This document describes the workstream. The [implementation decisions](#implementation-decisions) below resolve earlier proposals and identify defaults that can be revisited.
 
 ## Workstream scope
 
-The planned build has four milestones. **The theme builder is the final milestone.** Earlier milestones use the same appearance settings and CSS variables that the builder will edit. The [review notes](design/review.md#recommended-build-order) describe the checks to run along the way.
+The build has four milestones. **The theme builder is the final milestone.** Earlier milestones use the same appearance settings and CSS variables that the builder will edit. The [review notes](design/review.md#recommended-build-order) describe the checks to run along the way.
 
 | Milestone | What the owner will be able to do |
 | --- | --- |
-| 1. Service and first planning workflow | Run one Rust service with an embedded React client and SQLite as the only database. Pair browsers and Android devices over the LAN and revoke them individually. Take a task from its home list to Today and a timed session, then remove each placement independently. Exercise this workflow through the browser, HTTP, the proposed CLI and a real MCP client. Establish stable IDs, revisions, safe retries, change tracking and [theme variables](#theme-support) here. |
+| 1. Service and first planning workflow | Run one Rust service with an embedded React client and SQLite as the only database. Pair browsers and Android devices over the LAN and revoke them individually. Take a task from its home list to Today and a timed session, then remove each placement independently. Exercise this workflow through the browser, HTTP, the CLI and a real MCP client. Establish stable IDs, revisions, safe retries, change tracking and [theme variables](#theme-support) here. |
 | 2. Lists, Today and Calendar | Organize unscheduled tasks across persistent lists with tags, notes, deadlines, saved views and a customizable quick editor. Plan in Day and Week views with untimed Day lists, multiple work sessions, appointments, meetings and allowed overlaps. Use touch, keyboard shortcuts, Undo and global search. Find missed plans and overdue deadlines separately. Defer work without moving deadlines. Refresh changed data on connected clients while preserving edits. Apply settings immediately, including System, Light and Dark. |
 | 3. Recurrence, reminders and Android | Schedule recurring sessions and events, change individual occurrences and manage recurring deadlines. Set default and custom alerts, separate due reminders and pause delivery without losing schedules. Use in-app reminders and local Android notifications, including already scheduled alerts while disconnected. Finish the lightweight Android wrapper with Back returning to the exact previous view and opening the sidebar at the root. Verify migrations and backup restoration. |
 | 4. [Theme builder](#theme-builder) | Choose built-in themes, create and name personal themes, edit typography, colors and layout directly against the running app, and keep valid changes automatically. Verify both palettes, keyboard and touch usability, persistence and recovery from an unreadable choice on desktop and phone. |
@@ -30,26 +30,26 @@ The planned build has four milestones. **The theme builder is the final mileston
 | [Electron desktop client](#electron-desktop-follow-up) with tray operation and native background reminders | Desktop uses the browser. Android is the first native client. |
 | [Agent-controlled navigation](design/mcp.md#show-a-view-on-connected-devices) and following a view across devices | Agents can read views and change planning data within their grants. Refreshing that data preserves the open view on each device. |
 
-**Conditional.** Include a small [activity history](#optional-activity-history) only if the shared change records make it inexpensive. Defer a separate audit system.
+**Activity.** The recent [activity history](#optional-activity-history) uses existing change records. A separate audit system is deferred.
 
-**Still open.** [Decisions still open](#decisions-still-open) covers possible additions such as subtasks, priority, attachments, Markdown preview and multi-day events, plus choices about rollover, recurrence, device preferences and data recovery. A feature appearing in the prototype does not settle these choices.
+**Other possibilities.** [Decisions still open](#decisions-still-open) covers additions such as subtasks and multi-day events. The implementation decisions describe which defaults apply now.
 
 **Outside the product scope.** Planner is for one owner. Shared calendars, task assignment, Google Calendar and Outlook integration, a separate notes collection, cloud push services and PostgreSQL are excluded.
 
 ## Try the mockup
 
-The [standalone planner](Planner.html) remembers sample edits in this browser when local storage is available. The [Sedes edition](Planner-Sedes.html) is published as *Planner · Lists, Today and Calendar*, revision 4, in the Pages thread. Its in-thread state is temporary. Both use Wednesday, January 13, 2027 at 11:15 AM as the sample clock. Use **Sample week → Reset sample** to start over.
+The [standalone planner](design/Planner.html) remembers sample edits in this browser when local storage is available. The Sedes edition is published as *Planner · Lists, Today and Calendar*, revision 4, in the Pages thread. Its in-thread state is temporary. Both use Wednesday, January 13, 2027 at 11:15 AM as the sample clock. Use **Sample week → Reset sample** to start over.
 
 | Start here | Try this | What to look for |
 | --- | --- | --- |
-| [Task editor](Planner.html) | Open **Draft FAQ**. Switch between **Edit** and **Preview** under Notes. Use **More options** to pin Tags, then **Customize** to reorder the fields. | Close and reopen the editor. Compare **Shared layout** and **This phone only** in the phone layout. Edits to the layout take effect immediately. |
-| [Repeating sessions](Planner.html) | Choose **Schedule** on a task. Set the time to 1 PM on Wednesday, choose **Weekly**, then **Add to Calendar**. Move just one occurrence and inspect the next week. | The dentist appointment outside Work triggers a notice. Overlap is allowed. Future occurrences still belong to the same task. |
-| [Notification preview](Planner.html) | Open the bell, choose **5 min before**, check **Also at start** and try **Pause all** and **Resume**. | The muted bell changes while the scheduled times remain. This preview sends no device alerts. |
-| [Lists → Atlas](Planner.html) | On **Draft FAQ**, choose **Add to Today**, then **Schedule → Add to Calendar** for today. | One Atlas task now shows two placements. A date alone is an untimed entry. A clock and time show a session’s start. Select a time to open that block. |
-| [Today](Planner.html#today) | Within the same open mockup, remove **Draft FAQ** from Today, then unschedule its block. Try the reverse order too. | Each action removes just one placement. The task returns to **Unscheduled** and remains in Atlas. |
-| [Calendar](Planner.html#calendar) | Find **Launch brief**. Compare **Work** with **Atlas**. Open a time block, then try **Next week**. | Several sessions reference one task. Its Friday deadline stays put and Planner warns before a move past it. |
-| [Phone layout](Planner.html#phone) | Choose **Calendar → Day**, turn on **Hide empty hours** and drag **Send mockups** by its grip toward 10 AM. Then collapse the Day list. | Hidden hours open for the drag. The Day list control acts independently of hour compression. |
-| [Search and appearance](Planner.html) | Press **⌘K** or **Ctrl+K**, or tap the magnifier. Try `#design`, `unscheduled` and `Launch brief`. Open the appearance icon beside Search. | Search spans lists, tasks and calendar entries. Switch among **System**, **Light** and **Dark** without changing the plan. |
+| [Task editor](design/Planner.html) | Open **Draft FAQ**. Switch between **Edit** and **Preview** under Notes. Use **More options** to pin Tags, then **Customize** to reorder the fields. | Close and reopen the editor. Compare **Shared layout** and **This phone only** in the phone layout. Edits to the layout take effect immediately. |
+| [Repeating sessions](design/Planner.html) | Choose **Schedule** on a task. Set the time to 1 PM on Wednesday, choose **Weekly**, then **Add to Calendar**. Move just one occurrence and inspect the next week. | The dentist appointment outside Work triggers a notice. Overlap is allowed. Future occurrences still belong to the same task. |
+| [Notification preview](design/Planner.html) | Open the bell, choose **5 min before**, check **Also at start** and try **Pause all** and **Resume**. | The muted bell changes while the scheduled times remain. This preview sends no device alerts. |
+| [Lists → Atlas](design/Planner.html) | On **Draft FAQ**, choose **Add to Today**, then **Schedule → Add to Calendar** for today. | One Atlas task now shows two placements. A date alone is an untimed entry. A clock and time show a session’s start. Select a time to open that block. |
+| [Today](design/Planner.html#today) | Within the same open mockup, remove **Draft FAQ** from Today, then unschedule its block. Try the reverse order too. | Each action removes just one placement. The task returns to **Unscheduled** and remains in Atlas. |
+| [Calendar](design/Planner.html#calendar) | Find **Launch brief**. Compare **Work** with **Atlas**. Open a time block, then try **Next week**. | Several sessions reference one task. Its Friday deadline stays put and Planner warns before a move past it. |
+| [Phone layout](design/Planner.html#phone) | Choose **Calendar → Day**, turn on **Hide empty hours** and drag **Send mockups** by its grip toward 10 AM. Then collapse the Day list. | Hidden hours open for the drag. The Day list control acts independently of hour compression. |
+| [Search and appearance](design/Planner.html) | Press **⌘K** or **Ctrl+K**, or tap the magnifier. Try `#design`, `unscheduled` and `Launch brief`. Open the appearance icon beside Search. | Search spans lists, tasks and calendar entries. Switch among **System**, **Light** and **Dark** without changing the plan. |
 
 Use the navigation controls inside one instance for multi-step examples. The prototype simulates reminders, recurrence and time. The reminder panel previews the coming 30 days of repeating schedules. It has no Planner server, database, live notifications, device pairing, MCP endpoint or Android package.
 
@@ -101,13 +101,13 @@ For a recurring schedule, offer **This occurrence**, **This and future occurrenc
 
 Keep task capture simple. The one-line Add control still works. Opening an editor shows the title, list, due date and notes by default. **More options** reveals the other fields in place. Pin any of them to the quick editor and use **Customize** to reorder fields or reset the layout. Show a compact, selectable summary for populated fields that are tucked away. Opening a specific time from the calendar also exposes that schedule directly.
 
-**Proposed preference scope.** Use the owner’s shared layout by default and allow an override on a device. Apply layout changes immediately, independently of saving the task. The mockup simulates shared, desktop and phone layouts within one browser. Open **Draft FAQ** and switch between desktop and phone layouts to try it. The standalone file remembers the layouts locally when storage is available. The Sedes preview resets on reload.
+**Preference scope.** Use the owner’s shared layout by default and allow an override on a device. Apply layout changes immediately, independently of saving the task. The mockup simulates shared, desktop and phone layouts within one browser. Open **Draft FAQ** and switch between desktop and phone layouts to try it. The standalone file remembers the layouts locally when storage is available. The Sedes preview resets on reload.
 
 ### Task notes
 
 Give each task one optional multiline **Notes** field. Opening the task from Lists, Today or any work session shows the same notes. The notes stay with the task when it moves lists or loses a placement. Include their full contents in search and authorized detail reads. No separate Notes collection is planned.
 
-**Proposed formatting.** Store the exact text as entered. Plain text works as written. Offer a formatted Markdown preview for headings, emphasis, lists, links and code. In task details, show the formatted note when reading and the original text when editing. Let the owner switch between **Edit** and **Preview** without losing changes. Keep the list compact with a note indicator. A bullet or checkbox in a note has no effect on task completion or scheduling.
+**Formatting.** Store the exact text as entered. Plain text works as written. Offer a formatted Markdown preview for headings, emphasis, lists, links and code. In task details, show the formatted note when reading and the original text when editing. Let the owner switch between **Edit** and **Preview** without losing changes. Keep the list compact with a note indicator. A bullet or checkbox in a note has no effect on task completion or scheduling.
 
 ### Attention, deferral and reminders
 
@@ -149,7 +149,7 @@ Offer a single preference for timed sessions and events so the owner can get an 
 
 Switch quickly between a broad context such as **Work** and one project such as **Atlas**. Changing views changes what is visible. It must never copy or relocate anything. Optional tags are additional labels for cross-list filtering. Adding or removing `#design` must preserve the home list and every placement.
 
-**Mockup.** Work combines Atlas and Operations. Atlas alone shows the same **Launch review** appointment, **Send mockups** Day list entry and **Launch brief** sessions. Operations’ **Team sync** drops out. Focus collects starred items. A saved view can combine lists and an optional tag. This borrows the reference model from Assistant’s Lists and Focus. The choice between saved filters, separate calendars and dedicated project records remains open.
+**Mockup.** Work combines Atlas and Operations. Atlas alone shows the same **Launch review** appointment, **Send mockups** Day list entry and **Launch brief** sessions. Operations’ **Team sync** drops out. Focus collects starred items. A saved view can combine lists and an optional tag. This borrows the reference model from Assistant’s Lists and Focus. Planner uses saved filters and lists for project switching.
 
 **Global search** must be reachable from every main view using ⌘K, Ctrl+K or a touch control. Search scheduled and unscheduled tasks, lists, tags, Day list entries, work sessions, appointments and meetings across contexts. Distinguish a task result that opens its home list from a session result that jumps to its date and time. Support keyboard selection and direct navigation. The sample’s ranking, keywords and result groups are illustrative.
 
@@ -248,7 +248,7 @@ Keep the latest valid choice when changes happen quickly. If saving fails, indic
 
 **Acceptance check.** From Calendar, select two presets in turn. Customize the task font, session color and hour height. Verify immediate updates, one custom copy and unchanged presets. Close with Escape or Android Back and reopen Planner. The edited theme should still be selected. Switch back to the original preset and verify the custom theme remains available. On desktop and phone, repeat the [palette and drag checks](#theme-support), recover from poor contrast with Undo or Reset, and confirm that changing themes preserves an unfinished task edit.
 
-The current mockup demonstrates appearance modes only. The preset selection, editor layout, font sources and scope of preferences across devices are [open design choices](#product-questions-to-settle-first) within this milestone.
+The prototype demonstrates appearance modes. The final milestone adds preset selection and customization.
 
 ## Technical direction
 
@@ -256,10 +256,10 @@ Use the Pages application pattern for a standalone Planner service on the owner�
 
 | Area | Direction |
 | --- | --- |
-| Web | React 19, TypeScript, Vite, Inter and Lucide. The mockup imports Pages’ actual [shared controls](../../web/src/app/ui.tsx), [styles](../../web/src/app/styles.css) and [shell layout](../../web/src/app/shell.css). |
-| Service | Follow [Pages’ Rust stack](../../Cargo.toml) with Tokio, Axum, Serde, SQLx and embedded web assets. Use one typed operation layer for HTTP and MCP so rules for dates, placements and authorization agree. The UI and proposed CLI use the HTTP API. |
-| Storage | **SQLite only.** Keep persistent lists, tasks, placements, events, reminders, saved themes, device registrations and agent permissions on the server. No PostgreSQL service or configuration. Define the schema, migrations and search indexing during the build. |
-| Agent interface | Follow Pages’ [typed contracts](../../src/contracts/mod.rs) and [MCP service](../../src/mcp/mod.rs) using rmcp. Full planning coverage is required. See the [permission model and proposed tools](design/mcp.md). |
+| Web | React 19, TypeScript, Vite, Inter and Lucide. Planner adapts Pages’ [shared controls](web/src/app/ui.tsx), [styles](web/src/app/styles.css) and [shell layout](web/src/app/shell.css). |
+| Service | Follow [the Rust stack](Cargo.toml) with Tokio, Axum, Serde, SQLx and embedded web assets. Use one typed operation layer for HTTP and MCP so rules for dates, placements and authorization agree. The UI and CLI use the HTTP API. |
+| Storage | **SQLite only.** Keep persistent lists, tasks, placements, events, reminders, saved themes, device registrations and agent permissions on the server. No PostgreSQL service or configuration. Use [SQL migrations](migrations/) and an in-process snapshot for search and filtering. |
+| Agent interface | Follow Pages’ [typed contracts](src/registry.rs) and [MCP service](src/mcp.rs) using rmcp. Full planning coverage is required. See the [permission model and tools](design/mcp.md). |
 | Clients | Responsive browser UI and a small native Android WebView wrapper modeled on Dispatch. Android is the first native client. [Electron is a separate desktop follow-up](#electron-desktop-follow-up). |
 
 ### Preparing for offline use
@@ -318,30 +318,27 @@ Evaluate an optional Electron desktop client after the planned workstream. Reuse
 
 **Transport trade-off.** Pairing controls who gets a credential. Plain HTTP provides no encryption, reliable server identity or protection against modification in transit. Someone able to observe the traffic could read plans or reuse a captured credential until revoked. Someone able to alter traffic could change the web app or requests. This applies to enrollment, subsequent visits and networked agents. Use this mode on a trusted LAN. [MDN explains the protections provided by TLS](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Transport_Layer_Security).
 
+## Implementation decisions
+
+These are the implementation defaults where Kevin left a choice open.
+
+- **Identity and organization.** A persistent list is a home for tasks and appointments. Saved views filter one or more lists, optionally by a tag and star. Lists and views share a case-insensitive namespace. They retain stable IDs through renames. Events have notes and a schedule, with no completion state. The task editor and event editor preserve plain Markdown source and offer a preview.
+- **Planning.** Unfinished entries stay on their original date at midnight. Today has its own view selector. Closing a task keeps placements and suppresses reminders. Monthly tasks advance one occurrence per completion. A finished work session remains distinct from a finished task.
+- **Calendar.** Monday starts the week. A typical slot is one hour, adjusted near midnight. Edit duration in the form. Later today and free-time suggestions start with a 09:00–17:00 workday. Free-time queries can override these hours. Split work at midnight. Use the [calendar zone and recurrence rules](docs/time.md) for date-only deadlines, DST, repeats and detached occurrences. Clients use the same server-calculated reminder times. Android schedules 30 days and requests a refresh every 30 minutes, subject to platform scheduling.
+- **List and view management.** Kevin explicitly requested that agents can create, rename and delete both lists and saved views. Each action has its own permission. Deleting a saved view keeps all records. A list must be empty, unused by saved views and not the last list. Move its tasks and meetings and update dependent views first.
+- **Deletion and recovery.** Removing a placement preserves its source task. Deletion is permanent. A browser can undo its last reversible planning change if intervening edits permit it. There is no Trash or automatic restoration of an agent deletion. Use a [SQLite backup](docs/server.md#backup-and-restore) for point-in-time recovery. A restored database has a new epoch and requires fresh client pairing.
+- **Appearance and settings.** System, Light or Dark, keyboard preference, layout overrides, Day list collapse and empty-hour compression belong to this device. The calendar zone, shared editor layout, notifications, theme selection and saved themes follow the owner. Settings take effect immediately.
+- **Access and updates.** [Pairing and operation](docs/server.md) and the [agent contract](design/mcp.md) specify client identities and grants. A change stream signals commits. Clients reload the current snapshot after a gap or refocus. Changes to an edited record cause a revision conflict and leave the local edit available. UI batches run the same named planning commands as HTTP, CLI and MCP inside one transaction.
+
+### Optional activity history
+
+The owner can inspect recent activity by device, action and time. It uses committed changes, omits notes, credentials and individual keystrokes, and adds no duplicate entry when a client retries. Agent and device administration and the owner activity screen stay separate from planning queries.
+
 ## Decisions still open
 
 ### Product questions to settle first
 
-1. **Task details.** Confirm [Markdown preview](#task-notes) for task and event notes. Decide which of priority, attachments and subtasks belong in a task. Are subtasks simple checklist entries or tasks with independent dates, reminders and sessions? What happens to unfinished entries and future sessions when the parent is completed?
-2. **Daily planning.** At midnight, do unfinished entries stay on yesterday’s list, roll into Today, or wait for the owner to choose? Should Today always show all lists or follow the selected context?
-3. **Reminders and recurrence.** How far ahead should Android schedule alerts, and how often should it refresh in the background? Decide which notifications need precise timing, whether to offer per-device settings and missed-alert history, and how snooze, dismissal and completion should work across devices. Decide which repeat patterns to offer beyond weekly schedules and how series changes affect previously moved occurrences. For recurring deadlines, decide whether repeats follow a fixed schedule or the completion date and how late or skipped occurrences behave.
-4. **Organization.** Are persistent lists, tags and saved filters enough, or does a project need its own record? Decide where appointments belong and whether separate calendars are useful.
-5. **Calendar behavior.** Decide how long a new block lasts, how to resize it, which working hours to use for free-time suggestions and how time zones and daylight saving affect plans. Settle support for overnight, all-day and multi-day events. Confirm drag behavior, the layout for many overlapping items, empty-hour thresholds and the long-list treatment on a phone.
-6. **Data lifecycle.** Decide on Trash, restore, permanent deletion, nonempty lists, backups and export. Unscheduling and removing a Day list entry must stay independent of deleting the task.
-7. **Appearance and preferences.** Choose the built-in themes and font sources, the desktop and phone editor layouts and which settings can vary by device. The [theme builder](#theme-builder) itself is in scope.
-
-### Optional activity history
-
-If inexpensive, record successful changes once in the shared operation layer for the web UI, Android, CLI and MCP. Include the time, originating device or named agent, action and affected item. For example, “Planning assistant moved Launch brief from Thursday 2 PM to Friday 10 AM.” Keep entries brief and omit keystrokes, navigation, credentials and full task contents. Retrying one operation should produce one entry.
-
-Use the existing change records where practical. A recent activity list for the owner would be enough to start. Defer this feature if it needs a separate logging system. Retention and per-item history remain open.
-
-### Technical decisions for the implementation plan
-
-- **Access.** Set pairing limits and client storage details. Paired devices remain valid until revoked. Settle the MCP transport, final tool contracts and outstanding [agent decisions](design/mcp.md#decisions-still-open).
-- **Live updates.** Decide how an open screen learns of another device’s or agent’s edits, recovers after disconnects and preserves local edits. See the [review recommendations](design/review.md#live-updates-and-android).
-- **Storage and recovery.** Define the SQLite schema, transaction boundaries, migration and restore checks, search indexes, and how old change cursors are invalidated after restore or history cleanup.
-- **Verification.** Cover the task and planning rules through both the UI and MCP. Compare view and query results across interfaces and validate every published tool schema with a real MCP client. Include the retry checks above, mobile drag behavior, Android Back, reminder delivery and device revocation. Run the [theme builder acceptance check](#theme-builder) before closing the workstream.
+Revisit priorities, attachments, subtasks, all-day or overnight events, drag resizing, working-hour preferences, per-item activity history, archive/Trash, portable export and list-specific agent restrictions if they become useful. None is required for the four milestones. The [deferred work](#deferred-work) section covers offline editing, Electron and remote navigation.
 
 ## Reference implementations
 
@@ -349,7 +346,7 @@ Reviewed locally on 20 December 2026. These references do not require running th
 
 | Checkout and revision | Relevant files |
 | --- | --- |
-| Pages `334e3cb03247` | [Architecture](../../DESIGN.md), [web dependencies](../../web/package.json), [embedded UI](../../src/shell.rs) |
+| Pages `334e3cb03247` | Architecture, web dependencies and embedded UI |
 | Assistant `a34199311e5c` | `packages/plugins/official/lists/web/index.ts` and `packages/web-client/src/controllers/listPanelController.ts` for Lists and Focus |
 | Dispatch `f564865043cd` | `android/app/src/main/java/dev/agentdispatch/app/MainActivity.java`, `ConnectionSettings.java` and `android/app/src/main/res/xml/network_security_config.xml` |
 | Sedes `c94c42d53692` | `src/cli/auth-cli.ts`, `src/server/authentication/`, `src/client/authentication/AuthenticationGate.tsx` and `docs/operator/operations.md` for pairing, revocation and separate Tool clients |

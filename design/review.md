@@ -1,6 +1,6 @@
 # Planner design review
 
-[Requirements](../DESIGN.md) · [Interactive prototype](../Planner.html) · [MCP and views](mcp.md) · [Settings](../DESIGN.md#settings)
+[Requirements](../DESIGN.md) · [Interactive prototype](Planner.html) · [MCP and views](mcp.md) · [Settings](../DESIGN.md#settings)
 
 **20 December 2026 · Recommendations before implementation.** Neon, Claude Opus and three independent reviewers examined the product flows, architecture and Android design. The observations below describe the mockup. The [workstream scope](../DESIGN.md#workstream-scope) records subsequent decisions, including Kevin’s addition of the theme builder as the final milestone. The later idea of displaying a view across devices came up during the review and is discussed [separately](mcp.md#show-a-view-on-connected-devices).
 
@@ -21,8 +21,8 @@ The browser checks used disposable Chromium sessions on desktop and phone layout
 
 | Observation | Recommendation for the build |
 | --- | --- |
-| Add **Draft FAQ** to Today and book one block. [Day](../schedule.tsx) shows “Session 2 of 2” and the [editor](../editor.tsx) has two buttons reading “Wed 13”. | Count only timed sessions. Label the choices “Wed 13 · Day list” and “Wed 13 · 4:30 PM”. Preserve both Today and Add to Calendar actions. |
-| Work hides the Home dentist appointment. Creating directly at 1 PM allows a collision. [Schedule from Lists](../organizer.tsx) warns. [Dragging](../planner.tsx) Send mockups into the grid drops its 2 PM reminder. | Use one preview for create, move, drag and defer. Check all commitments for the owner. Following Kevin’s clarification, [overlaps are allowed](../DESIGN.md#scheduling-a-task) with a notice. Keep deadline warnings and reminder changes distinct. |
+| Add **Draft FAQ** to Today and book one block. [Day](../web/src/schedule.tsx) shows “Session 2 of 2” and the [editor](../web/src/editor.tsx) has two buttons reading “Wed 13”. | Count only timed sessions. Label the choices “Wed 13 · Day list” and “Wed 13 · 4:30 PM”. Preserve both Today and Add to Calendar actions. |
+| Work hides the Home dentist appointment. Creating directly at 1 PM allows a collision. [Schedule from Lists](../web/src/organizer.tsx) warns. [Dragging](../web/src/planner.tsx) Send mockups into the grid drops its 2 PM reminder. | Use one preview for create, move, drag and defer. Check all commitments for the owner. Following Kevin’s clarification, [overlaps are allowed](../DESIGN.md#scheduling-a-task) with a notice. Keep deadline warnings and reminder changes distinct. |
 | Week has 336 half-hour buttons in the Tab order. Completing a task under Open can drop focus to the document. A filtered reorder can move a hidden neighbor while leaving the visible order unchanged. | One Tab stop per collection, arrows within it, Enter and an actions menu. Restore focus using the [keyboard rules](../DESIGN.md#keyboard-shortcuts). Reorder against visible neighbors in one list. Keep combined views read-only for ordering until their order is defined. |
 | At 320 × 568 the Week grid had about 114 px left and Add covered part of it. | Combine date headers and move Add out of the drop area. Test a long Day list, compressed hours and a drag across the edge. Keep obvious touch actions even in a denser list layout. |
 

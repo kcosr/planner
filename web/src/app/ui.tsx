@@ -123,6 +123,36 @@ export function Dialog({
       className={large ? 'large' : ''}
       ref={ref}
       aria-labelledby={id}
+      onKeyDown={(e) => {
+        const target = e.target
+        if (
+          !(target instanceof HTMLButtonElement) ||
+          e.defaultPrevented ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.nativeEvent.isComposing
+        )
+          return
+        if (
+          !e.currentTarget.querySelector('.options, .taskActions, .seriesPrompt') ||
+          !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
+        )
+          return
+        const buttons = Array.from(
+          e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+        ).filter((b) => !b.closest('.toast-region') && b.getClientRects().length)
+        const index = buttons.indexOf(target)
+        if (index < 0) return
+        e.preventDefault()
+        const to =
+          e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : (index + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
+        buttons[to].focus()
+      }}
       onCancel={(e) => {
         e.preventDefault()
         if (!locked) close()

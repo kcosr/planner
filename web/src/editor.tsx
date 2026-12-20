@@ -171,8 +171,18 @@ export function Overlap({ items, i, p }: { items: Item[]; i: Item; p: Plan }) {
     <div className="overlapNote" role="status">
       <Clock3 />
       <span>
-        Overlaps {all.map((x) => x.i.title + ' (' + (x.p.day===p.day?'':dateLabel(x.p.day)+' · ') + range(x.p.start!, x.p.minutes) + ')').join(', ')}. Both can
-        stay.
+        Overlaps{' '}
+        {all
+          .map(
+            (x) =>
+              x.i.title +
+              ' (' +
+              (x.p.day === p.day ? '' : dateLabel(x.p.day) + ' · ') +
+              range(x.p.start!, x.p.minutes) +
+              ')',
+          )
+          .join(', ')}
+        . Both can stay.
       </span>
     </div>
   ) : null
@@ -248,7 +258,9 @@ export function Details({
   const [existingMode, choose] = useState(false)
   const patch = (fields: Partial<Item>) => set({ ...i, ...fields })
   const p = i.plans.find((x) => x.id === current) ?? i.plans[0]
+  const previous = item.plans.find((x) => x.id === p?.id)
   const daily = p?.start === null
+  const reopenFirst = !daily && (p?.finished || previous?.finished)
   const scheduled = !!p && !daily
   const editPlan = (fields: Partial<Plan>) =>
     patch({ plans: i.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
@@ -381,6 +393,7 @@ export function Details({
               <label>
                 Placement
                 <select
+                  disabled={!!reopenFirst}
                   value={daily ? 'day' : 'slot'}
                   onChange={(e) => {
                     const slot = e.target.value === 'slot'
@@ -407,6 +420,17 @@ export function Details({
               </label>
             )}
           </div>
+          {reopenFirst && <small>Reopen this session and save before moving it to the Day list.</small>}
+          {daily && previous?.start != null && (
+            <small>
+              Moving to the Day list removes session alerts.{' '}
+              {p.alert
+                ? (p.alert === previous.carry ? 'Restores the original reminder at ' : 'Keeps one reminder at ') +
+                  p.alert +
+                  '.'
+                : 'No Day list reminder is set.'}
+            </small>
+          )}
           {scheduled && (
             <>
               <div className="fields">
@@ -797,9 +821,13 @@ export function Details({
       </Dialog>
       {discard && (
         <Confirm
-          title={busy?'Leave while saving?':'Discard changes?'}
-          body={busy?'The request has already been sent. Check the saved item after leaving.':'The changes to this item have not been saved.'}
-          action={busy?'Leave editor':'Discard changes'}
+          title={busy ? 'Leave while saving?' : 'Discard changes?'}
+          body={
+            busy
+              ? 'The request has already been sent. Check the saved item after leaving.'
+              : 'The changes to this item have not been saved.'
+          }
+          action={busy ? 'Leave editor' : 'Discard changes'}
           onAccept={close}
           close={() => promptDiscard(false)}
         />

@@ -75,7 +75,73 @@ form[aria-busy='true'] {
 .plannerSettings label select {
   max-width: 100%;
 }
-.preferenceReset button, .plannerSettings .row button:not(.icon) {
+.preferenceReset button,
+.plannerSettings .row button:not(.icon) {
   font-size: 12px;
-  color:var(--accent)
+  color: var(--accent);
+}
+.dragGhost {
+  max-width: 180px;
+  max-height: 120px;
+  overflow: hidden;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.taskActions kbd {
+  font-size: 0.85em;
+  color: var(--quiet);
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .oneDay .task.full .taskName .source {
+    font-size: 11px;
+    max-width: 32%;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .oneDay .task.full .handleGrip {
+    width: 30px;
+    min-height: 32px;
+  }
+  .manyDays .task .handleGrip {
+    width: 24px;
+    min-height: 28px;
+  }
+  .manyDays .task .taskName {
+    padding-right: 24px;
+  }
+  .oneDay .dayItems {
+    max-height: min(126px, 18dvh);
+  }
+}
+@media (max-width: 370px) {
+  .schedule.manyDays {
+    --min-width: calc(var(--gutter) + var(--days) * (100vw - var(--gutter)) / 2);
+  }
+}
+@media (max-height: 700px) {
+  .oneDay .dayItems {
+    max-height: 80px;
+  }
+  .manyDays .dayItems {
+    max-height: 60px;
+  }
+  .manyDays .dayTasks {
+    min-height: 0;
+  }
+}
+@media (max-height: 490px) {
+  .oneDay .dayItems,
+  .manyDays .dayItems {
+    max-height: 43px;
+  }
+  .weekStrip {
+    padding-block: 0;
+  }
+  .weekStrip small {
+    display: none;
+  }
+  .planner .period {
+    padding-block: 4px;
+  }
 }

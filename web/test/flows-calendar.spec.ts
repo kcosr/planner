@@ -70,12 +70,52 @@ test('phone grip opens compressed hours for touch drop, carries reminders and le
   await page.locator('.blockItem').click()
   await dialog(page).getByLabel('Placement').selectOption('day')
   await expect(dialog(page).getByLabel('Day list reminder')).toHaveValue('08:45')
+  await expect(dialog(page)).toContainText('Restores the original reminder at 08:45')
   await button(page, 'Save').click()
   await expect(first).toHaveCount(1)
   expect((await planner.state()).items.find((i) => i.id === id)?.plans[0]).toMatchObject({
     start: null,
     alert: '08:45',
   })
+})
+
+test('320px Week keeps Add clear of grip and pans when dragging to the edge', async ({ page, planner }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  for (let n = 0; n < 5; n++) await create(planner, 'Design notes ' + n, today())
+  await go(page, 'Calendar')
+  await button(page, 'Week').click()
+  const day = page.locator('.dayTasks.today')
+  await expect(day.locator('.task')).toHaveCount(5)
+  const grip = day.locator('.handleGrip').first()
+  expect(
+    await grip.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.handleGrip') === el
+    }),
+  ).toBe(true)
+  const handle = (await grip.boundingBox())!
+  expect((await day.locator('.addDaily').boundingBox())!.y).toBeGreaterThanOrEqual(handle.y + handle.height)
+  const target = page.locator('.timeViewport')
+  const r = (await target.boundingBox())!
+  expect(r.height).toBeGreaterThan(132)
+  const before = await target.evaluate((el) => el.scrollTop)
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  try {
+    await page.mouse.move(r.x + r.width - 60, r.y + r.height - 10, { steps: 4 })
+    await expect.poll(() => target.evaluate((el) => el.scrollTop)).toBeGreaterThan(before)
+    await page.keyboard.press('Escape')
+  } finally {
+    await page.mouse.up()
+  }
+  await expect(page.locator('.dragGhost')).toHaveCount(0)
+  await expect(day.locator('.task')).toHaveCount(5)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await button(page, 'Week').click()
+  await grip.hover()
+  await expect(day.locator('.addDaily')).toHaveCSS('opacity', '1')
+  const desktop = (await grip.boundingBox())!
+  expect((await day.locator('.addDaily').boundingBox())!.y).toBeGreaterThanOrEqual(desktop.y + desktop.height)
 })
 
 test('calendar keyboard books at an occupied time and keeps appointment, task and session distinct', async ({
@@ -93,6 +133,10 @@ test('calendar keyboard books at an occupied time and keeps appointment, task an
   const block = page.locator('.blockItem').filter({ hasText: 'Draft brief' })
   await expect(block).toBeVisible()
   await block.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator('.emptySlot[data-minute="630"]')).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(block).toBeFocused()
   await page.keyboard.press('a')
   await button(page, 'Appointment').click()
   await dialog(page).getByLabel('Title').fill('Team sync')
@@ -112,6 +156,10 @@ test('calendar keyboard books at an occupied time and keeps appointment, task an
   await expect.poll(async () => (await planner.state()).items.find((x) => !x.event)?.plans[0].finished).toBe(true)
   const state = await planner.state()
   expect(state.items.find((x) => !x.event)?.done).toBe(false)
+  await block.click()
+  await expect(dialog(page)).toContainText('Reopen this session and save')
+  await expect(dialog(page).getByLabel('Placement')).toBeDisabled()
+  await page.keyboard.press('Escape')
   expect(state.items.find((x) => x.event)).toMatchObject({
     title: 'Team sync',
     notes: 'Set agenda',
@@ -136,6 +184,35 @@ test('calendar keyboard books at an occupied time and keeps appointment, task an
   await button(page, 'Next').click()
   await expect(event).toBeVisible()
   expect((await planner.state()).items.find((x) => x.event)?.plans).toHaveLength(1)
+})
+
+test('move only one open occurrence to Day list, showing the timed reminder change', async ({ page, planner }) => {
+  await create(planner, 'Review drawings')
+  await button(page, 'Schedule').click()
+  await dialog(page).getByLabel('Start time').fill('10:00')
+  await dialog(page).getByLabel('Session reminder').selectOption('15')
+  await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
+  await button(page, 'Add to Calendar').click()
+  await page.locator('.blockItem').click()
+  await dialog(page).getByLabel('Placement').selectOption('day')
+  await expect(dialog(page)).toContainText('removes session alerts')
+  await expect(dialog(page).getByLabel('Day list reminder')).toHaveValue('09:45')
+  await button(page, 'Save').click()
+  await expect(button(page, 'This and future occurrences')).toHaveCount(0)
+  await expect(button(page, 'Entire series')).toHaveCount(0)
+  await expect(dialog(page)).toContainText('Day list reminder will be at 09:45')
+  await button(page, 'This occurrence').click()
+  await expect(page.locator('.dayTasks.today')).toContainText('Review drawings')
+  const saved = (await planner.state()).items[0]!
+  expect(saved.plans).toHaveLength(2)
+  expect(saved.plans.find((x) => x.start === null)).toMatchObject({ alert: '09:45', day: iso(today()) })
+  expect(saved.plans.find((x) => x.start !== null)).toMatchObject({
+    alert: '15',
+    repeat: 'weekly',
+    skip: [iso(today())],
+  })
+  await button(page, 'Next').click()
+  await expect(page.locator('.blockItem')).toContainText('Review drawings')
 })
 
 test('appointments in a different list still warn of a conflict, without blocking work', async ({

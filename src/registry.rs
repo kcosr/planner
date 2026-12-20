@@ -27,11 +27,22 @@ pub fn with_grants<T>(run: impl FnOnce() -> Result<T>) -> Result<(T, BTreeSet<St
 }
 impl Context {
     pub fn can(&self, name: &str) -> bool {
-        let ok = self.grants.as_ref().is_none_or(|g| g.contains(name));
-        if ok && self.grants.is_some() {
-            let _ = USED.try_with(|set| set.borrow_mut().insert(name.to_owned()));
+        self.can_all(&[name])
+    }
+    /// A partial grant cannot expose an optional result. Only depend on the
+    /// entire set when the caller can actually receive that result.
+    pub fn can_all(&self, names: &[&str]) -> bool {
+        let Some(grants) = &self.grants else {
+            return true;
+        };
+        if !names.iter().all(|name| grants.contains(*name)) {
+            return false;
         }
-        ok
+        let _ = USED.try_with(|set| {
+            set.borrow_mut()
+                .extend(names.iter().copied().map(String::from))
+        });
+        true
     }
     pub fn require(&self, name: &str) -> Result<()> {
         if self.can(name) {

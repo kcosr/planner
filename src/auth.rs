@@ -158,6 +158,9 @@ pub struct Pair {
     pub native: bool,
 }
 fn check_name(name: &str) -> Result<&str> {
+    if name.trim().chars().count() > 256 {
+        return Err(Error::invalid("Use a client name of up to 256 characters"));
+    }
     if name.trim().is_empty() || name.chars().any(char::is_control) {
         Err(Error::invalid("Choose a name for this client"))
     } else {

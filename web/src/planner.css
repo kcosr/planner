@@ -645,24 +645,11 @@ dialog:has(.appearance) {
   font-size: 11px;
   color: var(--sub);
   opacity: 0;
-  align-self: flex-start;
-  position: absolute;
-  bottom: 4px;
-  left: 9px;
+  align-self: center;
 }
 .dayTasks:hover .addDaily,
-.addDaily:focus-visible {
+.dayTasks:focus-within .addDaily {
   opacity: 1;
-}
-.dayTasks:has(.dayItems .task:nth-child(3)) .addDaily,
-.dayTasks:has(.dayItems .task:nth-child(2)):not(:has(.task:nth-child(3))) .addDaily {
-  position: absolute;
-  bottom: auto;
-  top: 0;
-  right: 2px;
-  left: auto;
-  background: var(--paper);
-  box-shadow: 0 0 3px #0001;
 }
 .addDaily svg.lucide {
   width: 13px;
@@ -1203,6 +1190,9 @@ button.fab {
   padding: 18px 4px;
 }
 @media (hover: none) {
+  .addDaily {
+    opacity: 1;
+  }
   .task .handleGrip,
   .blockItem .handleGrip,
   .sideItem .icon {
@@ -1358,6 +1348,9 @@ button.fab {
   }
   .manyDays .dayHead {
     padding-block: 5px;
+  }
+  .manyDays .addDaily {
+    opacity: 1;
   }
   .manyDays .dayTasks {
     padding: 4px;

@@ -101,6 +101,7 @@ type Interact = {
   more: (i: Item, p?: Plan) => void
   schedule: (i: Item) => void
   shift: (i: Item, p: Plan, delta: number) => void
+  preview: (i: Item, p: Plan | undefined, d: number, t: number | null) => string
   pickList: (i: Item) => void
   today: (i: Item) => void
   edit: (i: Item, p?: Plan) => void
@@ -110,7 +111,7 @@ type Interact = {
   add: (d: number, t: number | null) => void
 }
 type Block = { i: Item; p: Plan }
-function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, move: Interact['move']) {
+function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, actions: Interact) {
   if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('.checkTask'))) return
   if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('.handleGrip')) return
   const el = e.currentTarget,
@@ -123,16 +124,36 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, m
     start: number | null,
     before: string | undefined
   let animation = 0
+  let lastKey = '',
+    hint = ''
   let overEvent: PointerEvent | undefined
   function pan() {
     if (!overEvent) return
+    if (!el.isConnected) return cancel()
     const surface = document.querySelector<HTMLElement>('.timeViewport')
     if (surface) {
       const r = surface.getBoundingClientRect(),
         y = overEvent.clientY
       const delta = y > r.top && y < r.top + 27 ? -6 : y >= r.bottom - 33 && y < r.bottom ? 6 : 0
-      if (delta) {
+      const x = overEvent.clientX
+      const across =
+        surface.scrollWidth <= r.width
+          ? 0
+          : x > r.left && x < r.left + 42
+            ? -6
+            : x > r.right - 30 && x < r.right
+              ? 6
+              : 0
+      const inside = document.elementFromPoint(x, y)?.closest<HTMLElement>('.dayItems')
+      let scroll = 0
+      if (inside) {
+        const edge = inside.getBoundingClientRect()
+        scroll = y < edge.top + 18 ? -4 : y > edge.bottom - 18 ? 4 : 0
+        inside.scrollTop += scroll
+      }
+      if (delta || across || scroll) {
         surface.scrollTop += delta
+        surface.scrollLeft += across
         over(overEvent)
       }
     }
@@ -183,8 +204,18 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, m
       target.style.setProperty('--dest-h', ((p?.minutes ?? 60) / 1440) * 100 + '%')
       target.dataset.caption = time(minute)
     } else start = kind === 'date' ? (p?.start ?? null) : null
-    ghost.textContent = weekday(day) + ' · ' + (start == null ? 'Day list' : time(start))
+    const key = day + '/' + start
+    if (key !== lastKey) {
+      lastKey = key
+      hint = actions.preview(i, p, day, start)
+    }
+    ghost.textContent =
+      weekday(day) + ' · ' + (start == null ? 'Day list' : time(start)) + (hint ? '\n' + hint : '')
+    ghost.style.top = Math.max(2, ev.clientY - ghost.offsetHeight - 10) + 'px'
     target.classList.add('dragTarget')
+  }
+  function cancel() {
+    stop(new KeyboardEvent('keydown', { key: 'Escape' }))
   }
   function stop(ev: PointerEvent | KeyboardEvent) {
     if ('key' in ev && ev.key !== 'Escape') return
@@ -193,6 +224,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, m
     window.removeEventListener('pointerup', stop)
     window.removeEventListener('pointercancel', stop)
     window.removeEventListener('keydown', stop)
+    window.removeEventListener('blur', cancel)
     if (!ghost) return
     cancelAnimationFrame(animation)
     ghost.remove()
@@ -200,6 +232,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, m
     document.body.classList.remove('moving')
     target?.classList.remove('dragTarget')
     window.dispatchEvent(new Event('planner:drop'))
+    if (ev.type !== 'pointerup' || !el.isConnected) return
     const suppress = (click: MouseEvent) => {
       click.preventDefault()
       click.stopPropagation()
@@ -211,7 +244,9 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, m
       ev.type === 'pointerup' &&
       (activeDay !== day || start !== p?.start || (target.dataset.drop === 'list' && before !== p?.id))
     ) {
-      const drop = () => move(i, p, day, start, before)
+      const drop = () => {
+        if (el.isConnected) actions.move(i, p, day, start, before)
+      }
       if (e.pointerType === 'touch') requestAnimationFrame(drop)
       else drop()
     }
@@ -220,6 +255,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, m
   window.addEventListener('pointerup', stop)
   window.addEventListener('pointercancel', stop)
   window.addEventListener('keydown', stop)
+  window.addEventListener('blur', cancel)
 }
 export function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Interact; full?: boolean }) {
   const late = overdue(i)
@@ -228,7 +264,9 @@ export function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actio
     <div
       className={'task ' + (i.done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
       data-before={p?.id}
-      onPointerDown={(e) => drag(e, i, p, actions.move)}
+      data-owner={i.id}
+      data-placement={p?.id}
+      onPointerDown={(e) => drag(e, i, p, actions)}
     >
       <button
         className="checkTask"
@@ -335,8 +373,11 @@ function TimeBlock({
   const scale = full ? 'full' : ''
   return (
     <button
+      data-owner={i.id}
+      data-placement={p.id}
       data-block={p.id}
       data-minute={p.start}
+      data-end={p.start! + p.minutes}
       data-lane={lane}
       tabIndex={-1}
       aria-label={i.title + ', ' + range(p.start!, p.minutes)}
@@ -358,7 +399,7 @@ function TimeBlock({
         left: 'calc(' + (lane / n) * 100 + '% + 4px)',
         width: 'calc(' + 100 / n + '% - 8px)',
       }}
-      onPointerDown={(e) => drag(e, i, p, actions.move)}
+      onPointerDown={(e) => drag(e, i, p, actions)}
       onClick={() => actions.edit(i, p)}
     >
       <span className="eventTitle">
@@ -501,17 +542,30 @@ export function Schedule({
       : hour *
         (origin !== null ? Math.max(0, origin / 60 - 0.2) : anchor ? Math.max(0, anchor.t / 60 - 1.2) : 7.66)
     expandAt.current = null
-    const left =
-      mobile && !full ? (Math.max(0, days.indexOf(active) - 0.3) * (grid.offsetWidth - 52)) / days.length : 0
-    rect.scrollLeft = left
-    top.current!.scrollLeft = rect.scrollLeft
   }, [days.length, anchor, active, mobile, tight])
+  useLayoutEffect(() => {
+    const rect = viewport.current!,
+      grid = rect.querySelector<HTMLElement>('.timeGrid')!
+    let width = 0
+    function alignDate() {
+      if (width === rect.clientWidth) return
+      width = rect.clientWidth
+      const gutter = grid.querySelector<HTMLElement>('.hourLabels')!.offsetWidth
+      rect.scrollLeft = full ? 0 : (Math.max(0, days.indexOf(active)) * (grid.offsetWidth - gutter)) / days.length
+      top.current!.scrollLeft = rect.scrollLeft
+    }
+    alignDate()
+    const resize = new ResizeObserver(alignDate)
+    resize.observe(rect)
+    return () => resize.disconnect()
+  }, [days.length, active, mobile])
   const currentKey = useRef('')
   const positionKey = (b: HTMLElement) =>
     b.dataset.block ?? (b.closest<HTMLElement>('.column')?.dataset.day ?? 'gap') + '-' + b.dataset.minute
   useLayoutEffect(() => {
     const group = viewport.current!
-    const stops = [...group.querySelectorAll<HTMLButtonElement>('button[data-minute]')]
+    const slots = [...group.querySelectorAll<HTMLButtonElement>('button[data-minute]')]
+    const stops = slots.filter((b) => b.getAttribute('aria-hidden') !== 'true')
     const entry =
       stops.find((b) => positionKey(b) === currentKey.current) ??
       stops.find(
@@ -520,9 +574,12 @@ export function Schedule({
           b.dataset.block &&
           Number(b.dataset.minute) >= 480,
       ) ??
+      stops.find(
+        (b) => b.dataset.minute === '540' && Number(b.closest<HTMLElement>('.column')?.dataset.day) === active,
+      ) ??
       stops.find((b) => b.dataset.minute === '540') ??
       stops[0]
-    stops.forEach((b) => (b.tabIndex = b === entry ? 0 : -1))
+    slots.forEach((b) => (b.tabIndex = b === entry ? 0 : -1))
   })
   const daily = (d: number) =>
     blocks.filter(({ p }) => p.day === d && p.start === null).sort((a, b) => planOrder(a.p, b.p))
@@ -688,7 +745,7 @@ export function Schedule({
           const to = date + diff
           if (!days.includes(to)) return
           const buttons = Array.from(
-            e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]'),
+            e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]:not([aria-hidden="true"])'),
           ).filter(
             (x) =>
               x.classList.contains('gapReveal') || Number(x.closest<HTMLElement>('.column')?.dataset.day) === to,
@@ -697,7 +754,8 @@ export function Schedule({
           buttons.sort((x, y) => sortKey(x) - sortKey(y))
           const index = buttons.indexOf(b)
           const next = diff
-            ? buttons.find((x) => Number(x.dataset.minute) >= time)
+            ? (buttons.find((x) => Number(x.dataset.minute) <= time && Number(x.dataset.end) > time) ??
+              buttons.find((x) => Number(x.dataset.minute) >= time))
             : e.key === 'Home'
               ? buttons[0]
               : e.key === 'End'
@@ -738,6 +796,11 @@ export function Schedule({
                   <button
                     type="button"
                     className="emptySlot"
+                    aria-hidden={
+                      activeBlocks.some(
+                        ({ p }) => p.day === d && p.start! <= start && p.start! + p.minutes > start,
+                      ) || undefined
+                    }
                     tabIndex={-1}
                     key={start}
                     data-minute={start}

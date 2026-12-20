@@ -1,8 +1,8 @@
 # Planner agent access and MCP coverage
 
-[Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#proposed-tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
+[Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Design draft · 20 December 2026.** Planner should expose its full planning workflow through the Model Context Protocol (MCP). The permission model is agreed. The tool names below illustrate how to split authority. No tools have been implemented or registered.
+**Agent contract · 20 December 2026.** Planner exposes 65 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -34,7 +34,7 @@
 - Follow the [full content requirement](../DESIGN.md#personal-use-and-full-access-to-content). A concise text explanation or search snippet must never replace the complete permitted value in a detail read. If a value requires multiple responses, identify the partial result and provide a continuation that lets the caller recover the exact original text.
 - For every new planning feature, document how an agent discovers, queries and reads all of its user-facing data. Include optional features such as item history when shipped. Internal credentials, raw database access and administrative settings are outside this scope.
 
-**Usability examples.** These are proposed MCP tool arguments against the [sample week](../Planner.html#calendar). Accept an exact, unique name for convenience and a stable ID for precision. If names collide, return permitted candidates and ask the caller to disambiguate. Do not guess.
+**Usability examples.** These are MCP tool arguments against the [sample week](Planner.html#calendar). Accept an exact, unique name for convenience and a stable ID for precision. If names collide, return permitted candidates and ask the caller to disambiguate. Do not guess.
 
 | Request | Tool and example arguments | Expected result in the original sample |
 | --- | --- | --- |
@@ -68,7 +68,7 @@ A possible **Follow shared view** setting would let the owner deliberately mirro
 
 ## Published tool contracts
 
-**Required for every tool.** Follow the [Pages operation registry](../../../src/contracts/mod.rs) and [MCP adapter](../../../src/mcp/mod.rs). Generate discovery metadata, runtime validation and a versioned, machine-readable schema catalog from the same typed definitions. Publish the catalog with the operator and agent reference, with examples of inputs, results and errors. Per-agent discovery still reflects current permissions.
+**Required for every tool.** Follow the [Planner operation registry](../src/registry.rs) and [MCP adapter](../src/mcp.rs). Generate discovery metadata, runtime validation and a versioned, machine-readable schema catalog from the same typed definitions. Publish the catalog with the operator and agent reference, with examples of inputs, results and errors. Per-agent discovery still reflects current permissions.
 
 1. In `tools/list`, publish a stable name, plain-language purpose, when to use it, side effects, relevant annotations and both `inputSchema` and `outputSchema`. Planner requires output schemas even though the [MCP tools specification](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) makes them optional.
 2. Keep common requests short. Provide sensible defaults, typed parameters, field descriptions, allowed values, units, limits and examples. Explain the difference between removing a placement and deleting a task. Avoid opaque query strings and generic payloads. Reject unsupported filters with actionable feedback.
@@ -82,28 +82,28 @@ Follow [task scheduling](../DESIGN.md#scheduling-a-task). Scheduling a session r
 
 Follow the [same record identities, revisions and retry rules as the UI](../DESIGN.md#preparing-for-offline-use). Check current permissions on every retry. An authorized retry with the same operation ID and input must not duplicate a task, reminder or session. A new edit based on a stale revision must report a conflict so the agent can read the current record before deciding what to do. Moving one session must leave other sessions and the task deadline untouched.
 
-## Proposed tool matrix
+## Tool matrix
 
 The read/write preset includes the read column. **Custom** can select a subset of either column. Ship operations for optional features only when their corresponding product behavior is agreed.
 
 | Area | Read-only tools | Additional read/write tools |
 | --- | --- | --- |
-| Discovery and attention | `search`, `get_today`, `get_agenda`, `list_overdue_tasks`, `list_missed_plans` | Use the specific action for the result below. |
+| Discovery and attention | `search`, `query_view` using `agenda`, `overdue` or `missed` | Use the specific action for the result below. |
 | Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `reorder_list`, `move_task_to_list`, `reorder_task` |
 | Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements | `create_task`, `update_task`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date` |
-| Untimed Day lists | `get_day_list` for any date including today, `get_day_entry` | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list` |
+| Untimed Day lists | `get_day_list` for any date including today, `get_day_entry` | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list`, `defer_plan` |
 | Calendar and work sessions | `get_calendar` for a day, week or range, `find_free_time`, `list_sessions`, `get_session` | `schedule_session`, `reschedule_session`, `schedule_day_entry`, `move_session_to_day_list`, `finish_session`, `reopen_session`, `unschedule_session` |
 | Appointments and meetings | `list_events`, `get_event` | `create_event`, `update_event`, `reschedule_event` |
-| Reminders and repeat rules | `list_reminders`, `get_reminder`, `get_recurrence` | `create_reminder`, `update_reminder`, `snooze_reminder`, `dismiss_reminder`, `set_recurrence`, `pause_recurrence`, `resume_recurrence` |
-| Tags and contexts | `list_tags`, `get_tag`, `list_views`, `get_view`, `query_view`, search within a view | `create_tag`, `rename_tag`, `attach_tag`, `detach_tag`, `create_view`, `update_view`, `set_starred` |
+| Reminders and repeat rules | `list_reminders`, `get_reminder`, schedules on source items | `set_reminder`, `snooze_reminder`, `dismiss_reminder`, `set_recurrence` |
+| Tags and contexts | `list_tags`, `get_tag`, `list_views`, `get_view`, `query_view`, search within a view | `create_tag`, `rename_tag`, `attach_tag`, `detach_tag`, `create_view`, `rename_view`, `update_view`, `set_starred` |
 
-**Explicit deletion only.** Candidate tools are `delete_task`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_tag` and `delete_view`. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Decide the nonempty-list and recovery policies before exposing those tools.
+**Explicit deletion only.** The seven deletion permissions are `delete_task`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_tag` and `delete_view`. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Kevin requested independent creation, renaming and deletion of lists and saved views. Refuse deletion of the last list, a nonempty list or one still used by a saved view. Deleting a task permanently removes its placements. There is no agent Undo. See [recovery policy](../DESIGN.md#implementation-decisions).
 
 ### How the permissions should work
 
 **Example.** A planning assistant can use `list_lists`, `list_tasks`, `get_task`, `get_calendar`, `find_free_time`, `create_task`, `add_to_day_list` and `schedule_session`. It can add **Draft FAQ** to Today and book time. It cannot change a deadline, mark the task complete, cancel a meeting or remove a session. A separate agenda reader can remain read-only.
 
-Proposed contract rules for the future implementation follow.
+The following rules apply to the client and server.
 
 1. Use stable task, event and placement identifiers. Resolve Today using the owner’s calendar date. Distinguish task search matches from timed and untimed references. Return the affected identifier and resulting date or time after each change.
 2. Scheduling from a list adds a session. Converting a Day list entry targets that exact entry. A generic task update cannot overwrite plans, move lists, set deadlines or mark completion. Check each distinct effect when a single call combines operations.
@@ -113,9 +113,9 @@ Proposed contract rules for the future implementation follow.
 
 ## Decisions still open
 
-- Which MCP transports to support for local processes and other devices, how clients receive and rotate credentials, and whether agent credentials expire. The no-expiry decision applies to paired devices.
-- Exact names, argument and response shapes, query operators, ranking, page sizes, permission dependencies and whether to offer list-specific access in addition to tool selection. Full planning coverage and publishing both schemas are settled.
-- How a person acknowledges work planned past a deadline by an agent, what details an authorized agent receives on a stale edit, and which recurring or destructive changes require a preview or second confirmation.
+Read and write presets include new tools in their category automatically. A custom grant stores individual names. Agent credentials remain valid until revoked. To rotate a credential create and test a replacement, then revoke the old one. The current implementation uses per-tool grants. List-specific restrictions and an optional [remote navigation tool](#show-a-view-on-connected-devices) remain deferred.
+
+For a deadline conflict the server returns `deadline_warning`. A caller choosing to proceed supplies the returned `confirm_past_due` with the same task revision and proposed schedule. Changed proposals need a new acknowledgement. A stale write returns a conflict. Read current details before trying again. Any operation that removes a repeat rule needs the corresponding delete grant.
 
 ## Acceptance examples for implementation
 

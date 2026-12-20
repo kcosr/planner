@@ -32,3 +32,5 @@ planner serve --database /data/planner-restored.sqlite
 The backup is a consistent SQLite snapshot taken with `VACUUM INTO`, even while the service is running. Use fresh destination filenames. Restore from a Planner backup into a new file, never directly over a running server. Stop the old instance before switching the service to the new path. Restore checks the database, migrates it, changes the database epoch, invalidates previously issued codes and revokes existing device and agent credentials. It preserves tasks, placements, history and shared preferences. Pair again and issue fresh agent credentials.
 
 Keep backups secure and test a restore periodically. A backup contains personal information and the records needed to validate device and agent credentials. It is unencrypted.
+
+The HTTP and MCP transports accept up to 16 MiB in one request. Pairing uses an 8 KiB envelope and a device or agent label can have 256 characters. Oversize requests return HTTP 413 without applying any changes. Split compound requests or reduce the input before retrying. This transport limit does not shorten a displayed or stored note.

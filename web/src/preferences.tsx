@@ -101,12 +101,18 @@ export function PinField({ field }: { field: Field }) {
 }
 export function FieldSettings({ close }: { close: () => void }) {
   const { device, patch, custom, layout, order, editLayout } = usePreferences()
-  const [undo,keep]=useState<{layout:Layout;custom:boolean}|null>(null)
+  const [undo, keep] = useState<{ layout: Layout; custom: boolean } | null>(null)
   return (
     <Dialog title="Customize task fields" close={close}>
       <div className="stack fieldSettings">
         <div className="segment kind">
-          <button aria-pressed={!custom} onClick={() => {if(custom)keep({layout,custom});patch({ [device]: undefined })}}>
+          <button
+            aria-pressed={!custom}
+            onClick={() => {
+              if (custom) keep({ layout, custom })
+              patch({ [device]: undefined })
+            }}
+          >
             Shared layout
           </button>
           <button
@@ -150,8 +156,22 @@ export function FieldSettings({ close }: { close: () => void }) {
           })}
         </div>
         <div className="actions">
-          {undo && <button onClick={()=>{patch({[undo.custom?device:'shared']:undo.layout});keep(null)}}>Undo reset</button>}
-          <button onClick={() => {keep({layout,custom});editLayout(starter)}}>
+          {undo && (
+            <button
+              onClick={() => {
+                patch({ [undo.custom ? device : 'shared']: undo.layout })
+                keep(null)
+              }}
+            >
+              Undo reset
+            </button>
+          )}
+          <button
+            onClick={() => {
+              keep({ layout, custom })
+              editLayout(starter)
+            }}
+          >
             <RotateCcw />
             Reset layout
           </button>
@@ -185,8 +205,8 @@ export function Timing({
   change: (v: string) => void
 }) {
   const [manual, show] = useState(false)
-  const [invalid,explain]=useState(false)
-  const automatic = inherit===undefined
+  const [invalid, explain] = useState(false)
+  const automatic = inherit === undefined
   const active = value && value !== 'off'
   const values = active ? value.split(',') : [value]
   const custom = !!active && ((manual && values[0] !== '0') || !choices.includes(values[0]!))
@@ -229,20 +249,29 @@ export function Timing({
             required
             defaultValue={values[0]}
             key={automatic ? values[0] : 'editor'}
-            onKeyDown={(e)=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}}}
-            onBlur={(e)=>{
-              const input=e.currentTarget
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                e.currentTarget.blur()
+              }
+            }}
+            onBlur={(e) => {
+              const input = e.currentTarget
               explain(!input.validity.valid)
-              if(!input.validity.valid)input.value=values[0]!
-              else if(automatic && input.value!==values[0])before(String(input.valueAsNumber))
+              if (!input.validity.valid) input.value = values[0]!
+              else if (automatic && input.value !== values[0]) before(String(input.valueAsNumber))
             }}
             onChange={(e) => {
-              if(!automatic&&e.target.validity.valid) before(String(e.target.valueAsNumber))
+              if (!automatic && e.target.validity.valid) before(String(e.target.valueAsNumber))
             }}
           />
         </label>
       )}
-      {invalid && <small role="alert" className="danger">Enter a whole number of minutes greater than zero. The previous time was kept.</small>}
+      {invalid && (
+        <small role="alert" className="danger">
+          Enter a whole number of minutes greater than zero. The previous time was kept.
+        </small>
+      )}
       {active && values[0] !== '0' && (
         <label className="check">
           <input type="checkbox" checked={start} onChange={() => change(values[0] + (start ? '' : ',0'))} />
@@ -268,7 +297,7 @@ export function Notifications({
     patch,
   } = usePreferences()
   const schedule = useAlarms()
-  const [restore,setRestore]=useState<{defaults:string;enabled:boolean}|null>(null)
+  const [restore, setRestore] = useState<{ defaults: string; enabled: boolean } | null>(null)
   const date = new Intl.DateTimeFormat('en-US', {
     timeZone: zone,
     month: 'short',
@@ -297,9 +326,34 @@ export function Notifications({
           change={(defaults) => patch({ defaults })}
         />
         <div className="row wrap compact preferenceReset">
-          <button disabled={defaults===initial.defaults} onClick={()=>{setRestore({enabled,defaults});patch({defaults:initial.defaults})}}>Reset lead time</button>
-          <button disabled={enabled===initial.enabled&&defaults===initial.defaults} onClick={()=>{setRestore({enabled,defaults});patch({enabled:initial.enabled,defaults:initial.defaults})}}>Reset notification settings</button>
-          {restore&&<button onClick={()=>{patch(restore);setRestore(null)}}>Undo reset</button>}
+          <button
+            disabled={defaults === initial.defaults}
+            onClick={() => {
+              setRestore({ enabled, defaults })
+              patch({ defaults: initial.defaults })
+            }}
+          >
+            Reset lead time
+          </button>
+          <button
+            disabled={enabled === initial.enabled && defaults === initial.defaults}
+            onClick={() => {
+              setRestore({ enabled, defaults })
+              patch({ enabled: initial.enabled, defaults: initial.defaults })
+            }}
+          >
+            Reset notification settings
+          </button>
+          {restore && (
+            <button
+              onClick={() => {
+                patch(restore)
+                setRestore(null)
+              }}
+            >
+              Undo reset
+            </button>
+          )}
         </div>
         {'PlannerAndroid' in window && <a href="/android/settings">Android notifications and device settings</a>}
         <div>
@@ -327,7 +381,11 @@ export function Notifications({
                     </span>
                     <ChevronRight />
                   </button>
-                  <button type="button" title="Dismiss this alert" onClick={() => void actOnAlarm(alarm.id,undefined,alarm.revision)}>
+                  <button
+                    type="button"
+                    title="Dismiss this alert"
+                    onClick={() => void actOnAlarm(alarm.id, undefined, alarm.revision)}
+                  >
                     Dismiss
                   </button>
                 </div>
@@ -427,17 +485,24 @@ export function KeyboardGuide({ current, close }: { current: string; close: () =
 type SettingLink = 'fields' | 'shortcuts' | 'appearance' | 'access' | 'reminders'
 export function PlanningPreferences({ close, open }: { close: () => void; open: (key: SettingLink) => void }) {
   const { settings, patch } = usePreferences()
-  const [invalid,explain]=useState(false)
-  const [restore,remember]=useState<Partial<Prefs>|null>(null)
-  function reset(keys:(keyof Prefs)[]) {
+  const [invalid, explain] = useState(false)
+  const [restore, remember] = useState<Partial<Prefs> | null>(null)
+  function reset(keys: (keyof Prefs)[]) {
     explain(false)
-    remember(Object.fromEntries(keys.map((key)=>[key,settings[key]])))
-    patch(Object.fromEntries(keys.map((key)=>[key,initial[key]])))
+    remember(Object.fromEntries(keys.map((key) => [key, settings[key]])))
+    patch(Object.fromEntries(keys.map((key) => [key, initial[key]])))
   }
-  const local=(key:'compact'|'folded'|'singleKeys',label:string)=><div className="row">
-    <label className="grow check"><input type="checkbox" checked={settings[key]} onChange={(e)=>patch({[key]:e.target.checked})}/>{label}</label>
-    <IconButton label={'Reset '+label} disabled={settings[key]===initial[key]} onClick={()=>reset([key])}><RotateCcw/></IconButton>
-  </div>
+  const local = (key: 'compact' | 'folded' | 'singleKeys', label: string) => (
+    <div className="row">
+      <label className="grow check">
+        <input type="checkbox" checked={settings[key]} onChange={(e) => patch({ [key]: e.target.checked })} />
+        {label}
+      </label>
+      <IconButton label={'Reset ' + label} disabled={settings[key] === initial[key]} onClick={() => reset([key])}>
+        <RotateCcw />
+      </IconButton>
+    </div>
+  )
   const zones = Array.from(
     new Set([
       'UTC',
@@ -456,48 +521,79 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
   return (
     <Dialog title="Settings" close={close}>
       <div className="stack plannerSettings">
-        <div className="row"><h3 className="grow">All devices</h3><button onClick={()=>reset(['zone','due_time'])}>Reset calendar</button></div>
         <div className="row">
-        <label className="grow">
-          Calendar time zone
-          <select value={settings.zone} onChange={(e) => patch({ zone: e.target.value })}>
-            {zones.map((z) => (
-              <option key={z}>{z}</option>
-            ))}
-          </select>
-        </label>
-        <IconButton label="Reset time zone to UTC" disabled={settings.zone===initial.zone} onClick={()=>reset(['zone'])}><RotateCcw/></IconButton>
+          <h3 className="grow">All devices</h3>
+          <button onClick={() => reset(['zone', 'due_time'])}>Reset calendar</button>
+        </div>
+        <div className="row">
+          <label className="grow">
+            Calendar time zone
+            <select value={settings.zone} onChange={(e) => patch({ zone: e.target.value })}>
+              {zones.map((z) => (
+                <option key={z}>{z}</option>
+              ))}
+            </select>
+          </label>
+          <IconButton
+            label="Reset time zone to UTC"
+            disabled={settings.zone === initial.zone}
+            onClick={() => reset(['zone'])}
+          >
+            <RotateCcw />
+          </IconButton>
         </div>
         <small>
           All devices use this zone for Today, schedules and reminders. Changing it keeps the clock times on your
           calendar.
         </small>
         <div className="row">
-        <label className="grow">
-          Due reminder time
-          <input
-            type="time"
-            required
-            defaultValue={settings.due_time}
-            key={settings.due_time}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur()
-            }}
-            onBlur={(e) => {
-              explain(!e.currentTarget.validity.valid)
-              if (e.currentTarget.validity.valid) patch({ due_time: e.currentTarget.value })
-              else e.currentTarget.value = settings.due_time
-            }}
-          />
-        </label>
-        <IconButton label="Reset due reminder time" disabled={settings.due_time===initial.due_time} onClick={()=>reset(['due_time'])}><RotateCcw/></IconButton>
+          <label className="grow">
+            Due reminder time
+            <input
+              type="time"
+              required
+              defaultValue={settings.due_time}
+              key={settings.due_time}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+              onBlur={(e) => {
+                explain(!e.currentTarget.validity.valid)
+                if (e.currentTarget.validity.valid) patch({ due_time: e.currentTarget.value })
+                else e.currentTarget.value = settings.due_time
+              }}
+            />
+          </label>
+          <IconButton
+            label="Reset due reminder time"
+            disabled={settings.due_time === initial.due_time}
+            onClick={() => reset(['due_time'])}
+          >
+            <RotateCcw />
+          </IconButton>
         </div>
-        {invalid&&<small className="danger" role="alert">Enter a valid reminder time. The previous time was kept.</small>}
-        <div className="row"><h3 className="grow">This device</h3><button onClick={()=>reset(['compact','folded','singleKeys'])}>Reset controls</button></div>
-        {local('compact','Hide empty hours')}
-        {local('folded','Collapse Day list')}
-        {local('singleKeys','Single-character shortcuts')}
-        {restore&&<button onClick={()=>{patch(restore);remember(null)}}>Undo reset</button>}
+        {invalid && (
+          <small className="danger" role="alert">
+            Enter a valid reminder time. The previous time was kept.
+          </small>
+        )}
+        <div className="row">
+          <h3 className="grow">This device</h3>
+          <button onClick={() => reset(['compact', 'folded', 'singleKeys'])}>Reset controls</button>
+        </div>
+        {local('compact', 'Hide empty hours')}
+        {local('folded', 'Collapse Day list')}
+        {local('singleKeys', 'Single-character shortcuts')}
+        {restore && (
+          <button
+            onClick={() => {
+              patch(restore)
+              remember(null)
+            }}
+          >
+            Undo reset
+          </button>
+        )}
         {links.map(([key, label]) => (
           <button className="border" key={key} onClick={() => open(key)}>
             {label}

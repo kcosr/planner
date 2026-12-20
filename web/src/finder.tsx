@@ -16,6 +16,8 @@ import { Dialog } from './app/ui'
 import { useAlarms, useSettingsData } from './store'
 import {
   iso,
+  occurrences,
+  planOrder,
   fromISO,
   upcoming,
   allPlans,
@@ -27,7 +29,7 @@ import {
   today,
   type Item,
 } from './calendar'
-import { tagNames, type Destination, type Organize } from './organizer'
+import { tagNames, todaysEntry, type Destination, type Organize } from './organizer'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
 function filterWeight(h: Hit, terms: string[]) {
@@ -76,6 +78,8 @@ function highlight(text: string, q: string[]) {
 type Popup = 'settings' | 'reminders' | 'access' | 'appearance' | 'shortcuts' | 'fields'
 export function Finder({
   o,
+  selection,
+  undo,
   go,
   close,
   create,
@@ -83,6 +87,8 @@ export function Finder({
   showDate,
 }: {
   o: Organize
+  selection: { id: string; placement?: string } | null
+  undo?: () => void
   go: (v: Destination) => void
   close: () => void
   create: () => void
@@ -131,7 +137,44 @@ export function Finder({
       overdue(i) ? 'overdue' : '',
       i.due !== null ? 'due ' + name(i.due) + ' ' + iso(i.due) : '',
     ].join(' ')
+  const contextual: Hit[] = []
+  function command(text: string, hint: string, action: () => void) {
+    contextual.push({ text, hint, action, kind: 'Commands', icon: <ChevronRight /> })
+  }
+  if (selection) {
+    const i = byId.get(selection.id)
+    if (i) {
+      const [planId, at] = selection.placement?.split('@') ?? []
+      const raw = i.plans.find((p) => p.id === planId)
+      const p = raw && at ? occurrences(raw, Number(at), Number(at))[0] : raw
+      command(i.event ? 'Edit appointment' : 'Edit task', i.title, () => o.open(i, p))
+      if (!i.event) {
+        command('Task actions', i.title, () => o.more(i, []))
+        command('Move to list', i.title, () => o.more(i, [], true))
+        command(i.done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i))
+        if (!i.done) {
+          command('Schedule', i.title, () => o.schedule(i))
+          const entry = todaysEntry(i)
+          if (!entry) command('Add to Today', i.title, () => o.today(i))
+          else command('Remove from Today', i.title, () => o.remove(i, entry))
+          const candidate =
+            p ??
+            i.plans
+              .filter((x) => !x.finished)
+              .map(upcoming)
+              .sort(planOrder)[0]
+          if (candidate) command('Defer', i.title, () => o.open(i, candidate))
+        }
+        if (p && p.start !== null) {
+          command('Unschedule', i.title, () => o.remove(i, p))
+          command(p.finished ? 'Reopen session' : 'Finish session', i.title, () => o.finish(i, p))
+        }
+      }
+    }
+  }
+  if (undo) command('Undo', 'Last change', undo)
   const hits: Hit[] = [
+    ...contextual,
     ...(Number.isFinite(date)
       ? [
           {
@@ -195,7 +238,10 @@ export function Finder({
         action: () => o.browse(i.list, '', i.id),
       })),
     ...allPlans(o.items)
-      .map(({ i, p }) => ({ i, p: upcoming(p) }))
+      .map(({ i, p }) => ({
+        i,
+        p: Number.isFinite(date) ? (occurrences(p, date, date)[0] ?? upcoming(p)) : upcoming(p),
+      }))
       .map(({ i, p }) => ({
         text: i.title,
         kind: 'Calendar',
@@ -261,6 +307,7 @@ export function Finder({
     .filter((x) => x.score)
     .sort((a, b) => b.score - a.score)
   const rows = sections.flatMap((x) => x.matches)
+  const indices = new Map(rows.map((h, n) => [h, n]))
   useEffect(() => {
     input.current?.focus()
   }, [])
@@ -290,6 +337,10 @@ export function Finder({
               if (e.key === 'Enter') {
                 e.preventDefault()
                 rows[active]?.action()
+              }
+              if (rows.length && ['Home', 'End'].includes(e.key)) {
+                e.preventDefault()
+                hover(e.key === 'Home' ? 0 : rows.length - 1)
               }
               if (rows.length && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
                 e.preventDefault()
@@ -321,9 +372,10 @@ export function Finder({
                 <span>{matches.length}</span>
               </div>
               {matches.map((hit) => {
-                const n = rows.indexOf(hit)
+                const n = indices.get(hit)!
                 return (
                   <button
+                    tabIndex={-1}
                     id={'result' + n}
                     key={n}
                     role="option"

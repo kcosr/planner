@@ -753,6 +753,8 @@ export function Today({
             {daily.map(({ i, p }) => (
               <div
                 key={p.id}
+                data-owner={i.id}
+                data-placement={p.id}
                 data-today={i.id}
                 data-source={i.list}
                 className={'todayItem ' + (i.done ? 'checked' : '')}
@@ -814,6 +816,8 @@ export function Today({
             {blocks.map(({ i, p }) => (
               <div
                 key={p.id}
+                data-owner={i.id}
+                data-placement={p.id}
                 data-appointment={p.id}
                 className={'agendaRow ' + (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work')}
               >
@@ -1077,18 +1081,20 @@ export function TaskActions({
           <div className="fields">
             {!todaysEntry(i) && (
               <button className="border" onClick={() => o.today(i)}>
-                Add to Today
+                Add to Today <kbd aria-hidden="true">T</kbd>
               </button>
             )}
             <button className="border" onClick={() => o.schedule(i)}>
-              Schedule
+              Schedule <kbd aria-hidden="true">S</kbd>
             </button>
           </div>
         )}
         <div className="row">
           <label className="grow">
-            Move to list
-            <select ref={selector} value={to} onChange={(e) => set(e.target.value)}>
+            <span>
+              Move to list <kbd aria-hidden="true">M</kbd>
+            </span>
+            <select aria-label="Move to list" ref={selector} value={to} onChange={(e) => set(e.target.value)}>
               {o.lists.map((l) => (
                 <option key={l}>{l}</option>
               ))}

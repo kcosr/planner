@@ -129,26 +129,37 @@ test('monthly moves preserve skipped occurrences by ordinal across unequal month
   assert.deepEqual(later!.skip, [mar])
 })
 
-test('overlap warning finds future one-offs and skipped weekly and monthly intersections',()=>{
- const d=fromISO('2028-01-31')
- const base={...plan(d,600),repeat:'monthly' as const}
- const current=item('Review','Atlas',[base])
- const feb=fromISO('2028-02-29')
- const appointment=item('Home appointment','Home',[plan(feb,630)],{event:true})
- const weekly=item('Tuesday meeting','Inbox',[{...plan(d+1,610),repeat:'weekly'}])
- const conflicts=overlaps([current,appointment,weekly],current,base)
- assert.deepEqual(conflicts.map((x)=>[x.i.title,x.p.day]),[['Tuesday meeting',feb],['Home appointment',feb]])
- assert.deepEqual(overlaps([current,appointment,weekly],current,{...base,skip:[feb],until:feb+1}),[])
- assert.deepEqual(overlaps([current,weekly],current,{...base,repeat:'weekly'}),[])
+test('overlap warning finds future one-offs and skipped weekly and monthly intersections', () => {
+  const d = fromISO('2028-01-31')
+  const base = { ...plan(d, 600), repeat: 'monthly' as const }
+  const current = item('Review', 'Atlas', [base])
+  const feb = fromISO('2028-02-29')
+  const appointment = item('Home appointment', 'Home', [plan(feb, 630)], { event: true })
+  const weekly = item('Tuesday meeting', 'Inbox', [{ ...plan(d + 1, 610), repeat: 'weekly' }])
+  const conflicts = overlaps([current, appointment, weekly], current, base)
+  assert.deepEqual(
+    conflicts.map((x) => [x.i.title, x.p.day]),
+    [
+      ['Tuesday meeting', feb],
+      ['Home appointment', feb],
+    ],
+  )
+  assert.deepEqual(overlaps([current, appointment, weekly], current, { ...base, skip: [feb], until: feb + 1 }), [])
+  assert.deepEqual(overlaps([current, weekly], current, { ...base, repeat: 'weekly' }), [])
 })
 
-test('a crowded Day list only rebalances keys belonging to that date',()=>{
- const d=fromISO('2030-05-13')
- const x={...plan(d),order:100},y={...plan(d),order:101},z={...plan(d),order:100}
- const other=plan(d+1)
- const tasks=[item('Start','Office',[x,other]),item('End','Office',[y]),item('Moved','Home',[z])]
- const next=normalizeDayOrder(tasks,z,y.id)
- assert.deepEqual(next.map((i)=>i.plans[0].order),[1024,3072,2048])
- assert.equal(next[0].plans[1],other)
- assert.equal(tasks[0].plans[0].order,100)
+test('a crowded Day list only rebalances keys belonging to that date', () => {
+  const d = fromISO('2030-05-13')
+  const x = { ...plan(d), order: 100 },
+    y = { ...plan(d), order: 101 },
+    z = { ...plan(d), order: 100 }
+  const other = plan(d + 1)
+  const tasks = [item('Start', 'Office', [x, other]), item('End', 'Office', [y]), item('Moved', 'Home', [z])]
+  const next = normalizeDayOrder(tasks, z, y.id)
+  assert.deepEqual(
+    next.map((i) => i.plans[0].order),
+    [1024, 3072, 2048],
+  )
+  assert.equal(next[0].plans[1], other)
+  assert.equal(tasks[0].plans[0].order, 100)
 })
