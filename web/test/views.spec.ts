@@ -18,7 +18,7 @@ async function addTag(page: Page, group: string, tag: string) {
   await button(dialog(page), '#' + tag).click()
 }
 
-test('a grouped view follows new lists, narrows Today and Calendar, and captures into one eligible list', async ({
+test('a grouped view follows new lists, narrows Day and Calendar, and captures into one eligible list', async ({
   page,
   planner,
 }, info) => {
@@ -95,9 +95,9 @@ test('a grouped view follows new lists, narrows Today and Calendar, and captures
   const item = (await planner.state()).items.find((i) => i.title === 'Book room')!
   expect(item.list).toBe(studio)
   expect(item.tags.sort()).toEqual([project, calls].sort())
-  await nav(page, 'Today')
-  await page.getByLabel('Today view').selectOption('Follow up')
-  await expect(page.locator('.todayItem .listTitle')).toHaveText(['Send brief', 'Call Sam'])
+  await nav(page, 'Day')
+  await page.getByLabel('Day view').selectOption('Follow up')
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Send brief', 'Call Sam'])
   await expect(page.locator('.agendaTitle')).toHaveText(['Project sync'])
   await nav(page, 'Calendar')
   await expect(page.locator('.currentView')).toContainText('Follow up')
@@ -114,6 +114,23 @@ test('a grouped view follows new lists, narrows Today and Calendar, and captures
     .click()
   await expect(rows(page)).toHaveText(['Send brief', 'Call Sam', 'Book room'])
   expect((await planner.state()).views[0]).toEqual(saved)
+})
+
+test('an existing view named Day stays editable and independent of the Day tab', async ({ page, planner }) => {
+  const inbox = (await planner.state()).lists[0].id
+  await planner.op('create_view', { name: 'Day', lists: [inbox] })
+  await page
+    .locator('.contextShelf')
+    .getByRole('button', { name: /^Day\b/ })
+    .click()
+  await button(page, 'Edit view').click()
+  await dialog(page).getByLabel('Starred only').check()
+  await button(dialog(page), 'Save view').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect((await planner.state()).views[0]).toMatchObject({ name: 'Day', focus: true })
+  await nav(page, 'Day')
+  await page.getByLabel('Day view').selectOption('Day')
+  await expect(page.getByLabel('Day view')).toHaveValue('Day')
 })
 
 test('phone view editor excludes a tag, creates a new tag, and can edit and undo without touching the source', async ({

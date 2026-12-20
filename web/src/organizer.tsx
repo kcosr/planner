@@ -13,6 +13,7 @@ import {
   CalendarPlus,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Circle,
   Clock3,
@@ -37,6 +38,8 @@ import {
 } from 'lucide-react'
 import { Dialog, IconButton } from './app/ui'
 import {
+  at,
+  nextMonth,
   plansFor,
   planOrder,
   upcoming,
@@ -47,11 +50,13 @@ import {
   type View,
   clock,
   dateLabel,
+  firstDate,
   freeTime,
   fromISO,
   iso,
   isMissed,
   item,
+  lastDate,
   name,
   now,
   overdue,
@@ -64,12 +69,13 @@ import {
   type Plan,
 } from './calendar'
 import { Origin, Overlap, RepeatRule } from './editor'
+import { Month } from './schedule'
 import { Timing, usePreferences } from './preferences'
 import { markInsertion, startTaskDrag } from './taskDrag'
 import { ChooseTag } from './views'
 import './organizer.css'
 
-export type Destination = 'Lists' | 'Today' | 'Calendar'
+export type Destination = 'Lists' | 'Day' | 'Calendar'
 export const shortcuts = ['All tasks', 'Unscheduled', 'Starred']
 export const todaysEntry = (i: Item) => i.plans.find((p) => p.day === today && p.start === null)
 export const tagNames = (items: Item[]) => [...new Set(items.flatMap((x) => x.tags))].sort()
@@ -79,7 +85,7 @@ export const listMatch = (i: Item, list: string) =>
     list === 'All tasks' ||
     (list === 'Starred' && i.focus) ||
     (list === 'Unscheduled' && !i.plans.length))
-export const tabs: Destination[] = ['Lists', 'Today', 'Calendar']
+export const tabs: Destination[] = ['Lists', 'Day', 'Calendar']
 export type Organize = {
   listState: { current: { key: string; query: string; status: string; top: number; task: string } }
   views: View[]
@@ -119,7 +125,7 @@ export function Destinations({
     <nav className="destinations" aria-label="Main">
       {tabs.map((d) => (
         <button key={d} aria-current={selected === d ? 'page' : undefined} onClick={() => choose(d)}>
-          {d === 'Lists' ? <ListTodo /> : d === 'Today' ? <Sun /> : <CalendarDays />}
+          {d === 'Lists' ? <ListTodo /> : d === 'Day' ? <Sun /> : <CalendarDays />}
           {d}
         </button>
       ))}
@@ -700,25 +706,99 @@ export function TaskLists({ o }: { o: Organize }) {
   )
 }
 
-export function Today({
+function DayPicker({ date, choose }: { date: number; choose: (day: number) => void }) {
+  const [month, showMonth] = useState<number | null>(null)
+  const full = name(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+  const dateText =
+    at(date).getUTCFullYear() === at(today).getUTCFullYear()
+      ? name(date)
+      : name(date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  function select(d: number) {
+    showMonth(null)
+    choose(d)
+  }
+  return (
+    <>
+      <div className="row dayStepper">
+        <IconButton label="Previous day" disabled={date === firstDate} onClick={() => choose(date - 1)}>
+          <ChevronLeft />
+        </IconButton>
+        <h1 aria-live="polite">
+          <button aria-label={'Choose date · ' + full} aria-haspopup="dialog" onClick={() => showMonth(date)}>
+            {dateText} <ChevronDown />
+          </button>
+        </h1>
+        <IconButton label="Next day" disabled={date === lastDate} onClick={() => choose(date + 1)}>
+          <ChevronRight />
+        </IconButton>
+        <button
+          className="border"
+          aria-label="Jump to today"
+          aria-current={date === today ? 'date' : undefined}
+          onClick={() => choose(today)}
+        >
+          Today
+        </button>
+      </div>
+      {month !== null && (
+        <Dialog title="Choose date" close={() => showMonth(null)}>
+          <div className="stack dayPicker">
+            <Month selected={date} month={month} step={(n) => showMonth(nextMonth(month, n))} go={select} />
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault()
+                select(fromISO(String(new FormData(e.currentTarget).get('date'))))
+              }}
+            >
+              <input
+                key={month}
+                className="grow"
+                type="date"
+                name="date"
+                aria-label="Go to date"
+                min={iso(firstDate)}
+                max={iso(lastDate)}
+                defaultValue={iso(month)}
+                required
+              />
+              <button className="primary" type="submit">
+                Go
+              </button>
+            </form>
+          </div>
+        </Dialog>
+      )}
+    </>
+  )
+}
+
+export function DayAgenda({
   o,
+  date,
+  chooseDay,
   context,
   filter,
   add,
+  pick,
   attention,
 }: {
   o: Organize
+  date: number
+  chooseDay: (date: number) => void
   context: string
   filter: (v: string) => void
   add: () => void
+  pick: () => void
   attention: ReactNode
 }) {
-  const entries = useRows('.todayItem', '.listTitle')
+  const entries = useRows('.agendaTask', '.listTitle')
   const agenda = useRows('.agendaRow', '.agendaTitle')
   const {
     settings: { singleKeys },
   } = usePreferences()
-  const all = plansFor(o.items, today, today)
+  const all = plansFor(o.items, date, date)
+  const label = date === today ? 'Today' : name(date)
   const keyFor = (i: Item, p: Plan) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
     if (e.altKey) {
@@ -747,35 +827,32 @@ export function Today({
   const blocks = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
   return (
     <div className="scroll catalog">
-      <div className="pageBody todayPage">
+      <div className="pageBody dayPage">
         <div className="row wrap catalogHead">
-          <div className="grow">
-            <div className="row wrap">
-              <h1>Today</h1>
-              <select
-                className="todayScope"
-                aria-label="Today view"
-                value={context}
-                onChange={(e) => filter(e.target.value)}
-              >
-                {o.views.map((v) => (
-                  <option key={v.name} value={v.name}>
-                    {v.name === 'Everything' ? 'All lists' : v.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <small>{name(today, { weekday: 'long', month: 'long', day: 'numeric' })}</small>
+          <DayPicker date={date} choose={chooseDay} />
+          <div className="row wrap dayTools">
+            <select
+              className="dayScope"
+              aria-label="Day view"
+              value={context}
+              onChange={(e) => filter(e.target.value)}
+            >
+              {o.views.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name === 'Everything' ? 'All lists' : v.name}
+                </option>
+              ))}
+            </select>
+            {attention}
           </div>
-          {attention}
         </div>
-        <div className="todayLayout">
+        <div className="dayLayout">
           <div {...entries}>
             <header className="row groupTitle">
               <ListTodo />
               <h2>Day list</h2>
               <span className="count grow">{daily.filter((x) => !x.i.done).length} open</span>
-              <IconButton label="Add task to Today" onClick={add}>
+              <IconButton label={'Add task to ' + label} onClick={add}>
                 <Plus />
               </IconButton>
             </header>
@@ -784,12 +861,12 @@ export function Today({
                 key={p.id}
                 data-owner={i.id}
                 data-placement={p.id}
-                data-today={i.id}
+                data-day-entry={i.id}
                 data-source={i.list}
-                className={'todayItem ' + (i.done ? 'checked' : '')}
+                className={'agendaTask ' + (i.done ? 'checked' : '')}
               >
                 <CheckTask o={o} i={i} />
-                <div className="todaySummary">
+                <div className="agendaSummary">
                   <button className="listTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
                     {i.title}
                   </button>
@@ -815,14 +892,14 @@ export function Today({
                       <CalendarClock />
                     </IconButton>
                   )}
-                  <IconButton label={'Remove from Today · ' + i.title} onClick={() => o.remove(i, p)}>
+                  <IconButton label={'Remove from ' + label + ' · ' + i.title} onClick={() => o.remove(i, p)}>
                     <X />
                   </IconButton>
                 </div>
               </div>
             ))}
             {!daily.length && <p className="muted quietState">Nothing on the Day list yet.</p>}
-            <button className="goToList" onClick={() => o.browse('All tasks')}>
+            <button className="goToList" onClick={pick}>
               <Plus />
               Pick tasks from Lists
             </button>
@@ -960,21 +1037,27 @@ export function ListDialog({
 
 export function Scheduler({
   i,
+  initialDay,
   items,
   save,
   close,
 }: {
   i: Item
+  initialDay: number
   items: Item[]
   save: (p: Plan) => void
   close: () => void
 }) {
   const { busy } = useStore()
-  const [d, day] = useState(today)
+  const [d, day] = useState(initialDay)
   const [duration, length] = useState(30)
-  const [t, start] = useState(() => freeTime(items, today, 30) ?? Math.min(1410, Math.ceil((now + 1) / 15) * 15))
+  const [t, start] = useState(
+    () =>
+      freeTime(items, initialDay, 30) ??
+      (initialDay === today ? Math.min(1410, Math.ceil((now + 1) / 15) * 15) : 540),
+  )
   const { settings } = usePreferences()
-  const [entry, setEntry] = useState(() => plan(today, t, 30))
+  const [entry, setEntry] = useState(() => plan(initialDay, t, 30))
   const slot = { ...entry, day: d, start: t, minutes: duration }
   const invalid = t + duration > 1440 || (slot.until != null && slot.until < d)
   const [notice, warn] = useState('')
@@ -1054,7 +1137,10 @@ export function Scheduler({
           <span>
             {slot.repeat ? 'A repeating schedule will be added.' : 'Only a time block will be added.'} The task
             stays in <b>{i.list}</b>
-            {todaysEntry(i) ? ' and on your Day list' : ''}.{i.due !== null ? ' Due ' + name(i.due) + '.' : ''}
+            {i.plans.some((p) => p.start === null && p.day === d)
+              ? ' and on the ' + dateLabel(d) + ' Day list'
+              : ''}
+            .{i.due !== null ? ' Due ' + name(i.due) + '.' : ''}
           </span>
         </p>
         <div className="actions">

@@ -235,7 +235,7 @@ pub(super) struct ViewInfo {
     pub default_layout: Layout,
     pub default_dated_layout: Layout,
     pub today: NaiveDate,
-    /// get_view includes the full rules. Use agenda without a date for Today.
+    /// get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layouts: Option<Vec<LayoutRule>>,
 }

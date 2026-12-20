@@ -24,7 +24,7 @@
 .catalogHead h1,
 .detach,
 .agendaTitle,
-.todaySummary,
+.agendaSummary,
 .schedTask,
 .dueText {
   display: flex;
@@ -450,10 +450,58 @@ button.doTask {
   height: 26px;
   color: var(--sub);
 }
-.todayPage {
+.dayPage {
   max-width: 1170px;
 }
-.todayLayout {
+.dayStepper {
+  gap: 4px;
+  max-width: 100%;
+}
+.dayStepper h1 {
+  min-width: 0;
+}
+.dayStepper h1 button {
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 0 4px;
+  min-height: 40px;
+  line-height: 1.2;
+}
+.dayStepper h1 button svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.dayStepper .border {
+  flex: none;
+  white-space: nowrap;
+  margin-left: 6px;
+}
+.dayStepper [aria-current='date'] {
+  color: var(--accent);
+  background: var(--today-bg);
+}
+.dayTools {
+  flex: 1 1 auto;
+  justify-content: space-between;
+}
+.dayPicker .mini {
+  padding: 0;
+}
+.dayPicker .monthGrid .same {
+  background: transparent;
+}
+.dayPicker .monthGrid button,
+.dayPicker .mini .row .icon {
+  min-height: 38px;
+  font-size: 14px;
+}
+.dayPicker .mini .row .icon {
+  min-width: 38px;
+}
+.dayPicker input {
+  min-width: 0;
+}
+.dayLayout {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: clamp(25px, 4vw, 60px);
@@ -476,7 +524,7 @@ button.doTask {
   color: var(--accent);
   padding-inline: 5px;
 }
-.todayItem {
+.agendaTask {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -484,19 +532,19 @@ button.doTask {
   border-bottom: 1px solid var(--line);
   padding: var(--row-padding) 0;
 }
-.todaySummary {
+.agendaSummary {
   flex-wrap: wrap;
   gap: 2px 6px;
   min-width: 0;
 }
-.todaySummary .listTitle {
+.agendaSummary .listTitle {
   min-height: 32px;
   padding-inline: 0;
 }
-.todaySummary .itemMeta {
+.agendaSummary .itemMeta {
   display: contents;
 }
-.todaySummary .sourceLink {
+.agendaSummary .sourceLink {
   min-height: 26px;
 }
 .goToList {
@@ -756,13 +804,38 @@ dialog .finder {
   .entryInput input {
     font-size: 14px;
   }
-  .todayPage > .catalogHead .grow {
-    min-width: 140px;
+  .dayPage {
+    padding-top: 9px;
   }
-  .todayPage .attentionButton {
+  .dayStepper {
+    flex: 1 1 auto;
+    gap: 0;
+  }
+  .dayStepper h1 {
+    font-size: clamp(15px, 5cqi, 18px);
+    overflow-wrap: normal;
+  }
+  .dayStepper .icon {
+    min-width: 38px;
+    min-height: 40px;
+  }
+  .dayStepper .border {
+    margin-left: auto;
+    padding-inline: 9px;
+    min-height: 36px;
+  }
+  .dayTools {
+    flex-grow: 0;
+    max-width: 100%;
+    gap: 4px;
+  }
+  .dayPage .goToList {
+    margin-top: 4px;
+  }
+  .dayPage .attentionButton {
     padding: 0;
   }
-  .todayPage .attentionButton .state {
+  .dayPage .attentionButton .state {
     padding: 4px;
     font-size: 11px;
   }
@@ -798,7 +871,7 @@ dialog .finder {
     display: none;
   }
   .taskInfo button.doTask,
-  .todayItem button.doTask,
+  .agendaTask button.doTask,
   .rowTools button.icon {
     min-width: 36px;
     min-height: 40px;
@@ -837,20 +910,20 @@ dialog .finder {
   .placement button.icon {
     min-width: 30px;
   }
-  .todayLayout {
+  .dayLayout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    gap: 4px;
   }
-  .todayItem .rowTools {
+  .agendaTask .rowTools {
     align-self: center;
   }
-  .todayPage .catalogHead {
+  .dayPage .catalogHead {
     margin-bottom: 8px;
   }
-  .todayPage .groupTitle {
+  .dayPage .groupTitle {
     padding: 2px 0;
   }
-  .todayPage .groupTitle .icon {
+  .dayPage .groupTitle .icon {
     min-width: 40px;
     min-height: 40px;
     background: var(--sel);
@@ -1001,12 +1074,6 @@ button.gapReveal {
   }
   .planTools button.freeToggle {
     font-size: 11.5px;
-  }
-  .todayPage .catalogHead small span {
-    display: none;
-  }
-  .todayPage .catalogHead small {
-    font-size: 12px;
   }
   .app > .toast-region {
     bottom: 75px;

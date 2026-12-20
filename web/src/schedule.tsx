@@ -30,7 +30,9 @@ import {
   at,
   alertTimes,
   dateLabel,
+  firstDate,
   isMissed,
+  lastDate,
   sourceColor,
   monday,
   name,
@@ -65,10 +67,10 @@ export function Month({
     <div className="mini">
       <div className="row">
         <b className="grow">{name(month, { month: 'long', year: 'numeric' })}</b>
-        <IconButton label="Previous month" onClick={() => step(-1)}>
+        <IconButton label="Previous month" disabled={start === firstDate} onClick={() => step(-1)}>
           <ChevronLeft />
         </IconButton>
-        <IconButton label="Next month" onClick={() => step(1)}>
+        <IconButton label="Next month" disabled={start + 31 > lastDate} onClick={() => step(1)}>
           <ChevronRight />
         </IconButton>
       </div>
@@ -86,6 +88,9 @@ export function Month({
               (at(d).getUTCMonth() !== at(month).getUTCMonth() ? 'other' : '')
             }
             aria-label={name(d)}
+            disabled={d < firstDate || d > lastDate}
+            aria-current={d === today ? 'date' : undefined}
+            aria-pressed={d === selected}
             onClick={() => go(d)}
           >
             <span>{at(d).getUTCDate()}</span>

@@ -8,7 +8,8 @@ type Route = {
   tag: string
   highlight: string
   view: string
-  todayView: string
+  dayView: string
+  agendaDate: number | null
   day: number
   mode: Mode
   phoneMode: Mode
@@ -16,7 +17,7 @@ type Route = {
 type Snapshot = { route: Route; list: Organize['listState']['current']; depth: number }
 function place(r: Route) {
   if (r.main === 'Lists') return JSON.stringify([r.main, r.selected, r.tag])
-  if (r.main === 'Today') return JSON.stringify([r.main, r.todayView])
+  if (r.main === 'Day') return JSON.stringify([r.main, r.dayView, r.agendaDate])
   return JSON.stringify([r.main, r.view, r.day, r.mode, r.phoneMode])
 }
 

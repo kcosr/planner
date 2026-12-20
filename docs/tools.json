@@ -601,7 +601,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -1158,7 +1158,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -2037,7 +2037,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -2594,7 +2594,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -3473,7 +3473,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -4030,7 +4030,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -5181,7 +5181,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -5738,7 +5738,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -6889,7 +6889,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -7446,7 +7446,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -8597,7 +8597,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -9154,7 +9154,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -10305,7 +10305,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -10862,7 +10862,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -12013,7 +12013,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -12570,7 +12570,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -13721,7 +13721,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -13873,7 +13873,7 @@
       }
     },
     {
-      "description": "Run a view with extra filters. Use layout agenda for Today, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+      "description": "Run a view with extra filters. Use layout agenda with an optional date for the Day tab (default today). Use overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
       "input_schema": {
         "$defs": {
           "Kind": {
@@ -14745,7 +14745,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },
@@ -15769,7 +15769,7 @@
                 "type": "boolean"
               },
               "layouts": {
-                "description": "get_view includes the full rules. Use agenda without a date for Today.",
+                "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
                   "$ref": "#/$defs/LayoutRule"
                 },

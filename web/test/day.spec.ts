@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto'
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixture'
+import { iso, name } from '../src/calendar'
+
+const today = () => Math.floor(Date.now() / 86400000)
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const nav = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
+const heading = (page: Page) => page.getByRole('button', { name: /^Choose date ·/ })
+
+test('Day plans a selected date, keeps source tasks and opens Calendar on that date and view', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 730 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const tomorrow = today() + 1
+  const inbox = (await planner.state()).lists[0].id
+  const list_id = randomUUID()
+  const task_id = randomUUID()
+  await planner.op('create_list', { id: list_id, name: 'Travel' })
+  await planner.op('create_task', { id: task_id, list_id, title: 'Pack' })
+  await planner.op('create_task', { list_id: inbox, title: 'Call Sam' })
+  await planner.op('add_to_day_list', { task_id, day: iso(today()) })
+  await planner.op('create_event', {
+    title: 'Departure',
+    list_id,
+    day: iso(tomorrow),
+    start: '15:00',
+    minutes: 60,
+  })
+  await nav(page, 'Day')
+  const rows = page.locator('.agendaTask .listTitle')
+  const tasks = page.locator('.agendaTitle')
+  const dlg = page.getByRole('dialog')
+  await expect(rows).toHaveText(['Pack'])
+  await expect(tasks).toHaveCount(0)
+  await page.getByLabel('Day view').selectOption('Travel')
+  await button(page, 'Next day').click()
+  await expect(heading(page)).toContainText(name(tomorrow))
+  await expect(tasks).toHaveText(['Departure'])
+  await expect(rows).toHaveCount(0)
+  await button(page, 'Add task to ' + name(tomorrow)).click()
+  await expect(dlg.locator('input[type=date]').first()).toHaveValue(iso(tomorrow))
+  await dlg.getByLabel('Title').fill('Print tickets')
+  await button(page, 'Add').click()
+  await expect(rows).toHaveText(['Print tickets'])
+  await button(page, 'Pick tasks from Lists').click()
+  const picker = dlg.getByLabel('Existing task', { exact: true })
+  await expect(picker).not.toContainText('Call Sam')
+  await expect(picker.locator('option', { hasText: 'Print tickets' })).toBeDisabled()
+  await picker.selectOption(task_id)
+  await button(page, 'Add').click()
+  await expect(rows).toHaveText(['Print tickets', 'Pack'])
+  const pack = async () => (await planner.state()).items.find((i) => i.id === task_id)!
+  expect((await pack()).plans.map((p) => p.day).sort()).toEqual([iso(today()), iso(tomorrow)])
+  await page.screenshot({ path: info.outputPath('day-tomorrow.png') })
+  await button(page, 'Schedule · Pack').click()
+  await expect(dlg.getByLabel('Date', { exact: true })).toHaveValue(iso(tomorrow))
+  await dlg.getByLabel('Start time').fill('10:00')
+  await button(page, 'Add to Calendar').click()
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(tomorrow))
+  await expect(page.locator('.currentView')).toContainText('Travel')
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await page.evaluate(() => window.plannerBack?.())
+  await expect(heading(page)).toContainText(name(tomorrow))
+  await expect(tasks).toHaveText(['Pack', 'Departure'])
+  await button(page, 'Remove from ' + name(tomorrow) + ' · Pack').click()
+  await expect(rows).toHaveText(['Print tickets'])
+  expect(await pack()).toMatchObject({ list: list_id, done: false })
+  expect((await pack()).plans).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ day: iso(today()), start: null }),
+      expect.objectContaining({ day: iso(tomorrow), start: 600 }),
+    ]),
+  )
+  expect((await pack()).plans).toHaveLength(2)
+  await nav(page, 'Lists')
+  await button(page, 'Add to Today · Call Sam').click()
+  await expect(button(page, 'Remove from Today · Call Sam')).toBeVisible()
+  await nav(page, 'Day')
+  await expect(heading(page)).toContainText(name(tomorrow))
+  await page.getByLabel('Day view').selectOption('Everything')
+  await expect(rows).toHaveText(['Print tickets'])
+  await button(page, 'Jump to today').click()
+  await expect(rows).toHaveText(['Pack', 'Call Sam'])
+})
+
+test('pick a Day by month or date, step across years, and restore the selected day with Back', async ({
+  page,
+  planner: _planner,
+}, info) => {
+  const end = Date.UTC(new Date().getUTCFullYear(), 11, 31) / 86400000
+  await nav(page, 'Day')
+  await heading(page).click()
+  await page.getByLabel('Go to date').fill(iso(end))
+  await button(page, 'Go').click()
+  await expect(heading(page)).toContainText(name(end))
+  await button(page, 'Next day').click()
+  await expect(heading(page)).toContainText(name(end + 1) + ', ' + iso(end + 1).slice(0, 4))
+  await page.screenshot({ path: info.outputPath('day-desktop.png') })
+  await page.setViewportSize({ width: 320, height: 640 })
+  const jump = button(page, 'Jump to today')
+  await expect(jump).toBeInViewport({ ratio: 1 })
+  expect(await jump.evaluate((b) => b.clientHeight)).toBeLessThanOrEqual(40)
+  await page.screenshot({ path: info.outputPath('day-cross-year-320.png') })
+  await heading(page).click()
+  await button(page, 'Next month').click()
+  await page.screenshot({ path: info.outputPath('day-picker-320.png') })
+  const dialog = page.getByRole('dialog')
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
+  await dialog.getByRole('button', { name: name(end + 32), exact: true }).click()
+  await expect(heading(page)).toContainText(name(end + 32))
+  await button(page, 'Previous day').click()
+  await expect(heading(page)).toContainText(name(end + 31))
+  await heading(page).click()
+  await page.evaluate(() => window.plannerBack?.())
+  await expect(dialog).toHaveCount(0)
+  await expect(heading(page)).toContainText(name(end + 31))
+  await page.evaluate(() => window.plannerBack?.())
+  await expect(heading(page)).toContainText(name(end + 32))
+  expect(await page.locator('.catalog').evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true)
+  await nav(page, 'Calendar')
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(end + 32))
+  await button(page, 'Jump to today').click()
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(today()))
+  await nav(page, 'Day')
+  await expect(heading(page)).toContainText(name(end + 32))
+  await button(page, 'Jump to today').click()
+  await expect(heading(page)).toContainText(name(today()))
+})
+
+test('Day follows the calendar zone until a specific date is chosen', async ({ page, planner }) => {
+  const zone = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Honolulu'
+  const changed = today() + (zone === 'Pacific/Kiritimati' ? 1 : -1)
+  const changeZone = async (value: string) => {
+    await button(page, 'Settings').click()
+    await page.getByLabel('Calendar time zone').selectOption(value)
+    await expect.poll(async () => (await planner.state()).settings.zone).toBe(value)
+    await page.keyboard.press('Escape')
+  }
+  await nav(page, 'Day')
+  await changeZone(zone)
+  await expect(heading(page)).toContainText(name(changed))
+  await button(page, changed > today() ? 'Next day' : 'Previous day').click()
+  const chosen = changed + Math.sign(changed - today())
+  await expect(heading(page)).toContainText(name(chosen))
+  await changeZone('UTC')
+  await expect(heading(page)).toContainText(name(chosen))
+  await button(page, 'Jump to today').click()
+  await changeZone(zone)
+  await expect(heading(page)).toContainText(name(changed))
+})

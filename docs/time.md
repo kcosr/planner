@@ -4,12 +4,16 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 ## Scheduling rules
 
+**Day** opens on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs. Back restores the previous date and filter.
+
+Use **+** to create a task for the selected date or **Pick tasks from Lists** to add an open task from the current view. Set the filter to **All lists** to pick from anywhere. The calendar icon on a task proposes a time on the selected date and keeps the untimed entry. **×** removes that entry only. In Lists, **Add to Today** always means the actual current date.
+
 In **Calendar**, choose **Day list** for just the tasks, **Schedule** for just the time grid, or **Both** to drag from one to the other. This works in Day and Week. In Both, the list grows as needed up to half the space below the controls. Scroll a longer list independently of the hours. On narrow screens, the double-chevron button controls **Hide empty hours**. Planner remembers the two choices separately on each device.
 
-Opening a placement from Lists can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
+Opening Calendar from Day carries over the selected date and filter. Opening a placement from Lists or Day can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
 
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
-- Each date has its own manual order. New entries go to the end. Calendar shows that order and Today groups open tasks first. Drag a grip in Calendar’s Day list or use Alt + ↑/↓ on a task in Today or Calendar. Reordering a day leaves other dates and the source list alone.
+- Each date has its own manual order. New entries go to the end. Calendar shows that order and Day groups open tasks first. Drag a grip in Calendar’s Day list or use Alt + ↑/↓ on a task in Day or Calendar. Reordering a day leaves other dates and the source list alone.
 - Checking off an ordinary task completes it across its dates and keeps its placements. Reopen it from **Done** in its list. To mark one session finished and keep the task open, finish the session. Untimed Day list entries have no separate completion state. A repeating monthly deadline advances on completion.
 - A block can end at midnight. Split overnight work across two dates. Planner permits overlapping commitments and treats two adjacent blocks as separate intervals. Free-time calculations include commitments outside the selected view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.

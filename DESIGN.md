@@ -16,7 +16,7 @@ The build has four milestones. **The theme builder is the final milestone.** Ear
 | Milestone | What the owner will be able to do |
 | --- | --- |
 | 1. Service and first planning workflow | Run one Rust service with an embedded React client and SQLite as the only database. Pair browsers and Android devices over the LAN and revoke them individually. Take a task from its home list to Today and a timed session, then remove each placement independently. Exercise this workflow through the browser, HTTP, the CLI and a real MCP client. Establish stable IDs, revisions, safe retries, change tracking and [theme variables](#theme-support) here. |
-| 2. Lists, Today and Calendar | Organize unscheduled tasks across persistent lists with tags, notes, deadlines, saved views and a customizable quick editor. Plan in Day and Week views with untimed Day lists, multiple work sessions, appointments, meetings and allowed overlaps. Use touch, keyboard shortcuts, Undo and global search. Find missed plans and overdue deadlines separately. Defer work without moving deadlines. Refresh changed data on connected clients while preserving edits. Apply settings immediately, including System, Light and Dark. |
+| 2. Lists, Day and Calendar | Organize unscheduled tasks across persistent lists with tags, notes, deadlines, saved views and a customizable quick editor. Plan in Day and Week views with untimed Day lists, multiple work sessions, appointments, meetings and allowed overlaps. Use touch, keyboard shortcuts, Undo and global search. Find missed plans and overdue deadlines separately. Defer work without moving deadlines. Refresh changed data on connected clients while preserving edits. Apply settings immediately, including System, Light and Dark. |
 | 3. Recurrence, reminders and Android | Schedule recurring sessions and events, change individual occurrences and manage recurring deadlines. Set default and custom alerts, separate due reminders and pause delivery without losing schedules. Use in-app reminders and local Android notifications, including already scheduled alerts while disconnected. Finish the lightweight Android wrapper with Back returning to the exact previous view and opening the sidebar at the root. Verify migrations and backup restoration. |
 | 4. [Theme builder](#theme-builder) | Choose built-in themes, create and name personal themes, edit typography, colors and layout directly against the running app, and keep valid changes automatically. Verify both palettes, keyboard and touch usability, persistence and recovery from an unreadable choice on desktop and phone. |
 
@@ -63,12 +63,12 @@ Design for one person and their authorized agents. Every limit or extra prompt s
 - Make all permitted planning data retrievable through the UI, HTTP, CLI and [MCP](design/mcp.md#views-search-and-queries). Keep titles, dates, identifiers and content legible. Protect credentials and respect deliberately restricted agent grants.
 - If a real technical limit applies, explain it and offer a way to continue. Preserve the input when a save fails. For large result sets, show when more remains and make the last result reachable.
 
-### Lists, Today and Calendar
+### Lists, Day and Calendar
 
 - **Lists** is a primary destination for browsing and organizing many persistent lists. Create and rename lists, capture tasks quickly, filter and reorder them, and deliberately move a task to a different list. Tasks can stay unscheduled indefinitely, including tasks with deadlines. An unscheduled sidebar is useful while planning, but must never be the only place to manage the backlog.
-- **Today** is a primary destination that brings the current Day list and timed agenda together. Show the source list on a task wherever it appears. Make it easy to select existing tasks from Lists and return to their source.
+- **Day** is the primary agenda for a single date. Open on today and follow midnight in the Planner time zone. Use the previous and next arrows or choose a date from the heading. Keep a chosen date and view when switching tabs and restore them with Back. **Today** resumes following the current date. Show open tasks first in the Day list and timed work and appointments in start order. Show source links on tasks.
 - **Calendar** has Day and Week views. Align each date’s untimed **Day list** above its time grid. These tasks occupy no time and reserve no availability. Show personal appointments and meetings alongside planned work, visually distinguishing a meeting from work on a task. Support creating directly on a date or time slot, dragging between days, and choosing a time without dragging.
-- Keep the **Today** destination and the calendar’s **Today** date shortcut. Retain **Add to Today**, **Remove from Today**, **Schedule**, **Add to Calendar** and **Unschedule** as explicit actions. A user must be able to schedule a session while keeping the untimed entry.
+- **Day** uses the selected date for **+**, **Pick tasks from Lists**, **Schedule** and removal. Opening Calendar from Day carries the date and filter into Calendar. A user can schedule a session and keep the untimed entry. **Add to Today** and **Remove from Today** in Lists always mean the current date. Keep **Today** as a shortcut in both Day and Calendar.
 - Personal use only. Shared calendars, task assignments, Outlook and Google Calendar integration are outside the agreed scope.
 
 ### Task identity and time
@@ -76,7 +76,7 @@ Design for one person and their authorized agents. Every limit or extra prompt s
 | Concept | Required behavior |
 | --- | --- |
 | Task | One stable identity and one persistent home list. Edits and completion are visible everywhere that task appears. Only an explicit list move changes its home. |
-| Day list entry | An ordered reference to a task for one date without a time. Today is the current date’s Day list. Moving or removing this entry leaves other plans intact. |
+| Day list entry | An ordered reference to a task for one date without a time. The Day tab and Calendar share this entry. Moving or removing this entry leaves other plans intact. |
 | Work session | A scheduled time for exactly one task. A task can have any number of one-time or repeating sessions, including none. Each session has its own schedule and reminders. |
 | Due date | Optional deadline on the task. A plan can exist without a deadline and vice versa. Set, change or clear the deadline explicitly in the task editor. Planning, deferring and removing a session never silently change it. |
 | Appointment or meeting | An event with its own title, notes, schedule and reminders. Creating an event requires no task or completion checkbox. |
@@ -105,13 +105,13 @@ Keep task capture simple. The one-line Add control still works. Opening an edito
 
 ### Task notes
 
-Give each task one optional multiline **Notes** field. Opening the task from Lists, Today or any work session shows the same notes. The notes stay with the task when it moves lists or loses a placement. Include their full contents in search and authorized detail reads. No separate Notes collection is planned.
+Give each task one optional multiline **Notes** field. Opening the task from Lists, Day or any work session shows the same notes. The notes stay with the task when it moves lists or loses a placement. Include their full contents in search and authorized detail reads. No separate Notes collection is planned.
 
 **Formatting.** Store the exact text as entered. Plain text works as written. Offer a formatted Markdown preview for headings, emphasis, lists, links and code. In task details, show the formatted note when reading and the original text when editing. Let the owner switch between **Edit** and **Preview** without losing changes. Keep the list compact with a note indicator. A bullet or checkbox in a note has no effect on task completion or scheduling.
 
 ### Attention, deferral and reminders
 
-Show overdue work prominently in Today and Calendar. Distinguish the following conditions with text as well as color. A task can have both an overdue deadline and a missed plan.
+Show overdue work prominently in Day and Calendar. Distinguish the following conditions with text as well as color. A task can have both an overdue deadline and a missed plan.
 
 - **Overdue** means an incomplete task is past its deadline. **Confirm venue** is overdue even though it appears on today’s list.
 - **Missed** means a planned session ended unfinished. **Check metrics** missed its 8–8:45 AM slot and has no overdue deadline. An untimed entry left on a past day is unfinished for that day.
@@ -149,7 +149,7 @@ Offer a single preference for timed sessions and events so the owner can get an 
 
 Switch quickly between a broad context such as **Work** and one project such as **Atlas**. Changing views changes what is visible. It must never copy or relocate anything. Optional tags are additional labels for cross-list filtering. Adding or removing `#design` must preserve the home list and every placement.
 
-**Saved views.** Choose one or more fixed lists, or **Everything except** to include current and future lists with explicit exclusions. Combine optional **All of**, **Any of**, **None of** tag groups and **Starred only**. Each nonempty group must match. A tag goes in at most one group. Keep references by ID across renames. Show the number of matches before saving. Lists shows the matching tasks, Today and Calendar show the matching placements and events. Adding through the view selects an eligible home list, preselects required tags and asks which alternative to use when there are several. With no eligible list, offer to change the view or add a list first.
+**Saved views.** Choose one or more fixed lists, or **Everything except** to include current and future lists with explicit exclusions. Combine optional **All of**, **Any of**, **None of** tag groups and **Starred only**. Each nonempty group must match. A tag goes in at most one group. Keep references by ID across renames. Show the number of matches before saving. Lists shows the matching tasks, Day and Calendar show the matching placements and events. Adding through the view selects an eligible home list, preselects required tags and asks which alternative to use when there are several. With no eligible list, offer to change the view or add a list first.
 
 **Mockup.** Work combines Atlas and Operations. Atlas alone shows the same **Launch review** appointment, **Send mockups** Day list entry and **Launch brief** sessions. Operations’ **Team sync** drops out. Focus collects starred items. A saved view can combine lists and an optional tag. This borrows the reference model from Assistant’s Lists and Focus. Planner uses saved filters and lists for project switching.
 
@@ -167,7 +167,7 @@ Every MCP tool must publish **both input and output JSON Schemas** and return va
 
 ### Keyboard shortcuts
 
-**Required from the first build.** Support the complete planning workflow by keyboard across Lists, Today and Calendar. Use ↑ and ↓ to move through lists and tasks. Make every menu, dialog and drag action accessible without a pointer. Show inline shortcut hints on desktop and omit them in the phone layout. Keep the searchable shortcut guide, hardware keyboard support and touch actions available in both layouts.
+**Required from the first build.** Support the complete planning workflow by keyboard across Lists, Day and Calendar. Use ↑ and ↓ to move through lists and tasks. Make every menu, dialog and drag action accessible without a pointer. Show inline shortcut hints on desktop and omit them in the phone layout. Keep the searchable shortcut guide, hardware keyboard support and touch actions available in both layouts.
 
 **Proposed defaults.** Keys act on the visibly focused item. Show only relevant actions in each menu. Offer the same commands by name through ⌘K / Ctrl+K so less frequent actions are available without memorizing a key.
 
@@ -175,7 +175,7 @@ Every MCP tool must publish **both input and output JSON Schemas** and return va
 | --- | --- |
 | Tab / Shift+Tab | Move between controls and regions. Enter a long list at its focused row without tabbing through every row. |
 | ↑ / ↓ · Home / End | Move to the previous, next, first or last row of the focused list, Day list, search results or menu. Moving focus alone changes no data. |
-| `G` | Open **Go to** for Lists, Today, Calendar, a particular list or a saved view. |
+| `G` | Open **Go to** for Lists, Day, Calendar, a particular list or a saved view. |
 | Enter | Open the focused list, task, session or event. In a menu, choose the highlighted action. |
 | Space | On a task row, complete or reopen the task everywhere. On a work session, finish or reopen only that session. Keep ordinary button and checkbox behavior when a control has focus. |
 | Shift+F10 · Menu key · `.` | Open the focused item’s actions, including move, reorder, defer and remove placement where applicable. Also allow Enter or Space on the visible menu button. |
@@ -199,7 +199,7 @@ Every MCP tool must publish **both input and output JSON Schemas** and return va
 
 ### Desktop, mobile and appearance
 
-Keep the compact Pages toolbar, typography, sidebar, dialogs and notices. Design phone navigation and interaction for touch. The mockup uses desktop tabs and a phone bottom bar. Offer **System**, **Light** and **Dark** across Lists, Today, Calendar, search and editors. System follows device changes. The standalone file remembers explicit choices when storage is available.
+Keep the compact Pages toolbar, typography, sidebar, dialogs and notices. Design phone navigation and interaction for touch. The mockup uses desktop tabs and a phone bottom bar. Offer **System**, **Light** and **Dark** across Lists, Day, Calendar, search and editors. System follows device changes. The standalone file remembers explicit choices when storage is available.
 
 Calendar has two independent display settings on each device.
 
@@ -326,7 +326,7 @@ Evaluate an optional Electron desktop client after the planned workstream. Reuse
 These are the implementation defaults where Kevin left a choice open.
 
 - **Identity and organization.** A persistent list is a home for tasks and appointments. Saved views combine list selection, tag groups and an optional star requirement. Lists and views share a case-insensitive namespace. They retain stable IDs through renames. Events have notes and a schedule, with no completion state. The task editor and event editor preserve plain Markdown source and offer a preview.
-- **Planning.** Unfinished entries stay on their original date at midnight. Today has its own view selector. Closing a task keeps placements and suppresses reminders. Monthly tasks advance one occurrence per completion. A finished work session remains distinct from a finished task.
+- **Planning.** Unfinished entries stay on their original date at midnight. Day has its own date and view selectors. Closing a task keeps placements and suppresses reminders. Monthly tasks advance one occurrence per completion. A finished work session remains distinct from a finished task.
 - **Calendar.** Monday starts the week. A typical slot is one hour, adjusted near midnight. Edit duration in the form. Later today and free-time suggestions start with a 09:00–17:00 workday. Free-time queries can override these hours. Split work at midnight. Use the [calendar zone and recurrence rules](docs/time.md) for date-only deadlines, DST, repeats and detached occurrences. Clients use the same server-calculated reminder times. Android schedules 30 days and requests a refresh every 30 minutes, subject to platform scheduling.
 - **List and view management.** Kevin explicitly requested that agents can create, rename and delete both lists and saved views. Each action has its own permission. Deleting a saved view keeps all records. A list must be empty, unused by saved views and not the last list. Move its tasks and meetings and update dependent views first.
 - **Deletion and recovery.** Removing a placement preserves its source task. Deletion is permanent. A browser can undo its last reversible planning change if intervening edits permit it. There is no Trash or automatic restoration of an agent deletion. Use a [SQLite backup](docs/server.md#backup-and-restore) for point-in-time recovery. A restored database has a new epoch and requires fresh client pairing.

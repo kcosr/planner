@@ -264,10 +264,10 @@ async function checkBrowser({ call }, { brief }) {
       await expect(page.locator('#searchHits [role=option]')).toContainText(matches.map((r) => r.title))
     }
     await page.keyboard.press('Escape')
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Today' }).click()
-    await page.getByLabel('Today view').selectOption('Work')
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+    await page.getByLabel('Day view').selectOption('Work')
     const plan = await call('query_view', agenda)
-    const appointments = page.locator('[data-today], [data-appointment]')
+    const appointments = page.locator('[data-day-entry], [data-appointment]')
     await expect(appointments).toHaveCount(plan.rows.length)
     assert.deepEqual(
       await appointments.evaluateAll((rs) => rs.map((r) => r.dataset.today ?? r.dataset.appointment)),

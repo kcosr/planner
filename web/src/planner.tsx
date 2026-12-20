@@ -5,9 +5,8 @@ import {
   Scheduler,
   TaskActions,
   TaskLists,
-  Today,
+  DayAgenda,
   shortcuts,
-  tabs,
   todaysEntry,
   type Organize,
   type Destination,
@@ -112,7 +111,14 @@ type Popup =
   | 'fields'
   | 'shortcuts'
   | null
-type Editing = { chooseTags?: string[]; source?: Plan; item: Item; selected?: string; fresh: boolean }
+type Editing = {
+  chooseTags?: string[]
+  source?: Plan
+  item: Item
+  selected?: string
+  fresh: boolean
+  pickExisting?: boolean
+}
 type SeriesChange = { id: string; day: number; scope: Scope; change?: Plan; exceptionId?: string }
 type Update = {
   i: Item
@@ -204,7 +210,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const ThemeIcon = themes[theme as Theme]
   const views: View[] = [...groups, ...lists.map((l) => ({ name: l, lists: [l] }))]
   const [main, selectMain] = useState<Destination>(
-    location.hash === '#calendar' ? 'Calendar' : location.hash === '#today' ? 'Today' : 'Lists',
+    location.hash === '#calendar' ? 'Calendar' : location.hash === '#day' ? 'Day' : 'Lists',
   )
   const [selected, selectList] = useState(lists[0] ?? 'All tasks')
   const [tag, setTag] = useState('')
@@ -215,8 +221,15 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const [selection, selectCommand] = useState<{ id: string; placement?: string } | null>(null)
   const [menu, options] = useState<{ i: Item; rows: Item[]; moveOnly?: boolean } | null>(null)
   const [view, setView] = useState('Everything')
-  const [todayView, setTodayView] = useState('Everything')
-  const todayScope = views.find((v) => v.name === todayView) ?? views[0]!
+  const [dayView, setDayView] = useState('Everything')
+  // A null date follows midnight and zone changes. Browsing Calendar has its own cursor.
+  const [agendaDate, setAgendaDate] = useState<number | null>(null)
+  const agendaDay = agendaDate ?? today
+  function chooseDay(d: number) {
+    visit.current++
+    setAgendaDate(d === today ? null : d)
+  }
+  const dayScope = views.find((v) => v.name === dayView) ?? views[0]!
   const scope = views.find((x) => x.name === view) ?? views[0]!
   const [pinned, pin] = useState(!compact.matches)
   const [mode, setMode] = useState<Mode>('Week')
@@ -246,8 +259,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = plansFor(tasks, days[0]!, days.at(-1)!)
   const unscheduled = tasks.filter((i) => !i.plans.length && !i.done)
-  const todayItems = items.filter((x) => matches(x, todayScope))
-  const attentionItems = main === 'Today' ? todayItems : tasks
+  const dayItems = items.filter((x) => matches(x, dayScope))
+  const attentionItems = main === 'Day' ? dayItems : tasks
   const late = attentionItems.filter(overdue).sort((a, b) => a.due! - b.due! || a.id.localeCompare(b.id))
   const missed = attentionItems
     .flatMap((i) =>
@@ -293,9 +306,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     close()
     setShowBoth(false)
     selectMain(dest)
-    if (dest === 'Calendar' && main === 'Today') {
-      show(today)
-      setView(todayScope.name)
+    if (dest === 'Calendar' && main === 'Day') {
+      show(agendaDay)
+      setView(dayScope.name)
     }
   }
   function browse(list: string, filter = '', id = '') {
@@ -307,11 +320,10 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   function calendar(i?: Item, p?: Plan) {
     navigate('Calendar')
-    if (i) {
-      if (!matches(i, scope)) setView(i.list)
-      else setView(view)
-    } else setView(main === 'Today' ? todayScope.name : 'Everything')
-    show(p?.day ?? today, p?.start)
+    const context = main === 'Day' ? dayScope : scope
+    if (i && !matches(i, context)) setView(i.list)
+    else if (!i && main !== 'Day') setView('Everything')
+    if (p || main !== 'Day') show(p?.day ?? today, p?.start)
   }
   async function listChange(value: string) {
     const was = listEditor?.previous
@@ -335,7 +347,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     )
       return
     if (view === was) setView(value)
-    if (todayView === was) setTodayView(value)
+    if (dayView === was) setDayView(value)
     browse(value)
     notify(message)
   }
@@ -376,17 +388,21 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   function newTask() {
     if (main === 'Calendar') return add(day, calendarPane === 'Schedule' ? 540 : null)
-    const context = main === 'Today' ? todayScope : views.find((v) => v.name === selected)
+    beginTask(false)
+  }
+  function beginTask(pickExisting: boolean) {
+    const context = main === 'Day' ? dayScope : views.find((v) => v.name === selected)
     const list = viewLists(context, lists)[0]
     if (!list) return notify('This view excludes every list. Edit the view or create a list first.')
     close()
     setEdit({
-      item: item('', list, main === 'Lists' ? [] : [plan(today)], {
+      item: item('', list, main === 'Lists' ? [] : [plan(agendaDay)], {
         tags: initialTags(context, main === 'Lists' ? tag : undefined),
         focus: !!context?.focus || (main === 'Lists' && selected === 'Starred'),
       }),
       fresh: true,
-      chooseTags: context?.tagsAny,
+      pickExisting,
+      chooseTags: pickExisting ? undefined : context?.tagsAny,
     })
   }
   function switchMode(m: Mode) {
@@ -666,9 +682,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     )
   }
   function shift(i: Item, p: Plan, delta: number) {
-    const active = main === 'Today' ? todayItems : tasks
+    const active = main === 'Day' ? dayItems : tasks
     const siblings = plansFor(active, p.day, p.day)
-      .filter((x) => x.p.start === null && (main !== 'Today' || x.i.done === i.done))
+      .filter((x) => x.p.start === null && (main !== 'Day' || x.i.done === i.done))
       .map((x) => x.p)
       .sort(planOrder)
     const index = siblings.findIndex((x) => x.id === p.id)
@@ -817,7 +833,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       notify('Task order updated')
     },
   }
-  const route = { main, selected, tag, highlight, view, todayView, day, mode, phoneMode }
+  const route = { main, selected, tag, highlight, view, dayView, agendaDate, day, mode, phoneMode }
   useNavigation(
     route,
     listState,
@@ -831,7 +847,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       selectList(r.selected)
       setTag(r.tag)
       reveal(r.highlight)
-      setTodayView(r.todayView)
+      setDayView(r.dayView)
+      setAgendaDate(r.agendaDate)
       setView(r.view)
       setMode(r.mode)
       setPhoneMode(r.phoneMode)
@@ -843,9 +860,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   )
   useEffect(() => {
     if (!views.some((v) => v.name === view)) setView('Everything')
-    if (!views.some((v) => v.name === todayView)) setTodayView('Everything')
+    if (!views.some((v) => v.name === dayView)) setDayView('Everything')
     if (!views.some((v) => v.name === selected) && !shortcuts.includes(selected)) selectList('All tasks')
-  }, [views, view, todayView, selected])
+  }, [views, view, dayView, selected])
   useEffect(() => {
     const showItem = (event: Event) => {
       const i = items.find((x) => x.id === (event as CustomEvent<string>).detail)
@@ -1035,7 +1052,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
             notify('List order updated')
           }
         }}
-        blocked={[...views.map((x) => x.name), ...shortcuts, ...tabs]}
+        blocked={[...views.map((x) => x.name), ...shortcuts]}
         usedIn={dependentViews.map((v) => v.name)}
         close={close}
         save={listChange}
@@ -1053,6 +1070,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     modal = (
       <Scheduler
         i={scheduling}
+        initialDay={main === 'Day' ? agendaDay : today}
         items={items}
         close={close}
         save={(p) =>
@@ -1102,11 +1120,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     modal = (
       <ViewEditor
         current={builder}
-        blocked={[
-          ...views.filter((v) => !builder || v.id !== builder.id).map((v) => v.name),
-          ...shortcuts,
-          ...tabs,
-        ]}
+        blocked={[...views.filter((v) => !builder || v.id !== builder.id).map((v) => v.name), ...shortcuts]}
         close={close}
         remove={
           builder
@@ -1138,8 +1152,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
           const next = builder ? groups.map((x) => (x.id === builder.id ? v : x)) : [...groups, v]
           if (!(await persist({ ...library, views: next }, 'View saved'))) return
           if (main === 'Lists') browse(v.name)
-          else if (main === 'Today') {
-            setTodayView(v.name)
+          else if (main === 'Day') {
+            setDayView(v.name)
             close()
           } else choose(v.name)
         }}
@@ -1161,11 +1175,12 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         key={edit.item.id}
         {...edit}
         items={items}
+        candidates={main === 'Day' ? dayItems : items}
         addAt={add}
         lists={lists}
         unschedule={detach}
         close={close}
-        day={main === 'Calendar' ? day : today}
+        day={main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
         save={save}
         defer={defer}
       />
@@ -1343,12 +1358,15 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         <main className="planner">
           {main === 'Lists' ? (
             <TaskLists key={JSON.stringify([selected, tag, highlight])} o={organizer} />
-          ) : main === 'Today' ? (
-            <Today
-              o={{ ...organizer, items: todayItems }}
-              context={todayScope.name}
-              filter={setTodayView}
+          ) : main === 'Day' ? (
+            <DayAgenda
+              o={{ ...organizer, items: dayItems }}
+              date={agendaDay}
+              chooseDay={chooseDay}
+              context={dayScope.name}
+              filter={setDayView}
               add={newTask}
+              pick={() => beginTask(true)}
               attention={attention}
             />
           ) : (
@@ -1382,7 +1400,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
                   </div>
                 )}
                 {!mobile && attention}
-                <div className="segment">
+                <div className="segment" role="group" aria-label="Calendar range">
                   {(mobile ? ['Day', 'Week'] : ['Day', '5 days', 'Week']).map((m) => (
                     <button key={m} aria-pressed={layout === m} onClick={() => switchMode(m as Mode)}>
                       {m}

@@ -60,6 +60,7 @@ test('monthly anchor survives February and a future series split', () => {
   const [earlier, later] = reviseSeries(root, feb, next, 'future')
   assert.equal(nextMonth(jan), feb)
   assert.equal(nextMonth(feb, 1, 31), mar)
+  assert.equal(iso(nextMonth(fromISO('0099-12-31'))), '0100-01-31')
   assert.equal(earlier!.until, feb - 1)
   assert.notEqual(later!.id, root.id)
   assert.deepEqual(

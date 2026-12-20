@@ -2,6 +2,9 @@ export const at = (d: number) => new Date(d * 86400000)
 export const iso = (d: number) => at(d).toISOString().slice(0, 10)
 export const fromISO = (value: string) =>
   Math.round((Date.parse(value + 'T00:00:00Z') - at(0).getTime()) / 86400000)
+// Match the service's four-digit civil years.
+export const firstDate = fromISO('0001-01-01')
+export const lastDate = fromISO('9999-12-31')
 const labelFormats = new Map<string, Intl.DateTimeFormat>()
 export function name(
   d: number,
@@ -160,11 +163,10 @@ export function freeTime(items: Item[], d: number, minutes: number, skip?: strin
   return null
 }
 export function nextMonth(d: number, offset = 1, anchor = at(d).getUTCDate()) {
-  const date = at(d),
-    target = date.getUTCMonth() + offset,
-    y = date.getUTCFullYear()
-  const day = new Date(Date.UTC(y, target, Math.min(anchor, new Date(Date.UTC(y, target + 1, 0)).getUTCDate())))
-  return (day.getTime() - at(0).getTime()) / 86400000
+  // Date.UTC would interpret years 1 through 99 as 1901 through 1999.
+  const date = at(d)
+  date.setUTCMonth(date.getUTCMonth() + offset + 1, 0)
+  return date.setUTCDate(Math.min(anchor, date.getUTCDate())) / 86400000
 }
 // One series per schedule. Derive only the occurrences used by a given view.
 export function seriesKey(p: Plan) {

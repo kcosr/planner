@@ -546,7 +546,7 @@ button.noteIcon svg.lucide {
   }
 }
 
-.todayScope {
+.dayScope {
   font-size: 13px;
   font-weight: 500;
   padding: 4px 8px;
@@ -560,13 +560,7 @@ button.noteIcon svg.lucide {
   font-size: 13px;
 }
 @container layout (max-width:760px) {
-  .todayPage .catalogHead {
-    flex-wrap: wrap;
-  }
-  .todayPage .catalogHead .grow {
-    min-width: 180px;
-  }
-  .todayScope {
+  .dayScope {
     max-width: 110px;
   }
 }

@@ -1,7 +1,7 @@
 import { test, expect } from './fixture'
 import { randomUUID } from 'node:crypto'
 
-test('Today fits six tasks and the calendar on a phone, with separate schedule and remove actions', async ({
+test('Day fits six tasks and the calendar on a phone, with separate schedule and remove actions', async ({
   page,
   planner,
 }, info) => {
@@ -28,14 +28,14 @@ test('Today fits six tasks and the calendar on a phone, with separate schedule a
   await button('Paper').click()
   await expect(button('Paper')).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Today' }).click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
   await page.mouse.move(1, 1)
-  const rows = page.locator('.todayItem')
+  const rows = page.locator('.agendaTask')
   await expect(rows.locator('.listTitle')).toHaveText(titles)
   await expect(rows.locator('.sourceLink')).toHaveCount(6)
   await expect(rows.getByText(/Schedule|Remove from Today/)).toHaveCount(0)
   await page.evaluate(() => document.fonts.ready)
-  await page.screenshot({ path: info.outputPath('compact-today-384.png'), animations: 'disabled' })
+  await page.screenshot({ path: info.outputPath('compact-day-384.png'), animations: 'disabled' })
   expect(await rows.evaluateAll((els) => Math.max(...els.map((el) => el.clientHeight)))).toBeLessThan(60)
   await expect(page.locator('.agendaTitle')).toBeInViewport({ ratio: 1 })
   await expect(button('Show Grocery pickup on calendar')).toBeInViewport({ ratio: 1 })
@@ -67,7 +67,7 @@ test('Today fits six tasks and the calendar on a phone, with separate schedule a
   await expect(button('Remove from Today · Breakfast')).toBeVisible()
   await expect(button('Reopen Breakfast')).toBeVisible()
   expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
-  await page.screenshot({ path: info.outputPath('compact-today-320.png'), animations: 'disabled' })
+  await page.screenshot({ path: info.outputPath('compact-day-320.png'), animations: 'disabled' })
   await button('Show Dishes in Inbox').click()
   await expect(page.locator('.entries .listTitle').first()).toHaveText('Dishes')
 })
@@ -142,7 +142,7 @@ test('compact task rows use one Today chip and keep Schedule and the home list a
   await expect(button('Show Breakfast in Inbox')).toBeVisible()
 })
 
-test('lists, week view, Today and phone schedules fit and keep their source tasks', async ({
+test('lists, week view, Day and phone schedules fit and keep their source tasks', async ({
   page,
   planner,
 }, info) => {
@@ -229,8 +229,8 @@ test('lists, week view, Today and phone schedules fit and keep their source task
     await expect(page.locator('.blockItem').filter({ hasText: 'Launch brief' }).first()).toBeVisible()
     await check('calendar-' + width)
   }
-  await nav.getByRole('button', { name: 'Today' }).click()
-  await expect(page.locator('.todayItem')).toHaveCount(3)
+  await nav.getByRole('button', { name: 'Day' }).click()
+  await expect(page.locator('.agendaTask')).toHaveCount(3)
   await check('today-320')
   await page.setViewportSize({ width: 1280, height: 900 })
   await check('today')

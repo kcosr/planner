@@ -31,7 +31,7 @@ import {
   today,
   type Item,
 } from './calendar'
-import { tagNames, todaysEntry, type Destination, type Organize } from './organizer'
+import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './organizer'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
 function filterWeight(h: Hit, terms: string[]) {
@@ -189,10 +189,10 @@ export function Finder({
           },
         ]
       : []),
-    ...(['Lists', 'Today', 'Calendar'] as Destination[]).map((dest, k) => ({
+    ...tabs.map((dest, k) => ({
       text: dest,
       kind: 'Go to',
-      hint: ['Browse tasks', 'Today’s Day list', 'Time grid'][k]!,
+      hint: ['Browse tasks', 'Day list and agenda', 'Time grid'][k]!,
       icon: [<ListTodo />, <Sun />, <CalendarDays />][k],
       action: () => go(dest),
     })),

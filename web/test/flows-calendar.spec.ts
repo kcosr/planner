@@ -5,6 +5,8 @@ import { iso, fromISO, nextMonth } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const singleDay = (page: Page) =>
+  page.getByRole('group', { name: 'Calendar range' }).getByRole('button', { name: 'Day', exact: true })
 const dialog = (page: Page) => page.getByRole('dialog').last()
 async function go(page: Page, dest: string) {
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: dest }).click()
@@ -136,7 +138,7 @@ test('Week keeps the date headings and the selected day in view with either pane
   await expect(active).toBeInViewport({ ratio: 0.99 })
   await page.screenshot({ path: info.outputPath('both-week-320.png'), animations: 'disabled' })
   await active.click()
-  await expect(button(page, 'Day')).toHaveAttribute('aria-pressed', 'true')
+  await expect(singleDay(page)).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.timeViewport')).toBeVisible()
 })
 
@@ -293,7 +295,7 @@ test('calendar keyboard books at an occupied time and keeps appointment, task an
   planner,
 }) => {
   await go(page, 'Calendar')
-  await button(page, 'Day').click()
+  await singleDay(page).click()
   await page.locator('.emptySlot[data-minute="540"]').focus()
   await page.keyboard.press('ArrowDown')
   await expect(page.locator('.emptySlot[data-minute="570"]')).toBeFocused()
@@ -414,7 +416,7 @@ test('deadline and plans stay independent through defer, explicit due changes an
   planner,
 }) => {
   const id = await create(planner, 'Electric bill', today() - 3, today() - 1)
-  await go(page, 'Today')
+  await go(page, 'Day')
   await expect(page.locator('.attentionButton')).toContainText('1 overdue')
   await page.locator('.attentionButton').click()
   await expect(dialog(page)).toContainText('Missed work')
@@ -483,7 +485,7 @@ test('calendar follows Today across a zone change, preserving a different chosen
   planner,
 }) => {
   await go(page, 'Calendar')
-  await button(page, 'Day').click()
+  await singleDay(page).click()
   const zone = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Honolulu'
   const changed = today() + (zone === 'Pacific/Kiritimati' ? 1 : -1)
   async function change(zone: string) {
@@ -502,7 +504,7 @@ test('calendar follows Today across a zone change, preserving a different chosen
   await expect(page.locator('.column')).toHaveAttribute('data-day', String(today()))
 })
 
-test('Today and Calendar keyboard actions preserve one identity when reordered and moved', async ({
+test('Day and Calendar keyboard actions preserve one identity when reordered and moved', async ({
   page,
   planner,
 }) => {
@@ -513,8 +515,8 @@ test('Today and Calendar keyboard actions preserve one identity when reordered a
   const id = await create(planner, 'Book train', today())
   await create(planner, 'Pack bag', today())
   await create(planner, 'Print tickets', today())
-  await go(page, 'Today')
-  const rows = page.locator('.todayItem .listTitle')
+  await go(page, 'Day')
+  const rows = page.locator('.agendaTask .listTitle')
   const task = rows.filter({ hasText: 'Book train' })
   await task.focus()
   await page.keyboard.press('End')
@@ -532,7 +534,7 @@ test('Today and Calendar keyboard actions preserve one identity when reordered a
   const data = await planner.state()
   expect(data.items.find((i) => i.id === id)?.list).toBe(data.lists.find((x) => x.name === 'Atlas')!.id)
   await go(page, 'Calendar')
-  await button(page, 'Day').click()
+  await singleDay(page).click()
   const titles = page.locator('.dayItems .taskName')
   await expect(titles).toHaveCount(3)
   await titles.nth(0).focus()
@@ -554,7 +556,7 @@ test('edit a future occurrence and preserve history, sibling session, notes and 
 }) => {
   const id = await create(planner, 'Read report', undefined, today() + 40)
   await go(page, 'Calendar')
-  await button(page, 'Day').click()
+  await singleDay(page).click()
   await page.locator('.emptySlot[data-minute="480"]').click()
   await button(page, 'Existing task').click()
   await dialog(page).getByLabel('Existing task').selectOption(id)

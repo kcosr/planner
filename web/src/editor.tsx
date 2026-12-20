@@ -220,6 +220,8 @@ type Props = {
   addAt: (day: number, time: number) => void
   item: Item
   items: Item[]
+  candidates: Item[]
+  pickExisting?: boolean
   lists: string[]
   unschedule: (i: Item, p: Plan) => void
   selected?: string
@@ -232,6 +234,8 @@ type Props = {
 export function Details({
   item,
   items,
+  candidates,
+  pickExisting = false,
   addAt,
   selected,
   fresh,
@@ -254,7 +258,7 @@ export function Details({
   const [extra, reveal] = useState<Field[]>([])
   const [existing, select] = useState('')
   const [find, filter] = useState('')
-  const [existingMode, choose] = useState(false)
+  const [existingMode, choose] = useState(pickExisting)
   const patch = (fields: Partial<Item>) => set({ ...i, ...fields })
   const p = i.plans.find((x) => x.id === current) ?? i.plans[0]
   const previous = item.plans.find((x) => x.id === p?.id)
@@ -685,7 +689,7 @@ export function Details({
               )
           }}
         >
-          {fresh && (
+          {fresh && !pickExisting && (
             <div className="segment kind">
               <button type="button" aria-pressed={!i.event && !existingMode} onClick={() => changeType(false)}>
                 <ListTodo />
@@ -718,14 +722,14 @@ export function Details({
                   type="search"
                   value={find}
                   onChange={(e) => filter(e.target.value)}
-                  placeholder="Search all lists"
+                  placeholder="Search tasks"
                 />
               </label>
               <select
                 aria-label="Existing task"
                 value={existing}
                 onChange={(e) => {
-                  const row = items.find((x) => x.id === e.target.value)
+                  const row = candidates.find((x) => x.id === e.target.value)
                   select(e.target.value)
                   if (!row) return
                   const entry = { ...item.plans[0]!, id: uid() }
@@ -734,7 +738,7 @@ export function Details({
                 }}
               >
                 <option value="">Choose a task…</option>
-                {items
+                {candidates
                   .filter(
                     (x) =>
                       !x.event &&
@@ -748,6 +752,7 @@ export function Details({
                     </option>
                   ))}
               </select>
+              {!candidates.some((x) => !x.event && !x.done) && <small>No open tasks in this view.</small>}
             </div>
           ) : (
             <>

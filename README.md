@@ -1,14 +1,14 @@
 # Planner
 
-Keep a personal backlog in **Lists**, pick a few tasks for **Today** and reserve time alongside meetings in **Calendar**. Each task lives in one list. It can have an optional deadline, several Day list entries and any number of work sessions. Removing a placement leaves the original task intact.
+Keep a personal backlog in **Lists**, plan one date at a time in **Day** and reserve time alongside meetings in **Calendar**. Each task lives in one list. It can have an optional deadline, several Day list entries and any number of work sessions. Removing a placement leaves the original task intact.
 
 ![Week in Planner with untimed Day lists, meetings and two work sessions for Launch brief](docs/images/week.png)
 
 ## Plan from your lists
 
 - **Work on several days.** Open the task’s **Planned work**. After the first Day list entry, use **+ Another day**, choose the new date, tap **Add day**, then **Save**. **Move to date** changes the selected entry. Each date can have one untimed entry and several timed sessions. [Planning and reminders](docs/time.md) explains how completion works.
-- **Today.** Tap the calendar icon to schedule time or **×** to remove only that Day list entry. Tap the source list to return to the task. The **+** beside Day list adds a task for today. A completed task moves below open tasks and stays available under **Done** or **All** in its original list. Tap its checkmark to reopen it.
-- **Save a view.** In Lists, open the sidebar (**Browse** on a phone) and tap **+** beside **Saved views**. Pick specific lists or **Everything except**. For a view of occasional chores, put `#daily` in **None of**. For work that needs a reply, require `#project` in **All of**, put `#calls` and `#email` in **Any of**, and exclude `#waiting` in **None of**. The preview counts matching tasks and events. Use the view in Lists, Today or Calendar.
+- **Day.** Open the middle tab for today’s tasks and appointments. Use the arrows to step through dates, tap the date to pick another, or tap **Today** to return. **+**, **Pick tasks from Lists** and the schedule icon use the selected date. Tap **×** to remove just that entry or the source list to return to the task. A completed task moves below open tasks and stays available under **Done** or **All** in its original list. Tap its checkmark to reopen it.
+- **Save a view.** In Lists, open the sidebar (**Browse** on a phone) and tap **+** beside **Saved views**. Pick specific lists or **Everything except**. For a view of occasional chores, put `#daily` in **None of**. For work that needs a reply, require `#project` in **All of**, put `#calls` and `#email` in **Any of**, and exclude `#waiting` in **None of**. The preview counts matching tasks and events. Use the view in Lists, Day or Calendar.
 
 ## Run locally
 
@@ -27,7 +27,7 @@ To use a trusted LAN, pass `--listen 0.0.0.0:4180` to `serve` and visit the mach
 
 1. In Lists, create a list and enter a task. With two or more tasks visible, drag the dotted grip on the left to reorder them. On a phone, hold near the top or bottom to scroll, then release at the line.
 2. Tap the sun to **Add to Today**, then the calendar with a clock to **Schedule**. Set a time and choose **Add to Calendar**. In Lists, the × on a date or time removes only that entry.
-3. In Today, remove the untimed entry. The session remains. Unschedule it too. The task is still in its original list.
+3. In **Day**, choose **Today** and remove the untimed entry. The session remains. Unschedule it too. The task is still in its original list.
 4. Use **Ctrl+K** or **⌘K** to jump to a task, meeting or list. Open **Keyboard shortcuts** in the sidebar for more actions.
 
 ## Connect an agent

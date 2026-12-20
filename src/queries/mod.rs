@@ -88,7 +88,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "query_view",
-            "Run a view with extra filters. Use layout agenda for Today, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+            "Run a view with extra filters. Use layout agenda with an optional date for the Day tab (default today). Use overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "search",
