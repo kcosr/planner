@@ -97,7 +97,8 @@ test.describe('Phone', () => {
       plans: [{ day: iso(today() + 1), start: null }],
     })
     await scope.selectOption('Travel')
-    await button(page, 'Pick tasks from Lists').tap({ trial: true })
+    await expect(button(page, 'Pick tasks from Lists')).toHaveCount(0)
+    await expect(add).toHaveCSS('position', 'absolute')
     await page.screenshot({ path: info.outputPath('day-plus.png'), animations: 'disabled' })
     await add.tap()
     await expect(list).toHaveValue('Travel')

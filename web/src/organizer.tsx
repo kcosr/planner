@@ -802,7 +802,6 @@ export function DayAgenda({
   context,
   filter,
   add,
-  pick,
   attention,
 }: {
   o: Organize
@@ -811,13 +810,11 @@ export function DayAgenda({
   context: string
   filter: (v: string) => void
   add: () => void
-  pick: () => void
   attention: ReactNode
 }) {
   const entries = useRows('.agendaTask', '.listTitle')
   const agenda = useRows('.agendaRow', '.agendaTitle')
   const {
-    device,
     settings: { singleKeys },
   } = usePreferences()
   const all = plansFor(o.items, date, date)
@@ -862,12 +859,7 @@ export function DayAgenda({
       if (!i.done && !todaysEntry(i)) o.today(i)
     } else o.more(i, { placement: p, moveOnly: key === 'm' })
   }
-  const picker = (
-    <button className="goToList" onClick={pick}>
-      <ListTodo /> Pick tasks from Lists
-    </button>
-  )
-  const content = (
+  return (
     <div className="scroll catalog" data-remember-scroll={'agenda-' + date}>
       <div className="pageBody dayPage">
         <div className="row wrap catalogHead">
@@ -944,67 +936,58 @@ export function DayAgenda({
                 {untimed.length ? 'All Day list tasks are on the calendar.' : 'Nothing on the Day list yet.'}
               </p>
             )}
-            {device === 'desktop' && picker}
           </div>
-          <div {...agenda}>
-            <header className="row groupTitle">
-              <Clock3 />
-              <h2 className="grow">On the calendar</h2>
-              <button onClick={() => o.calendar()}>
-                Calendar
-                <ArrowRight />
-              </button>
-            </header>
-            {blocks.map(({ i, p }) => (
-              <div
-                key={p.id}
-                data-owner={i.id}
-                data-placement={p.id}
-                data-appointment={p.id}
-                className={
-                  'agendaRow ' + (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') + (i.done ? ' checked' : '')
-                }
-              >
-                <div className="row sessionHeading">
-                  {!i.event && <CheckTask o={o} i={i} />}
-                  <button className="agendaTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
-                    {i.event && <Users />}
-                    <span className="grow">{i.title}</span>
-                  </button>
-                  {!i.event && <MoreActions o={o} i={i} placement={p} />}
+          {blocks.length > 0 && (
+            <div {...agenda}>
+              <header className="row groupTitle">
+                <Clock3 />
+                <h2 className="grow">On the calendar</h2>
+                <button onClick={() => o.calendar()}>
+                  Calendar
+                  <ArrowRight />
+                </button>
+              </header>
+              {blocks.map(({ i, p }) => (
+                <div
+                  key={p.id}
+                  data-owner={i.id}
+                  data-placement={p.id}
+                  data-appointment={p.id}
+                  className={
+                    'agendaRow ' +
+                    (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') +
+                    (i.done ? ' checked' : '')
+                  }
+                >
+                  <div className="row sessionHeading">
+                    {!i.event && <CheckTask o={o} i={i} />}
+                    <button className="agendaTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
+                      {i.event && <Users />}
+                      <span className="grow">{i.title}</span>
+                    </button>
+                    {!i.event && <MoreActions o={o} i={i} placement={p} />}
+                  </div>
+                  <div className="itemMeta">
+                    <small>
+                      {range(p.start!, p.minutes)}
+                      {p.finished ? ' · Finished' : isMissed(i, p) ? ' · Missed' : ''}
+                    </small>
+                    {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
+                    {!i.event && firstSession.get(i.id) === p && <DayDetails i={i} entry={dayEntries.get(i.id)} />}
+                    <span className="sessionActions">
+                      {!i.event && <button onClick={() => o.removeFromRow(i, p)}>Unschedule</button>}
+                      <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
+                        <ChevronRight />
+                      </IconButton>
+                    </span>
+                  </div>
                 </div>
-                <div className="itemMeta">
-                  <small>
-                    {range(p.start!, p.minutes)}
-                    {p.finished ? ' · Finished' : isMissed(i, p) ? ' · Missed' : ''}
-                  </small>
-                  {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
-                  {!i.event && firstSession.get(i.id) === p && <DayDetails i={i} entry={dayEntries.get(i.id)} />}
-                  <span className="sessionActions">
-                    {!i.event && <button onClick={() => o.removeFromRow(i, p)}>Unschedule</button>}
-                    <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
-                      <ChevronRight />
-                    </IconButton>
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
-  )
-  if (device === 'desktop') return content
-  return (
-    <>
-      {content}
-      <div className="dayCapture">
-        {picker}
-        <IconButton label="New item" className="primary fab" onClick={add}>
-          <Plus />
-        </IconButton>
-      </div>
-    </>
   )
 }
 export function ListDialog({

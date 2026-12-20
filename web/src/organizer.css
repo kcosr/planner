@@ -506,6 +506,9 @@ button.doTask {
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: clamp(25px, 4vw, 60px);
 }
+.dayLayout > :only-child {
+  grid-column: 1 / -1;
+}
 .groupTitle {
   border-bottom: 1px solid var(--line);
   padding: 4px 0 9px;
@@ -549,11 +552,6 @@ button.doTask {
 }
 .agendaSummary .sourceLink {
   min-height: 26px;
-}
-.goToList {
-  color: var(--accent);
-  font-size: 13px;
-  margin-top: 10px;
 }
 .agendaRow {
   position: relative;
@@ -865,7 +863,9 @@ dialog .finder {
   }
   .dayPage {
     padding-top: 9px;
-    padding-bottom: 12px;
+  }
+  .catalog:has(.dayPage) {
+    scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom));
   }
   .dayStepper {
     flex: 1 1 auto;
@@ -888,25 +888,6 @@ dialog .finder {
     flex-grow: 0;
     max-width: 100%;
     gap: 4px;
-  }
-  .dayCapture {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    padding: 4px 16px;
-    border-top: 1px solid var(--line);
-  }
-  .dayCapture .goToList {
-    margin: 0;
-    min-height: 40px;
-  }
-  .dayCapture button.fab {
-    position: static;
-    flex: none;
-  }
-  .app:has(.dayCapture) > .toast-region {
-    bottom: calc(132px + env(safe-area-inset-bottom));
   }
   .dayPage .agendaTask {
     padding-block: max(0px, calc(var(--row-padding) - 2px));
@@ -1014,7 +995,7 @@ dialog .finder {
   }
   .dayLayout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    gap: 16px;
   }
   .agendaTask .rowTools {
     align-self: center;

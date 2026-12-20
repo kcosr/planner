@@ -116,6 +116,37 @@ test('a grouped view follows new lists, narrows Day and Calendar, and captures i
   expect((await planner.state()).views[0]).toEqual(saved)
 })
 
+test('Day can pick an existing task before choosing a tag for a new item', async ({ page, planner }, info) => {
+  await page.setViewportSize({ width: 384, height: 830 })
+  const list_id = (await planner.state()).lists[0].id
+  const email = await label(planner, 'tag', 'Email')
+  const calls = await label(planner, 'tag', 'Calls')
+  await planner.op('create_view', { name: 'Contact', all_lists: true, tags_any: [email, calls] })
+  const { id } = await planner.op('create_task', { list_id, title: 'Call Sam', tags: [calls] })
+  await planner.op('create_task', { list_id, title: 'Out of scope' })
+  await nav(page, 'Day')
+  await page.getByLabel('Day view').selectOption('Contact')
+  await button(page, 'New item').click()
+  await button(dialog(page), 'Existing task').click()
+  await expect(dialog(page).getByText('Choose a tag for this view')).toHaveCount(0)
+  const picker = dialog(page).getByRole('combobox', { name: 'Existing task' })
+  await expect(picker.locator('option')).toHaveText(['Choose a task…', 'Call Sam · Inbox'])
+  await picker.selectOption(id)
+  await button(dialog(page), 'Add').click()
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText('Call Sam')
+  await button(page, 'New item').click()
+  await dialog(page).getByLabel('Title', { exact: true }).fill('Send update')
+  await expect(button(dialog(page), 'Add')).toBeDisabled()
+  await button(dialog(page), '#Email').click()
+  await button(dialog(page), 'Add').click()
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Call Sam', 'Send update'])
+  const items = (await planner.state()).items
+  expect(items.find((i) => i.id === id)).toMatchObject({ list: list_id, tags: [calls] })
+  expect(items.find((i) => i.title === 'Send update')).toMatchObject({ list: list_id, tags: [email] })
+  await expect(page.getByRole('heading', { name: 'On the calendar' })).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('day-open.png'), animations: 'disabled' })
+})
+
 test('an existing view named Day stays editable and independent of the Day tab', async ({ page, planner }) => {
   const inbox = (await planner.state()).lists[0].id
   await planner.op('create_view', { name: 'Day', lists: [inbox] })

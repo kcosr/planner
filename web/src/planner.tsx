@@ -55,7 +55,7 @@ import './planner.css'
 import { Preferences, usePreferences, Notifications, FieldSettings } from './preferences'
 import './revision.css'
 import './workspace.css'
-import { ChooseTag, ViewEditor } from './views'
+import { ViewEditor } from './views'
 import { Details, Later, State, toClock } from './editor'
 import { Month, Schedule, Task } from './schedule'
 import {
@@ -119,7 +119,6 @@ type Editing = {
   item: Item
   selected?: string
   fresh: boolean
-  pickExisting?: boolean
 }
 type SeriesChange = { id: string; day: number; scope: Scope; change?: Plan; exceptionId?: string }
 type Update = {
@@ -390,9 +389,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   function newTask() {
     if (main === 'Calendar') return add(day, calendarPane === 'Schedule' ? 540 : null)
-    beginTask(false)
-  }
-  function beginTask(pickExisting: boolean) {
     const context = main === 'Day' ? dayScope : views.find((v) => v.name === selected)
     const eligible = viewLists(context, lists)
     const inbox = main === 'Day' ? eligible.find((name) => name.toLowerCase() === 'inbox') : undefined
@@ -405,8 +401,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         focus: !!context?.focus || (main === 'Lists' && selected === 'Starred'),
       }),
       fresh: true,
-      pickExisting,
-      chooseTags: pickExisting ? undefined : context?.tagsAny,
+      chooseTags: context?.tagsAny,
     })
   }
   function switchMode(m: Mode) {
@@ -1205,17 +1200,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         }}
       />
     )
-  if (edit?.chooseTags && edit.chooseTags.length > 1)
-    modal = (
-      <ChooseTag
-        choices={edit.chooseTags}
-        close={close}
-        choose={(tag) =>
-          setEdit({ ...edit, chooseTags: undefined, item: { ...edit.item, tags: [...edit.item.tags, tag] } })
-        }
-      />
-    )
-  else if (edit)
+  if (edit)
     modal = (
       <Details
         key={edit.item.id}
@@ -1414,7 +1399,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               context={dayScope.name}
               filter={setDayView}
               add={newTask}
-              pick={() => beginTask(true)}
               attention={attention}
             />
           ) : (
@@ -1527,7 +1511,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               )}
             </>
           )}
-          {mobile && main === 'Lists' && (
+          {mobile && main !== 'Calendar' && (
             <IconButton label="New item" className="primary fab" onClick={newTask}>
               <Plus />
             </IconButton>

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
 import { useStore } from './store'
+import { TagChoices } from './views'
 import {
   usePreferences,
   type Field,
@@ -224,7 +225,7 @@ type Props = {
   item: Item
   items: Item[]
   candidates: Item[]
-  pickExisting?: boolean
+  chooseTags?: string[]
   lists: string[]
   unschedule: (i: Item, p: Plan) => void
   selected?: string
@@ -239,7 +240,7 @@ export function Details({
   newSession,
   items,
   candidates,
-  pickExisting = false,
+  chooseTags,
   addAt,
   selected,
   fresh,
@@ -266,7 +267,7 @@ export function Details({
   const [extra, reveal] = useState<Field[]>([])
   const [existing, select] = useState('')
   const [find, filter] = useState('')
-  const [existingMode, choose] = useState(pickExisting)
+  const [existingMode, choose] = useState(false)
   const patch = (fields: Partial<Item>) => set({ ...i, ...fields })
   const p = i.plans.find((x) => x.id === current) ?? i.plans[0]
   const previous = item.plans.find((x) => x.id === p?.id)
@@ -285,13 +286,22 @@ export function Details({
           (x.id === existing || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
       )
     : []
+  const available = matching.filter((task) => !alreadyPlanned(task))
+  const picked = available.find((task) => task.id === existing)
+  const hasTarget = !existingMode || !!picked
+  const tags = [...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))]
+  const needsTag =
+    !existingMode &&
+    chooseTags &&
+    chooseTags.length > 1 &&
+    !chooseTags.some((tag) => tags.includes(tag.toLowerCase()))
   useEffect(() => explainDate(''), [p?.id, p?.day, daily])
   const reopenFirst = !daily && (p?.finished || previous?.finished)
   const scheduled = !!p && !daily
   const editPlan = (fields: Partial<Plan>) =>
     patch({ plans: i.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
-  const touched = JSON.stringify(initial) !== JSON.stringify(i)
+  const touched = hasTarget && JSON.stringify(initial) !== JSON.stringify(i)
   useEffect(() => {
     if (!touched) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -342,8 +352,8 @@ export function Details({
   const invalid =
     duplicate ||
     i.plans.some((x) => x.start !== null && (x.start + x.minutes > 1440 || (x.until != null && x.day > x.until)))
-  const past = i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
-  const canSave = !!i.title.trim() && !invalid && (!existingMode || !!existing)
+  const past = hasTarget && i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
+  const canSave = hasTarget && !!i.title.trim() && !invalid && !needsTag
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     list: i.list,
@@ -726,15 +736,7 @@ export function Details({
             e.preventDefault()
             if (canSave)
               save(
-                quick
-                  ? i
-                  : {
-                      ...i,
-                      title: i.title.trim(),
-                      tags: [
-                        ...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean)),
-                      ],
-                    },
+                quick || existingMode ? i : { ...i, title: i.title.trim(), tags },
                 existingMode || quick
                   ? 'Scheduled · Still in ' + i.list
                   : fresh
@@ -744,7 +746,7 @@ export function Details({
               )
           }}
         >
-          {fresh && !pickExisting && (
+          {fresh && (
             <div className="segment kind">
               <button type="button" aria-pressed={!i.event && !existingMode} onClick={() => changeType(false)}>
                 <ListTodo />
@@ -755,6 +757,7 @@ export function Details({
                   type="button"
                   aria-pressed={existingMode}
                   onClick={() => {
+                    if (existingMode) return
                     choose(true)
                     select('')
                     filter('')
@@ -788,35 +791,35 @@ export function Details({
                   placeholder="Search tasks"
                 />
               </label>
-              <select
-                aria-label="Existing task"
-                value={existing}
-                onChange={(e) => {
-                  const row = candidates.find((x) => x.id === e.target.value)
-                  select(e.target.value)
-                  if (!row) return
-                  const entry = { ...item.plans[0]!, id: uid() }
-                  set({ ...row, plans: [...row.plans, entry] })
-                  pick(entry.id)
-                }}
-              >
-                <option value="">Choose a task…</option>
-                {matching.map((x) => (
-                  <option key={x.id} value={x.id} disabled={alreadyPlanned(x)}>
-                    {x.title} · {x.list}
-                    {alreadyPlanned(x) ? ' · Already on this Day list' : ''}
-                  </option>
-                ))}
-              </select>
-              {!matching.length ? (
-                <small>{find ? 'No matching open tasks.' : 'No open tasks in this view.'}</small>
-              ) : matching.every(alreadyPlanned) ? (
-                <small>
+              {available.length > 0 ? (
+                <select
+                  aria-label="Existing task"
+                  value={picked?.id ?? ''}
+                  onChange={(e) => {
+                    const row = available.find((x) => x.id === e.target.value)
+                    select(e.target.value)
+                    if (!row) return set(item)
+                    const entry = { ...item.plans[0]!, id: uid() }
+                    set({ ...row, plans: [...row.plans, entry] })
+                    pick(entry.id)
+                  }}
+                >
+                  <option value="">Choose a task…</option>
+                  {available.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.title} · {x.list}
+                    </option>
+                  ))}
+                </select>
+              ) : !matching.length ? (
+                <small role="status">{find ? 'No matching open tasks.' : 'No open tasks in this view.'}</small>
+              ) : (
+                <small role="status">
                   {find
                     ? 'All matching tasks are already on this Day list.'
                     : 'All open tasks in this view are already on this Day list.'}
                 </small>
-              ) : null}
+              )}
             </div>
           ) : (
             <>
@@ -838,6 +841,12 @@ export function Details({
                   <Star fill={i.focus ? 'currentColor' : 'none'} />
                 </IconButton>
               </div>
+              {needsTag && (
+                <div className="stack compact">
+                  <small>Choose a tag for this view</small>
+                  <TagChoices choices={chooseTags} choose={(tag) => patch({ tags: [...i.tags, tag] })} />
+                </div>
+              )}
               {!i.event && (overdue(i) || i.done || (p && isMissed(i, p))) && (
                 <div className="row wrap statebar">
                   <State i={i} p={p} />
@@ -851,7 +860,7 @@ export function Details({
               )}
             </>
           )}
-          {fixed && (!existingMode || !!existing) && render('schedule')}
+          {fixed && hasTarget && render('schedule')}
           {quick ? (
             <div className="row wrap">
               <button type="button" className="bookMore" onClick={() => setQuick(false)}>

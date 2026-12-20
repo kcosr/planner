@@ -13,26 +13,29 @@ const groups = [
 type Group = (typeof groups)[number][0]
 const key = (s: string) => s.trim().normalize().toLowerCase()
 
-export function ChooseTag({
-  choices,
-  choose,
-  close,
-}: {
+type TagChoiceProps = {
   choices: string[]
   choose: (tag: string) => void
-  close: () => void
-}) {
+}
+
+export function TagChoices({ choices, choose }: TagChoiceProps) {
+  return (
+    <div className="row wrap viewChoices">
+      {choices.map((tag) => (
+        <button key={tag} type="button" className="border" onClick={() => choose(tag)}>
+          #{tag}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function ChooseTag({ choices, choose, close }: TagChoiceProps & { close: () => void }) {
   return (
     <Dialog title="Choose a tag" close={close}>
       <div className="stack">
         <p>This view matches any of these tags. Choose one for the new item.</p>
-        <div className="row wrap viewChoices">
-          {choices.map((tag) => (
-            <button key={tag} className="border" onClick={() => choose(tag)}>
-              #{tag}
-            </button>
-          ))}
-        </div>
+        <TagChoices choices={choices} choose={choose} />
         <div className="actions">
           <button onClick={close}>Cancel</button>
         </div>
