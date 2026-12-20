@@ -23,6 +23,31 @@ final class Reminders {
     private static final Executor LOCAL = Executors.newSingleThreadExecutor();
 
     private static volatile InApp visible = InApp.HIDDEN;
+    private static long generation;
+
+    static boolean background(Context context) {
+        var settings = Device.storage(context);
+        return settings.contains("id") && settings.getBoolean("background", true);
+    }
+
+    // A response started before an off/on cycle must not restore the old queue.
+    static synchronized long generation() {
+        return generation;
+    }
+
+    static synchronized void setBackground(Context context, boolean enabled) {
+        if (Device.current(context) == null || background(context) == enabled) return;
+        generation++;
+        var change = Device.storage(context).edit().putBoolean("background", enabled);
+        if (enabled) {
+            change.apply();
+            RefreshJob.schedule(context);
+            RefreshJob.soon(context);
+        } else {
+            change.remove("snapshot").remove("through").remove("refreshed").remove("enabled").apply();
+            cancel(context);
+        }
+    }
 
     static void screen(Context context, boolean showing) {
         var active = visible;
@@ -56,9 +81,9 @@ final class Reminders {
         return saved == null ? AlarmQueue.EMPTY : AlarmQueue.read(saved, settings.getLong("refreshed", 0));
     }
 
-    static synchronized void replace(Context context, Device device, AlarmQueue snapshot)
+    static synchronized void replace(Context context, Device device, long started, AlarmQueue snapshot)
             throws JSONException, IOException {
-        if (!device.equals(Device.current(context))) return;
+        if (started != generation || !background(context) || !device.equals(Device.current(context))) return;
         AlarmQueue old;
         try {
             old = current(context);
@@ -69,8 +94,13 @@ final class Reminders {
     }
 
     static synchronized void clear(Context context) {
+        generation++;
         visible = InApp.HIDDEN;
         Device.forget(context);
+        cancel(context);
+    }
+
+    private static void cancel(Context context) {
         RefreshJob.cancel(context);
         arm(context, 0);
         context.getSystemService(NotificationManager.class).cancelAll();
@@ -80,7 +110,7 @@ final class Reminders {
         LOCAL.execute(() -> {
             try {
                 synchronized (Reminders.class) {
-                    if (Device.current(context) == null) return;
+                    if (!background(context)) return;
                     var state = current(context);
                     var change = state.advance(System.currentTimeMillis());
                     // A wakeup may have consumed only stale entries. Save their removal

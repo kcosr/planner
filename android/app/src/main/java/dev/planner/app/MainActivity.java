@@ -14,6 +14,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -92,6 +93,14 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         });
         findViewById(R.id.unpair).setOnClickListener(v -> confirmUnpair(false));
         findViewById(R.id.refresh).setOnClickListener(v -> refresh());
+        CompoundButton background = findViewById(R.id.background);
+        background.setOnCheckedChangeListener((button, enabled) -> {
+            if (enabled == Reminders.background(this)) return;
+            Reminders.setBackground(getApplicationContext(), enabled);
+            message(0);
+            status();
+            if (enabled) refresh();
+        });
         findViewById(R.id.notifications).setOnClickListener(v -> openSettings(
                 new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
@@ -293,6 +302,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     // Collapse a burst of edits to one in-flight request and one follow-up.
     @Override public void refresh() {
         if (working || isDestroyed()) return;
+        // A visible WebView can still ask native code to verify its pairing
+        // after a 401, even when background delivery has been turned off.
+        if (!resumed && !Reminders.background(this)) return;
         if (refreshing) {
             refreshAgain = true;
             return;
@@ -305,12 +317,12 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 refreshing = false;
-                findViewById(R.id.refresh).setEnabled(true);
+                findViewById(R.id.refresh).setEnabled(Reminders.background(this));
                 if (working) return;
                 if (result == R.string.revoked) pairing(result);
                 else {
                     if (panel.getVisibility() == View.VISIBLE) {
-                        message(result);
+                        if (Reminders.background(this)) message(result);
                         status();
                     }
                     if (refreshAgain) {
@@ -379,6 +391,13 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     private void status() {
         Device device = Device.current(this);
         if (device == null) return;
+        boolean background = Reminders.background(this);
+        ((CompoundButton) findViewById(R.id.background)).setChecked(background);
+        findViewById(R.id.refresh).setEnabled(background && !refreshing);
+        if (!background) {
+            details.setText(getString(R.string.background_off, device.origin()));
+            return;
+        }
         var settings = Device.storage(this);
         var date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
         long refreshed = settings.getLong("refreshed", 0);

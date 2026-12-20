@@ -3,6 +3,7 @@ package dev.planner.app;
 import android.Manifest;
 import android.app.Instrumentation;
 import android.app.NotificationManager;
+import android.app.job.JobScheduler;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -11,6 +12,7 @@ import android.os.SystemClock;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 
@@ -158,6 +160,12 @@ public class PlannerDeviceTest {
             awaitUi("Back restores Atlas", () -> "Atlas".equals(web().getTitle()));
             runner.runOnMainSync(() -> web().evaluateJavascript("document.querySelector('a').click()", null));
             awaitUi("native phone settings", () -> activity.findViewById(R.id.device).isShown());
+            runner.runOnMainSync(() -> activity.findViewById(R.id.background).performClick());
+            awaitUi("background disabled on this phone", () ->
+                    !((CompoundButton) activity.findViewById(R.id.background)).isChecked()
+                            && !activity.findViewById(R.id.refresh).isEnabled());
+            assertFalse(Reminders.background(app));
+            assertFalse(Device.storage(app).contains("snapshot"));
             back();
             awaitUi("Back from phone settings preserves Atlas", () -> web().isShown() && "Atlas".equals(web().getTitle()));
             changeBackCallback("undefined");
@@ -172,6 +180,8 @@ public class PlannerDeviceTest {
             launch();
             awaitUi("reopen without pairing again", () -> web() != null && web().isShown()
                     && "Calendar".equals(web().getTitle()));
+            assertFalse(Reminders.background(app));
+            assertFalse(Device.storage(app).contains("snapshot"));
             int previous = count.get();
             granted.set(false);
             runner.runOnMainSync(() -> web().evaluateJavascript("window.PlannerAndroid.refresh()", null));
@@ -184,6 +194,37 @@ public class PlannerDeviceTest {
         }
     }
 
+    @Test public void backgroundSwitchStopsJobsAndIgnoresOldDownloads() throws Exception {
+        var jobs = app.getSystemService(JobScheduler.class);
+        var device = Device.save(app, PlannerApi.origin("http://127.0.0.1:1"),
+                new PlannerApi.Identity(registration, "synthetic"));
+        long start = System.currentTimeMillis();
+        long generation = Reminders.generation();
+        var snapshot = AlarmQueue.read(schedule(true, start + 3_600_000), start);
+        assertTrue(Reminders.background(app));
+        RefreshJob.schedule(app);
+        assertNotNull(jobs.getPendingJob(RefreshJob.PERIODIC));
+        Reminders.replace(app, device, generation, snapshot);
+        assertTrue(Device.storage(app).contains("snapshot"));
+        Reminders.setBackground(app, false);
+        assertEquals(device, Device.current(app));
+        // Neither an update broadcast nor an outstanding download may restart delivery.
+        new AlarmReceiver().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
+        RefreshJob.schedule(app);
+        RefreshJob.soon(app);
+        Reminders.replace(app, device, generation, snapshot);
+        assertNull(jobs.getPendingJob(RefreshJob.PERIODIC));
+        assertNull(jobs.getPendingJob(RefreshJob.SOON));
+        assertFalse(Device.storage(app).contains("snapshot"));
+        Reminders.setBackground(app, true);
+        assertTrue(Reminders.background(app));
+        assertNotNull(jobs.getPendingJob(RefreshJob.PERIODIC));
+        Reminders.replace(app, device, generation, snapshot);
+        assertFalse(Device.storage(app).contains("snapshot"));
+        Reminders.replace(app, device, Reminders.generation(), snapshot);
+        assertTrue(Device.storage(app).contains("snapshot"));
+    }
+
     @Test public void localDeliveryWithoutNetworkAndSuppression() throws Exception {
         var device = Device.save(app, PlannerApi.origin("http://127.0.0.1:1"),
                 new PlannerApi.Identity(registration, "synthetic"));
@@ -193,10 +234,10 @@ public class PlannerDeviceTest {
         long fireAt = start + 12_000;
         // Move the work occurrence forward. The deadline keeps its original time.
         var previous = AlarmQueue.read(schedule(true, fireAt - 2_000, fireAt), start);
-        Reminders.replace(app, device, previous);
+        Reminders.replace(app, device, Reminders.generation(), previous);
         var enabled = AlarmQueue.read(schedule(true, fireAt), start);
-        Reminders.replace(app, device, enabled);
-        Reminders.replace(app, device, enabled);
+        Reminders.replace(app, device, Reminders.generation(), enabled);
+        Reminders.replace(app, device, Reminders.generation(), enabled);
         var revised = AlarmQueue.read(Device.storage(app).getString("snapshot", ""), start);
         assertEquals(2, revised.pending().size());
         assertEquals(fireAt, revised.nextTime());
@@ -211,13 +252,13 @@ public class PlannerDeviceTest {
         assertTrue(tags.contains("work"));
         assertTrue(tags.contains("due"));
         assertTrue(AlarmQueue.read(Device.storage(app).getString("snapshot", ""), start).pending().isEmpty());
-        Reminders.replace(app, device, AlarmQueue.read(schedule(false, System.currentTimeMillis() + 60_000), start));
+        Reminders.replace(app, device, Reminders.generation(), AlarmQueue.read(schedule(false, System.currentTimeMillis() + 60_000), start));
         await("pause removes notifications", () -> manager.getActiveNotifications().length == 0);
         assertFalse(Device.storage(app).getBoolean("enabled", true));
         assertEquals(R.string.sync_failed, RefreshJob.refresh(app));
         assertFalse(Device.storage(app).getBoolean("enabled", true));
         Reminders.clear(app);
-        Reminders.replace(app, device, enabled);
+        Reminders.replace(app, device, Reminders.generation(), enabled);
         assertFalse(Device.storage(app).contains("snapshot"));
     }
 }

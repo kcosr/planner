@@ -17,6 +17,9 @@
     <string name="session_error">The browser session could not be created. Retry the connection.</string>
     <string name="revoked">This device is no longer paired. Pending reminders have been cleared.</string>
     <string name="this_phone">This phone</string>
+    <string name="background">Background reminders</string>
+    <string name="background_hint">Turn off to stop background refresh and alarms on this phone. In-app reminders still follow Planner’s notification setting.</string>
+    <string name="background_off">%1$s\n\nBackground reminders are off on this phone.</string>
     <string name="refresh">Refresh reminders</string>
     <string name="open">Return to Planner</string>
     <string name="retry">Retry connection</string>

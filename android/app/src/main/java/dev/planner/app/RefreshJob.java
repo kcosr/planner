@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 /** Serialize native network operations so a late refresh cannot overwrite a more recent one. */
 public final class RefreshJob extends JobService {
     static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
-    private static final int PERIODIC = 1, SOON = 2;
+    static final int PERIODIC = 1, SOON = 2;
 
     private static JobInfo.Builder builder(Context context, int id) {
         return new JobInfo.Builder(id, new ComponentName(context, RefreshJob.class))
@@ -26,16 +26,22 @@ public final class RefreshJob extends JobService {
     }
 
     static void schedule(Context context) {
-        var manager = context.getSystemService(JobScheduler.class);
-        if (manager.getPendingJob(PERIODIC) == null) {
-            manager.schedule(builder(context, PERIODIC).setPeriodic(TimeUnit.MINUTES.toMillis(30))
-                    .setPersisted(true).build());
+        synchronized (Reminders.class) {
+            if (!Reminders.background(context)) return;
+            var manager = context.getSystemService(JobScheduler.class);
+            if (manager.getPendingJob(PERIODIC) == null) {
+                manager.schedule(builder(context, PERIODIC).setPeriodic(TimeUnit.MINUTES.toMillis(30))
+                        .setPersisted(true).build());
+            }
         }
     }
 
     static void soon(Context context) {
-        var manager = context.getSystemService(JobScheduler.class);
-        if (manager.getPendingJob(SOON) == null) manager.schedule(builder(context, SOON).build());
+        synchronized (Reminders.class) {
+            if (!Reminders.background(context)) return;
+            var manager = context.getSystemService(JobScheduler.class);
+            if (manager.getPendingJob(SOON) == null) manager.schedule(builder(context, SOON).build());
+        }
     }
 
     static void cancel(Context context) {
@@ -46,13 +52,14 @@ public final class RefreshJob extends JobService {
 
     // Returns the UI message to show if refresh failed, or zero on success.
     static int refresh(Context context) {
+        long started = Reminders.generation();
         Device device = Device.current(context);
         if (device == null) return R.string.revoked;
         try {
             var identity = device.credential(context);
             String raw = PlannerApi.alarms(device.origin(), identity.token());
             var snapshot = AlarmQueue.read(raw, System.currentTimeMillis());
-            Reminders.replace(context, device, snapshot);
+            Reminders.replace(context, device, started, snapshot);
             return 0;
         } catch (PlannerApi.Rejected error) {
             if (error.status == 401) {
@@ -68,14 +75,16 @@ public final class RefreshJob extends JobService {
     }
 
     @Override public boolean onStartJob(JobParameters parameters) {
+        if (!Reminders.background(this)) return false;
         NETWORK.execute(() -> {
-            int status = refresh(getApplicationContext());
-            jobFinished(parameters, status == R.string.sync_failed && parameters.getJobId() == SOON);
+            int status = Reminders.background(this) ? refresh(getApplicationContext()) : 0;
+            jobFinished(parameters, status == R.string.sync_failed && parameters.getJobId() == SOON
+                    && Reminders.background(this));
         });
         return true;
     }
 
     @Override public boolean onStopJob(JobParameters parameters) {
-        return parameters.getJobId() == SOON;
+        return parameters.getJobId() == SOON && Reminders.background(this);
     }
 }
