@@ -1,0 +1,582 @@
+/* Planner editor and settings share the Pages palette and form controls. */
+dialog:has(.details),
+dialog:has(.scheduler),
+dialog:has(.alertPanel) {
+  width: min(530px, calc(100% - 24px));
+}
+dialog > .details,
+dialog > .scheduler {
+  padding-bottom: 0;
+  gap: 13px;
+}
+.details .actions,
+.scheduler .actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--paper);
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+  box-shadow: 0 15px 0 var(--paper);
+}
+.details :is(button, textarea, input, select),
+.scheduler :is(input, select, button) {
+  scroll-margin: 74px 0;
+}
+.details .titleField {
+  padding-block: 10px;
+  min-width: 0;
+}
+.details .kind button {
+  font-size: 13px;
+  white-space: nowrap;
+  padding-inline: 6px;
+}
+.stack.details .stack.compact {
+  gap: 9px;
+}
+.editorField {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.editorField:has(> .pinField) {
+  grid-template-columns: minmax(0, 1fr) 30px;
+}
+.editorField h3,
+.note b,
+.fieldOrder b,
+.alertPanel h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.details .planControls {
+  gap: 10px;
+}
+.details .check,
+.timingControl .check {
+  font-size: 12.5px;
+  color: var(--sub);
+  align-items: center;
+}
+.editorField small,
+.details .planControls small {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.editorField .actions {
+  margin: 0;
+}
+.details .fields,
+.recurring {
+  align-items: end;
+}
+.recurring > small {
+  padding: 8px 0;
+}
+button.pinField {
+  color: var(--sub);
+}
+button.pinField.activePin {
+  background: var(--sel);
+  color: var(--accent);
+}
+button.pinField svg.lucide {
+  height: 15px;
+  width: 15px;
+}
+.knownFields {
+  gap: 6px;
+}
+.knownFields button {
+  border-radius: var(--radius);
+  color: var(--accent);
+  background: var(--today-bg);
+  border: 1px solid var(--sel);
+  font-size: 12px;
+  text-align: left;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.knownFields button svg.lucide {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.knownFields button svg.lucide:last-child {
+  color: var(--sub);
+  width: 11px;
+}
+.fieldLinks button,
+.minorLink {
+  font-size: 13px;
+  color: var(--accent);
+  padding: 4px 5px;
+}
+.fieldLinks button.customize {
+  color: var(--sub);
+}
+.fieldLinks .lucide,
+.details .addSession svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.fieldLinks {
+  gap: 3px;
+  margin: 0 -4px;
+}
+.details .section {
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+.fieldOrder {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.fieldOrder > .row {
+  gap: 5px;
+  padding: 8px 10px;
+}
+.fieldOrder > .row + .row {
+  border-top: 1px solid var(--line);
+}
+.fieldOrder .row > svg.lucide {
+  color: var(--sub);
+  margin-right: 4px;
+  width: 16px;
+}
+.fieldOrder .icon {
+  width: 31px;
+  min-width: 30px;
+  min-height: 32px;
+}
+.fieldSettings h3 {
+  margin-bottom: 3px;
+}
+.fieldSettings .kind button {
+  font-size: 13px;
+  padding-inline: 5px;
+}
+.fieldSettings .actions {
+  flex-wrap: nowrap;
+}
+.note {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.note .segment {
+  padding: 2px;
+}
+.note .segment button {
+  font-size: 12px;
+  padding: 2px 9px;
+  min-height: 24px;
+}
+.note textarea {
+  width: 100%;
+  min-height: 82px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.renderNote {
+  padding: 12px 14px;
+  background: var(--shade);
+  border-radius: 8px;
+  line-height: 1.55;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  max-height: min(34dvh, 360px);
+  overflow: auto;
+}
+.renderNote :is(h1, h2, h3, h4, p, ul, ol, blockquote, pre, table) {
+  margin: 6px 0;
+}
+.renderNote :is(h1, h2, h3, h4) {
+  font-size: 15px;
+  font-weight: 650;
+}
+.renderNote :is(ol, ul) {
+  padding-left: 1.35rem;
+}
+.renderNote pre,
+.renderNote code {
+  background: var(--over);
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.renderNote blockquote {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+}
+.renderNote td,
+.renderNote th {
+  border: 1px solid var(--line);
+  padding: 3px 5px;
+}
+.renderNote :first-child {
+  margin-top: 0;
+}
+.renderNote :last-child {
+  margin-bottom: 0;
+}
+button.noteIcon {
+  color: var(--sub);
+  min-height: 18px;
+  padding: 0 2px;
+}
+button.noteIcon svg.lucide {
+  height: 13px;
+  width: 13px;
+}
+.timingControl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.timingControl label:first-child:last-child {
+  grid-column: 1/-1;
+}
+.timingControl .check {
+  min-height: 35px;
+  align-items: center;
+}
+.timingControl .customLead {
+  max-width: 120px;
+}
+.timingControl .customLead + .check {
+  grid-column: 1/-1;
+  min-height: 22px;
+}
+.pauseBar {
+  background: var(--session-bg);
+  padding: 13px 12px;
+  border-radius: 8px;
+  color: var(--session);
+}
+.paused,
+.overlapNote {
+  color: var(--missed);
+  background: var(--missed-bg);
+}
+.pauseBar b,
+.pauseBar small,
+.seriesPrompt small {
+  display: block;
+}
+.pauseBar b {
+  font-size: 14px;
+}
+.pauseBar small {
+  font-size: 12px;
+  color: inherit;
+}
+.pauseBar .border {
+  color: var(--ink);
+  background: var(--paper);
+}
+.pauseBar > svg {
+  flex: none;
+}
+.alertPanel .results {
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 5rem;
+  border-block: 1px solid var(--line);
+}
+.alertPanel .results b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.alertPanel .results button:last-of-type {
+  border-bottom: none;
+}
+.overlapNote {
+  display: flex;
+  align-items: flex-start;
+  padding: 9px 12px;
+  gap: 7px;
+  font-size: 12.5px;
+  border-radius: 7px;
+  line-height: 1.45;
+}
+.overlapNote svg.lucide {
+  flex: none;
+  margin-top: 2px;
+  width: 14px;
+  height: 14px;
+}
+.pausedBell {
+  color: var(--missed);
+}
+.helpKeys {
+  gap: 8px;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.foot button {
+  padding-inline: 4px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+.library-row.listTask {
+  min-height: calc(48px + 2 * var(--row-padding));
+  padding-block: var(--row-padding);
+}
+.combined .reorder {
+  visibility: hidden;
+  pointer-events: none;
+}
+.listTask:has(.listTitle:focus-visible) {
+  background: var(--today-bg);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.timeGrid .emptySlot:focus-visible {
+  z-index: 5;
+  position: relative;
+  color: var(--accent);
+  background: var(--sel);
+  outline-offset: -3px;
+}
+.timeGrid .blockItem:focus-visible {
+  z-index: 6;
+  outline-offset: -2px;
+  outline: 2px solid var(--focus-ring);
+}
+.weekArrows {
+  display: flex;
+}
+@container layout (max-width:760px) {
+  .topbar .headerAdd.primary.icon {
+    display: inline-flex;
+    min-width: 32px;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    color: var(--paper);
+    background: var(--accent);
+  }
+  .planner:has(.manyDays) .period {
+    min-height: 48px;
+    padding: 5px 10px;
+    gap: 4px;
+  }
+  .planner:has(.manyDays) .period h1 {
+    font-size: 16px;
+    white-space: nowrap;
+  }
+  .planner:has(.manyDays) .periodTitle {
+    gap: 5px;
+  }
+  .planner:has(.manyDays) .attentionMobile {
+    padding-block: 1px;
+  }
+  .planner:has(.manyDays) .weekArrows .icon {
+    padding: 0;
+    width: 27px;
+    min-width: 26px;
+  }
+  .manyDays .timeGrid,
+  .oneDay .timeGrid {
+    margin-bottom: 8px;
+  }
+  .topbar .currentView {
+    min-width: 0;
+  }
+  .topbar:has(.headerAdd) {
+    gap: 2px;
+  }
+  .topbar:has(.headerAdd) .currentView {
+    max-width: calc(100cqw - 209px);
+  }
+  .topbar .currentView .clip {
+    min-width: 0;
+  }
+}
+@container layout (max-width:370px) {
+  .planner:has(.manyDays) .period {
+    padding: 5px 4px;
+    gap: 1px;
+  }
+  .planner:has(.manyDays) .period h1 {
+    font-size: 14px;
+  }
+  .planner:has(.manyDays) .todayBtn {
+    padding-inline: 4px;
+  }
+  .weekArrows .icon svg.lucide {
+    width: 14px;
+    height: 14px;
+  }
+}
+@media (max-height: 665px) {
+  .manyDays .dayItems {
+    max-height: 52px;
+  }
+  .manyDays .dayTasks {
+    min-height: 0;
+  }
+  .manyDays .dayHead {
+    min-height: 34px;
+  }
+  .planTools {
+    min-height: 34px;
+  }
+}
+@media (max-width: 480px) {
+  dialog > .details,
+  dialog > .scheduler {
+    padding: 13px 13px 0;
+  }
+  .details .kind button {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .fieldOrder > .row {
+    padding: 7px 5px;
+    gap: 1px;
+  }
+  .fieldOrder .row > svg.lucide {
+    margin-right: 3px;
+  }
+  .fieldOrder b {
+    font-size: 12px;
+  }
+  .details .fields input,
+  .details .fields select {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .details .kind button svg.lucide {
+    display: none;
+  }
+  .fieldSettings .kind button {
+    font-size: 12px;
+  }
+  .details .doneButton svg.lucide {
+    display: none;
+  }
+  .details .doneButton {
+    white-space: normal;
+  }
+  .details .timingControl,
+  .scheduler .timingControl,
+  .alertPanel .timingControl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .timingControl .check {
+    min-height: 20px;
+  }
+  .timingControl .customLead {
+    max-width: 100%;
+  }
+  .details .detach {
+    flex-wrap: wrap;
+  }
+  .fieldLinks button {
+    font-size: 12px;
+  }
+  .pauseBar {
+    gap: 6px;
+    padding: 9px;
+  }
+  .pauseBar > svg {
+    display: none;
+  }
+  .scheduler .notice {
+    overflow-wrap: anywhere;
+  }
+}
+
+.manyDays .blockItem.overlapping {
+  padding: 4px 14px 3px 4px;
+  min-width: 0;
+}
+.manyDays .blockItem.overlapping .eventTitle svg {
+  display: none;
+}
+.manyDays .blockItem.overlapping .eventTitle .clip {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+}
+.manyDays .blockItem.overlapping .eventTime {
+  font-size: 10px;
+}
+.manyDays .blockItem.overlapping .handleGrip {
+  width: 14px;
+}
+.details .bookMore {
+  font-size: 12.5px;
+  padding: 3px 7px;
+  justify-self: flex-start;
+  color: var(--accent);
+  background: var(--today-bg);
+}
+.details .bookMore svg.lucide {
+  width: 14px;
+}
+@media (max-width: 500px) {
+  .details .recurring:has(input),
+  .scheduler .recurring:has(input) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .details .recurring:not(:has(input)),
+  .scheduler .recurring:not(:has(input)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .details .recurring:has(input) label:last-child,
+  .scheduler .recurring:has(input) label:last-child {
+    display: grid;
+    grid-template-columns: 1fr 52%;
+    align-items: center;
+  }
+  .details .actions {
+    padding-bottom: 9px;
+  }
+  .details .actions button {
+    font-size: 12.5px;
+  }
+  .editorField .addSession {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+}
+
+.todayScope {
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 8px;
+  min-height: 30px;
+  width: auto;
+  max-width: 135px;
+  color: var(--accent);
+  background: var(--today-bg);
+}
+.contextShelf .sourceRow {
+  font-size: 13px;
+}
+@container layout (max-width:760px) {
+  .todayPage .catalogHead {
+    flex-wrap: wrap;
+  }
+  .todayPage .catalogHead .grow {
+    min-width: 180px;
+  }
+  .todayScope {
+    max-width: 110px;
+  }
+}

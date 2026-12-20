@@ -1,0 +1,61 @@
+.serviceStatus {
+  height: 100dvh;
+  display: grid;
+  place-content: center;
+  gap: 1rem;
+}
+.plannerFault,
+.plannerAlerts article {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper, Canvas);
+  color: var(--ink, CanvasText);
+  padding: 12px;
+  box-shadow: 0 4px 24px #0002;
+  overflow-wrap: anywhere;
+}
+.plannerFault {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 650px);
+  width: max-content;
+  z-index: 2000;
+}
+dialog > .plannerFault {
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  transform: none;
+  width: 100%;
+  border-radius: 0;
+  grid-column: 1/-1;
+  flex-shrink: 0;
+}
+.plannerAlerts {
+  position: fixed;
+  z-index: 1999;
+  top: 12px;
+  right: 10px;
+  display: grid;
+  gap: 8px;
+  width: min(375px, 94vw);
+  max-height: 70vh;
+  overflow: auto;
+}
+.plannerAlerts article {
+  align-items: start;
+}
+.plannerAlerts p {
+  margin: 3px 0 9px;
+  color: var(--sub);
+}
+.plannerAlerts .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

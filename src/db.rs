@@ -1,0 +1,375 @@
+use crate::model::*;
+use chrono::Utc;
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
+use sqlx::{
+    Connection, Row, Sqlite, SqliteConnection, SqlitePool, Transaction,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
+};
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use tokio::sync::{Mutex, watch};
+use uuid::Uuid;
+
+impl From<sqlx::Error> for Error {
+    fn from(e: sqlx::Error) -> Self {
+        tracing::error!(%e,"SQLite operation failed");
+        let mut err = Self::new(
+            "storage_error",
+            "SQLite is unavailable. Retry the original operation.",
+        );
+        err.retryable = true;
+        err
+    }
+}
+pub type Tx<'a> = Transaction<'a, Sqlite>;
+pub fn encode<T: Serialize>(r: &T) -> Result<String> {
+    serde_json::to_string(r)
+        .map_err(|_| Error::new("serialization_error", "Could not store a record"))
+}
+pub fn decode<T: DeserializeOwned>(s: &str) -> Result<T> {
+    serde_json::from_str(s).map_err(|e| Error::new("invalid_record", e.to_string()))
+}
+
+#[derive(Clone)]
+pub struct Database {
+    pub pool: SqlitePool,
+    pub changed: watch::Sender<i64>,
+    cache: Arc<Mutex<Option<Snapshot>>>,
+}
+#[derive(Clone)]
+pub struct Snapshot {
+    pub seq: i64,
+    pub epoch: Uuid,
+    pub data: Arc<Data>,
+}
+
+async fn records<T: DeserializeOwned>(db: &mut SqliteConnection, table: &str) -> Result<Vec<T>> {
+    sqlx::query_scalar::<_, String>(&format!("SELECT body FROM {table} ORDER BY id"))
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|s| decode(s))
+        .collect()
+}
+async fn load(db: &mut SqliteConnection) -> Result<Data> {
+    let mut items = records::<Item>(db, "items").await?;
+    let positions: HashMap<_, _> = items
+        .iter()
+        .enumerate()
+        .map(|(n, i)| (i.id.to_string(), n))
+        .collect();
+    for (id, body) in
+        sqlx::query_as::<_, (String, String)>("SELECT item,body FROM plans ORDER BY id")
+            .fetch_all(&mut *db)
+            .await?
+    {
+        let &idx = positions
+            .get(&id)
+            .ok_or_else(|| Error::new("invalid_record", "Missing plan parent"))?;
+        items[idx].plans.push(decode(&body)?);
+    }
+    let mut settings = std::collections::BTreeMap::new();
+    for (k, v) in sqlx::query_as::<_, (String, String)>("SELECT key,value FROM settings")
+        .fetch_all(&mut *db)
+        .await?
+    {
+        settings.insert(k, decode(&v)?);
+    }
+    let mut state = Data {
+        lists: records(db, "lists").await?,
+        views: records(db, "views").await?,
+        tags: records(db, "tags").await?,
+        items,
+        settings,
+    };
+    normalize(&mut state);
+    Ok(state)
+}
+
+pub fn normalize(data: &mut Data) {
+    data.lists.sort_by_key(|l| (l.order, l.id));
+    data.views.sort_by_key(|v| v.id);
+    data.tags.sort_by_key(|t| t.id);
+    data.items.sort_by_key(|i| (i.list, i.order, i.id));
+    for i in &mut data.items {
+        i.plans.sort_by_key(|p| (p.day, p.start, p.order, p.id));
+    }
+}
+impl Database {
+    pub async fn open(path: &Path, zone: chrono_tz::Tz) -> Result<Self> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| Error::new("storage_error", e.to_string()))?;
+        }
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(8))
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Full);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await?;
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .map_err(|e| Error::new("migration_error", e.to_string()))?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        if sqlx::query("INSERT OR IGNORE INTO meta VALUES(1,?,1)")
+            .bind(Uuid::new_v4().to_string())
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            == 1
+        {
+            let inbox = List {
+                id: Uuid::new_v4(),
+                name: "Inbox".to_string(),
+                revision: 1,
+                order: 0,
+            };
+            sqlx::query("INSERT INTO lists VALUES(?,?)")
+                .bind(inbox.id.to_string())
+                .bind(encode(&inbox)?)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO settings VALUES('zone',?)")
+                .bind(encode(&zone.to_string())?)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(Self {
+            pool,
+            changed: watch::channel(0).0,
+            cache: Arc::default(),
+        })
+    }
+    pub async fn write(&self) -> Result<Tx<'static>> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+    }
+    pub async fn snapshot(&self, db: &mut SqliteConnection) -> Result<Snapshot> {
+        let (epoch, seq): (String, i64) = sqlx::query_as("SELECT epoch,seq FROM meta")
+            .fetch_one(&mut *db)
+            .await?;
+        let epoch = Uuid::parse_str(&epoch)
+            .map_err(|_| Error::new("invalid_record", "Invalid database identifier"))?;
+        let mut cache = self.cache.lock().await;
+        if let Some(s) = cache.as_ref().filter(|s| s.seq == seq && s.epoch == epoch) {
+            return Ok(s.clone());
+        }
+        let s = Snapshot {
+            seq,
+            epoch,
+            data: Arc::new(load(db).await?),
+        };
+        *cache = Some(s.clone());
+        Ok(s)
+    }
+    pub async fn committed(&self, s: Snapshot) {
+        self.changed.send_replace(s.seq);
+        *self.cache.lock().await = Some(s);
+    }
+    pub async fn backup(&self, target: &Path) -> Result<()> {
+        let problem = |e: std::io::Error| Error::new("backup_error", e.to_string());
+        let dir = scratch(target).map_err(problem)?;
+        let copy = dir.path().join("snapshot.sqlite");
+        sqlx::query("VACUUM INTO ?")
+            .bind(
+                copy.to_str()
+                    .ok_or_else(|| Error::invalid("Expected a UTF-8 backup path"))?,
+            )
+            .execute(&self.pool)
+            .await?;
+        publish(&copy, target).map_err(problem)
+    }
+    // Operate on a private staging copy. Only publish it after revocation and
+    // the WAL checkpoint have succeeded. A failed restore never opens its target.
+    pub async fn restore(source: &Path, target: &Path) -> Result<()> {
+        let problem = |e: std::io::Error| Error::new("restore_error", e.to_string());
+        let dir = scratch(target).map_err(problem)?;
+        let copy = dir.path().join("restored.sqlite");
+        std::fs::copy(source, &copy).map_err(problem)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o600))
+                .map_err(problem)?;
+        }
+        // Reject empty files and unrelated SQLite databases before running migrations.
+        let mut probe = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new().filename(&copy).read_only(true),
+        )
+        .await?;
+        let matches:i64=sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('meta','devices','_sqlx_migrations','lists','plans','items')").fetch_one(&mut probe).await?;
+        if matches != 6
+            || sqlx::query("SELECT epoch,seq FROM meta WHERE singleton=1")
+                .fetch_optional(&mut probe)
+                .await?
+                .is_none()
+        {
+            return Err(Error::new("restore_error", "Expected a Planner backup"));
+        }
+        probe.close().await?;
+        let db = Self::open(&copy, chrono_tz::UTC).await?;
+        let result = db.restored().await;
+        if result.is_ok() {
+            let (busy, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+                .fetch_one(&db.pool)
+                .await?;
+            if busy != 0 {
+                return Err(Error::new(
+                    "restore_error",
+                    "Unable to checkpoint restored database",
+                ));
+            }
+        }
+        db.pool.close().await;
+        result?;
+        publish(&copy, target).map_err(problem)
+    }
+    pub async fn restored(&self) -> Result<()> {
+        let mut tx = self.write().await?;
+        let check: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&mut *tx)
+            .await?;
+        if check != "ok"
+            || sqlx::query("PRAGMA foreign_key_check")
+                .fetch_optional(&mut *tx)
+                .await?
+                .is_some()
+        {
+            return Err(Error::new("restore_error", "SQLite integrity check failed"));
+        }
+        crate::changes::validate(&self.snapshot(&mut tx).await?.data)?;
+        sqlx::query("UPDATE meta SET epoch=?")
+            .bind(Uuid::new_v4().to_string())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE devices SET revoked=? WHERE revoked IS NULL")
+            .bind(Utc::now().to_rfc3339())
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM codes").execute(&mut *tx).await?;
+        tx.commit().await?;
+        self.changed.send_modify(|_| {});
+        Ok(())
+    }
+}
+
+pub async fn save_record(
+    db: &mut SqliteConnection,
+    table: &str,
+    id: Uuid,
+    body: Option<Value>,
+    parent: Option<Uuid>,
+) -> Result<()> {
+    let key = id.to_string();
+    let Some(mut body) = body else {
+        sqlx::query(&format!("DELETE FROM {table} WHERE id=?"))
+            .bind(key)
+            .execute(&mut *db)
+            .await?;
+        return Ok(());
+    };
+    if let Some(parent) = parent {
+        sqlx::query("INSERT INTO plans(id,item,body) VALUES(?,?,?)")
+            .bind(key)
+            .bind(parent.to_string())
+            .bind(encode(&body)?)
+            .execute(db)
+            .await?;
+        return Ok(());
+    }
+    if table == "items" {
+        body["plans"] = Value::Array(vec![]);
+    }
+    sqlx::query(&format!(
+        "INSERT INTO {table}(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body"
+    ))
+    .bind(&key)
+    .bind(encode(&body)?)
+    .execute(&mut *db)
+    .await?;
+    let relation = match table {
+        "items" => ("item_tags", "item", "tags"),
+        "views" => ("view_lists", "view", "lists"),
+        _ => return Ok(()),
+    };
+    sqlx::query(&format!(
+        "DELETE FROM {} WHERE {}=?",
+        relation.0, relation.1
+    ))
+    .bind(&key)
+    .execute(&mut *db)
+    .await?;
+    for linked in body[relation.2].as_array().expect("serialized links") {
+        sqlx::query(&format!("INSERT INTO {} VALUES(?,?)", relation.0))
+            .bind(&key)
+            .bind(linked.as_str())
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(())
+}
+
+pub async fn log_change(
+    db: &mut SqliteConnection,
+    seq: i64,
+    kind: &str,
+    key: &str,
+    removed: bool,
+) -> Result<()> {
+    sqlx::query("INSERT INTO change_records VALUES(?,?,?,?)")
+        .bind(seq)
+        .bind(kind)
+        .bind(key)
+        .bind(removed)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+pub async fn changed_after(
+    db: &mut SqliteConnection,
+    kind: &str,
+    key: &str,
+    after: i64,
+) -> Result<bool> {
+    Ok(
+        sqlx::query("SELECT 1 FROM change_records WHERE kind=? AND id=? AND seq>? LIMIT 1")
+            .bind(kind)
+            .bind(key)
+            .bind(after)
+            .fetch_optional(db)
+            .await?
+            .is_some(),
+    )
+}
+pub fn id_from(row: &sqlx::sqlite::SqliteRow) -> Result<Uuid> {
+    Uuid::parse_str(row.get::<&str, _>("id"))
+        .map_err(|_| Error::new("invalid_record", "Invalid credential ID"))
+}
+
+fn scratch(target: &Path) -> std::io::Result<tempfile::TempDir> {
+    let parent = target
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    tempfile::Builder::new()
+        .prefix(".planner-")
+        .tempdir_in(parent)
+}
+fn publish(copy: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(copy, std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::fs::File::open(copy)?.sync_all()?;
+    // The staging directory is on the same volume. Creating a hard link
+    // makes the complete file visible without ever replacing an existing file.
+    std::fs::hard_link(copy, target)
+}

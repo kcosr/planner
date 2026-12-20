@@ -1,0 +1,397 @@
+import { randomUUID } from 'node:crypto'
+import type { Page } from '@playwright/test'
+import { test, expect, type Planner } from './fixture'
+import { iso, fromISO, nextMonth } from '../src/calendar'
+
+const today = () => Math.floor(Date.now() / 86400000)
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const dialog = (page: Page) => page.getByRole('dialog').last()
+async function go(page: Page, dest: string) {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: dest }).click()
+}
+async function create(planner: Planner, title: string, planDay?: number, due?: number) {
+  const list_id = (await planner.state()).lists[0].id
+  const id = randomUUID()
+  await planner.op('create_task', { id, title, list_id, due: due == null ? undefined : iso(due) })
+  if (planDay != null) await planner.op('add_to_day_list', { task_id: id, day: iso(planDay) })
+  return id
+}
+
+test('phone grip opens compressed hours for touch drop, carries reminders and leaves Day list control independent', async ({
+  page,
+  planner,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const client = await page.context().newCDPSession(page)
+  await client.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  const id = await create(planner, 'Brief', today())
+  for (let k = 1; k <= 6; k++) await create(planner, 'Idea ' + k, today())
+  await go(page, 'Calendar')
+  const first = page.locator('.dayItems .task').filter({ hasText: 'Brief' })
+  await expect(page.locator('.dayItems .task')).toHaveCount(7)
+  expect(await page.locator('.dayItems').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  await first.locator('.taskName').click()
+  await dialog(page).getByLabel('Day list reminder').fill('08:45')
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await button(page, 'Hide empty hours').click()
+  await expect(page.locator('.gapReveal').first()).toBeVisible()
+  await button(page, 'Collapse Day list').click()
+  await expect(page.locator('.dayItems')).toBeHidden()
+  await expect(button(page, 'Show all hours')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Expand Day list').click()
+  const handle = first.locator('.handleGrip')
+  await handle.scrollIntoViewIfNeeded()
+  const r = (await handle.boundingBox())!
+  const x = r.x + r.width / 2,
+    y = r.y + r.height / 2
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+    client.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  await touch('touchStart', x, y)
+  await touch('touchMove', x - 30, y + 15)
+  await expect(button(page, 'All hours open')).toBeVisible()
+  const target = page.locator('.emptySlot[data-minute="600"]')
+  await target.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const slot = (await target.boundingBox())!
+  await touch('touchMove', slot.x + slot.width / 2, slot.y + slot.height / 4)
+  await expect(page.locator('.dragGhost')).toContainText('10 AM')
+  await touch('touchEnd')
+  await expect(page.locator('.blockItem')).toContainText('Brief')
+  await expect(first).toHaveCount(0)
+  await expect(button(page, 'Show all hours')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.gapReveal').first()).toBeVisible()
+  const data = await planner.state()
+  const task = data.items.find((i) => i.id === id)!
+  expect(task.list).toBe(data.lists[0].id)
+  expect(task.plans).toHaveLength(1)
+  expect(task.plans[0]).toMatchObject({ day: iso(today()), start: 600, carry: '08:45' })
+  await page.setViewportSize({ width: 320, height: 640 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.locator('.blockItem').click()
+  await dialog(page).getByLabel('Placement').selectOption('day')
+  await expect(dialog(page).getByLabel('Day list reminder')).toHaveValue('08:45')
+  await button(page, 'Save').click()
+  await expect(first).toHaveCount(1)
+  expect((await planner.state()).items.find((i) => i.id === id)?.plans[0]).toMatchObject({
+    start: null,
+    alert: '08:45',
+  })
+})
+
+test('calendar keyboard books at an occupied time and keeps appointment, task and session distinct', async ({
+  page,
+  planner,
+}) => {
+  await go(page, 'Calendar')
+  await button(page, 'Day').click()
+  await page.locator('.emptySlot[data-minute="540"]').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator('.emptySlot[data-minute="570"]')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await dialog(page).getByLabel('Title').fill('Draft brief')
+  await button(page, 'Add').click()
+  const block = page.locator('.blockItem').filter({ hasText: 'Draft brief' })
+  await expect(block).toBeVisible()
+  await block.focus()
+  await page.keyboard.press('a')
+  await button(page, 'Appointment').click()
+  await dialog(page).getByLabel('Title').fill('Team sync')
+  await expect(dialog(page)).toContainText('Overlaps Draft brief')
+  await dialog(page).getByLabel('Appointment reminder').selectOption('5')
+  await dialog(page).getByLabel('Notes').fill('Set agenda')
+  await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
+  await button(page, 'Add').click()
+  const event = page.locator('.blockItem').filter({ hasText: 'Team sync' })
+  await expect(event).toBeVisible()
+  const a = (await block.boundingBox())!,
+    b = (await event.boundingBox())!
+  expect(Math.abs(a.y - b.y)).toBeLessThan(1)
+  expect(Math.min(a.x + a.width, b.x + b.width)).toBeLessThanOrEqual(Math.max(a.x, b.x) + 1)
+  await block.focus()
+  await page.keyboard.press('Space')
+  await expect.poll(async () => (await planner.state()).items.find((x) => !x.event)?.plans[0].finished).toBe(true)
+  const state = await planner.state()
+  expect(state.items.find((x) => !x.event)?.done).toBe(false)
+  expect(state.items.find((x) => x.event)).toMatchObject({
+    title: 'Team sync',
+    notes: 'Set agenda',
+    done: false,
+    plans: [{ start: 570, repeat: 'weekly', alert: '5' }],
+  })
+  await event.click()
+  await expect(button(page, 'Complete task')).toHaveCount(0)
+  await dialog(page).getByLabel('Appointment reminder').selectOption('off')
+  await button(page, 'Save').click()
+  await button(page, 'This occurrence').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const split = (await planner.state()).items.find((x) => x.event)!
+  expect(split.plans).toHaveLength(2)
+  expect(split.plans.find((x) => !x.repeat)?.alert).toBe('off')
+  expect(split.plans.find((x) => x.repeat)?.alert).toBe('5')
+  await event.click()
+  await button(page, 'Remove appointment').click()
+  await button(page, 'Remove').click()
+  await expect(event).toHaveCount(0)
+  await button(page, 'Week').click()
+  await button(page, 'Next').click()
+  await expect(event).toBeVisible()
+  expect((await planner.state()).items.find((x) => x.event)?.plans).toHaveLength(1)
+})
+
+test('appointments in a different list still warn of a conflict, without blocking work', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_event', { list_id, title: 'Dentist', day: iso(today() + 1), start: '11:30' })
+  await button(page, 'Create list').click()
+  await dialog(page).getByLabel('List name').fill('Office')
+  await dialog(page).getByRole('button', { name: 'Create list' }).click()
+  await expect(page.getByRole('heading', { name: 'Office', exact: true })).toBeVisible()
+  const input = page.getByLabel('New task', { exact: true })
+  await input.fill('Read proposals')
+  await input.press('Enter')
+  await button(page, 'Schedule').click()
+  await dialog(page)
+    .getByLabel('Date', { exact: true })
+    .fill(iso(today() + 1))
+  await dialog(page).getByLabel('Start time').fill('12:00')
+  await expect(dialog(page)).toContainText('Overlaps Dentist')
+  await button(page, 'Add to Calendar').click()
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  expect((await planner.state()).items).toHaveLength(2)
+})
+
+test('deadline and plans stay independent through defer, explicit due changes and global pause', async ({
+  page,
+  planner,
+}) => {
+  const id = await create(planner, 'Electric bill', today() - 3, today() - 1)
+  await go(page, 'Today')
+  await expect(page.locator('.attentionButton')).toContainText('1 overdue')
+  await page.locator('.attentionButton').click()
+  await expect(dialog(page)).toContainText('Missed work')
+  await dialog(page).getByRole('button', { name: 'Next week' }).last().click()
+  await expect(dialog(page)).toContainText('Work falls after the deadline')
+  await button(page, 'Keep deadline and continue').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const deferred = (await planner.state()).items.find((x) => x.id === id)!
+  expect(deferred.due).toBe(iso(today() - 1))
+  expect(fromISO(deferred.plans[0].day)).toBeGreaterThan(today())
+  await go(page, 'Lists')
+  await page.locator('.listTitle').click()
+  const deadline = nextMonth(today(), 2)
+  await dialog(page).getByLabel('Due date').fill(iso(deadline))
+  await dialog(page).getByLabel('Due reminder').selectOption('before')
+  await dialog(page).getByLabel('Repeat monthly').check()
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await button(page, 'Reminders').click()
+  await button(page, 'Pause all').click()
+  await expect.poll(async () => (await planner.state()).settings.enabled).toBe(false)
+  expect((await planner.state()).items[0]).toMatchObject({
+    due: iso(deadline),
+    due_alert: 'before',
+    monthly: true,
+  })
+  await button(page, 'Resume').click()
+  await expect.poll(async () => (await planner.state()).settings.enabled).toBe(true)
+  await page.keyboard.press('Escape')
+  await page.locator('.listTitle').focus()
+  await page.keyboard.press('Space')
+  await expect.poll(async () => (await planner.state()).items[0].due).toBe(iso(nextMonth(deadline)))
+  const next = (await planner.state()).items[0]
+  expect(next.done).toBe(false)
+  expect(next.plans).toEqual(deferred.plans)
+})
+
+test('live update preserves unsaved notes, stale editor cannot overwrite, Back can keep edits', async ({
+  page,
+  planner,
+}) => {
+  const id = await create(planner, 'Review')
+  await page.locator('.listTitle').click()
+  await dialog(page).getByLabel('Notes').fill('My current edits')
+  await planner.op('update_task', {
+    id,
+    expected_revision: (await planner.state()).items[0].revision,
+    title: 'Renamed by agent',
+  })
+  await expect(page.locator('.listTitle')).toHaveText('Renamed by agent')
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toContainText('changed elsewhere')
+  await expect(dialog(page).getByLabel('Notes')).toHaveValue('My current edits')
+  await page.evaluate(() => window.plannerBack?.())
+  await expect(dialog(page)).toContainText('Discard changes?')
+  await page.evaluate(() => window.plannerBack?.())
+  await expect(dialog(page).getByLabel('Notes')).toHaveValue('My current edits')
+  await page.keyboard.press('Escape')
+  await button(page, 'Discard changes').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect((await planner.state()).items[0]).toMatchObject({ id, title: 'Renamed by agent', notes: '' })
+})
+
+test('calendar follows Today across a zone change, preserving a different chosen date', async ({
+  page,
+  planner,
+}) => {
+  await go(page, 'Calendar')
+  await button(page, 'Day').click()
+  const zone = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Honolulu'
+  const changed = today() + (zone === 'Pacific/Kiritimati' ? 1 : -1)
+  async function change(zone: string) {
+    await button(page, 'Settings').click()
+    await dialog(page).getByLabel('Calendar time zone').selectOption(zone)
+    await expect.poll(async () => (await planner.state()).settings.zone).toBe(zone)
+    await page.keyboard.press('Escape')
+  }
+  await change(zone)
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(changed))
+  await button(page, 'Next').click()
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(changed + 1))
+  await change('UTC')
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(changed + 1))
+  await button(page, 'Jump to today').click()
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(today()))
+})
+
+test('Today and Calendar keyboard actions preserve one identity when reordered and moved', async ({
+  page,
+  planner,
+}) => {
+  await button(page, 'Create list').click()
+  await dialog(page).getByLabel('List name').fill('Atlas')
+  await dialog(page).getByRole('button', { name: 'Create list' }).click()
+  await expect(page.getByRole('heading', { name: 'Atlas', exact: true })).toBeVisible()
+  const id = await create(planner, 'Book train', today())
+  await create(planner, 'Pack bag', today())
+  await create(planner, 'Print tickets', today())
+  await go(page, 'Today')
+  const rows = page.locator('.todayItem .listTitle')
+  const task = rows.filter({ hasText: 'Book train' })
+  await task.focus()
+  await page.keyboard.press('End')
+  await expect(rows.nth(2)).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(task).toBeFocused()
+  await page.keyboard.press('Alt+ArrowDown')
+  await expect(rows.nth(1)).toHaveText('Book train')
+  await expect(task).toBeFocused()
+  await page.keyboard.press('m')
+  await expect(dialog(page).getByLabel('Move to list')).toBeFocused()
+  await dialog(page).getByLabel('Move to list').selectOption('Atlas')
+  await button(page, 'Move').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const data = await planner.state()
+  expect(data.items.find((i) => i.id === id)?.list).toBe(data.lists.find((x) => x.name === 'Atlas')!.id)
+  await go(page, 'Calendar')
+  await button(page, 'Day').click()
+  const titles = page.locator('.dayItems .taskName')
+  await expect(titles).toHaveCount(3)
+  await titles.nth(0).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(titles.nth(1)).toBeFocused()
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(titles.nth(0)).toContainText('Book train')
+  await expect(titles.nth(0)).toBeFocused()
+  await page.keyboard.press('t')
+  await page.keyboard.press('d')
+  await expect(dialog(page)).toContainText('Later today')
+  await expect(dialog(page)).toContainText('Next week')
+  expect((await planner.state()).items.find((i) => i.id === id)?.plans).toHaveLength(1)
+})
+
+test('edit a future occurrence and preserve history, sibling session, notes and deadline', async ({
+  page,
+  planner,
+}) => {
+  const id = await create(planner, 'Read report', undefined, today() + 40)
+  await go(page, 'Calendar')
+  await button(page, 'Day').click()
+  await page.locator('.emptySlot[data-minute="480"]').click()
+  await button(page, 'Existing task').click()
+  await dialog(page).getByLabel('Existing task').selectOption(id)
+  await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
+  await dialog(page)
+    .getByLabel('Until')
+    .fill(iso(today() + 28))
+  await button(page, 'Add').click()
+  await expect(page.locator('.blockItem')).toHaveCount(1)
+  await page.locator('.blockItem').click()
+  await dialog(page).getByLabel('Notes').fill('Keep this after unscheduling')
+  await button(page, 'Add session').click()
+  await dialog(page)
+    .getByLabel('Planned date')
+    .fill(iso(today() + 3))
+  await dialog(page).getByLabel('Starts').fill('14:30')
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await button(page, 'Jump to today').click()
+  const original = (await planner.state()).items[0]
+  const weekly = original.plans.find((p) => p.repeat)!
+  const extra = original.plans.find((p) => !p.repeat)!
+  expect(original.plans).toHaveLength(2)
+  await page.locator('.blockItem').focus()
+  await page.keyboard.press('Space')
+  await expect.poll(async () => (await planner.state()).items[0].plans.some((p) => p.finished)).toBe(true)
+  for (let n = 0; n < 7; n++) await button(page, 'Next').click()
+  await page.locator('.blockItem').click()
+  await dialog(page).getByLabel('Starts').fill('09:15')
+  await dialog(page).getByLabel('Title').fill('Read updated report')
+  await button(page, 'Save').click()
+  await button(page, 'This and future occurrences').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const revised = (await planner.state()).items[0]
+  expect(revised).toMatchObject({
+    id,
+    title: 'Read updated report',
+    notes: 'Keep this after unscheduling',
+    done: false,
+    due: iso(today() + 40),
+  })
+  expect(revised.plans).toContainEqual(extra)
+  expect(revised.plans.find((p) => p.finished)).toMatchObject({ day: iso(today()), repeat: null, start: 480 })
+  const future = revised.plans.find((p) => p.repeat)!
+  expect(future).toMatchObject({ day: iso(today() + 7), until: iso(today() + 28), start: 555 })
+  expect(future.id).not.toBe(weekly.id)
+  await page.locator('.blockItem').click()
+  await button(page, 'Unschedule').click()
+  await button(page, 'Entire series').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect((await planner.state()).items[0].plans).toHaveLength(2)
+  await go(page, 'Lists')
+  await expect(page.locator('.listTitle')).toHaveText('Read updated report')
+})
+
+test('saved response from a prior task must not close the next editor', async ({ page, planner }) => {
+  await create(planner, 'First')
+  await create(planner, 'Second')
+  await expect(page.locator('.listTitle')).toHaveCount(2)
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/batch', async (route) => {
+    const result = await route.fetch()
+    await held
+    await route.fulfill({ response: result })
+  })
+  try {
+    await page.locator('.listTitle').filter({ hasText: 'First' }).click()
+    await dialog(page).getByLabel('Title').fill('Saved first')
+    await button(page, 'Save').click()
+    await expect(dialog(page).locator('form')).toHaveAttribute('aria-busy', 'true')
+    await page.keyboard.press('Escape')
+    await button(page, 'Leave editor').click()
+    await page.locator('.listTitle').filter({ hasText: 'Second' }).click()
+    await expect(dialog(page).getByLabel('Title')).toHaveValue('Second')
+    release()
+    await expect(dialog(page).locator('form')).toHaveAttribute('aria-busy', 'false')
+    await dialog(page).getByLabel('Notes').fill('Keep editing')
+    await expect(dialog(page).getByLabel('Title')).toHaveValue('Second')
+    await expect(dialog(page).getByLabel('Notes')).toHaveValue('Keep editing')
+    await expect(page.locator('.listTitle').filter({ hasText: 'Saved first' })).toBeVisible()
+  } finally {
+    release()
+  }
+})

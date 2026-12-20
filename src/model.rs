@@ -1,0 +1,89 @@
+//! Canonical planning types shared by browser change sets, HTTP, MCP and storage.
+use chrono::{DateTime, NaiveDate, Utc};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use uuid::Uuid;
+
+macro_rules! record{
+    ($name:ident {$($body:tt)*})=>{
+        #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,JsonSchema,Default)]
+        #[serde(deny_unknown_fields)]
+        pub struct $name { $($body)* }
+    }
+}
+record!(List {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,#[serde(default)]pub order:i64,});
+record!(Tag {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,});
+record!(View {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,#[serde(default)]pub lists:Vec<Uuid>,pub tag:Option<Uuid>,#[serde(default)]pub focus:bool,});
+record!(Item {
+    pub id:Uuid,#[serde(default)]pub revision:i64,pub title:String,pub list:Uuid,
+    #[serde(default)]pub order:i64,#[serde(default)]pub tags:Vec<Uuid>,#[serde(default)]pub plans:Vec<Plan>,
+    #[serde(default)]pub event:bool,#[serde(default)]pub done:bool,#[serde(default)]pub focus:bool,
+    pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,#[serde(default)]pub monthly:bool,
+    pub month_anchor:Option<u32>,#[serde(default)]pub notes:String,#[serde(default)]pub timing:String,
+});
+record!(Plan {
+    pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,
+    #[serde(default)]pub order:i64,#[serde(default)]pub finished:bool,#[serde(default)]pub alert:String,pub carry:Option<String>,
+    pub repeat:Option<String>,pub month_anchor:Option<u32>,pub until:Option<NaiveDate>,#[serde(default)]pub skip:Vec<NaiveDate>,
+});
+record!(Data {
+    pub lists:Vec<List>,pub tags:Vec<Tag>,pub views:Vec<View>,pub items:Vec<Item>,
+    pub settings:BTreeMap<String, Value>,
+});
+impl Data {
+    pub fn zone(&self) -> chrono_tz::Tz {
+        self.settings
+            .get("zone")
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(chrono_tz::UTC)
+    }
+    pub fn today(&self, now: DateTime<Utc>) -> NaiveDate {
+        now.with_timezone(&self.zone()).date_naive()
+    }
+    pub fn defaults(&self) -> &str {
+        self.settings
+            .get("defaults")
+            .and_then(Value::as_str)
+            .unwrap_or("0")
+    }
+    pub fn enabled(&self) -> bool {
+        self.settings
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Error {
+    pub code: String,
+    pub message: String,
+    pub details: Option<Value>,
+    pub retryable: bool,
+}
+impl Error {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            details: None,
+            retryable: false,
+        }
+    }
+    pub fn details(mut self, value: Value) -> Self {
+        self.details = Some(value);
+        self
+    }
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new("invalid_input", message)
+    }
+}
+pub type Result<T> = std::result::Result<T, Error>;
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ({})", self.message, self.code)
+    }
+}
+impl std::error::Error for Error {}

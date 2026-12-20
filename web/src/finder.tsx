@@ -1,0 +1,355 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  CalendarDays,
+  ChevronRight,
+  Circle,
+  CircleCheck,
+  Clock3,
+  Folder,
+  Hash,
+  ListTodo,
+  Search,
+  Sun,
+  Users,
+} from 'lucide-react'
+import { Dialog } from './app/ui'
+import { useAlarms, useSettingsData } from './store'
+import {
+  iso,
+  fromISO,
+  upcoming,
+  allPlans,
+  dateLabel,
+  isMissed,
+  name,
+  overdue,
+  range,
+  today,
+  type Item,
+} from './calendar'
+import { tagNames, type Destination, type Organize } from './organizer'
+
+type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
+function filterWeight(h: Hit, terms: string[]) {
+  const label = h.text.toLowerCase()
+  const words = [label, h.hint, h.kind, h.keywords].join(' ').toLowerCase()
+  if (
+    !terms.every((t) =>
+      t === 'scheduled' || t === 'unscheduled' ? words.split(/\s+/).includes(t) : words.includes(t),
+    )
+  )
+    return 0
+  const phrase = terms.join(' ')
+  return !phrase
+    ? 1
+    : label === phrase
+      ? 5
+      : label.startsWith(phrase)
+        ? 4
+        : label.includes(phrase)
+          ? 3
+          : terms.every((t) => label.includes(t))
+            ? 2
+            : 1
+}
+function when(d: number) {
+  return d === today ? 'Today' : d === today + 1 ? 'Tomorrow' : dateLabel(d)
+}
+function taskPlan(x: Item) {
+  const next = x.plans
+    .map(upcoming)
+    .filter((p) => !p.finished)
+    .sort((a, b) => a.day - b.day)[0]
+  return !x.plans.length
+    ? 'Unscheduled'
+    : next
+      ? when(next.day) + (next.start === null ? ' · Day list' : ' · ' + range(next.start, next.minutes))
+      : 'Finished'
+}
+function highlight(text: string, q: string[]) {
+  const parts = q.flatMap((t) => (t ? [t.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')] : []))
+  if (!parts.length) return text
+  return text
+    .split(new RegExp('(' + parts.join('|') + ')', 'gi'))
+    .map((part, k) => (k % 2 ? <mark key={k}>{part}</mark> : part))
+}
+type Popup = 'settings' | 'reminders' | 'access' | 'appearance' | 'shortcuts' | 'fields'
+export function Finder({
+  o,
+  go,
+  close,
+  create,
+  popup,
+  showDate,
+}: {
+  o: Organize
+  go: (v: Destination) => void
+  close: () => void
+  create: () => void
+  popup: (v: Popup) => void
+  showDate: (day: number) => void
+}) {
+  const [q, query] = useState('')
+  const [active, hover] = useState(0)
+  const [kind, select] = useState('All')
+  const input = useRef<HTMLInputElement>(null)
+  const alarms = useAlarms()
+  const { zone } = useSettingsData()
+  const format = new Intl.DateTimeFormat('en-US', {
+    timeZone: typeof zone === 'string' ? zone : 'UTC',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+  const commands: [Popup, string][] = [
+    ['settings', 'Settings'],
+    ['reminders', 'Reminders and notifications'],
+    ['access', 'Devices and agents'],
+    ['appearance', 'Appearance and themes'],
+    ['shortcuts', 'Keyboard shortcuts'],
+    ['fields', 'Customize task editor'],
+  ]
+  const byId = new Map(o.items.map((i) => [i.id, i]))
+  const typed = q.trim()
+  const date =
+    typed.toLowerCase() === 'tomorrow'
+      ? today + 1
+      : typed.toLowerCase() === 'yesterday'
+        ? today - 1
+        : /^\d{4}-\d{2}-\d{2}$/.test(typed)
+          ? fromISO(typed)
+          : NaN
+  const keywords = (i: Item) =>
+    [
+      i.list,
+      i.notes,
+      ...i.tags.map((t) => '#' + t),
+      i.done ? 'done completed' : 'open',
+      i.focus ? 'starred' : '',
+      overdue(i) ? 'overdue' : '',
+      i.due !== null ? 'due ' + name(i.due) + ' ' + iso(i.due) : '',
+    ].join(' ')
+  const hits: Hit[] = [
+    ...(Number.isFinite(date)
+      ? [
+          {
+            text: 'Open ' + typed,
+            kind: 'Go to',
+            hint: name(date),
+            icon: <CalendarDays />,
+            action: () => showDate(date),
+          },
+        ]
+      : []),
+    ...(['Lists', 'Today', 'Calendar'] as Destination[]).map((dest, k) => ({
+      text: dest,
+      kind: 'Go to',
+      hint: ['Browse tasks', 'Today’s Day list', 'Time grid'][k]!,
+      icon: [<ListTodo />, <Sun />, <CalendarDays />][k],
+      action: () => go(dest),
+    })),
+    ...o.views
+      .filter((v) => !o.lists.includes(v.name))
+      .map((v) => ({
+        text: v.name,
+        kind: 'Views',
+        hint: v.lists.join(' · ') + (v.tag ? ' · #' + v.tag : ''),
+        icon: <ListTodo />,
+        action: () => o.browse(v.name),
+      })),
+    ...['Unscheduled', 'Starred', 'All tasks'].map((text) => ({
+      text,
+      kind: 'Views',
+      hint: 'All lists',
+      icon: <ListTodo />,
+      action: () => o.browse(text),
+    })),
+    ...o.lists.map((l) => ({
+      text: l,
+      kind: 'Lists',
+      hint: o.items.filter((i) => i.list === l && !i.event && !i.done).length + ' open tasks',
+      icon: <Folder />,
+      action: () => o.browse(l),
+    })),
+    ...tagNames(o.items).map((t) => ({
+      text: '#' + t,
+      kind: 'Tags',
+      hint: 'Filter across lists',
+      icon: <Hash />,
+      action: () => o.browse('All tasks', t),
+    })),
+    ...o.items
+      .filter((i) => !i.event)
+      .map((i) => ({
+        text: i.title,
+        kind: 'Tasks',
+        hint:
+          i.list +
+          ' · ' +
+          (i.done ? 'Completed' : taskPlan(i)) +
+          (i.tags.length ? ' · ' + i.tags.map((t) => '#' + t).join(' ') : ''),
+        keywords: keywords(i) + (i.plans.length ? ' scheduled' : ''),
+        icon: i.done ? <CircleCheck /> : <Circle />,
+        action: () => o.browse(i.list, '', i.id),
+      })),
+    ...allPlans(o.items)
+      .map(({ i, p }) => ({ i, p: upcoming(p) }))
+      .map(({ i, p }) => ({
+        text: i.title,
+        kind: 'Calendar',
+        hint: [i.list, when(p.day), p.start === null ? 'Day list' : range(p.start, p.minutes), p.repeat]
+          .filter(Boolean)
+          .join(' · '),
+        keywords:
+          keywords(i) +
+          ' ' +
+          name(p.day) +
+          ' ' +
+          iso(p.day) +
+          ' ' +
+          ' ' +
+          (i.event ? 'appointment meeting' : p.start === null ? 'day list' : 'time block session') +
+          (isMissed(i, p) ? ' missed' : ''),
+        icon: i.event ? <Users /> : p.start === null ? <Sun /> : <Clock3 />,
+        action: () => o.calendar(i, p),
+      })),
+    ...(alarms?.alarms ?? []).flatMap((a) => {
+      const i = byId.get(a.item_id)
+      return i
+        ? [
+            {
+              text: i.title,
+              kind: 'Reminders',
+              hint: a.body + ' · ' + format.format(a.at),
+              keywords: keywords(i),
+              icon: <Clock3 />,
+              action: () => o.open(i),
+            },
+          ]
+        : []
+    }),
+    ...commands.map(([key, text]) => ({
+      text,
+      kind: 'Commands',
+      hint: 'Open',
+      icon: <ChevronRight />,
+      action: () => popup(key),
+    })),
+    { text: 'New task', kind: 'Commands', hint: 'N', icon: <ListTodo />, action: create },
+    { text: 'New list', kind: 'Commands', hint: 'Create a list', icon: <Folder />, action: () => o.newList() },
+    {
+      text: 'Save a view',
+      kind: 'Commands',
+      hint: 'Create a view',
+      icon: <ListTodo />,
+      action: () => o.openView(),
+    },
+  ]
+  const terms = q.trim().toLowerCase().split(/\s+/)
+  const sections = ['Go to', 'Commands', 'Views', 'Lists', 'Tags', 'Tasks', 'Calendar', 'Reminders']
+    .filter((k) => kind === 'All' || k === kind)
+    .map((k) => {
+      const matches = hits
+        .filter((h) => h.kind === k)
+        .map((h) => ({ ...h, score: filterWeight(h, terms) }))
+        .filter((h) => h.score > 0)
+        .sort((a, b) => b.score - a.score)
+      return { k, matches, score: matches[0]?.score ?? 0 }
+    })
+    .filter((x) => x.score)
+    .sort((a, b) => b.score - a.score)
+  const rows = sections.flatMap((x) => x.matches)
+  useEffect(() => {
+    input.current?.focus()
+  }, [])
+  useEffect(() => {
+    document.getElementById('result' + active)?.scrollIntoView({ block: 'nearest' })
+  }, [active, kind, q])
+  return (
+    <Dialog title="Search everywhere" close={close}>
+      <div className="stack finder">
+        <label className="filter">
+          <Search />
+          <input
+            ref={input}
+            role="combobox"
+            aria-expanded="true"
+            aria-label="Search everywhere"
+            aria-controls="searchHits"
+            aria-activedescendant={rows.length ? 'result' + active : undefined}
+            value={q}
+            placeholder="Tasks, events, #tags, dates and commands"
+            onChange={(e) => {
+              query(e.target.value)
+              hover(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                rows[active]?.action()
+              }
+              if (rows.length && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+                e.preventDefault()
+                hover((active + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length)
+              }
+            }}
+          />
+        </label>
+        <div className="row wrap searchKinds">
+          {['All', 'Tasks', 'Lists', 'Calendar', 'Tags', 'Views', 'Reminders', 'Commands'].map((k) => (
+            <button
+              key={k}
+              aria-pressed={k === kind}
+              onClick={() => {
+                select(k)
+                hover(0)
+                input.current?.focus()
+              }}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+        <div id="searchHits" role="listbox" className="hits">
+          {sections.map(({ k, matches }) => (
+            <section key={k} aria-label={k} role="group">
+              <div className="sectionLabel">
+                <b>{k}</b>
+                <span>{matches.length}</span>
+              </div>
+              {matches.map((hit) => {
+                const n = rows.indexOf(hit)
+                return (
+                  <button
+                    id={'result' + n}
+                    key={n}
+                    role="option"
+                    aria-selected={n === active}
+                    onPointerMove={(e) => {
+                      if (e.pointerType === 'mouse') hover(n)
+                    }}
+                    onClick={hit.action}
+                  >
+                    {hit.icon}
+                    <span className="grow">
+                      {highlight(hit.text, terms)}
+                      <small>{highlight(hit.hint, terms)}</small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                )
+              })}
+            </section>
+          ))}
+          {!rows.length && <p className="quietState muted">No matches. Try a title, list, date or tag.</p>}
+        </div>
+        <small className="keyHints">
+          <kbd>↑</kbd> <kbd>↓</kbd> Navigate <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close
+        </small>
+      </div>
+    </Dialog>
+  )
+}

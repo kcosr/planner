@@ -1,0 +1,470 @@
+import { fromISO, iso, uid, type View, type Item, type Plan } from './calendar.ts'
+
+type Entity = { id: string; revision: number }
+type Label = Entity & { name: string }
+type List = Label & { order: number }
+type RawView = Label & { lists: string[]; tag: string | null; focus: boolean }
+type RawPlan = Entity & {
+  day: string
+  start: number | null
+  minutes: number
+  order: number
+  finished: boolean
+  alert: string
+  carry: string | null
+  repeat: Plan['repeat'] | null
+  month_anchor: number | null
+  until: string | null
+  skip: string[]
+}
+type RawItem = Entity & {
+  title: string
+  list: string
+  order: number
+  tags: string[]
+  plans: RawPlan[]
+  event: boolean
+  done: boolean
+  focus: boolean
+  due: string | null
+  due_alert: string
+  monthly: boolean
+  month_anchor: number | null
+  notes: string
+  timing: string
+}
+export type Snapshot = {
+  epoch: string
+  seq: number
+  settings: Record<string, unknown>
+  items: RawItem[]
+  lists: List[]
+  tags: Label[]
+  views: RawView[]
+}
+export type Library = { items: Item[]; lists: string[]; views: View[] }
+export type SaveOptions = {
+  completeMonthly?: string
+  series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
+  renameList?: { from: string; to: string }
+  allowLate?: boolean
+}
+type Kind = 'items' | 'lists' | 'tags' | 'views'
+type Edit = { kind: Kind; id: string; revision: number; value: Entity | null }
+
+function readPlan(p: RawPlan): Plan {
+  return {
+    id: p.id,
+    revision: p.revision,
+    day: fromISO(p.day),
+    start: p.start,
+    minutes: p.minutes,
+    order: p.order,
+    finished: p.finished,
+    alert: p.alert,
+    carry: p.carry ?? undefined,
+    repeat: p.repeat ?? undefined,
+    monthAnchor: p.month_anchor ?? undefined,
+    until: p.until ? fromISO(p.until) : undefined,
+    skip: p.skip.map(fromISO),
+  }
+}
+function writePlan(p: Plan): RawPlan {
+  return {
+    id: p.id,
+    revision: p.revision ?? 0,
+    day: iso(p.day),
+    start: p.start,
+    minutes: Math.round(p.minutes),
+    order: p.order,
+    finished: p.finished,
+    alert: p.alert,
+    carry: p.carry ?? null,
+    repeat: p.repeat ?? null,
+    month_anchor: p.repeat === 'monthly' ? (p.monthAnchor ?? null) : null,
+    until: p.repeat && p.until != null ? iso(p.until) : null,
+    skip: p.repeat ? (p.skip ?? []).map(iso) : [],
+  }
+}
+function names(arr: Label[]) {
+  const byId = new Map(arr.map((x) => [x.id, x.name]))
+  return (id: string) => byId.get(id)!
+}
+export function library(state: Snapshot): Library {
+  const list = names(state.lists),
+    tag = names(state.tags)
+  const lists = state.lists.map((x) => x.name)
+  const views: View[] = [
+    { name: 'Everything', lists },
+    { name: 'Focus', lists, focus: true },
+    ...state.views.map((v) => ({
+      id: v.id,
+      revision: v.revision,
+      name: v.name,
+      lists: v.lists.length ? v.lists.map(list) : lists,
+      tag: v.tag ? tag(v.tag) : undefined,
+      focus: v.focus,
+    })),
+  ]
+  const sort = new Map(state.lists.map((x, k) => [x.id, k]))
+  const items = state.items
+    .slice()
+    .sort((a, b) => sort.get(a.list)! - sort.get(b.list)! || a.order - b.order || a.id.localeCompare(b.id))
+    .map((i) => ({
+      id: i.id,
+      revision: i.revision,
+      title: i.title,
+      list: list(i.list),
+      order: i.order,
+      tags: i.tags.map(tag),
+      plans: i.plans.map(readPlan),
+      event: i.event,
+      done: i.done,
+      focus: i.focus,
+      due: i.due ? fromISO(i.due) : null,
+      dueAlert: i.due_alert,
+      monthly: i.monthly,
+      monthAnchor: i.month_anchor ?? undefined,
+      notes: i.notes,
+      timing: i.timing,
+    }))
+  return { lists, views, items }
+}
+function equivalent(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => equivalent(v, b[i]))
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const left = a as Record<string, unknown>,
+      right = b as Record<string, unknown>
+    return (
+      Object.keys(left).length === Object.keys(right).length &&
+      Object.entries(left).every(([k, v]) => equivalent(v, right[k]))
+    )
+  }
+  return false
+}
+// Only reindex a collection on actual reordering. Ordinary edits preserve
+// server order and revisions, even if a different list changed in another tab.
+function ordered<T extends Entity & { order: number }>(rows: T[]) {
+  // Preserve a longest increasing subsequence of existing order keys.
+  // Give moved rows the available integers between their stable neighbors.
+  const tails: number[] = [],
+    prev: number[] = []
+  for (let i = 0; i < rows.length; i++) {
+    const key = rows[i].order
+    if (!Number.isSafeInteger(key)) continue
+    let lo = 0,
+      hi = tails.length
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (rows[tails[mid]].order < key) lo = mid + 1
+      else hi = mid
+    }
+    prev[i] = tails[lo - 1]
+    tails[lo] = i
+  }
+  const fixed: number[] = []
+  for (let i = tails.at(-1); i !== undefined; i = prev[i]) fixed.push(i)
+  const out = rows.slice()
+  let start = -1
+  for (const stop of [...fixed.reverse(), rows.length]) {
+    const width = stop - start
+    if (width > 1) {
+      const a = start < 0 ? (rows[stop]?.order ?? 0) - 1024 * width : rows[start].order
+      const b = stop === rows.length ? a + 1024 * width : rows[stop].order
+      const step = Math.floor((b - a) / width)
+      if (step < 1 || !Number.isSafeInteger(a) || !Number.isSafeInteger(b))
+        return rows.map((row, k) => ({ ...row, order: (k + 1) * 1024 }))
+      for (let i = start + 1; i < stop; i++) out[i] = { ...rows[i], order: a + step * (i - start) }
+    }
+    start = stop
+  }
+  return out
+}
+export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
+  const changes: Edit[] = []
+  function compare<T extends Entity>(kind: Kind, old: T[], next: T[]) {
+    const byId = new Map(old.map((x) => [x.id, x]))
+    for (const row of next) {
+      const prior = byId.get(row.id)
+      if (!equivalent(prior, row)) changes.push({ kind, id: row.id, revision: row.revision, value: row })
+      byId.delete(row.id)
+    }
+    for (const prev of byId.values()) changes.push({ kind, id: prev.id, revision: prev.revision, value: null })
+  }
+  const rename = options.renameList
+  const lists = ordered(
+    lib.lists.map((name, k) => {
+      const prior = state.lists.find((v) => v.name === (rename?.to === name ? rename.from : name))
+      return {
+        name,
+        id: prior?.id ?? uid(),
+        revision: prior?.revision ?? 0,
+        order: prior?.order ?? (state.lists.at(-1)?.order ?? 0) + 1024 * (k + 1),
+      }
+    }),
+  )
+  const homes = new Map(lists.map((x) => [x.name, x.id]))
+  function resolveList(name: string) {
+    const id = homes.get(name)
+    if (!id) throw Error('The list changed. Reopen the item to see its new location.')
+    return id
+  }
+  const tags = state.tags.slice()
+  const labels = new Map(tags.map((t) => [t.name.toLowerCase(), t.id]))
+  function resolveTag(label: string) {
+    const name = label.trim().replace(/^#/, '')
+    const found = labels.get(name.toLowerCase())
+    if (found) return found
+    const id = uid()
+    tags.push({ id, name, revision: 0 })
+    labels.set(name.toLowerCase(), id)
+    return id
+  }
+  const views = lib.views
+    .filter((v) => !['Everything', 'Focus'].includes(v.name))
+    .map((v) => {
+      const sources = v.lists.map(resolveList)
+      return {
+        id: v.id ?? uid(),
+        revision: v.revision ?? 0,
+        name: v.name,
+        lists: sources,
+        tag: v.tag ? resolveTag(v.tag) : null,
+        focus: !!v.focus,
+      }
+    })
+  const groups = new Map<string, RawItem[]>()
+  const oldItems = new Map(state.items.map((i) => [i.id, i]))
+  for (const i of lib.items) {
+    const list = resolveList(i.list)
+    const items = groups.get(list) ?? []
+    const was = oldItems.get(i.id)
+    items.push({
+      id: i.id,
+      revision: i.revision ?? 0,
+      title: i.title,
+      list,
+      order: was?.list === list ? was.order : (items.at(-1)?.order ?? 0) + 1024,
+      tags: [...new Set(i.tags.map(resolveTag))],
+      plans: i.plans.map(writePlan),
+      event: i.event,
+      done: i.done,
+      focus: i.focus,
+      due: i.due === null ? null : iso(i.due),
+      due_alert: i.dueAlert,
+      monthly: i.monthly,
+      month_anchor: i.monthly ? (i.monthAnchor ?? null) : null,
+      notes: i.notes ?? '',
+      timing: i.timing ?? '',
+    })
+    groups.set(list, items)
+  }
+  compare('lists', state.lists, lists)
+  compare('views', state.views, views)
+  compare('tags', state.tags, tags)
+  compare('items', state.items, [...groups.values()].flatMap(ordered))
+  return changes
+}
+
+// Convert a form into named operations with individual revision checks. The
+// server applies all steps in one transaction and determines series exceptions.
+type Step = { name: string; arguments: Record<string, unknown> }
+function slot(p: RawPlan) {
+  return {
+    day: p.day,
+    start:
+      p.start === null
+        ? undefined
+        : [Math.floor(p.start / 60), p.start % 60].map((n) => String(n).padStart(2, '0')).join(':'),
+    minutes: p.minutes,
+    repeat: p.repeat,
+    until: p.until,
+  }
+}
+function fields(p: RawPlan) {
+  return {
+    day: p.day,
+    start: p.start,
+    minutes: p.minutes,
+    alert: p.alert,
+    carry: p.carry,
+    finished: p.finished,
+    repeat: p.repeat,
+    until: p.until,
+  }
+}
+function leads(value: string) {
+  return value === 'off' ? { off: true } : { minutes_before: value.split(',').map(Number) }
+}
+export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions) {
+  const edits = diff(state, lib, options)
+  const steps: Step[] = [],
+    ordering: Step[] = []
+  const guard: { id: string; revision: number }[] = []
+  function add(name: string, args: Record<string, unknown>) {
+    steps.push({ name, arguments: args })
+  }
+  function position(name: string, ref: { id: string; expected_revision: number }, ids: string[]) {
+    const next = ids[ids.indexOf(ref.id) + 1]
+    ordering.unshift({ name, arguments: { ...ref, before: next } })
+  }
+  function adjust(
+    source: string,
+    ref: { id: string; expected_revision: number },
+    v: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    add(v ? 'set_reminder' : 'delete_reminder', {
+      ...ref,
+      source,
+      ...extra,
+      ...(!v
+        ? {}
+        : source === 'deadline'
+          ? { when_due: v === 'before' ? 'day_before' : 'on_date' }
+          : v.includes(':')
+            ? { clock: v }
+            : leads(v)),
+    })
+  }
+  for (const edit of edits.filter((x) => x.kind === 'tags' && x.value)) {
+    const tag = edit.value as Label
+    add('create_tag', { id: tag.id, name: tag.name })
+  }
+  const oldItems = new Map(state.items.map((i) => [i.id, i]))
+  const newLists = new Map(state.lists.map((x) => [x.name, x.id]))
+  for (const { kind, id, revision, value } of edits) {
+    const ref = { id, expected_revision: revision }
+    if (kind === 'tags') continue
+    if (kind === 'lists') {
+      const before = state.lists.find((l) => l.id === id),
+        after = value as List | null
+      if (!after) add('delete_list', ref)
+      else {
+        newLists.set(after.name, id)
+        if (!before) add('create_list', { id, name: after.name })
+        else {
+          if (before.name !== after.name) add('rename_list', { ...ref, name: after.name })
+          if (before.order !== after.order)
+            position(
+              'reorder_list',
+              ref,
+              lib.lists.map((l) => newLists.get(l)!),
+            )
+        }
+      }
+      continue
+    }
+    if (kind === 'views') {
+      const before = state.views.find((v) => v.id === id),
+        v = value as RawView | null
+      if (!v) add('delete_view', ref)
+      else {
+        const filter = { lists: v.lists, tag: v.tag, focus: v.focus }
+        if (!before) add('create_view', { id, name: v.name, ...filter })
+        else {
+          if (before.name !== v.name) add('rename_view', { ...ref, name: v.name })
+          if (!equivalent(before.lists, v.lists) || before.tag !== v.tag || before.focus !== v.focus)
+            add('update_view', { ...ref, ...filter })
+        }
+      }
+      continue
+    }
+    const old = oldItems.get(id),
+      i = value as RawItem | null
+    if (old) guard.push({ id, revision })
+    if (!i) {
+      if (old?.event) add('delete_event', { ...ref, scope: 'all' })
+      else add('delete_task', ref)
+      continue
+    }
+    if (!old) {
+      const create = { id, title: i.title, list_id: i.list, notes: i.notes, tags: i.tags }
+      if (i.event) add('create_event', { ...create, plan_id: i.plans[0].id, ...slot(i.plans[0]) })
+      else add('create_task', create)
+    } else {
+      if (old.title !== i.title || old.notes !== i.notes || (i.event && old.list !== i.list)) {
+        add(i.event ? 'update_event' : 'update_task', {
+          ...ref,
+          title: i.title,
+          notes: i.notes,
+          ...(i.event ? { list_id: i.list } : {}),
+        })
+      }
+      if (!i.event && old.list !== i.list) add('move_task_to_list', { ...ref, list_id: i.list })
+      else if (!i.event && old.order !== i.order) {
+        position(
+          'reorder_task',
+          ref,
+          lib.items.filter((t) => !t.event && newLists.get(t.list) === i.list).map((t) => t.id),
+        )
+      }
+      for (const tag of old.tags) if (!i.tags.includes(tag)) add('detach_tag', { ...ref, tag_id: tag })
+      for (const tag of i.tags) if (!old.tags.includes(tag)) add('attach_tag', { ...ref, tag_id: tag })
+    }
+    if ((old?.focus ?? false) !== i.focus) add('set_starred', { ...ref, starred: i.focus })
+    if ((old?.timing ?? '') !== i.timing) adjust('item', ref, i.timing)
+    if (!i.event) {
+      if (old?.due_alert && !i.due_alert) adjust('deadline', ref, '')
+      if (old?.monthly && !i.monthly) add('delete_recurrence', ref)
+      if (i.due && (old?.due !== i.due || (!old?.monthly && i.monthly)))
+        add('set_due_date', { ...ref, due: i.due, monthly: i.monthly })
+      if (!i.due && old?.due) add('clear_due_date', ref)
+      if (i.due_alert && old?.due_alert !== i.due_alert) adjust('deadline', ref, i.due_alert)
+      if ((old?.done ?? false) !== i.done || options.completeMonthly === id)
+        add(i.done ? 'complete_task' : 'reopen_task', ref)
+    }
+    const handled = new Set<string>()
+    for (const p of old?.plans ?? []) {
+      const sel = options.series?.find((c) => c.id === p.id)
+      handled.add(p.id)
+      if (sel?.exceptionId) handled.add(sel.exceptionId)
+      const current = i.plans.find((x) => x.id === p.id)
+      const newPlan = sel ? (sel.change ? writePlan(sel.change) : undefined) : current
+      const planRef = { id: p.id, expected_revision: p.revision }
+      if (!newPlan) {
+        const choice = sel ? { occurrence: iso(sel.day), scope: sel.scope } : {}
+        if (i.event) add('delete_event', { ...ref, plan_id: p.id, ...choice })
+        else if (p.start === null) add('remove_from_day_list', planRef)
+        else add('unschedule_session', { ...planRef, ...choice })
+        continue
+      }
+      if (sel || !equivalent(fields(p), fields(newPlan))) {
+        add('edit_placement', {
+          ...planRef,
+          occurrence: sel ? iso(sel.day) : p.day,
+          scope: sel?.scope ?? 'all',
+          exception_id: sel?.exceptionId,
+          changes: fields(newPlan),
+        })
+      }
+      if (newPlan.start === null && (p.order !== newPlan.order || p.start !== null || p.day !== newPlan.day)) {
+        const same = lib.items
+          .flatMap((x) => x.plans)
+          .filter((x) => x.start === null && iso(x.day) === newPlan.day)
+          .sort((a, b) => a.order - b.order)
+        position(
+          'reorder_day_entry',
+          { id: sel?.exceptionId ?? p.id, expected_revision: sel?.exceptionId ? 0 : p.revision },
+          same.map((x) => x.id),
+        )
+      }
+    }
+    for (const p of i.plans) {
+      if (handled.has(p.id)) continue
+      if (!i.event) {
+        if (p.start === null) add('add_to_day_list', { task_id: id, id: p.id, day: p.day })
+        else add('schedule_session', { task_id: id, id: p.id, ...slot(p) })
+      } else if (old || p !== i.plans[0]) {
+        throw Error('Add additional appointments separately.')
+      }
+      const planRef = { id: p.id, expected_revision: 0 }
+      const occurrence = p.repeat ? { occurrence: p.day, scope: 'all' } : {}
+      if (p.alert) adjust('plan', planRef, p.alert, occurrence)
+      if (p.carry) adjust('carried_clock', planRef, p.carry, occurrence)
+      if (p.finished) add('finish_session', planRef)
+    }
+  }
+  return { steps: [...steps, ...ordering], guard }
+}

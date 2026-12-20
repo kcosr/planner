@@ -1,0 +1,387 @@
+use super::{clock, due_dates, occurrences, occurs, resolve};
+use crate::model::{Data, Error, Item, Plan, Result};
+use chrono::{DateTime, Days, Duration, NaiveDate, Utc};
+use chrono_tz::Tz;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, HashMap};
+use uuid::Uuid;
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+pub struct Alarm {
+    /// Stable per source, occurrence and original trigger. A snooze keeps this ID.
+    pub id: String,
+    /// UTC milliseconds since Unix epoch. Reflects any snooze.
+    pub at: i64,
+    pub title: String,
+    pub body: String,
+    pub item_id: Uuid,
+    pub plan_id: Option<Uuid>,
+    /// Date of the event, deadline, session or Day list entry in Planner's zone.
+    pub day: NaiveDate,
+    /// due, day, session or event
+    pub kind: String,
+    /// Elapsed minutes before start. Absent for fixed local clocks.
+    pub lead: Option<i32>,
+    /// Latest revision of the owning item or this trigger’s snooze.
+    pub revision: i64,
+}
+
+pub fn due_minute(data: &Data) -> i32 {
+    data.settings
+        .get("due_time")
+        .and_then(Value::as_str)
+        .and_then(clock)
+        .unwrap_or(540)
+}
+
+/// Elapsed lead times and fixed civil clocks behave differently across DST.
+#[derive(Clone, Copy, Debug, Ord, PartialOrd, Eq, PartialEq)]
+enum Trigger {
+    Lead(i32),
+    Clock(i32),
+}
+
+fn triggers(plan: &Plan, item: &Item, defaults: &str) -> Vec<Trigger> {
+    if plan.start.is_none() {
+        return clock(&plan.alert).map(Trigger::Clock).into_iter().collect();
+    }
+    let value = [plan.alert.as_str(), item.timing.as_str(), defaults]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_default();
+    let mut out: Vec<_> = value
+        .split(',')
+        .filter_map(|s| s.parse().ok())
+        .map(Trigger::Lead)
+        .collect();
+    if let Some(at) = plan.carry.as_deref().and_then(clock) {
+        out.push(Trigger::Clock(at));
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Nominal wall minutes from midnight for human-readable timing rules. Use
+/// alarms() for the actual UTC trigger around clock changes.
+pub fn reminder_times(plan: &Plan, item: &Item, defaults: &str) -> Vec<i32> {
+    let mut times: Vec<_> = triggers(plan, item, defaults)
+        .into_iter()
+        .map(|t| match t {
+            Trigger::Clock(m) => m,
+            Trigger::Lead(n) => plan.start.unwrap_or_default() - n,
+        })
+        .collect();
+    times.sort_unstable();
+    times.dedup();
+    times
+}
+
+fn due_trigger(data: &Data, item: &Item) -> Option<Trigger> {
+    match item.due_alert.as_str() {
+        "on" => Some(Trigger::Clock(due_minute(data))),
+        "before" => Some(Trigger::Clock(due_minute(data) - 1440)),
+        _ => None,
+    }
+}
+
+impl Trigger {
+    fn instant(self, zone: Tz, day: NaiveDate, start: Option<i32>) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Lead(n) => {
+                resolve(zone, day, start?).checked_sub_signed(Duration::minutes(n.into()))
+            }
+            Self::Clock(m) => Some(resolve(zone, day, m)),
+        }
+    }
+
+    // Invert each lead separately so even a long lead never causes expansion
+    // of every intervening day. Allow for zone offsets and skipped civil dates.
+    fn days(self, from: DateTime<Utc>, through: DateTime<Utc>) -> (NaiveDate, NaiveDate) {
+        let n = match self {
+            Self::Lead(n) => n,
+            Self::Clock(m) => -m,
+        };
+        let near = |date: DateTime<Utc>| {
+            date.checked_add_signed(Duration::minutes(n.into())).map_or(
+                if n < 0 {
+                    NaiveDate::MIN
+                } else {
+                    NaiveDate::MAX
+                },
+                |t| t.date_naive(),
+            )
+        };
+        (
+            near(from)
+                .checked_sub_days(Days::new(2))
+                .unwrap_or(NaiveDate::MIN),
+            near(through)
+                .checked_add_days(Days::new(2))
+                .unwrap_or(NaiveDate::MAX),
+        )
+    }
+}
+
+fn build(item: &Item, plan: Option<&Plan>, day: NaiveDate, at: i64, trigger: Trigger) -> Alarm {
+    let kind = match plan {
+        None => "due",
+        Some(p) if p.start.is_none() => "day",
+        Some(_) if item.event => "event",
+        _ => "session",
+    };
+    let body = match plan {
+        Some(Plan { start: Some(t), .. }) => format!(
+            "{} · {day} at {:02}:{:02}",
+            if item.event {
+                "Appointment"
+            } else {
+                "Work session"
+            },
+            t / 60,
+            t % 60
+        ),
+        Some(_) => format!("Day list · {day}"),
+        None => format!("Due {day}"),
+    };
+    let id = format!(
+        "{}:{}:{day}:{at}",
+        item.id,
+        plan.map(|p| p.id.to_string()).unwrap_or_default()
+    );
+    Alarm {
+        id,
+        at,
+        title: item.title.clone(),
+        body,
+        item_id: item.id,
+        plan_id: plan.map(|p| p.id),
+        day,
+        kind: kind.into(),
+        lead: match trigger {
+            Trigger::Lead(n) => Some(n),
+            Trigger::Clock(_) => None,
+        },
+        revision: item.revision,
+    }
+}
+
+const OVERRIDES: &str = "reminder_overrides";
+
+struct AlarmKey {
+    item_id: Uuid,
+    plan_id: Option<Uuid>,
+    day: NaiveDate,
+    instant: i64,
+}
+
+impl AlarmKey {
+    fn parse(id: &str) -> Option<Self> {
+        let mut parts = id.split(':');
+        let item_id = Uuid::parse_str(parts.next()?).ok()?;
+        let placement = parts.next()?;
+        let plan_id = if placement.is_empty() {
+            None
+        } else {
+            Some(Uuid::parse_str(placement).ok()?)
+        };
+        let day = parts.next()?.parse().ok()?;
+        let instant = parts.next()?.parse().ok()?;
+        parts.next().is_none().then_some(Self {
+            item_id,
+            plan_id,
+            day,
+            instant,
+        })
+    }
+
+    // Check the original trigger, even if the caller dismissed or snoozed it.
+    fn source<'a>(&self, data: &Data, item: &'a Item) -> Option<(Option<&'a Plan>, Trigger)> {
+        if item.done {
+            return None;
+        }
+        let (plan, times) = if let Some(plan_id) = self.plan_id {
+            let p = item
+                .plans
+                .iter()
+                .find(|p| p.id == plan_id && !p.finished && occurs(p, self.day))?;
+            (Some(p), triggers(p, item, data.defaults()))
+        } else {
+            if due_dates(item, self.day, self.day).is_empty() {
+                return None;
+            }
+            (None, vec![due_trigger(data, item)?])
+        };
+        let zone = data.zone();
+        let trigger = times.into_iter().find(|t| {
+            t.instant(zone, self.day, plan.and_then(|p| p.start))
+                .is_some_and(|t| t.timestamp_millis() == self.instant)
+        })?;
+        Some((plan, trigger))
+    }
+}
+
+/// Reconstruct a trigger directly from the current records. Stale IDs for
+/// moved or deleted occurrences never revive reminders by themselves.
+pub fn alarm(data: &Data, id: &str) -> Option<Alarm> {
+    let key = AlarmKey::parse(id)?;
+    let item = data.items.iter().find(|i| i.id == key.item_id)?;
+    let (plan, trigger) = key.source(data, item)?;
+    let mut alarm = build(item, plan, key.day, key.instant, trigger);
+    if alarm.id != id {
+        return None;
+    }
+    if let Some(value) = data.settings.get(OVERRIDES).and_then(|v| v.get(id)) {
+        alarm.at = value.get("at")?.as_i64()?;
+        alarm.revision = alarm.revision.max(value.get("revision")?.as_i64()?);
+    }
+    Some(alarm)
+}
+
+/// None dismisses one trigger. A snooze may cross calendar dates without
+/// shifting the session, its recurrence, other alerts or the deadline.
+pub fn set_override(
+    data: &mut Data,
+    id: &str,
+    until: Option<DateTime<Utc>>,
+    revision: i64,
+) -> Result<()> {
+    let current = alarm(data, id)
+        .ok_or_else(|| Error::new("not_found", "That alert is no longer scheduled."))?;
+    let at = until.map(|t| t.timestamp_millis());
+    if at.is_some_and(|ms| ms <= current.at) {
+        return Err(Error::invalid(
+            "Choose a snooze time later than the current reminder.",
+        ));
+    }
+    let records = data
+        .settings
+        .entry(OVERRIDES.into())
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| Error::invalid("Invalid reminder overrides."))?;
+    records.insert(id.to_owned(), json!({"at":at,"revision":revision}));
+    Ok(())
+}
+
+/// Keep exceptions for 30 days after their effective trigger. Immediately
+/// remove orphaned exceptions, including ones for future occurrences. Return
+/// only the unexpired orphans for the owning client's last Undo receipt.
+pub fn prune_overrides(data: &mut Data, now: DateTime<Utc>) -> Map<String, Value> {
+    // Temporarily detach the map to evaluate the plan independently of the
+    // overrides. Index sources once rather than searching all tasks per entry.
+    let Some(Value::Object(mut records)) = data.settings.remove(OVERRIDES) else {
+        return Map::new();
+    };
+    let mut removed = Map::new();
+    let cutoff = now.timestamp_millis() - Duration::days(30).num_milliseconds();
+    let items: HashMap<_, _> = data.items.iter().map(|i| (i.id, i)).collect();
+    records.retain(|id, value| {
+        let Some(key) = AlarmKey::parse(id) else {
+            return false;
+        };
+        let effective = value
+            .get("at")
+            .and_then(Value::as_i64)
+            .unwrap_or(key.instant);
+        if effective < cutoff {
+            return false;
+        }
+        if items
+            .get(&key.item_id)
+            .and_then(|i| key.source(data, i))
+            .is_none()
+        {
+            removed.insert(id.clone(), value.take());
+            return false;
+        }
+        true
+    });
+    if !records.is_empty() {
+        data.settings
+            .insert(OVERRIDES.into(), Value::Object(records));
+    }
+    removed
+}
+
+/// Called after applying the inverse edit and before normal write pruning.
+/// Never replace a newer action performed on another device.
+pub fn restore_overrides(data: &mut Data, removed: Map<String, Value>) {
+    if removed.is_empty() {
+        return;
+    }
+    if let Value::Object(current) = data
+        .settings
+        .entry(OVERRIDES.into())
+        .or_insert_with(|| json!({}))
+    {
+        for (id, value) in removed {
+            current.entry(id).or_insert(value);
+        }
+    }
+}
+
+/// Expand the agenda of alerts independently of the global delivery switch.
+/// Disabled devices still need to review their schedules. Never post when
+/// data.enabled() is false. Both endpoints are inclusive.
+pub fn alarms(data: &Data, now: DateTime<Utc>, through: DateTime<Utc>) -> Vec<Alarm> {
+    if through < now {
+        return vec![];
+    }
+    let zone = data.zone();
+    let overrides = data.settings.get(OVERRIDES).and_then(Value::as_object);
+    // Collapse a retained clock and a relative reminder if they fire at the
+    // same instant on one occurrence. Keep simultaneous commitments separate.
+    let mut result = BTreeMap::new();
+    let mut emit = |alert: Alarm| {
+        result
+            .entry((alert.at, alert.item_id, alert.plan_id, alert.day))
+            .or_insert(alert);
+    };
+    for item in data.items.iter().filter(|i| !i.done) {
+        let mut expand = |plan: Option<&Plan>, trigger: Trigger| {
+            let (first, last) = trigger.days(now, through);
+            let dates = match plan {
+                Some(p) => occurrences(p, first, last),
+                None => due_dates(item, first, last),
+            };
+            for day in dates {
+                let Some(instant) = trigger.instant(zone, day, plan.and_then(|p| p.start)) else {
+                    continue;
+                };
+                if instant < now || instant > through {
+                    continue;
+                }
+                let alert = build(item, plan, day, instant.timestamp_millis(), trigger);
+                if !overrides.is_some_and(|v| v.contains_key(&alert.id)) {
+                    emit(alert);
+                }
+            }
+        };
+        if let Some(due) = due_trigger(data, item) {
+            expand(None, due);
+        }
+        for p in item.plans.iter().filter(|p| !p.finished) {
+            for trigger in triggers(p, item, data.defaults()) {
+                expand(Some(p), trigger);
+            }
+        }
+    }
+    // A snoozed trigger may originally have been outside this query window.
+    if let Some(overrides) = overrides {
+        for (id, value) in overrides {
+            if let Some(at) = value
+                .get("at")
+                .and_then(Value::as_i64)
+                .and_then(DateTime::from_timestamp_millis)
+                && (now..=through).contains(&at)
+                && let Some(alert) = alarm(data, id)
+            {
+                emit(alert);
+            }
+        }
+    }
+    result.into_values().collect()
+}

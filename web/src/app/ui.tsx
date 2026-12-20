@@ -1,0 +1,176 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useId,
+  type ReactNode,
+  type ButtonHTMLAttributes,
+  type RefCallback,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { X } from 'lucide-react'
+
+export function IconButton({
+  label,
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button type="button" className="icon" aria-label={label} title={label} {...props}>
+      {children}
+    </button>
+  )
+}
+
+const DialogStatus = createContext<RefCallback<HTMLDivElement> | null>(null)
+
+export function ShellLayout({
+  children,
+  toast,
+  message,
+}: {
+  children: ReactNode
+  toast: string
+  message: (text: string) => void
+}) {
+  // showModal makes everything outside the top dialog inert. Keep one notice in
+  // its live region and return to the previous region when that dialog closes.
+  const [regions, setRegions] = useState<HTMLDivElement[]>([])
+  const register = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+    setRegions((current) => [...current, node])
+    return () => setRegions((current) => current.filter((region) => region !== node))
+  }, [])
+  const active = regions.at(-1)
+  const notice = toast && <Toast text={toast} message={message} />
+  return (
+    <DialogStatus.Provider value={register}>
+      <div className="app">
+        {children}
+        <div role="status" className="toast-region">
+          {active ? createPortal(notice, active) : notice}
+        </div>
+      </div>
+    </DialogStatus.Provider>
+  )
+}
+
+function Toast({ text, message }: { text: string; message: (text: string) => void }) {
+  const previous = useRef<HTMLElement | null>(null)
+  const [focused, focus] = useState(false)
+  const [hovered, hover] = useState(false)
+  useEffect(() => {
+    if (focused || hovered) return
+    const timer = setTimeout(() => message(''), 3800)
+    return () => clearTimeout(timer)
+  }, [text, message, focused, hovered])
+  return (
+    <button
+      type="button"
+      className="toast"
+      title="Dismiss notification"
+      onClick={(e) => {
+        if (e.currentTarget === document.activeElement) {
+          const target = previous.current?.isConnected ? previous.current : e.currentTarget.closest('dialog')
+          target?.focus({ preventScroll: true })
+        }
+        message('')
+      }}
+      onFocus={(e) => {
+        previous.current = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null
+        focus(true)
+      }}
+      onBlur={() => focus(false)}
+      onPointerEnter={() => hover(true)}
+      onPointerLeave={() => hover(false)}
+    >
+      {text}
+      <X />
+    </button>
+  )
+}
+
+export function Dialog({
+  title,
+  close,
+  children,
+  large,
+  locked,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  large?: boolean
+  locked?: boolean
+}) {
+  const id = useId()
+  const ref = useRef<HTMLDialogElement>(null)
+  const register = useContext(DialogStatus)
+  useEffect(() => {
+    const dialog = ref.current!
+    const previous = document.activeElement
+    dialog.showModal()
+    return () => {
+      dialog.close()
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+    }
+  }, [])
+  return (
+    <dialog
+      className={large ? 'large' : ''}
+      ref={ref}
+      aria-labelledby={id}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!locked) close()
+      }}
+    >
+      <header className="row">
+        <h2 className="grow" id={id}>
+          {title}
+        </h2>
+        <IconButton label="Close dialog" disabled={locked} onClick={close}>
+          <X />
+        </IconButton>
+      </header>
+      {children}
+      {register && <div ref={register} role="status" className="toast-region" />}
+    </dialog>
+  )
+}
+
+/** Confirmation remains in the same dialog stack as edit forms on Android. */
+export function Confirm({
+  title,
+  body,
+  action,
+  onAccept,
+  close,
+  locked,
+}: {
+  title: string
+  body: ReactNode
+  action: string
+  onAccept: () => void
+  close: () => void
+  locked?: boolean
+}) {
+  return (
+    <Dialog title={title} close={close} locked={locked}>
+      <div className="stack">
+        <div>{body}</div>
+        <div className="actions">
+          <button type="button" disabled={locked} onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="primary" disabled={locked} onClick={onAccept}>
+            {action}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  )
+}

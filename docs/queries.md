@@ -1,0 +1,84 @@
+# Reading Planner from an agent
+
+Use `planner tools` to inspect an agent’s current permissions and `planner schema` to read every tool’s input and output JSON Schemas. The CLI, `POST /api/ops/{tool}` and MCP take the same JSON arguments. Reading a view keeps each device on its own screen.
+
+## Start with a question
+
+These examples assume a saved **Work** view and a **design** tag. Use `planner call list_views` and `planner call list_tags` to discover the names on your server.
+
+```sh
+planner call list_tasks '{"view":"Work","tags_all":["design"],"status":"open","placement":"none"}'
+planner call query_view '{"view":"Work","date":"2027-01-13","layout":"agenda"}'
+planner call search '{"text":"Launch brief","kinds":["task","session"]}'
+planner call query_view '{"layout":"missed","date":"last_week"}'
+planner call query_view '{"layout":"overdue"}'
+planner call find_free_time '{"date":"tomorrow","start":"10:00","end":"15:00","minutes":45}'
+```
+
+One task can have several search hits. A task result opens the source. Each session result identifies a separate scheduled time. Use `item_id` to link them.
+
+## Choose a tool
+
+| Collection | Detail | Result |
+| --- | --- | --- |
+| `list_lists` | `get_list` | Home lists in manual order |
+| `list_tags` | `get_tag` | Cross-list labels, including unused tags |
+| `list_views` | `get_view` | Built-in, saved and single-list contexts |
+| `list_tasks` | `get_task` | One record per task with full notes, deadlines and permitted schedules |
+| `get_day_list` | `get_day_entry` | Untimed references on a date, defaulting to today |
+| `list_sessions` | `get_session` | Timed task work, including finished sessions |
+| `list_events` | `get_event` | Meetings and appointments with their own notes and schedules |
+| `list_reminders` | `get_reminder` | Alert triggers, including those paused by the global switch |
+
+Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags, views, tasks and events also accept a unique exact name, ignoring case. If titles collide, `ambiguous_name` returns the permitted candidate IDs. Day entries and sessions accept their plan UUID or the `occurrence_id` from an expanded schedule. Pass an alert ID unchanged to `get_reminder`.
+
+`query_view` runs the same filters against a context. Supply a name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view can select multiple lists and an optional tag. An empty source list with `all_lists: true` includes lists added later. `get_view` exposes the sources and tag, Planner’s time zone and local date, the default layouts and each layout’s record kinds, grouping, sort keys and date rule. Additional filters only narrow the current call.
+
+| Layout | Behavior without an explicit date |
+| --- | --- |
+| `tasks` | All matching tasks in home list then task order. Add `"status":"open"` for the Open filter. |
+| `agenda` | Today’s Day list with open tasks first, then timed sessions and events by start |
+| `calendar` | Today’s Day list in manual order and timed commitments by start |
+| `day_list` | Just today’s untimed entries |
+| `overdue` | Open tasks past their deadline, earliest deadline first |
+| `missed` | Unfinished earlier Day list entries and sessions that ended unfinished, through today |
+
+Omitting `layout` selects tasks. Supplying dates changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
+
+## Narrow the result
+
+Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, labels, dates, visible scheduling information and alert text. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event` and `reminder`. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
+
+| Filter | Meaning |
+| --- | --- |
+| `list`, `view` | Name or ID. The two restrictions intersect. |
+| `tags_all`, `tags_any`, `tags_none`, `untagged` | Arrays of tag names or IDs for all, any or excluded matches. Use the boolean `untagged` to test for no labels. |
+| `item_id`, `plan_id` | Restrict to the task or event UUID, or to one placement or series UUID. |
+| `starred`, `status`, `session_status` | A boolean star, task state `open` or `completed`, and independent work state `planned` or `finished`. Session filters apply to the same occurrence as date and time filters. |
+| `placement` | `none` means no placements at all. `day`, `session` and `both` filter by placement type. `upcoming` includes in-progress work. `no_upcoming` also includes tasks with only past or finished plans. |
+| `has_due`, `due_from`, `due_to`, `overdue` | Deadline presence, inclusive deadline bounds and whether the open task is past due. Monthly deadlines can match later months. |
+| `missed`, `recurring` | Test unfinished past placements or repeating schedules. On tasks without placement filters, recurring includes a monthly deadline. |
+| `date`, or `from` and `to` | One date or inclusive occurrence range. Use YYYY-MM-DD, today, yesterday or tomorrow. `date` also accepts `this_week`, `last_week` and `next_week` starting Monday. |
+| `start`, `end` | Local HH:MM interval with an inclusive start and exclusive end. Blocks match when they overlap the interval. Reminder filters use the trigger instant. |
+| `sort`, `descending` | Override order with `manual`, `title`, `due`, `time` or `kind`. IDs break ties. |
+
+## Schedules and reminders
+
+A task or event includes its source `schedules`. A calendar entry has one `schedule` with its plan ID, plan revision and occurrence ID. A repeating schedule keeps the original series start, frequency, skipped dates, optional final day and monthly anchor. Use a range on `list_sessions` or `list_events` to expand occurrences. Without dates these tools return source records. For `list_sessions`, upcoming and missed filters can select a representative occurrence of a repeating schedule.
+
+Use `starts_at` and `ends_at` for UTC instants and `day`, `start`, `end` and `end_day` for the local calendar. A late-night interval can cross a clock change. See [time rules](time.md).
+
+`timing` on a schedule gives the alert source, configured value and effective minutes from local midnight. A negative minute is on an earlier date. `list_reminders` defaults to today through the next 29 days, including when searching reminders without a range. The trigger’s `at` is the effective delivery instant, including any snooze. The `day` under `reminder` identifies the original scheduled occurrence or due date. Check `delivery_enabled` independently.
+
+Use the returned `revision` to edit the record. An occurrence also supplies `schedule.plan_revision` and its source `item_revision`. See [editing from an agent](commands.md).
+
+## Pagination and permissions
+
+Collections return `rows`, `zone`, `as_of`, date bounds when expanding occurrences, `excluded` and `next_cursor`. Request 1–500 rows with `limit` (default 50). Repeat the same operation and filters with the returned `cursor` until `next_cursor` is null. You can change page size. The cursor pins the initial clock, including across midnight. A plan change, restore, filter change or permission change can return `stale_cursor`. Restart from the first page. To bound work for repeating schedules, request up to 366 days per explicit range and continue with the day after the previous `to`.
+
+The read-only preset covers all planning data. Custom agents need each operation they call. Collections also define the data available in combined results.
+
+- A detail grant reads the requested record. `list_lists`, `list_tags`, `get_day_list`, `list_sessions` and `list_reminders` additionally control home-list labels, tag labels, untimed plans, timed work and notification settings in linked results. Event schedules belong to the event. Placement records carry their source ID and title. `list_tasks` enables task fields such as the deadline.
+- `search` includes only granted collections. `excluded` names unavailable collection kinds independently of the records on the server. Explicitly requesting an unavailable kind fails. Resolving list, tag and saved-view filters requires their collection grants. Filters testing for the absence of any placement require access to both placement types.
+- `get_calendar` and `query_view` require the collection grants for each requested kind. For a complete agenda grant `get_day_list`, `list_sessions` and `list_events`. Explicit `kinds` can narrow a query. `find_free_time` requires both `list_sessions` and `list_events` so an unseen commitment cannot appear free.
+- Alert reads require access to their source collection. Changing permissions affects the next request, including an existing cursor. Credential administration and device activity remain owner controls.

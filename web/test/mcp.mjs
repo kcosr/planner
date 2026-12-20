@@ -1,0 +1,494 @@
+// Run with node web/test/mcp.mjs after building Planner. Uses the published
+// CLI schema, a new SQLite file, a paired browser and the official MCP client.
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { chromium, expect } from '@playwright/test'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const binary = path.resolve(process.env.PLANNER_BINARY ?? path.join(root, 'target/debug/planner'))
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PLANNER_')))
+function cli(args, token, input) {
+  return JSON.parse(
+    execFileSync(binary, args, {
+      env: token ? { ...env, PLANNER_URL: origin, PLANNER_TOKEN: token } : env,
+      input: JSON.stringify(input),
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    }),
+  )
+}
+
+const catalog = cli(['schema'])
+assert.equal(catalog.version, 1)
+const names = (test) => catalog.tools.filter(test).map((t) => t.name)
+const reads = names((t) => t.kind === 'read')
+const writes = names((t) => t.kind !== 'delete')
+const all = names(() => true)
+assert.equal(new Set(all).size, all.length)
+
+let cookie
+let origin
+const clients = []
+async function request(route, data, token) {
+  const res = await fetch(origin + '/api/' + route, {
+    method: data === undefined ? 'GET' : 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Planner': '1',
+      ...(token ? { Authorization: 'Bearer ' + token } : route !== 'pair' && { Cookie: cookie }),
+    },
+    body: JSON.stringify(data),
+  })
+  if (!res.ok) throw Error(route + ' returned ' + res.status + ' ' + (await res.text()))
+  if (route === 'pair' && !data.native) {
+    cookie = res.headers.get('set-cookie')?.split(';')[0]
+    assert.ok(cookie)
+  }
+  return res.json()
+}
+
+async function discover(client, expected) {
+  // listTools compiles each output schema. callTool validates structuredContent,
+  // including the typed failure variant of a tool result.
+  const { tools } = await client.listTools()
+  assert.deepEqual(tools.map((t) => t.name).sort(), [...expected].sort())
+  for (const tool of tools) {
+    const published = catalog.tools.find((t) => t.name === tool.name)
+    assert.equal(tool.description, published.description)
+    assert.deepEqual(tool.inputSchema, published.input_schema)
+    assert.deepEqual(tool.outputSchema, published.output_schema)
+    assert.equal(tool.annotations.readOnlyHint, published.kind === 'read')
+    assert.equal(tool.annotations.destructiveHint, published.kind === 'delete')
+    assert.equal(tool.annotations.idempotentHint, true)
+    assert.equal(tool.annotations.openWorldHint, false)
+  }
+}
+
+async function agent(name, options, expected) {
+  const { id, token } = await request('agents', { name, ...options })
+  const client = new Client({ name: 'planner-acceptance', version: '1.0' })
+  clients.push(client)
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('/mcp', origin), {
+      requestInit: { headers: { Authorization: 'Bearer ' + token } },
+    }),
+  )
+  assert.equal(client.getServerVersion().name, 'planner')
+  await discover(client, expected)
+  assert.deepEqual(cli(['tools'], token), {
+    version: catalog.version,
+    tools: catalog.tools.filter((t) => expected.includes(t.name)),
+  })
+
+  const grants = async (preset, tools, visible = tools) => {
+    await request('grants', { id, preset, tools })
+    await discover(client, visible)
+  }
+  const call = async (name, args = {}, errorCode) => {
+    const reply = await client.callTool({ name, arguments: args })
+    assert.ok(
+      reply.content.some((c) => c.type === 'text' && c.text.trim()),
+      name,
+    )
+    const result = reply.structuredContent
+    assert.ok(result, name)
+    assert.equal(Boolean(reply.isError), Boolean(errorCode), name + ' ' + JSON.stringify(result.error))
+    assert.equal(result.error?.code, errorCode, name)
+    return errorCode ? result.error : result
+  }
+  const write = (name, args, error) => call(name, { operation_id: randomUUID(), ...args }, error)
+  const unavailable = (name, args) =>
+    assert.rejects(client.callTool({ name, arguments: args }), { code: -32602, message: /Unknown tool/ })
+  return { id, token, client, grants, call, write, unavailable }
+}
+
+const edit = ({ id, revision }) => ({ id, expected_revision: revision })
+const titles = (page) => page.rows.map((row) => row.title)
+const ids = (page) => page.rows.map((row) => row.id)
+const wednesday = '2027-01-13'
+const friday = '2027-01-15'
+const backlog = { view: 'Work', tags_all: ['design'], status: 'open', placement: 'none' }
+const agenda = { view: 'Work', date: wednesday, layout: 'agenda' }
+const launch = { text: 'Launch brief', kinds: ['task', 'session'] }
+const phrase = 'End marker κίτρινο'
+const notes = '# Launch\n\n' + 'details — 漢字 '.repeat(5000) + '\n\n' + phrase
+
+// The same caller should recover the same unabridged data over all transports.
+// Query times are stamped independently on each request.
+async function compare({ token, call }, name, args) {
+  const sdk = await call(name, args)
+  const http = await request('ops/' + name, args, token)
+  const cliResult = cli(['call', name, '-'], token, args)
+  const withoutClock = ({ as_of, ...rest }) => rest
+  for (const data of [http, cliResult]) assert.deepEqual(withoutClock(data), withoutClock(sdk), name)
+  return sdk
+}
+
+async function sampleWeek({ write, call, unavailable }) {
+  const create = (name) => write('create_list', { name })
+  const source = await create('Product')
+  const atlas = await write('rename_list', { ...edit(source), name: 'Atlas' })
+  assert.equal(atlas.id, source.id)
+  await write('rename_list', { ...edit(source), name: 'Stale edit' }, 'conflict')
+  const operations = await create('Operations')
+  const home = await create('Home')
+  const design = await write('create_tag', { name: 'design' })
+  const view = await write('create_view', { name: 'Launch team', lists: [atlas.id, operations.id] })
+  const work = await write('rename_view', { ...edit(view), name: 'Work' })
+  assert.equal(work.id, view.id)
+  const task = (list, title, extra) => write('create_task', { list_id: list.id, title, ...extra })
+  const tags = [design.id]
+  const faq = await task(atlas, 'Draft FAQ', { tags })
+  await task(operations, 'Review onboarding checklist', { tags })
+  await task(home, 'Reading', { tags })
+  const mockups = await task(atlas, 'Send mockups')
+  await write('add_to_day_list', { task_id: mockups.id, day: wednesday })
+  await write('create_event', { list_id: home.id, title: 'Dentist', day: wednesday, start: '09:00' })
+  const event = await write('create_event', {
+    list_id: atlas.id,
+    title: 'Launch review',
+    day: wednesday,
+    start: '10:00',
+  })
+
+  const input = { operation_id: randomUUID(), list_id: atlas.id, title: 'Launch brief', notes, due: friday }
+  const brief = await write('create_task', input)
+  assert.deepEqual(await write('create_task', input), brief)
+  await write('create_task', { ...input, title: 'Not the same request' }, 'operation_mismatch')
+  await write('set_reminder', { ...edit(brief), source: 'deadline', when_due: 'day_before' })
+  const sessions = []
+  for (const day of ['2027-01-11', wednesday, friday]) {
+    const session = await write('schedule_session', { task_id: brief.id, day, start: '13:00', minutes: 45 })
+    sessions.push(session)
+  }
+  await write('set_reminder', { ...edit(sessions[1]), source: 'plan', minutes_before: [15] })
+  const detail = await call('get_task', { id: brief.id })
+  assert.equal(detail.schedules.length, 3)
+  assert.equal(detail.due_alert.configured, 'before')
+  await unavailable('delete_task', { ...edit(detail), operation_id: randomUUID() })
+  return { atlas, home, work, brief, faq, event, sessions }
+}
+
+async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
+  const { call } = reader
+  const before = await call('get_view', { id: work.id })
+  assert.equal(before.title, 'Work')
+  assert.ok(before.view.layouts.some((l) => l.layout === 'agenda' && l.date_rule === 'today'))
+  assert.deepEqual(titles(await compare(reader, 'list_tasks', backlog)), [
+    'Draft FAQ',
+    'Review onboarding checklist',
+  ])
+  assert.deepEqual(titles(await compare(reader, 'query_view', agenda)), [
+    'Send mockups',
+    'Launch review',
+    'Launch brief',
+  ])
+  const results = await compare(reader, 'search', launch)
+  assert.deepEqual(ids(results), [brief.id, ...sessions.map((s) => s.id)])
+  assert.ok(results.rows.every((row) => row.item_id === brief.id))
+  const after = await call('get_view', { id: work.id })
+  assert.deepEqual(after.view.lists, before.view.lists)
+  assert.equal(after.revision, before.revision)
+  assert.deepEqual((await call('search', { text: 'never-ever-listed' })).rows, [])
+  assert.deepEqual(ids(await call('search', { text: phrase, kinds: ['task'] })), [brief.id])
+  assert.equal((await compare(reader, 'get_task', { id: brief.id })).notes, notes)
+  assert.equal((await call('get_task', { id: brief.id })).list.id, atlas.id)
+  assert.equal((await call('get_event', { id: event.id })).title, 'Launch review')
+  const reminder = (await call('list_reminders', { date: wednesday, item_id: brief.id })).rows[0]
+  assert.equal(reminder.reminder.at, '2027-01-13T12:45:00Z')
+  assert.deepEqual(await call('get_reminder', { id: reminder.id }), reminder)
+  const pages = []
+  let cursor
+  do {
+    const page = await call('search', { ...launch, limit: 1, cursor })
+    assert.equal(page.rows.length, 1)
+    pages.push(page.rows[0])
+    assert.ok(pages.length <= results.rows.length, 'non-terminating search cursor')
+    cursor = page.next_cursor
+  } while (cursor)
+  assert.deepEqual(pages, results.rows)
+}
+
+async function checkBrowser({ call }, { brief }) {
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ timezoneId: 'UTC', viewport: { width: 1440, height: 960 } })
+    page.setDefaultTimeout(8000)
+    const [name, value] = cookie.split('=')
+    await page.context().addCookies([{ name, value, url: origin, httpOnly: true, sameSite: 'Strict' }])
+    // The example date should stay Wednesday even when this runs in another year.
+    await page.clock.setFixedTime(new Date(wednesday + 'T12:00:00Z'))
+    await page.goto(origin)
+    await page.getByRole('button', { name: /^Work/ }).click()
+    const rows = page.locator('.entries [data-task]')
+    const work = await call('query_view', { view: 'Work', status: 'open' })
+    await expect(rows.locator('.listTitle')).toHaveText(titles(work))
+    assert.deepEqual(await rows.evaluateAll((rs) => rs.map((r) => r.dataset.task)), ids(work))
+    assert.deepEqual(
+      await rows.evaluateAll((rs) => rs.map((r) => r.dataset.source)),
+      work.rows.map((r) => r.list.name),
+    )
+    await page.getByRole('searchbox', { name: 'Filter tasks' }).fill('#design')
+    await expect(rows.locator('.listTitle')).toHaveText(titles(await call('list_tasks', backlog)))
+    await page.getByRole('searchbox', { name: 'Filter tasks' }).fill('')
+    await page.locator('[data-task="' + brief.id + '"] .listTitle').click()
+    await page.locator('.note').getByRole('button', { name: 'Edit', exact: true }).click()
+    assert.equal(await page.getByRole('textbox', { name: 'Notes' }).inputValue(), notes)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+k')
+    await page.getByRole('combobox', { name: 'Search everywhere' }).fill(launch.text)
+    const hits = await call('search', launch)
+    for (const [section, kind] of [
+      ['Tasks', 'task'],
+      ['Calendar', 'session'],
+    ]) {
+      await page.getByRole('dialog').getByRole('button', { name: section, exact: true }).click()
+      const matches = hits.rows.filter((r) => r.kind === kind)
+      await expect(page.locator('#searchHits [role=option]')).toHaveCount(matches.length)
+      await expect(page.locator('#searchHits [role=option]')).toContainText(matches.map((r) => r.title))
+    }
+    await page.keyboard.press('Escape')
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Today' }).click()
+    await page.getByLabel('Today view').selectOption('Work')
+    const plan = await call('query_view', agenda)
+    const appointments = page.locator('[data-today], [data-appointment]')
+    await expect(appointments).toHaveCount(plan.rows.length)
+    assert.deepEqual(
+      await appointments.evaluateAll((rs) => rs.map((r) => r.dataset.today ?? r.dataset.appointment)),
+      plan.rows.map((r) => (r.kind === 'day_entry' ? r.item_id : r.schedule.plan_id)),
+    )
+  } finally {
+    await browser.close()
+  }
+}
+
+async function checkLifecycle({ write, call }, { brief, faq, atlas, sessions, event }) {
+  // Omitting day means Today. The task always stays in its home list.
+  const today = await write('add_to_day_list', { task_id: faq.id })
+  assert.equal((await call('get_day_entry', { id: today.id })).item_id, faq.id)
+  const args = { task_id: faq.id, day: wednesday, start: '10:15', minutes: 15, operation_id: randomUUID() }
+  const timed = await write('schedule_session', args)
+  assert.deepEqual(
+    timed.overlaps.map((hit) => hit.item_id),
+    [event.id],
+  )
+  assert.deepEqual(await write('schedule_session', args), timed)
+  const read = (id) => call('get_task', { id })
+  assert.deepEqual(new Set((await read(faq.id)).schedules.map((p) => p.plan_id)), new Set([today.id, timed.id]))
+  await write('remove_from_day_list', edit(today))
+  assert.deepEqual(
+    (await read(faq.id)).schedules.map((p) => p.plan_id),
+    [timed.id],
+  )
+  await write('unschedule_session', edit(timed))
+  const task = await read(faq.id)
+  assert.equal(task.list.id, atlas.id)
+  assert.deepEqual(task.schedules, [])
+  assert.deepEqual(
+    task.tags.map((t) => t.name),
+    ['design'],
+  )
+  assert.ok(ids(await call('list_tasks', backlog)).includes(faq.id))
+
+  const before = await read(brief.id)
+  const proposed = { task_id: brief.id, day: '2027-01-18', start: '10:00' }
+  const warning = await write('schedule_session', proposed, 'deadline_warning')
+  assert.deepEqual(await read(brief.id), before)
+  const late = await write('schedule_session', { ...proposed, ...warning.details })
+  assert.equal((await read(brief.id)).due, friday)
+  await write('unschedule_session', edit(late))
+  await write('unschedule_session', edit(sessions[0]))
+  const after = await read(brief.id)
+  assert.deepEqual(
+    after.schedules,
+    before.schedules.filter((p) => p.plan_id !== sessions[0].id),
+  )
+  assert.deepEqual(after.due_alert, before.due_alert)
+  assert.equal(after.due, friday)
+  assert.equal(after.notes, notes)
+  assert.equal(after.list.id, atlas.id)
+  return args
+}
+
+async function checkDelete(agent, { work, atlas, brief, home }) {
+  const { write, call, unavailable, grants } = agent
+  const detail = await call('get_task', { id: brief.id })
+  const scratch = await write('create_list', { name: 'Scratch' })
+  const scope = await write('create_view', { name: 'Scratch view', lists: [scratch.id] })
+  await unavailable('delete_list', { ...edit(scratch), operation_id: randomUUID() })
+  await unavailable('delete_view', { ...edit(scope), operation_id: randomUUID() })
+  await grants('custom', [...writes, 'delete_list'])
+  await write('delete_list', edit(scratch), 'conflict')
+  await unavailable('delete_view', { ...edit(scope), operation_id: randomUUID() })
+  await grants('custom', [...writes, 'delete_list', 'delete_view'])
+  assert.ok((await write('delete_view', edit(scope))).removed)
+  assert.ok((await write('delete_list', edit(scratch))).removed)
+  await call('get_list', { id: scratch.id }, 'not_found')
+  await call('get_view', { id: scope.id }, 'not_found')
+  assert.ok((await write('delete_view', edit(work))).removed)
+  await write('delete_list', edit(atlas), 'conflict')
+  await unavailable('delete_task', { ...edit(detail), operation_id: randomUUID() })
+  assert.deepEqual(await call('get_task', { id: brief.id }), detail)
+  const second = await write('create_task', { list_id: home.id, title: detail.title })
+  const ambiguous = await call('get_task', { id: detail.title }, 'ambiguous_name')
+  assert.deepEqual([...ambiguous.details.candidates].sort(), [brief.id, second.id].sort())
+}
+
+async function checkRecurring({ write, call }, { faq }) {
+  const span = { item_id: faq.id, from: '2027-01-11', to: '2027-01-25' }
+  const series = await write('schedule_session', {
+    task_id: faq.id,
+    day: span.from,
+    start: '08:00',
+    repeat: 'weekly',
+    until: span.to,
+  })
+  const { rows } = await call('list_sessions', span)
+  assert.equal(rows.length, 3)
+  assert.equal(new Set(rows.map((r) => r.schedule.occurrence_id)).size, 3)
+  assert.ok(rows.every((row) => row.schedule.plan_id === series.id))
+  for (const row of rows) assert.deepEqual(await call('get_session', { id: row.schedule.occurrence_id }), row)
+  const occurrence = rows[1].schedule.day
+  await write('unschedule_session', edit(series), 'invalid_input')
+  await write('unschedule_session', { ...edit(series), occurrence, scope: 'once' })
+  const surviving = await call('list_sessions', span)
+  assert.deepEqual(
+    surviving.rows.map((r) => r.schedule.occurrence_id),
+    [rows[0], rows[2]].map((r) => r.schedule.occurrence_id),
+  )
+  const { schedules } = await call('get_task', { id: faq.id })
+  assert.deepEqual(schedules[0].skip, [occurrence])
+  await write('unschedule_session', {
+    id: series.id,
+    expected_revision: schedules[0].plan_revision,
+    occurrence: span.from,
+    scope: 'all',
+  })
+  assert.deepEqual((await call('get_task', { id: faq.id })).schedules, [])
+}
+
+async function checkPermissions(planner, week, args) {
+  const { call, write, grants, unavailable } = planner
+  const { brief, faq } = week
+  const before = await call('get_task', { id: faq.id })
+  const rename = { ...edit(before), title: 'Updated FAQ', operation_id: randomUUID() }
+  const search = { ...launch, limit: 1 }
+  const first = await call('search', search)
+  assert.ok(first.next_cursor)
+  const limited = [
+    'search',
+    'query_view',
+    'get_task',
+    'list_tasks',
+    'list_views',
+    'list_lists',
+    'schedule_session',
+  ]
+  await grants('custom', limited)
+  await unavailable('update_task', rename)
+  await call('search', { ...search, cursor: first.next_cursor }, 'stale_cursor')
+  await call('search', launch, 'forbidden')
+  await call('query_view', agenda, 'forbidden')
+  await unavailable('create_task', { list_id: week.atlas.id, title: 'No permission', operation_id: randomUUID() })
+  assert.deepEqual(ids(await call('search', { text: launch.text })), [brief.id])
+  assert.deepEqual((await call('search', { text: 'Dentist' })).rows, [])
+  const restricted = await call('get_task', { id: brief.id })
+  assert.deepEqual(restricted.schedules, [])
+  assert.equal(restricted.due_alert, undefined)
+  assert.equal(restricted.tags, undefined)
+  await write('schedule_session', args, 'grants_changed')
+  await grants('write', [], writes)
+  assert.deepEqual(await call('get_task', { id: faq.id }), before)
+  await write('update_task', rename)
+  assert.equal((await call('get_task', { id: faq.id })).title, rename.title)
+}
+
+async function run() {
+  const { code } = await request('codes', {})
+  const phone = await request('pair', { native: true, code, name: 'Phone' })
+  assert.ok((await request('alarms', undefined, phone.token)).enabled)
+  const planner = await agent('Planner', {}, reads)
+  await planner.call('get_calendar', {})
+  await planner.unavailable('create_list', { name: 'Unauthorized', operation_id: randomUUID() })
+  await planner.grants('write', [], writes)
+  await planner.call('create_task', { title: 'No list or operation ID' }, 'invalid_input')
+  const week = await sampleWeek(planner)
+  const reader = await agent('Second reader', { preset: 'read' }, reads)
+  await reader.unavailable('update_task', {
+    ...edit(week.faq),
+    title: 'No permission',
+    operation_id: randomUUID(),
+  })
+  await reader.unavailable('delete_task', { ...edit(week.faq), operation_id: randomUUID() })
+  await checkQueries(reader, week)
+  await checkBrowser(reader, week)
+  const booked = await checkLifecycle(planner, week)
+  await checkPermissions(planner, week, booked)
+  await checkRecurring(planner, week)
+  await checkDelete(planner, week)
+  // Compare the remaining delete schemas too. These grants affect only the test database.
+  await planner.grants('custom', all)
+  // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
+  const replacement = await agent('Replacement', { preset: 'write' }, writes)
+  const detail = { id: week.brief.id }
+  const snapshot = await replacement.call('get_task', detail)
+  await request('revoke', { id: planner.id })
+  await assert.rejects(planner.client.listTools(), { code: 401 })
+  await assert.rejects(planner.call('get_task', detail), { code: 401 })
+  assert.deepEqual(await reader.call('get_task', detail), snapshot)
+  assert.deepEqual(await replacement.call('get_task', detail), snapshot)
+  assert.ok((await request('alarms', undefined, phone.token)).enabled)
+  assert.ok((await request('state')).items.some((i) => i.id === week.brief.id && i.notes === notes))
+  console.log(
+    'Planner SDK acceptance passed with',
+    reads.length,
+    'reads and',
+    writes.length - reads.length,
+    'ordinary writes and',
+    all.length - writes.length,
+    'explicit deletes',
+  )
+}
+
+const temp = await mkdtemp(path.join(tmpdir(), 'planner-mcp-'))
+const server = spawn(
+  binary,
+  ['serve', '--database', path.join(temp, 'planner.sqlite'), '--listen', '127.0.0.1:0', '--zone', 'UTC'],
+  {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  },
+)
+try {
+  await once(server, 'spawn')
+  const lines = createInterface({ input: server.stdout })
+  let code
+  for await (const line of lines) {
+    if (line.startsWith('Pairing code ')) code = line.match(/\b\d{6}\b/)?.[0]
+    if (line.startsWith('Listening on ')) {
+      origin = line.slice(13).trim()
+      break
+    }
+  }
+  assert.ok(origin && code, 'Planner exited before readiness')
+  await request('pair', { name: 'Acceptance browser', code })
+  await run()
+} finally {
+  await Promise.allSettled(clients.map((client) => client.close()))
+  if (server.pid && server.exitCode === null && server.signalCode === null) {
+    const exit = once(server, 'exit')
+    server.kill()
+    await exit
+  }
+  await rm(temp, { recursive: true, force: true })
+}

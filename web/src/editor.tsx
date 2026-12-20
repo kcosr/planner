@@ -1,0 +1,828 @@
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import {
+  ChevronDown,
+  ChevronUp,
+  Pencil,
+  CalendarClock,
+  Check,
+  Clock3,
+  Flag,
+  ListTodo,
+  Plus,
+  Repeat,
+  Star,
+  CalendarMinus,
+  Users,
+  Palette,
+} from 'lucide-react'
+import { Appearance } from './themes'
+import { Confirm, Dialog, IconButton } from './app/ui'
+import { useStore } from './store'
+import {
+  usePreferences,
+  type Field,
+  fields,
+  FieldSettings,
+  PinField,
+  Customize,
+  Timing,
+  timingLabel,
+} from './preferences'
+import {
+  overlaps,
+  clock,
+  dateLabel,
+  fromISO,
+  iso,
+  isMissed,
+  sourceColor,
+  name,
+  nextMonth,
+  now,
+  overdue,
+  plan,
+  range,
+  time,
+  today,
+  uid,
+  type Item,
+  type Plan,
+} from './calendar'
+
+export function Origin({ list }: { list: string }) {
+  return (
+    <span className="source">
+      <i className={'dot ' + sourceColor(list)} />
+      {list}
+    </span>
+  )
+}
+export function State({ i, p }: { i: Item; p?: Plan }) {
+  return (
+    <>
+      {overdue(i) && (
+        <span className="state red">
+          <Flag />
+          Overdue · {dateLabel(i.due!)}
+        </span>
+      )}
+      {p && isMissed(i, p) && (
+        <span className="state amber">
+          <Clock3 />
+          {p.start === null ? 'Unfinished' : 'Missed session'}
+        </span>
+      )}
+    </>
+  )
+}
+export function Later({ later, timed }: { later: (week: boolean) => void; timed: boolean }) {
+  return (
+    <div className="quicktimes">
+      <button
+        className="border"
+        type="button"
+        title={timed ? 'Find the next open time today' : 'Keep this untimed and remind me later today'}
+        onClick={() => later(false)}
+      >
+        <Clock3 />
+        Later today
+      </button>
+      <button
+        className="border"
+        type="button"
+        title="Keep the weekday and time next week"
+        onClick={() => later(true)}
+      >
+        <CalendarClock />
+        Next week
+      </button>
+    </div>
+  )
+}
+
+const FormattedNote = lazy(() => import('./markdown'))
+class Preview extends Component<{ value: string }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  render() {
+    // If an update removed the old chunk, retain the original text and the user's edits.
+    const text = <pre>{this.props.value}</pre>
+    if (this.state.failed)
+      return (
+        <>
+          <small>Formatted preview unavailable. Showing the original text.</small>
+          {text}
+        </>
+      )
+    return (
+      <Suspense fallback={text}>
+        <FormattedNote value={this.props.value} />
+      </Suspense>
+    )
+  }
+}
+
+export function RepeatRule({ p, change }: { p: Plan; change: (fields: Partial<Plan>) => void }) {
+  return (
+    <div className="fields recurring">
+      <label>
+        Repeat
+        <select
+          aria-label="Repeat"
+          value={p.repeat ?? ''}
+          onChange={(e) =>
+            change({
+              repeat: (e.target.value as Plan['repeat']) || undefined,
+              until: undefined,
+              skip: undefined,
+              monthAnchor: undefined,
+            })
+          }
+        >
+          <option value="">Doesn’t repeat</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly · {name(p.day, { weekday: 'short' })}</option>
+          <option value="monthly">Monthly on {name(p.day, { day: 'numeric' })}</option>
+        </select>
+      </label>
+      {p.repeat ? (
+        <label>
+          Ends on (optional)
+          <input
+            aria-label="Repeat until"
+            type="date"
+            min={iso(p.day)}
+            value={p.until == null ? '' : iso(p.until)}
+            onChange={(e) => change({ until: e.target.value ? fromISO(e.target.value) : undefined })}
+          />
+        </label>
+      ) : (
+        <small>One time</small>
+      )}
+    </div>
+  )
+}
+
+export function Overlap({ items, i, p }: { items: Item[]; i: Item; p: Plan }) {
+  const all = overlaps(items, i, p)
+  return all.length ? (
+    <div className="overlapNote" role="status">
+      <Clock3 />
+      <span>
+        Overlaps {all.map((x) => x.i.title + ' (' + (x.p.day===p.day?'':dateLabel(x.p.day)+' · ') + range(x.p.start!, x.p.minutes) + ')').join(', ')}. Both can
+        stay.
+      </span>
+    </div>
+  ) : null
+}
+function Note({ value, change }: { value: string; change: (text: string) => void }) {
+  const [preview, toggle] = useState(!!value)
+  return (
+    <div className="note">
+      <div className="row">
+        <b className="grow">Notes</b>
+        <div className="segment">
+          <button type="button" aria-pressed={!preview} onClick={() => toggle(false)}>
+            Edit
+          </button>
+          <button type="button" aria-pressed={preview} onClick={() => toggle(true)}>
+            Preview
+          </button>
+        </div>
+      </div>
+      {preview ? (
+        <div className="renderNote" tabIndex={0}>
+          {value ? <Preview value={value} /> : <small>Nothing to preview yet.</small>}
+        </div>
+      ) : (
+        <textarea
+          aria-label="Notes"
+          rows={3}
+          placeholder="Add notes or paste Markdown…"
+          value={value}
+          onChange={(e) => change(e.target.value)}
+        />
+      )}
+    </div>
+  )
+}
+type Props = {
+  addAt: (day: number, time: number) => void
+  item: Item
+  items: Item[]
+  lists: string[]
+  unschedule: (i: Item, p: Plan) => void
+  selected?: string
+  fresh: boolean
+  day: number
+  close: () => void
+  save: (item: Item, message: string, show?: Plan) => void
+  defer: (item: Item, p: Plan | undefined, week: boolean) => void
+}
+export function Details({
+  item,
+  items,
+  addAt,
+  selected,
+  fresh,
+  day,
+  close,
+  save,
+  defer,
+  lists,
+  unschedule,
+}: Props) {
+  const { layout, settings } = usePreferences()
+  const [i, set] = useState(item)
+  const [discard, promptDiscard] = useState(false)
+  const { busy } = useStore()
+  const [current, pick] = useState(selected ?? item.plans[0]?.id)
+  const [expanded, expand] = useState(false)
+  const [customize, configure] = useState(false)
+  const [appearance, style] = useState(false)
+  const [extra, reveal] = useState<Field[]>([])
+  const [existing, select] = useState('')
+  const [find, filter] = useState('')
+  const [existingMode, choose] = useState(false)
+  const patch = (fields: Partial<Item>) => set({ ...i, ...fields })
+  const p = i.plans.find((x) => x.id === current) ?? i.plans[0]
+  const daily = p?.start === null
+  const scheduled = !!p && !daily
+  const editPlan = (fields: Partial<Plan>) =>
+    patch({ plans: i.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
+  const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
+  const touched = JSON.stringify(item) !== JSON.stringify(i)
+  useEffect(() => {
+    if (!touched) return
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [touched])
+  const dismiss = () => {
+    if (!touched) close()
+    else promptDiscard(true)
+  }
+  function changeType(event: boolean) {
+    if (existingMode) {
+      choose(false)
+      select('')
+      set(item)
+      pick(item.plans[0]?.id)
+    }
+    if (event === i.event && !existingMode) return
+    const first = item.plans[0]
+    const task = existingMode ? item : i
+    const changed = event ? { ...(first ?? plan(day, 540)), start: first?.start ?? 540 } : first
+    set({ ...task, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
+    pick(changed?.id)
+  }
+  function add(timed = true) {
+    const entry = plan(p ? p.day + (timed ? 1 : 0) : day, timed ? (p?.start ?? 540) : null, p?.minutes ?? 60)
+    patch({ plans: [...i.plans, entry] })
+    pick(entry.id)
+  }
+  function remove() {
+    const keep = i.plans.filter((x) => x.id !== p?.id)
+    patch({ plans: keep })
+    pick(keep[0]?.id)
+  }
+  const duplicate = i.plans.some(
+    (x, k) => x.start === null && i.plans.some((y, l) => l < k && y.day === x.day && y.start === null),
+  )
+  const invalid =
+    duplicate ||
+    i.plans.some((x) => x.start !== null && (x.start + x.minutes > 1440 || (x.until != null && x.day > x.until)))
+  const past = i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
+  const canSave = !!i.title.trim() && !invalid && (!existingMode || !!existing)
+  const effective = i.timing || settings.defaults
+  const summaries: Record<Field, string> = {
+    list: i.list,
+    deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
+    notes: i.notes ? 'Notes' : '',
+    tags: i.tags.map((t) => '#' + t).join(' '),
+    timing: i.timing ? timingLabel(i.timing) : '',
+    schedule: i.plans.length
+      ? [
+          i.plans.filter((x) => x.start === null).length ? 'Day list' : '',
+          i.plans.some((x) => x.start != null) ? i.plans.filter((x) => x.start !== null).length + ' timed' : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '',
+  }
+  const fixed = !!i.event || !!selected || (fresh && !!item.plans.length)
+  const visible = (f: Field) => layout.pinned.includes(f) || extra.includes(f) || (f === 'schedule' && fixed)
+  const allowed = layout.order.filter((f) => !i.event || !['deadline', 'timing'].includes(f))
+  const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
+  const hidden = allowed.filter((f) => !visible(f))
+  const freshPlacement = fresh && !!item.plans.length
+  const title = fresh
+    ? existingMode
+      ? 'Plan an existing task'
+      : 'New item'
+    : i.event
+      ? 'Appointment'
+      : p
+        ? daily
+          ? 'Day list task'
+          : 'Work session'
+        : 'Unscheduled task'
+  const scheduleForm = (
+    <div className="stack compact">
+      <div className="row wrap">
+        <h3 className="grow">{i.event ? 'Appointment time' : 'Planned work'}</h3>
+        {!i.event && !existingMode && (
+          <>
+            <button type="button" className="addSession" onClick={() => add(false)}>
+              <Plus /> Day list
+            </button>
+            <button type="button" className="addSession" onClick={() => add()}>
+              <Plus />
+              Add session
+            </button>
+          </>
+        )}
+      </div>
+      {i.plans.length > 1 && !existingMode && (
+        <div className="sessions row wrap">
+          {options.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              aria-pressed={x.id === p?.id}
+              onClick={() => pick(x.id)}
+              title={name(x.day) + ' · ' + (x.start === null ? 'Day list' : range(x.start, x.minutes))}
+            >
+              {x.finished && <Check />}
+              {x.repeat && <Repeat />}
+              {dateLabel(x.day)} · {x.start === null ? 'Day list' : time(x.start)}
+            </button>
+          ))}
+        </div>
+      )}
+      {p ? (
+        <div className="stack compact planControls" key={p.id}>
+          <div className="fields">
+            <label>
+              Planned date
+              <input
+                type="date"
+                required
+                value={iso(p.day)}
+                onChange={(e) => e.target.value && editPlan({ day: fromISO(e.target.value) })}
+              />
+            </label>
+            {!i.event ? (
+              <label>
+                Placement
+                <select
+                  value={daily ? 'day' : 'slot'}
+                  onChange={(e) => {
+                    const slot = e.target.value === 'slot'
+                    editPlan({
+                      start: slot ? 540 : null,
+                      carry: slot ? p.alert : undefined,
+                      alert: !slot && p.start != null ? p.carry || toClock(p.start, p.alert || effective) : '',
+                      repeat: undefined,
+                      monthAnchor: undefined,
+                      until: undefined,
+                      skip: undefined,
+                      finished: false,
+                    })
+                  }}
+                >
+                  <option value="day">Day list</option>
+                  <option value="slot">Time block</option>
+                </select>
+              </label>
+            ) : (
+              <label>
+                Duration
+                <Length p={p} edit={editPlan} />
+              </label>
+            )}
+          </div>
+          {scheduled && (
+            <>
+              <div className="fields">
+                <label>
+                  Starts
+                  <input
+                    type="time"
+                    required
+                    value={clock(p.start!)}
+                    onChange={(e) => e.target.value && editPlan({ start: e.target.valueAsNumber / 60000 })}
+                  />
+                </label>
+                {i.event ? (
+                  <label>
+                    Ends<output>{time(p.start! + p.minutes)}</output>
+                  </label>
+                ) : (
+                  <label>
+                    Duration
+                    <Length p={p} edit={editPlan} />
+                  </label>
+                )}
+              </div>
+              <RepeatRule p={p} change={editPlan} />
+              <Overlap items={items} i={i} p={p} />
+              {!touched && !fresh && (
+                <button type="button" className="bookMore" onClick={() => addAt(p.day, p.start!)}>
+                  <Plus />
+                  Add another at {time(p.start!)}
+                </button>
+              )}
+              {p.carry && (
+                <label>
+                  Kept Day list reminder
+                  <input
+                    type="time"
+                    aria-label="Kept Day list reminder"
+                    value={p.carry}
+                    onChange={(e) => editPlan({ carry: e.target.value })}
+                  />
+                </label>
+              )}
+              <Timing
+                key={p.id}
+                label={i.event ? 'Appointment reminder' : 'Session reminder'}
+                value={p.alert}
+                inherit={effective}
+                change={(alert) => editPlan({ alert })}
+              />
+            </>
+          )}
+          {daily && (
+            <label>
+              Day list reminder
+              <input
+                aria-label="Day list reminder"
+                type="time"
+                value={p.alert}
+                onChange={(e) => editPlan({ alert: e.target.value })}
+              />
+            </label>
+          )}
+          {!settings.enabled && <small>Notifications paused. Reminder times are saved.</small>}
+          {invalid && (
+            <small className="danger">
+              {duplicate
+                ? 'Already on that Day list.'
+                : 'Check the end date and choose a time ending by midnight.'}
+            </small>
+          )}
+          {!i.event && !fresh && !i.done && !p.finished && !touched && (
+            <>
+              <Later timed={!daily} later={(week) => defer(i, p, week)} />
+              <small>
+                {daily
+                  ? 'Later today keeps this untimed and sets a reminder for ' +
+                    time(Math.min(1439, now + 120)) +
+                    '.'
+                  : 'Later today finds a free ' + p.minutes + '-minute slot. Other sessions stay put.'}
+              </small>
+            </>
+          )}
+          {!i.event && !fresh && scheduled && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={p.finished}
+                onChange={(e) => editPlan({ finished: e.target.checked })}
+              />{' '}
+              Session finished
+            </label>
+          )}
+          {!existingMode && (!i.event || !fresh) && (
+            <div className="detach">
+              <button
+                className="border"
+                type="button"
+                onClick={() => {
+                  if (!i.event) return fresh || touched ? remove() : unschedule(i, p)
+                  const original = item.plans.find((x) => x.id === p.id)
+                  if (original) unschedule(item, original)
+                }}
+              >
+                <CalendarMinus />
+                {i.event
+                  ? 'Remove appointment'
+                  : daily
+                    ? p.day === today
+                      ? 'Remove from Today'
+                      : 'Remove from Day list'
+                    : 'Unschedule'}
+              </button>
+              {i.event && touched && <small>Removing this appointment discards unsaved edits.</small>}
+              {!i.event && (
+                <small>
+                  Keep the task in <b>{i.list}</b>
+                  {i.plans.length > 1 ? ' and all other plans' : ''}.{fresh || touched ? ' Save to apply.' : ''}
+                </small>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <small>This task stays in {i.list} with or without a schedule.</small>
+      )}
+    </div>
+  )
+  function render(field: Field) {
+    const body: Record<Field, ReactNode> = {
+      list: (
+        <label>
+          List
+          <select aria-label="List" value={i.list} onChange={(e) => patch({ list: e.target.value })}>
+            {lists.map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </select>
+        </label>
+      ),
+      tags: (
+        <label>
+          Tags
+          <input
+            aria-label="Tags"
+            placeholder="design, launch"
+            value={i.tags.join(',')}
+            onChange={(e) => patch({ tags: e.target.value.split(',') })}
+          />
+          <small>Separate with commas. Stays in {i.list}.</small>
+        </label>
+      ),
+      notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} />,
+      timing: (
+        <Timing
+          label="Task reminders"
+          value={i.timing ?? ''}
+          inherit={settings.defaults}
+          change={(timing) => patch({ timing })}
+        />
+      ),
+      schedule: scheduleForm,
+      deadline: (
+        <div className="stack compact">
+          <div className={i.due !== null ? 'fields' : ''}>
+            <label>
+              Due date
+              <input
+                type="date"
+                value={i.due === null ? '' : iso(i.due)}
+                onChange={(e) =>
+                  patch(
+                    e.target.value
+                      ? { due: fromISO(e.target.value), monthAnchor: undefined }
+                      : { due: null, dueAlert: '', monthly: false, monthAnchor: undefined },
+                  )
+                }
+              />
+            </label>
+            {i.due !== null && (
+              <label>
+                Due reminder
+                <select value={i.dueAlert} onChange={(e) => patch({ dueAlert: e.target.value })}>
+                  <option value="">None</option>
+                  <option value="on">Due day, {settings.due_time}</option>
+                  <option value="before">Day before, {settings.due_time}</option>
+                </select>
+              </label>
+            )}
+          </div>
+          {i.due !== null && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={i.monthly}
+                onChange={(e) => patch({ monthly: e.target.checked, monthAnchor: undefined })}
+              />
+              <Repeat /> Repeat monthly
+              {i.monthly ? ' · Next due ' + dateLabel(nextMonth(i.due, 1, i.monthAnchor)) : ''}
+            </label>
+          )}
+        </div>
+      ),
+    }
+    return (
+      <section data-field={field} key={field} className={'editorField ' + (field === 'schedule' ? 'section' : '')}>
+        {body[field]}
+        {expanded && !(i.event && field === 'schedule') && <PinField field={field} />}
+      </section>
+    )
+  }
+  return (
+    <>
+      <Dialog title={title} close={dismiss}>
+        <form
+          className="stack details"
+          inert={busy}
+          aria-busy={busy}
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (canSave)
+              save(
+                {
+                  ...i,
+                  title: i.title.trim(),
+                  tags: [...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))],
+                },
+                existingMode ? 'Scheduled · Still in ' + i.list : fresh ? 'Added to ' + i.list : 'Changes saved',
+                p,
+              )
+          }}
+        >
+          {fresh && (
+            <div className="segment kind">
+              <button type="button" aria-pressed={!i.event && !existingMode} onClick={() => changeType(false)}>
+                <ListTodo />
+                Task
+              </button>
+              {freshPlacement && (
+                <button
+                  type="button"
+                  aria-pressed={existingMode}
+                  onClick={() => {
+                    choose(true)
+                    select('')
+                    filter('')
+                  }}
+                >
+                  Existing task
+                </button>
+              )}
+              <button type="button" aria-pressed={i.event && !existingMode} onClick={() => changeType(true)}>
+                <Users />
+                Appointment
+              </button>
+            </div>
+          )}
+          {existingMode ? (
+            <div className="stack compact">
+              <label>
+                Find task
+                <input
+                  type="search"
+                  value={find}
+                  onChange={(e) => filter(e.target.value)}
+                  placeholder="Search all lists"
+                />
+              </label>
+              <select
+                aria-label="Existing task"
+                value={existing}
+                onChange={(e) => {
+                  const row = items.find((x) => x.id === e.target.value)
+                  select(e.target.value)
+                  if (!row) return
+                  const entry = { ...item.plans[0]!, id: uid() }
+                  set({ ...row, plans: [...row.plans, entry] })
+                  pick(entry.id)
+                }}
+              >
+                <option value="">Choose a task…</option>
+                {items
+                  .filter(
+                    (x) =>
+                      !x.event &&
+                      !x.done &&
+                      (x.id === existing || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
+                  )
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.title} · {x.list}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          ) : (
+            <>
+              <div className="row">
+                <input
+                  className="grow titleField"
+                  aria-label="Title"
+                  placeholder={i.event ? 'Appointment title' : 'Task title'}
+                  required
+                  autoFocus={fresh}
+                  value={i.title}
+                  onChange={(e) => patch({ title: e.target.value })}
+                />
+                <IconButton
+                  label={i.focus ? 'Remove from Focus' : 'Add to Focus'}
+                  className={i.focus ? 'icon focused' : 'icon'}
+                  onClick={() => patch({ focus: !i.focus })}
+                >
+                  <Star fill={i.focus ? 'currentColor' : 'none'} />
+                </IconButton>
+              </div>
+              {!i.event && (overdue(i) || i.done || (p && isMissed(i, p))) && (
+                <div className="row wrap statebar">
+                  <State i={i} p={p} />
+                  {i.done && (
+                    <span className="state green">
+                      <Check />
+                      Task complete
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+          {fixed && (!existingMode || !!existing) && render('schedule')}
+          {!existingMode && (
+            <>
+              {fieldsToRender.map(render)}
+              {!expanded && hidden.some((f) => summaries[f]) && (
+                <div className="row wrap knownFields">
+                  {hidden
+                    .filter((f) => summaries[f])
+                    .map((f) => {
+                      const { Icon, label } = fields[f]
+                      return (
+                        <button
+                          type="button"
+                          key={f}
+                          aria-label={'Show ' + label}
+                          onClick={() => reveal([...extra, f])}
+                        >
+                          <Icon />
+                          {summaries[f]}
+                          <Pencil />
+                        </button>
+                      )
+                    })}
+                </div>
+              )}
+              <div className="row fieldLinks">
+                <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+                  {expanded ? <ChevronUp /> : <ChevronDown />}
+                  {expanded ? 'Fewer options' : 'More options'}
+                </button>
+                <span className="grow" />
+                <IconButton label="Edit appearance" data-appearance onClick={() => style(true)}>
+                  <Palette />
+                </IconButton>
+                <Customize open={() => configure(true)} />
+              </div>
+              {expanded && hidden.map(render)}
+            </>
+          )}
+          {past && <small className="danger">Planned work extends past the {dateLabel(i.due!)} deadline.</small>}
+          <div className="actions">
+            {!i.event && !fresh && (
+              <button
+                type="button"
+                className="doneButton"
+                disabled={!canSave}
+                onClick={() => save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')}
+              >
+                <Check />
+                {i.done ? 'Reopen task' : 'Complete task'}
+              </button>
+            )}
+            <button type="button" onClick={dismiss}>
+              Cancel
+            </button>
+            <button type="submit" className="primary" disabled={!canSave}>
+              {fresh ? 'Add' : 'Save'}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+      {discard && (
+        <Confirm
+          title={busy?'Leave while saving?':'Discard changes?'}
+          body={busy?'The request has already been sent. Check the saved item after leaving.':'The changes to this item have not been saved.'}
+          action={busy?'Leave editor':'Discard changes'}
+          onAccept={close}
+          close={() => promptDiscard(false)}
+        />
+      )}
+      {appearance && <Appearance close={() => style(false)} />}
+      {customize && <FieldSettings close={() => configure(false)} />}
+    </>
+  )
+}
+function Length({ p, edit }: { p: Plan; edit: (v: Partial<Plan>) => void }) {
+  return (
+    <select aria-label="Duration" value={p.minutes} onChange={(e) => edit({ minutes: +e.target.value })}>
+      {[...new Set([15, 30, 45, 60, 75, 90, 120, 150, 180, p.minutes])]
+        .sort((a, b) => a - b)
+        .map((n) => (
+          <option key={n} value={n}>
+            {n} min
+          </option>
+        ))}
+    </select>
+  )
+}
+export function toClock(start: number, alert: string) {
+  if (!alert || alert === 'off') return ''
+  return clock(Math.max(0, start - Math.max(...alert.split(',').map(Number))))
+}

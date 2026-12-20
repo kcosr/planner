@@ -1,0 +1,240 @@
+import type { Page } from '@playwright/test'
+import { test, expect } from './fixture'
+import { iso } from '../src/calendar'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const title = (page: Page, label: string) => page.locator('.entries .listTitle').filter({ hasText: label })
+const dialog = (page: Page) => page.getByRole('dialog').last()
+const days = (delta = 0) => iso(Math.floor(Date.now() / 86400000) + delta)
+async function add(page: Page, name: string) {
+  const input = page.getByRole('textbox', { name: 'New task', exact: true })
+  await input.fill(name)
+  await input.press('Enter')
+  await expect(title(page, name)).toBeVisible()
+  await expect(input).toHaveValue('')
+}
+async function list(page: Page, name: string) {
+  await button(page, 'Create list').click()
+  await dialog(page).getByLabel('List name').fill(name)
+  await dialog(page).getByRole('button', { name: 'Create list', exact: true }).click()
+  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+}
+async function back(page: Page) {
+  expect(await page.evaluate(() => window.plannerBack?.())).toBe(true)
+}
+async function openCalendar(page: Page) {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).click()
+  await expect(page.locator('.schedule')).toBeVisible()
+}
+test('list identities survive scheduling, removing from Today and unscheduling, with Undo', async ({
+  page,
+  planner,
+}) => {
+  await list(page, 'Atlas')
+  await add(page, 'Draft FAQ')
+  const id = (await planner.state()).items[0].id
+  await button(page, 'Add to Today').click()
+  await expect(button(page, 'Remove from Today')).toBeVisible()
+  await button(page, 'Schedule').click()
+  await dialog(page).getByLabel('Start time').fill('11:30')
+  await button(page, 'Add to Calendar').click()
+  await expect(page.locator('.blockItem')).toContainText('Draft FAQ')
+  await expect(page.locator('.dayItems .task')).toContainText('Draft FAQ')
+  await page.getByRole('navigation').getByRole('button', { name: 'Today' }).click()
+  await expect(page.locator('.todayItem')).toContainText('Atlas')
+  await button(page, 'Remove from Today').click()
+  await expect(page.locator('.todayItem')).toHaveCount(0)
+  await expect(page.locator('.agendaTitle')).toContainText('Draft FAQ')
+  await button(page, 'Unschedule').click()
+  await expect(page.locator('.agendaTitle')).toHaveCount(0)
+  const state = await planner.state()
+  expect(state.items).toHaveLength(1)
+  expect(state.items[0]).toMatchObject({
+    id,
+    title: 'Draft FAQ',
+    plans: [],
+    list: state.lists.find((l) => l.name === 'Atlas')!.id,
+  })
+  await button(page, 'Undo last change').click()
+  await expect(page.locator('.agendaTitle')).toContainText('Draft FAQ')
+  await page.reload()
+  await button(page, 'Atlas').click()
+  await expect(title(page, 'Draft FAQ')).toBeVisible()
+  await expect(page.locator('.placements')).toContainText('11:30')
+  await expect(button(page, 'Add to Today')).toBeVisible()
+})
+
+test('independent task, session and due reminders, recurrence and stale deadline warning', async ({
+  page,
+  planner,
+}) => {
+  await add(page, 'Monthly statement')
+  await title(page, 'Monthly statement').click()
+  await dialog(page).getByLabel('Due date').fill(days(1))
+  await dialog(page).getByLabel('Due reminder').selectOption('before')
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await button(page, 'Schedule').click()
+  await dialog(page).getByLabel('Start time').fill('09:15')
+  await dialog(page).getByLabel('Session reminder').selectOption('15')
+  await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
+  await button(page, 'Add to Calendar').click()
+  await expect(dialog(page)).toContainText('Work falls after the deadline')
+  await expect(dialog(page)).toContainText('The due date and its reminder will stay the same.')
+  await button(page, 'Keep deadline and continue').click()
+  await expect(page.locator('.blockItem')).toContainText('Monthly statement')
+  await page.locator('.blockItem').click()
+  await dialog(page).getByLabel('Starts').fill('10:30')
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await button(page, 'This occurrence').click()
+  await expect(page.locator('.blockItem')).toHaveAttribute('aria-label', /10:30/)
+  const [i] = (await planner.state()).items
+  expect(i.due).toBe(days(1))
+  expect(i.due_alert).toBe('before')
+  expect(i.plans).toHaveLength(2)
+  expect(i.plans.find((p) => p.repeat)).toMatchObject({
+    start: 555,
+    repeat: 'weekly',
+    skip: [days()],
+    alert: '15',
+  })
+  expect(i.plans.find((p) => !p.repeat)).toMatchObject({ start: 630, alert: '15' })
+  await button(page, 'Next').click()
+  await expect(page.locator('.blockItem')).toHaveAttribute('aria-label', /9:15/)
+})
+
+test('rename, reorder and delete empty lists and saved views, guarding lists with work', async ({
+  page,
+  planner,
+}) => {
+  await list(page, 'Project')
+  const { lists } = await planner.state()
+  const id = lists.find((l) => l.name === 'Project')!.id
+  await button(page, 'Rename list').click()
+  await button(page, 'Move up').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect((await planner.state()).lists[0].id).toBe(id)
+  await button(page, 'Rename list').click()
+  await dialog(page).getByLabel('List name').fill('Atlas')
+  await button(page, 'Rename').click()
+  await expect(button(page, 'Atlas')).toBeVisible()
+  await button(page, 'Save a view').click()
+  await dialog(page).getByLabel('View name').fill('Work')
+  await dialog(page).getByRole('button', { name: 'Save view', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible()
+  const view = (await planner.state()).views[0]
+  await button(page, 'Edit view').click()
+  await dialog(page).getByLabel('View name').fill('Focus time')
+  await button(page, 'Save view').click()
+  await expect(page.getByRole('heading', { name: 'Focus time' })).toBeVisible()
+  expect((await planner.state()).views[0].id).toBe(view.id)
+  await button(page, 'Atlas').click()
+  await button(page, 'Rename list').click()
+  await expect(dialog(page)).toContainText('remove it from these saved views — Focus time.')
+  await expect(button(page, 'Delete list')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /^Focus time/ }).click()
+  await button(page, 'Edit view').click()
+  await button(page, 'Delete view').click()
+  await dialog(page).getByRole('button', { name: 'Delete view', exact: true }).click()
+  await expect(page.getByRole('button', { name: /^Focus time/ })).toHaveCount(0)
+  await button(page, 'Atlas').click()
+  await button(page, 'Rename list').click()
+  await button(page, 'Delete list').click()
+  await dialog(page).getByRole('button', { name: 'Delete list', exact: true }).click()
+  await expect(button(page, 'Atlas')).toHaveCount(0)
+  expect((await planner.state()).lists).toHaveLength(1)
+  await add(page, 'Proofread')
+  await button(page, 'Inbox').click()
+  await button(page, 'Rename list').click()
+  await expect(button(page, 'Delete list')).toHaveCount(0)
+})
+
+test('keyboard-only ordering, completion, menus, scheduling, shortcut search and disabling', async ({
+  page,
+  planner,
+}) => {
+  await add(page, 'Morning plan')
+  await add(page, 'Reading')
+  await add(page, 'Finish report')
+  await title(page, 'Morning plan').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(title(page, 'Reading')).toBeFocused()
+  await page.keyboard.press('Alt+ArrowUp')
+  await expect(page.locator('.listTitle').first()).toHaveText('Reading')
+  await page.keyboard.press('Space')
+  await expect(title(page, 'Reading')).toHaveCount(0)
+  await expect(title(page, 'Morning plan')).toBeFocused()
+  await page.keyboard.press('Shift+F10')
+  await expect(dialog(page)).toContainText('Task actions')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('t')
+  await expect(button(page, 'Remove from Today')).toBeVisible()
+  await page.keyboard.press('s')
+  await expect(dialog(page)).toContainText('Schedule a work session')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('?')
+  await dialog(page).getByLabel('Search shortcuts').fill('occupied')
+  await expect(dialog(page).locator('kbd')).toHaveText('A')
+  await dialog(page).getByRole('checkbox', { name: 'Single-character shortcuts' }).uncheck()
+  await page.keyboard.press('Escape')
+  await expect.poll(async () => (await planner.state()).settings.singleKeys).toBe(false)
+  await page.keyboard.press('n')
+  await expect(dialog(page)).toHaveCount(0)
+  await page.keyboard.press('Control+k')
+  await expect(dialog(page)).toContainText('Search everywhere')
+})
+
+test('task notes and tags support global search and preserve a persistent list', async ({ page, planner }) => {
+  await list(page, 'Atlas')
+  await add(page, 'Task with notes')
+  await title(page, 'Task with notes').click()
+  const notes = '## Things to do\n\n- **Check** the report\n\n' + 'detail '.repeat(5000) + 'rarephrase'
+  await dialog(page).getByLabel('Notes').fill(notes)
+  await button(page, 'Preview').click()
+  await expect(dialog(page).getByRole('heading', { name: 'Things to do' })).toBeVisible()
+  await button(page, 'More options').click()
+  await dialog(page).getByLabel('Tags', { exact: true }).fill('design, travel')
+  await button(page, 'Pin Tags').click()
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('main')).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'Search everywhere' }).fill('rarephrase')
+  await page.keyboard.press('Enter')
+  await expect(title(page, 'Task with notes')).toBeVisible()
+  await page.locator('.tagLink').first().click()
+  await expect(page.getByRole('heading', { name: 'design' })).toBeVisible()
+  await title(page, 'Task with notes').click()
+  await expect(dialog(page).getByLabel('Tags', { exact: true })).toHaveValue('design,travel')
+  await dialog(page).getByLabel('Tags', { exact: true }).fill('travel')
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const state = await planner.state()
+  expect(state.items[0].list).toBe(state.lists.find((l) => l.name === 'Atlas')!.id)
+  expect(state.items[0].notes).toBe(notes)
+  expect(state.items[0].tags).toHaveLength(1)
+})
+
+test('phone navigation returns to the exact list and filters, then opens the sidebar at root', async ({
+  page,
+  planner,
+}) => {
+  await list(page, 'Travel')
+  await add(page, 'Visit museum')
+  await page.getByRole('searchbox', { name: 'Filter tasks' }).fill('museum')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openCalendar(page)
+  await button(page, 'New item').click()
+  await back(page)
+  await expect(dialog(page)).toHaveCount(0)
+  await back(page)
+  await expect(page.getByRole('heading', { name: 'Travel' })).toBeVisible()
+  await expect(page.getByRole('searchbox', { name: 'Filter tasks' })).toHaveValue('museum')
+  await back(page)
+  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await back(page)
+  await expect(button(page, 'Dismiss sidebar')).toBeVisible()
+  expect((await planner.state()).items[0].title).toBe('Visit museum')
+})

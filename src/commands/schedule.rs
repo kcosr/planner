@@ -1,0 +1,813 @@
+use super::*;
+use chrono::{Days, Timelike};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Frequency {
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl Frequency {
+    fn name(self) -> String {
+        match self {
+            Self::Daily => "daily",
+            Self::Weekly => "weekly",
+            Self::Monthly => "monthly",
+        }
+        .into()
+    }
+}
+
+/// A decision is bound to the task revision and proposed schedule. Echo only
+/// after deciding to proceed despite the deadline. A changed proposal warns again.
+#[derive(Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Deadline {
+    task_id: Option<Uuid>,
+    revision: i64,
+    due: NaiveDate,
+    day: NaiveDate,
+    start: Option<String>,
+    minutes: Option<i32>,
+    repeat: Option<String>,
+    until: Option<NaiveDate>,
+}
+
+pub(super) fn deadline(item: &Item, p: &Plan, ack: Option<Deadline>, ctx: &Context) -> Result<()> {
+    let Some(due) = item.due else {
+        return Ok(());
+    };
+    if due
+        .succ_opt()
+        .and_then(|d| time::next_occurrence(p, d))
+        .is_none()
+    {
+        return Ok(());
+    }
+    let existing = item.revision != 0;
+    if existing && !ctx.can("get_task") && !ctx.can("list_tasks") {
+        return Err(Error::new(
+            "forbidden",
+            "Task read permission is required to resolve this planning decision.",
+        ));
+    }
+    let warning = Deadline {
+        task_id: existing.then_some(item.id),
+        revision: item.revision,
+        due,
+        day: p.day,
+        start: p.start.map(hhmm),
+        minutes: p.start.map(|_| p.minutes),
+        repeat: p.repeat.clone(),
+        until: p.until,
+    };
+    if ack.as_ref() != Some(&warning) {
+        return Err(Error::new(
+            "deadline_warning",
+            "This plan goes past the deadline. To keep the deadline and proceed, repeat the request with the supplied confirm_past_due object.",
+        ).details(json!({"confirm_past_due":warning})));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Slot {
+    /// Optional new client-generated plan UUID.
+    pub(super) id: Option<Uuid>,
+    pub(super) day: NaiveDate,
+    /// Local time as HH:MM.
+    pub(super) start: String,
+    /// Default 60 minutes. End by local midnight.
+    #[schemars(range(min = 1, max = 1440))]
+    pub(super) minutes: Option<i32>,
+    /// Requires set_recurrence.
+    pub(super) repeat: Option<Frequency>,
+    /// Last possible repeat date, inclusive.
+    pub(super) until: Option<NaiveDate>,
+}
+
+impl Slot {
+    pub(super) fn build(self, data: &Data, ctx: &Context) -> Result<Plan> {
+        if self.repeat.is_some() {
+            ctx.require("set_recurrence")?;
+        }
+        let p = Plan {
+            id: new_id(data, self.id)?,
+            day: self.day,
+            start: Some(parse_clock(&self.start)?),
+            minutes: self.minutes.unwrap_or(60),
+            repeat: self.repeat.map(Frequency::name),
+            until: self.until,
+            ..Default::default()
+        };
+        time::validate_plan(&p)?;
+        Ok(p)
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AddDay {
+    id: Option<Uuid>,
+    task_id: Uuid,
+    /// Local date. Defaults to today in Planner.
+    day: Option<NaiveDate>,
+    confirm_past_due: Option<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MoveDay {
+    /// Day entry ID and revision.
+    id: Uuid,
+    expected_revision: i64,
+    day: NaiveDate,
+    confirm_past_due: Option<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Schedule {
+    /// Optional new plan ID.
+    id: Option<Uuid>,
+    task_id: Uuid,
+    day: NaiveDate,
+    /// Local start as HH:MM.
+    start: String,
+    /// Default 60 minutes. End by midnight.
+    #[schemars(range(min = 1, max = 1440))]
+    minutes: Option<i32>,
+    /// Requires set_recurrence.
+    repeat: Option<Frequency>,
+    /// Last possible repeat date, inclusive.
+    until: Option<NaiveDate>,
+    confirm_past_due: Option<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ConvertDay {
+    /// Day entry to convert. The plan keeps its ID.
+    id: Uuid,
+    expected_revision: i64,
+    /// Defaults to the entry's date.
+    day: Option<NaiveDate>,
+    /// Local start (HH:MM).
+    start: String,
+    /// Defaults to 60 minutes.
+    #[schemars(range(min = 1, max = 1440))]
+    minutes: Option<i32>,
+    confirm_past_due: Option<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ConvertSession {
+    /// Session ID and revision.
+    id: Uuid,
+    expected_revision: i64,
+    /// For a series, choose the one date to convert.
+    occurrence: Option<NaiveDate>,
+    /// Optional new UUID for an exception or future split of a repeating plan.
+    exception_id: Option<Uuid>,
+    /// Defaults to that occurrence's date.
+    day: Option<NaiveDate>,
+    /// Optional new HH:MM reminder. Otherwise restore any original Day list reminder.
+    reminder: Option<String>,
+    /// True to clear an explicit session alert when converting it. Requires delete_reminder.
+    #[serde(default)]
+    clear_timed_alert: bool,
+    confirm_past_due: Option<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Reschedule {
+    /// Plan ID. Use the plan revision even on an appointment.
+    id: Uuid,
+    expected_revision: i64,
+    /// Original occurrence date. Required with a series.
+    occurrence: Option<NaiveDate>,
+    /// Optional new UUID for an exception or future split of a repeating plan.
+    exception_id: Option<Uuid>,
+    /// Required with a series.
+    scope: Option<Scope>,
+    /// Proposed date of the selected occurrence.
+    day: NaiveDate,
+    /// Optional new local start as HH:MM.
+    start: Option<String>,
+    /// Optional new duration in minutes.
+    #[schemars(range(min = 1, max = 1440))]
+    minutes: Option<i32>,
+    confirm_past_due: Option<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Finish {
+    id: Uuid,
+    expected_revision: i64,
+    /// Original local date. Required for a series.
+    occurrence: Option<NaiveDate>,
+    /// Optional new UUID for an exception or future split of a repeating plan.
+    exception_id: Option<Uuid>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RemoveSession {
+    id: Uuid,
+    expected_revision: i64,
+    /// Original local date. Required for a series.
+    occurrence: Option<NaiveDate>,
+    /// Required for a series.
+    scope: Option<Scope>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DeleteEvent {
+    /// ID and revision of the event itself.
+    id: Uuid,
+    expected_revision: i64,
+    /// To delete only a particular plan, identify that plan as well.
+    plan_id: Option<Uuid>,
+    /// Original occurrence date for a repeating plan.
+    occurrence: Option<NaiveDate>,
+    /// Required for repeating events. Choose all and omit plan_id to delete the entire event including exceptions.
+    scope: Option<Scope>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Recurrence {
+    /// Timed plan ID and revision.
+    id: Uuid,
+    expected_revision: i64,
+    /// Required for edits to an existing series.
+    occurrence: Option<NaiveDate>,
+    /// Optional new UUID for an exception or future split of a repeating plan.
+    exception_id: Option<Uuid>,
+    /// For edits to an existing series, choose future or all.
+    scope: Option<Scope>,
+    repeat: Frequency,
+    /// Inclusive end date. Omit to repeat indefinitely.
+    until: Option<NaiveDate>,
+    confirm_past_due: Option<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ClearRecurrence {
+    /// Plan ID for timed recurrence or task ID for a monthly deadline.
+    id: Uuid,
+    expected_revision: i64,
+}
+
+#[derive(Deserialize, JsonSchema, Copy, Clone)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum When {
+    LaterToday,
+    NextWeek,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Defer {
+    /// Placement ID and revision, including for event time blocks.
+    id: Uuid,
+    expected_revision: i64,
+    /// Required for a repeating block. Moves only this occurrence.
+    occurrence: Option<NaiveDate>,
+    /// Optional new UUID for an exception or future split of a repeating plan.
+    exception_id: Option<Uuid>,
+    when: When,
+    confirm_past_due: Option<Deadline>,
+}
+
+fn day_order(data: &Data, day: NaiveDate) -> Result<i64> {
+    catalog::next_order(
+        data.items
+            .iter()
+            .flat_map(|i| &i.plans)
+            .filter(|p| p.day == day && p.start.is_none())
+            .map(|p| p.order),
+    )
+}
+
+fn add_plan(
+    data: &mut Data,
+    ctx: &Context,
+    index: usize,
+    p: Plan,
+    ack: Option<Deadline>,
+) -> Result<Change> {
+    let item = &data.items[index];
+    if item.event {
+        return Err(not_found());
+    }
+    time::validate_plan(&p)?;
+    deadline(item, &p, ack, ctx)?;
+    let mut change = Change::plan(item, &p, ctx.seq + 1);
+    if let Some(start) = p.start {
+        change = change.advisory(data, ctx, p.day, start, p.minutes);
+    }
+    data.items[index].plans.push(p);
+    Ok(change)
+}
+
+pub(super) fn add_to_day_list(a: AddDay, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let idx = item_index(data, a.task_id)?;
+    let task = &data.items[idx];
+    if task.event {
+        return Err(not_found());
+    }
+    let day = a.day.unwrap_or_else(|| data.today(ctx.now));
+    if let Some(p) = task
+        .plans
+        .iter()
+        .find(|p| p.day == day && p.start.is_none())
+    {
+        let mut change = Change::plan(task, p, p.revision);
+        change.item_revision = Some(task.revision);
+        return Ok(change);
+    }
+    let p = Plan {
+        id: new_id(data, a.id)?,
+        day,
+        minutes: 60,
+        order: day_order(data, day)?,
+        ..Default::default()
+    };
+    add_plan(data, ctx, idx, p, a.confirm_past_due)
+}
+
+pub(super) fn schedule_session(a: Schedule, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let idx = item_index(data, a.task_id)?;
+    let slot = Slot {
+        id: a.id,
+        day: a.day,
+        start: a.start,
+        minutes: a.minutes,
+        repeat: a.repeat,
+        until: a.until,
+    };
+    add_plan(data, ctx, idx, slot.build(data, ctx)?, a.confirm_past_due)
+}
+
+/// This separate target carries only a copy of the edited plan, so declined
+/// warnings, missing permissions or stale revisions never partially mutate it.
+pub(super) struct Target {
+    i: usize,
+    j: usize,
+    pub(super) plan: Plan,
+    pub(super) day: NaiveDate,
+    scope: Scope,
+    exception_id: Option<Uuid>,
+}
+enum Effect {
+    Schedule(Option<Deadline>),
+    Update,
+}
+
+impl Target {
+    pub(super) fn get(
+        data: &Data,
+        id: Uuid,
+        revision: i64,
+        occurrence: Option<NaiveDate>,
+        scope: Option<Scope>,
+        exception_id: Option<Uuid>,
+    ) -> Result<Self> {
+        let (i, j) = plan_index(data, id)?;
+        let plan = &data.items[i].plans[j];
+        check_revision(plan.revision, revision)?;
+        if plan.repeat.is_some() && (occurrence.is_none() || scope.is_none()) {
+            return Err(Error::invalid(
+                "Specify the occurrence date and scope for this repeating block.",
+            ));
+        }
+        if let Some(id) = exception_id {
+            if plan.repeat.is_none() || scope == Some(Scope::All) {
+                return Err(Error::invalid(
+                    "Use exception_id only to split one or future occurrences of a repeating plan.",
+                ));
+            }
+            new_id(data, Some(id))?;
+        }
+        let day = occurrence.unwrap_or(plan.day);
+        if !time::occurs(plan, day) {
+            return Err(not_found());
+        }
+        Ok(Self {
+            i,
+            j,
+            plan: plan.clone(),
+            day,
+            scope: scope.unwrap_or(Scope::All),
+            exception_id,
+        })
+    }
+
+    fn day_entry(data: &Data, id: Uuid, revision: i64) -> Result<Self> {
+        let t = Self::get(data, id, revision, None, None, None)?;
+        if t.plan.start.is_some() {
+            return Err(not_found());
+        }
+        Ok(t)
+    }
+
+    fn timed(&self, data: &Data, event: bool) -> Result<()> {
+        if self.plan.start.is_none() || data.items[self.i].event != event {
+            return Err(not_found());
+        }
+        Ok(())
+    }
+
+    pub(super) fn current(&self) -> Plan {
+        Plan {
+            day: self.day,
+            ..self.plan.clone()
+        }
+    }
+
+    fn move_to(
+        &self,
+        data: &mut Data,
+        ctx: &Context,
+        p: Plan,
+        ack: Option<Deadline>,
+    ) -> Result<Change> {
+        self.apply(data, ctx, p, Effect::Schedule(ack))
+    }
+
+    pub(super) fn update(&self, data: &mut Data, ctx: &Context, p: Plan) -> Result<Change> {
+        self.apply(data, ctx, p, Effect::Update)
+    }
+
+    fn apply(&self, data: &mut Data, ctx: &Context, p: Plan, effect: Effect) -> Result<Change> {
+        let original = &data.items[self.i];
+        // Reopening an unfinished occurrence, or setting the same reminder,
+        // should leave the occurrence attached to its series.
+        if self.plan.repeat.is_some() && self.current() == p {
+            if self.exception_id.is_some() {
+                return Err(Error::invalid(
+                    "The requested change has no effect, so there is no new record for exception_id.",
+                ));
+            }
+            let mut change = Change::plan(original, &p, self.plan.revision);
+            change.series(&self.plan, Some(self.plan.revision));
+            change.item_revision = Some(original.revision);
+            return Ok(change);
+        }
+        let mut item = original.clone();
+        let day = p.day;
+        let mut splits = time::split_series(&self.plan, self.day, Some(p), self.scope)?;
+        if let Some(id) = self.exception_id {
+            splits.last_mut().expect("nonempty replacement").id = id;
+        }
+        let next = splits.last().expect("nonempty replacement");
+        let day = if time::occurs(next, day) {
+            day
+        } else {
+            time::next_occurrence(next, next.day).ok_or_else(not_found)?
+        };
+        if let Effect::Schedule(decision) = effect {
+            deadline(original, next, decision, ctx)?;
+        }
+        let changed_plan = next != &self.plan;
+        let mut change = Change::plan(
+            original,
+            next,
+            changed(self.plan.revision, changed_plan, ctx),
+        );
+        change.item_revision = Some(changed(original.revision, changed_plan, ctx));
+        let retained = splits.iter().find(|part| part.id == self.plan.id);
+        change.series(
+            &self.plan,
+            retained.map(|part| changed(self.plan.revision, part != &self.plan, ctx)),
+        );
+        change.day = Some(day);
+        let start = next.start;
+        let minutes = next.minutes;
+        item.plans.splice(self.j..=self.j, splits);
+        time::validate_item(&item)?;
+        data.items[self.i] = item;
+        if let Some(t) = start {
+            change = change.advisory(data, ctx, day, t, minutes);
+        }
+        Ok(change)
+    }
+
+    fn remove(&self, data: &mut Data, ctx: &Context) -> Result<Change> {
+        let pieces = time::split_series(&self.plan, self.day, None, self.scope)?;
+        let deleted = pieces.is_empty();
+        let mut change = Change::plan(
+            &data.items[self.i],
+            &self.plan,
+            if deleted {
+                self.plan.revision
+            } else {
+                ctx.seq + 1
+            },
+        );
+        change.removed = deleted;
+        change.series(&self.plan, (!deleted).then_some(ctx.seq + 1));
+        change.day = Some(self.day);
+        change.item_revision = Some(ctx.seq + 1);
+        data.items[self.i].plans.splice(self.j..=self.j, pieces);
+        Ok(change)
+    }
+}
+
+pub(super) fn move_day_entry(a: MoveDay, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let t = Target::day_entry(data, a.id, a.expected_revision)?;
+    let mut p = t.current();
+    if p.day != a.day {
+        p.day = a.day;
+        p.order = day_order(data, a.day)?;
+    }
+    t.move_to(data, ctx, p, a.confirm_past_due)
+}
+
+pub(super) fn remove_from_day_list(a: Edit, data: &mut Data, ctx: &Context) -> Result<Change> {
+    Target::day_entry(data, a.id, a.expected_revision)?.remove(data, ctx)
+}
+
+pub(super) fn schedule_day_entry(a: ConvertDay, data: &mut Data, ctx: &Context) -> Result<Change> {
+    ctx.require("remove_from_day_list")?;
+    ctx.require("schedule_session")?;
+    let t = Target::day_entry(data, a.id, a.expected_revision)?;
+    let mut p = t.current();
+    p.day = a.day.unwrap_or(p.day);
+    p.start = Some(parse_clock(&a.start)?);
+    p.minutes = a.minutes.unwrap_or(60);
+    if !p.alert.is_empty() {
+        p.carry = Some(std::mem::take(&mut p.alert));
+    }
+    t.move_to(data, ctx, p, a.confirm_past_due)
+}
+
+pub(super) fn move_session_to_day_list(
+    a: ConvertSession,
+    data: &mut Data,
+    ctx: &Context,
+) -> Result<Change> {
+    ctx.require("unschedule_session")?;
+    ctx.require("add_to_day_list")?;
+    let t = Target::get(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        Some(Scope::Once),
+        a.exception_id,
+    )?;
+    t.timed(data, false)?;
+    let mut p = t.current();
+    if p.finished {
+        return Err(Error::invalid(
+            "Reopen a finished session before conversion.",
+        ));
+    }
+    if !p.alert.is_empty() {
+        ctx.require("delete_reminder")?;
+        if !a.clear_timed_alert {
+            return Err(Error::invalid(
+                "Confirm removal of the timed alert with clear_timed_alert.",
+            ));
+        }
+    }
+    p.start = None;
+    p.day = a.day.unwrap_or(p.day);
+    p.order = day_order(data, p.day)?;
+    p.alert = if let Some(value) = a.reminder {
+        ctx.require("set_reminder")?;
+        parse_clock(&value)?;
+        value
+    } else {
+        p.carry.clone().unwrap_or_default()
+    };
+    p.carry = None;
+    t.move_to(data, ctx, p, a.confirm_past_due)
+}
+
+fn reschedule(a: Reschedule, data: &mut Data, ctx: &Context, event: bool) -> Result<Change> {
+    let t = Target::get(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        a.scope,
+        a.exception_id,
+    )?;
+    t.timed(data, event)?;
+    let mut p = t.current();
+    p.day = a.day;
+    if let Some(start) = a.start {
+        p.start = Some(parse_clock(&start)?);
+    }
+    if let Some(minutes) = a.minutes {
+        p.minutes = minutes;
+    }
+    t.move_to(data, ctx, p, a.confirm_past_due)
+}
+
+pub(super) fn reschedule_session(a: Reschedule, data: &mut Data, ctx: &Context) -> Result<Change> {
+    reschedule(a, data, ctx, false)
+}
+
+pub(super) fn reschedule_event(a: Reschedule, data: &mut Data, ctx: &Context) -> Result<Change> {
+    reschedule(a, data, ctx, true)
+}
+
+fn mark_finished(a: Finish, data: &mut Data, ctx: &Context, finished: bool) -> Result<Change> {
+    let t = Target::get(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        Some(Scope::Once),
+        a.exception_id,
+    )?;
+    t.timed(data, false)?;
+    let mut p = t.current();
+    p.finished = finished;
+    t.update(data, ctx, p)
+}
+
+pub(super) fn finish_session(a: Finish, data: &mut Data, ctx: &Context) -> Result<Change> {
+    mark_finished(a, data, ctx, true)
+}
+
+pub(super) fn reopen_session(a: Finish, data: &mut Data, ctx: &Context) -> Result<Change> {
+    mark_finished(a, data, ctx, false)
+}
+
+pub(super) fn unschedule_session(
+    a: RemoveSession,
+    data: &mut Data,
+    ctx: &Context,
+) -> Result<Change> {
+    let t = Target::get(data, a.id, a.expected_revision, a.occurrence, a.scope, None)?;
+    t.timed(data, false)?;
+    t.remove(data, ctx)
+}
+
+pub(super) fn delete_event(a: DeleteEvent, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let i = item_index(data, a.id)?;
+    let item = &data.items[i];
+    if !item.event {
+        return Err(not_found());
+    }
+    check_revision(item.revision, a.expected_revision)?;
+    let original_series = (item.plans.len() == 1).then(|| item.plans[0].clone());
+    if let Some(id) = a.plan_id {
+        let p = item
+            .plans
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(not_found)?;
+        let t = Target::get(data, id, p.revision, a.occurrence, a.scope, None)?;
+        let change = t.remove(data, ctx)?;
+        if !data.items[i].plans.is_empty() {
+            return Ok(change);
+        }
+    } else if a.occurrence.is_some()
+        || a.scope.is_some_and(|s| s != Scope::All)
+        || (a.scope.is_none() && (item.plans.len() != 1 || item.plans[0].repeat.is_some()))
+    {
+        return Err(Error::invalid(
+            "Use scope all for the entire event, or supply plan_id, occurrence and scope.",
+        ));
+    }
+    let mut change = Change::item(&data.items.remove(i), a.expected_revision).remove();
+    if let Some(old) = original_series {
+        change.series(&old, None);
+    }
+    Ok(change)
+}
+
+pub(super) fn set_recurrence(a: Recurrence, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let t = Target::get(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        a.scope,
+        a.exception_id,
+    )?;
+    let mut p = t.current();
+    if p.start.is_none() || t.scope == Scope::Once || p.finished {
+        return Err(Error::invalid(
+            "Choose a timed block and scope future or all.",
+        ));
+    }
+    p.repeat = Some(a.repeat.name());
+    p.until = a.until;
+    t.move_to(data, ctx, p, a.confirm_past_due)
+}
+
+pub(super) fn delete_recurrence(
+    a: ClearRecurrence,
+    data: &mut Data,
+    ctx: &Context,
+) -> Result<Change> {
+    if let Ok(i) = item_index(data, a.id) {
+        if !data.items[i].monthly {
+            return Err(not_found());
+        }
+        return tasks::edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
+            i.monthly = false;
+            i.month_anchor = None;
+            Ok(())
+        });
+    }
+    let (i, j) = plan_index(data, a.id)?;
+    let p = &data.items[i].plans[j];
+    if p.repeat.is_none() {
+        return Err(not_found());
+    }
+    let date = time::next_occurrence(p, p.day).ok_or_else(not_found)?;
+    let t = Target::get(
+        data,
+        a.id,
+        a.expected_revision,
+        Some(date),
+        Some(Scope::All),
+        None,
+    )?;
+    let mut keep = t.current();
+    keep.repeat = None;
+    t.update(data, ctx, keep)
+}
+
+pub(super) fn defer_plan(a: Defer, data: &mut Data, ctx: &Context) -> Result<Change> {
+    use chrono::Datelike;
+    let t = Target::get(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        Some(Scope::Once),
+        a.exception_id,
+    )?;
+    let mut p = t.current();
+    let event = data.items[t.i].event;
+    ctx.require(if p.start.is_none() {
+        "move_day_entry"
+    } else if event {
+        "reschedule_event"
+    } else {
+        "reschedule_session"
+    })?;
+    if p.finished {
+        return Err(Error::invalid(
+            "Reopen the finished session before deferring it.",
+        ));
+    }
+    let local = ctx.now.with_timezone(&data.zone());
+    let minute = (local.hour() * 60 + local.minute()) as i32;
+    let today = local.date_naive();
+    match a.when {
+        When::NextWeek => {
+            let days =
+                7 + p.day.weekday().num_days_from_monday() - today.weekday().num_days_from_monday();
+            p.day = today
+                .checked_add_days(Days::new(u64::from(days)))
+                .ok_or_else(|| Error::invalid("Date out of range."))?;
+        }
+        When::LaterToday => {
+            p.day = today;
+            if p.start.is_some() {
+                ctx.require("list_sessions")?;
+                ctx.require("list_events")?;
+                let earliest = 540.max((minute / 15 + 1) * 15);
+                let start = (earliest..=1020 - p.minutes)
+                    .step_by(15)
+                    .find(|n| {
+                        time::overlaps(data, today, *n, p.minutes, Some((p.id, t.day))).is_empty()
+                    })
+                    .ok_or_else(|| {
+                        Error::new(
+                            "no_opening",
+                            "No opening between 09:00 and 17:00 today. Choose another time.",
+                        )
+                    })?;
+                p.start = Some(start);
+            } else {
+                ctx.require("set_reminder")?;
+                if minute >= 1439 {
+                    return Err(Error::new("no_opening", "No reminder time remains today."));
+                }
+                p.alert = hhmm((minute + 120).min(1439));
+            }
+        }
+    }
+    if p.start.is_none() && p.day != t.day {
+        p.order = day_order(data, p.day)?;
+    }
+    t.move_to(data, ctx, p, a.confirm_past_due)
+}

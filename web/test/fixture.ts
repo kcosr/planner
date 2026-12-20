@@ -1,0 +1,75 @@
+import { test as base, expect, type Page } from '@playwright/test'
+import { spawn, execFileSync } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { randomUUID } from 'node:crypto'
+import { createInterface } from 'node:readline'
+import { once } from 'node:events'
+import type { Snapshot } from '../src/store'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const binary = process.env.PLANNER_BINARY ?? path.join(root, 'target/debug/planner')
+export type Planner = {
+  origin: string
+  code: () => Promise<string>
+  pair: (page: Page) => Promise<void>
+  op: (name: string, args: Record<string, unknown>) => Promise<any>
+  state: () => Promise<Snapshot>
+}
+export const test = base.extend<{ planner: Planner }>({
+  planner: async ({ page }, use) => {
+    const temp = await mkdtemp(path.join(tmpdir(), 'planner-web-'))
+    const db = path.join(temp, 'planner.db')
+    const proc = spawn(binary, ['serve', '--database', db, '--listen', '127.0.0.1:0', '--zone', 'UTC'], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      cwd: root,
+    })
+    try {
+      const line = createInterface({ input: proc.stdout })
+      let origin = ''
+      for await (const text of line) {
+        if (text.startsWith('Listening on ')) {
+          origin = text.slice(13).trim()
+          break
+        }
+      }
+      line.close()
+      if (!origin) throw Error('Planner exited before readiness')
+      const code = async () =>
+        execFileSync(binary, ['pair', '--database', db], { encoding: 'utf8' }).match(/\b\d{6}\b/)![0]
+      const pair = async (p: Page) => {
+        const res = await p.request.post(origin + '/api/pair', {
+          data: { code: await code(), name: 'Test browser' },
+          headers: { 'X-Planner': '1' },
+        })
+        expect(res.ok(), await res.text()).toBeTruthy()
+        await p.goto(origin)
+        await p.locator('main').first().waitFor()
+      }
+      await pair(page)
+      await use({
+        origin,
+        code,
+        pair,
+        state: async () => (await page.request.get(origin + '/api/state')).json(),
+        op: async (name, args) => {
+          const data = { ...args }
+          if (!/^(get_|list_|query_|find_|search)/.test(name)) data.operation_id ??= randomUUID()
+          const res = await page.request.post(origin + '/api/ops/' + name, { data, headers: { 'X-Planner': '1' } })
+          expect(res.ok(), await res.text()).toBeTruthy()
+          return res.json()
+        },
+      })
+    } finally {
+      if (proc.exitCode === null && proc.signalCode === null) {
+        const exit = once(proc, 'exit')
+        proc.kill()
+        await exit
+      }
+      await rm(temp, { recursive: true, force: true })
+    }
+  },
+})
+export { expect }

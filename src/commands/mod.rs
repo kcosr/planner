@@ -1,0 +1,313 @@
+//! Planning commands run inside the same write transaction as revision checks,
+//! retry receipts, change notifications and storage. A client edits a task or
+//! *one* of its placements, never a mass replacement of its calendar.
+use crate::{
+    model::{Data, Error, Item, Plan, Result},
+    registry::{Context, Tool, input, output},
+    time::{self, Scope},
+};
+use chrono::NaiveDate;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+mod catalog;
+mod reminders;
+mod schedule;
+mod tasks;
+
+pub(crate) fn deadline(item: &Item, plan: &Plan, ack: Option<Value>, ctx: &Context) -> Result<()> {
+    schedule::deadline(item, plan, ack.map(input).transpose()?, ctx)
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    List,
+    Tag,
+    View,
+    Task,
+    Event,
+    DayEntry,
+    Session,
+    EventTime,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct Overlap {
+    item_id: Uuid,
+    plan_id: Uuid,
+    day: NaiveDate,
+    /// Local start as HH:MM.
+    start: String,
+    minutes: i32,
+    title: String,
+}
+
+impl From<time::Overlap> for Overlap {
+    fn from(o: time::Overlap) -> Self {
+        Self {
+            item_id: o.item_id,
+            plan_id: o.plan_id,
+            day: o.day,
+            start: hhmm(o.start),
+            minutes: o.minutes,
+            title: o.title,
+        }
+    }
+}
+
+/// A compact receipt. Follow the IDs with authorized queries for the full record.
+#[derive(Serialize, JsonSchema)]
+struct Change {
+    /// Stable ID of the affected item, placement, list, tag or saved view.
+    id: Uuid,
+    kind: Kind,
+    /// Revision of this row after the write, or its last revision if removed.
+    revision: i64,
+    /// True only if the row referenced by id was removed.
+    removed: bool,
+    /// Task or event behind a placement, or the edited task/event itself.
+    item_id: Option<Uuid>,
+    item_revision: Option<i64>,
+    /// For timed occurrences, the ID of the resulting single block or series.
+    plan_id: Option<Uuid>,
+    /// Original repeat plan, including after a single occurrence or future split.
+    series_id: Option<Uuid>,
+    /// Revision to use next on that original plan, null if it was retired.
+    series_revision: Option<i64>,
+    /// True if the original plan no longer exists.
+    series_removed: bool,
+    /// Civil date of a placement in the Planner zone.
+    day: Option<NaiveDate>,
+    /// Local start as HH:MM. An untimed Day list entry has no start.
+    start: Option<String>,
+    minutes: Option<i32>,
+    /// Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.
+    overlaps: Option<Vec<Overlap>>,
+    /// Trigger affected by dismiss_reminder or snooze_reminder.
+    alarm_id: Option<String>,
+    /// Revision of the reminder after the override.
+    alarm_revision: Option<i64>,
+    /// New snooze time in UTC milliseconds, if set.
+    snoozed_until: Option<i64>,
+}
+
+impl Change {
+    fn row(id: Uuid, kind: Kind, revision: i64) -> Self {
+        Self {
+            id,
+            kind,
+            revision,
+            removed: false,
+            item_id: None,
+            item_revision: None,
+            plan_id: None,
+            series_id: None,
+            series_revision: None,
+            series_removed: false,
+            day: None,
+            start: None,
+            minutes: None,
+            overlaps: None,
+            alarm_id: None,
+            alarm_revision: None,
+            snoozed_until: None,
+        }
+    }
+    fn item(item: &Item, revision: i64) -> Self {
+        let mut r = Self::row(
+            item.id,
+            if item.event { Kind::Event } else { Kind::Task },
+            revision,
+        );
+        r.item_id = Some(item.id);
+        r.item_revision = Some(revision);
+        r
+    }
+    fn plan(item: &Item, p: &Plan, revision: i64) -> Self {
+        let mut r = Self::item(item, revision).with_plan(p);
+        r.id = p.id;
+        r.kind = if item.event {
+            Kind::EventTime
+        } else if p.start.is_some() {
+            Kind::Session
+        } else {
+            Kind::DayEntry
+        };
+        r
+    }
+    fn with_plan(mut self, p: &Plan) -> Self {
+        self.plan_id = Some(p.id);
+        self.day = Some(p.day);
+        self.start = p.start.map(hhmm);
+        self.minutes = p.start.map(|_| p.minutes);
+        self
+    }
+    fn series(&mut self, old: &Plan, revision: Option<i64>) {
+        if old.repeat.is_some() {
+            self.series_id = Some(old.id);
+            self.series_revision = revision;
+            self.series_removed = revision.is_none();
+        }
+    }
+    fn remove(mut self) -> Self {
+        self.removed = true;
+        self
+    }
+    fn advisory(
+        mut self,
+        data: &Data,
+        ctx: &Context,
+        day: NaiveDate,
+        start: i32,
+        minutes: i32,
+    ) -> Self {
+        if ctx.can("list_events") && ctx.can("list_sessions") {
+            self.overlaps = Some(
+                time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)))
+                    .into_iter()
+                    .map(Overlap::from)
+                    .collect(),
+            );
+        }
+        self
+    }
+}
+
+fn new_id(data: &Data, id: Option<Uuid>) -> Result<Uuid> {
+    let id = id.unwrap_or_else(Uuid::new_v4);
+    if id.is_nil() {
+        return Err(Error::invalid("Choose a nonzero UUID."));
+    }
+    if data.lists.iter().any(|x| x.id == id)
+        || data.tags.iter().any(|x| x.id == id)
+        || data.views.iter().any(|x| x.id == id)
+        || data
+            .items
+            .iter()
+            .any(|x| x.id == id || x.plans.iter().any(|p| p.id == id))
+    {
+        return Err(Error::new(
+            "conflict",
+            "The supplied identifier is already in use.",
+        ));
+    }
+    Ok(id)
+}
+
+fn not_found() -> Error {
+    Error::new("not_found", "The requested record is unavailable.")
+}
+
+fn check_revision(actual: i64, expected: i64) -> Result<()> {
+    if expected != actual {
+        return Err(Error::new(
+            "conflict",
+            "This record changed. Read its current revision before editing again.",
+        ));
+    }
+    Ok(())
+}
+
+fn hhmm(minutes: i32) -> String {
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+fn parse_clock(clock: &str) -> Result<i32> {
+    time::clock(clock)
+        .ok_or_else(|| Error::invalid("Use local time as HH:MM, from 00:00 through 23:59."))
+}
+
+fn item_index(data: &Data, id: Uuid) -> Result<usize> {
+    data.items
+        .iter()
+        .position(|x| x.id == id)
+        .ok_or_else(not_found)
+}
+
+fn plan_index(data: &Data, id: Uuid) -> Result<(usize, usize)> {
+    data.items
+        .iter()
+        .enumerate()
+        .find_map(|(i, item)| item.plans.iter().position(|p| p.id == id).map(|j| (i, j)))
+        .ok_or_else(not_found)
+}
+
+fn changed(current: i64, differs: bool, ctx: &Context) -> i64 {
+    if differs { ctx.seq + 1 } else { current }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Edit {
+    /// Stable ID of the record being changed.
+    id: Uuid,
+    /// Current revision of that record. Re-read after a conflict.
+    expected_revision: i64,
+}
+
+macro_rules! commands {
+    ($($access:ident $module:ident::$op:ident($args:ty) => $description:literal;)*) => {
+        pub fn tools()->Vec<Tool>{
+            vec![$(Tool::$access::<$args,Change>(stringify!($op),$description)),*]
+        }
+
+        pub fn run(name:&str,args:Value,data:&mut Data,ctx:&Context)->Result<Value>{
+            ctx.require(name)?;
+            match name{
+                $(stringify!($op) => output(&$module::$op(input::<$args>(args)?,data,ctx)?),)*
+                _=>Err(not_found())
+            }
+        }
+    };
+}
+
+commands! {
+    write catalog::create_list(catalog::CreateName) => "Create an empty persistent task list. Optionally supply a new UUID.";
+    write catalog::rename_list(catalog::Rename) => "Rename a list while preserving its tasks, events, saved views and placements.";
+    write catalog::reorder_list(catalog::Position) => "Move a list immediately before or after a neighbor, or to the end.";
+    delete catalog::delete_list(Edit) => "Delete an empty list. Move its tasks and events out first and remove it from saved views. Keeps at least one list.";
+    write catalog::create_tag(catalog::CreateName) => "Create a reusable cross-list label. Leave out the leading #.";
+    write catalog::rename_tag(catalog::Rename) => "Rename a tag everywhere without moving tasks.";
+    write catalog::attach_tag(catalog::Label) => "Add a tag to one task or event. Does not change list membership.";
+    write catalog::detach_tag(catalog::Label) => "Remove a tag from one task or event without deleting either record.";
+    delete catalog::delete_tag(Edit) => "Remove a tag and detach it from all items. Update any saved view that filters by it first.";
+    write catalog::create_view(catalog::CreateView) => "Save a named filter for one or more lists, optionally narrowed to a tag or starred items.";
+    write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
+    write catalog::update_view(catalog::UpdateView) => "Replace a saved filter definition. Tasks and events keep their original lists.";
+    delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
+    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, tags, deadline or first session. Extra actions need their own permissions.";
+    write tasks::update_task(tasks::TextEdit) => "Change just the task title or full notes. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
+    write tasks::move_task_to_list(tasks::MoveList) => "Change one task’s home list, preserving its tags, deadline and all placements.";
+    write catalog::reorder_task(catalog::Position) => "Move a task immediately before or after a task in its own list, or to the end.";
+    write tasks::set_starred(tasks::Star) => "Add a task or event to Focus or remove the star. Its home list stays the same.";
+    write tasks::set_due_date(tasks::Due) => "Set or move a deadline, optionally repeating monthly. Sessions and Day list dates stay put. Due reminders follow the new date.";
+    write tasks::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
+    write tasks::complete_task(Edit) => "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions and Day list entries.";
+    write tasks::reopen_task(Edit) => "Mark a completed task open again without changing its plans.";
+    delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, deadline and associated reminders.";
+    write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day's untimed list, defaulting to Today. Returns the same entry if already present. Never books time.";
+    write schedule::move_day_entry(schedule::MoveDay) => "Move one untimed entry to a new date. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";
+    write catalog::reorder_day_entry(catalog::Position) => "Reorder an untimed Day list entry relative to another entry on its date.";
+    write schedule::remove_from_day_list(Edit) => "Remove only this untimed entry, retaining its task, deadline and all timed sessions.";
+    write schedule::schedule_session(schedule::Schedule) => "Book another work session for a task. Keeps every Day entry. Use local HH:MM. Overlaps are allowed. A deadline warning requires an explicit decision.";
+    write schedule::schedule_day_entry(schedule::ConvertDay) => "Convert one Day entry to a timed session. Its clock reminder follows it. To keep both placements use schedule_session.";
+    write schedule::move_session_to_day_list(schedule::ConvertSession) => "Convert one occurrence into an untimed entry. Convert its relative alerts explicitly. Never moves the deadline.";
+    write schedule::reschedule_session(schedule::Reschedule) => "Move or resize a session. Recurring edits require occurrence and scope. Keeps unrelated sessions, the task and its deadline.";
+    write schedule::finish_session(schedule::Finish) => "Mark one work session finished. For a series, pass the occurrence date. The task remains open.";
+    write schedule::reopen_session(schedule::Finish) => "Reopen one completed session. Does not reopen the parent task.";
+    write schedule::unschedule_session(schedule::RemoveSession) => "Remove a work session, occurrence or series while preserving its task and other plans.";
+    write schedule::defer_plan(schedule::Defer) => "Move a Day entry, session or appointment to later today or next week. Also requires the appropriate move permission. Keeps the deadline.";
+    write tasks::create_event(tasks::CreateEvent) => "Add a meeting or appointment to a list at a local time, optionally repeating. An event has notes and no completion checkbox.";
+    write tasks::update_event(tasks::EventEdit) => "Change event title, notes or list. Use reschedule_event for time changes.";
+    write schedule::reschedule_event(schedule::Reschedule) => "Move or resize an appointment using the event plan ID. Choose occurrence and scope for repeats.";
+    delete schedule::delete_event(schedule::DeleteEvent) => "Permanently delete an event or a specific occurrence or series. Use the event ID and event revision.";
+    write reminders::set_reminder(reminders::Reminder) => "Set or replace an alert for a deadline, Day entry, task, event, session or occurrence. Use delete_reminder to return to inherited timings.";
+    delete reminders::delete_reminder(reminders::ClearReminder) => "Remove an explicit reminder. Timed plans return to inherited settings. Other schedules and deadlines are unchanged.";
+    write reminders::dismiss_reminder(reminders::Dismiss) => "Dismiss one generated alarm by reminder ID. Future occurrences and reminder rules remain scheduled.";
+    write reminders::snooze_reminder(reminders::Snooze) => "Move one generated alert to a future instant. Does not move a session or deadline.";
+    write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a timed plan. Set an inclusive end date to stop, or omit it to resume indefinitely.";
+    delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a timed plan or monthly deadline. Keeps the first available occurrence or the current due date.";
+}

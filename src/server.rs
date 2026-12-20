@@ -1,0 +1,332 @@
+use crate::{
+    auth::{self, Channel, Key},
+    db::Database,
+    mcp,
+    model::{Error, Result},
+    operations, registry, time,
+};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, Request, State},
+    http::{HeaderMap, Method, StatusCode, header, uri::Authority},
+    middleware::{self, Next},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
+    routing::{get, post},
+};
+use chrono::Utc;
+use serde_json::{Value, json};
+use std::{convert::Infallible, net::SocketAddr, str::FromStr, time::Duration};
+use tokio::time::interval;
+use url::Url;
+
+#[derive(Clone)]
+pub struct Service {
+    db: Database,
+    addr: SocketAddr,
+    origin: Option<String>,
+}
+impl Service {
+    pub fn new(db: Database, addr: SocketAddr, origin: Option<&str>) -> Result<Self> {
+        let origin = origin
+            .map(|s| {
+                let u = Url::parse(s).map_err(|_| Error::invalid("Invalid origin"))?;
+                if !matches!(u.scheme(), "http" | "https")
+                    || u.path() != "/"
+                    || u.query().is_some()
+                    || u.fragment().is_some()
+                    || !u.username().is_empty()
+                    || u.password().is_some()
+                {
+                    return Err(Error::invalid("Expected an HTTP or HTTPS origin"));
+                }
+                Ok(u.origin().ascii_serialization())
+            })
+            .transpose()?;
+        Ok(Self { db, addr, origin })
+    }
+    fn accepts(&self, headers: &HeaderMap) -> bool {
+        let Some(host) = headers.get(header::HOST).and_then(|x| x.to_str().ok()) else {
+            return false;
+        };
+        let Ok(auth) = Authority::from_str(host) else {
+            return false;
+        };
+        if host.contains('@') {
+            return false;
+        }
+        let expected = if let Some(o) = self.origin.as_ref() {
+            if !o
+                .rsplit_once("://")
+                .is_some_and(|(_, a)| a.eq_ignore_ascii_case(host))
+            {
+                return false;
+            }
+            o.to_owned()
+        } else {
+            if auth.port_u16().unwrap_or(80) != self.addr.port() {
+                return false;
+            }
+            let name = auth.host().trim_matches(['[', ']']);
+            if !(name.eq_ignore_ascii_case("localhost")
+                || name
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| self.addr.ip().is_unspecified() || self.addr.ip() == ip))
+            {
+                return false;
+            }
+            format!("http://{host}")
+        };
+        headers
+            .get_all(header::ORIGIN)
+            .iter()
+            .all(|v| v.to_str().is_ok_and(|s| s.eq_ignore_ascii_case(&expected)))
+    }
+    pub fn router(self) -> Router {
+        Router::new()
+            .route("/health", get(health))
+            .route("/api/pair", post(pair))
+            .route("/api/session", post(session))
+            .route("/api/access", get(access))
+            .route("/api/state", get(snapshot))
+            .route("/api/changes", get(stream))
+            .route("/api/alarms", get(alarms))
+            .route("/api/activity", get(activity))
+            .route("/api/tools", get(tools))
+            .route("/api/ops/{name}", post(call))
+            .route("/api/{action}", post(owner))
+            .route("/mcp", post(rpc))
+            .fallback(get(asset))
+            .layer(DefaultBodyLimit::disable())
+            .layer(middleware::from_fn_with_state(self.clone(), boundary))
+            .with_state(self)
+    }
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let code = match self.code.as_str() {
+            "unauthorized" => 401,
+            "forbidden" | "invalid_code" | "grants_changed" => 403,
+            "not_found" => 404,
+            "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
+            | "day_entry_exists" => 409,
+            "contract_error" | "internal" | "invalid_record" => 500,
+            "storage_error" => 503,
+            _ => 400,
+        };
+        (
+            StatusCode::from_u16(code).unwrap(),
+            Json(json!({"error":self})),
+        )
+            .into_response()
+    }
+}
+async fn boundary(State(s): State<Service>, req: Request, next: Next) -> Response {
+    if !s.accepts(req.headers()) {
+        return auth::forbidden().into_response();
+    }
+    if req.method() == Method::POST
+        && req.uri().path().starts_with("/api/")
+        && !req.headers().contains_key(header::AUTHORIZATION)
+        && req.headers().get("x-planner").is_none_or(|v| v != "1")
+    {
+        return auth::forbidden().into_response();
+    }
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(header::CACHE_CONTROL, "private, no-store".parse().unwrap());
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    h.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+    h.insert(header::CONTENT_SECURITY_POLICY,"default-src 'self'; connect-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'".parse().unwrap());
+    res
+}
+async fn health(State(s): State<Service>) -> Result<Json<Value>> {
+    sqlx::query("SELECT seq FROM meta")
+        .fetch_one(&s.db.pool)
+        .await?;
+    Ok(Json(
+        json!({"status":"ready","version":env!("CARGO_PKG_VERSION")}),
+    ))
+}
+fn with_cookie(s: &Service, token: String, body: Value) -> Response {
+    let secure = if s.origin.as_ref().is_some_and(|v| v.starts_with("https://")) {
+        "; Secure"
+    } else {
+        ""
+    };
+    let header = format!(
+        "{}={}; HttpOnly; Path=/; SameSite=Strict; Max-Age=34560000{}",
+        auth::COOKIE,
+        token,
+        secure
+    );
+    ([(header::SET_COOKIE, header)], Json(body)).into_response()
+}
+async fn pair(State(s): State<Service>, Json(p): Json<auth::Pair>) -> Result<Response> {
+    let (body, token) = auth::pair(&s.db, p).await?;
+    Ok(match token {
+        Some(t) => with_cookie(&s, t, body),
+        None => Json(body).into_response(),
+    })
+}
+async fn session(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
+    let token = auth::session(&s.db, &Key::parse(&h)?).await?;
+    Ok(with_cookie(&s, token, json!({})))
+}
+fn browser(h: &HeaderMap) -> Result<Key> {
+    let k = Key::parse(h)?;
+    if k.channel != Channel::Browser {
+        return Err(auth::forbidden());
+    }
+    Ok(k)
+}
+async fn access(State(s): State<Service>, h: HeaderMap) -> Result<Json<Value>> {
+    let key = browser(&h)?;
+    let mut tx = s.db.pool.begin().await?;
+    let a = key.verify(&mut tx).await?;
+    Ok(Json(auth::access(&mut tx, &a).await?))
+}
+async fn snapshot(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
+    let key = browser(&h)?;
+    let mut tx = s.db.pool.begin().await?;
+    let device = key.verify(&mut tx).await?;
+    let snap = s.db.snapshot(&mut tx).await?;
+    tx.commit().await?;
+    let data = &snap.data;
+    Ok(with_cookie(
+        &s,
+        read_cookie(&h),
+        json!({
+           "seq":snap.seq,"epoch":snap.epoch,"items":data.items,"lists":data.lists,
+           "views":data.views,"tags":data.tags,"settings":crate::changes::settings_for(data,device.id)
+        }),
+    ))
+}
+fn read_cookie(h: &HeaderMap) -> String {
+    h.get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|s| s.split(';'))
+        .filter_map(|s| s.trim().split_once('='))
+        .find_map(|(k, v)| (k == auth::COOKIE).then_some(v))
+        .unwrap_or("")
+        .into()
+}
+async fn alarms(State(s): State<Service>, h: HeaderMap) -> Result<Json<Value>> {
+    let key = Key::parse(&h)?;
+    let mut tx = s.db.pool.begin().await?;
+    key.verify(&mut tx).await?.owner()?;
+    let snap = s.db.snapshot(&mut tx).await?;
+    tx.commit().await?;
+    let now = Utc::now();
+    let through = now + chrono::Duration::days(30);
+    let list = time::alarms(&snap.data, now, through);
+    Ok(Json(
+        json!({"enabled":snap.data.enabled(),"through":through.timestamp_millis(),"alarms":list}),
+    ))
+}
+async fn activity(
+    State(s): State<Service>,
+    h: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, i64>>,
+) -> Result<Json<Value>> {
+    let key = browser(&h)?;
+    let mut tx = s.db.pool.begin().await?;
+    key.verify(&mut tx).await?;
+    let rows:Vec<(i64,String,String,String)>=sqlx::query_as("SELECT c.seq,c.at,d.name,c.action FROM changes c JOIN devices d ON d.id=c.actor WHERE c.seq<? ORDER BY seq DESC LIMIT 51")
+        .bind(query.get("before").copied().unwrap_or(i64::MAX)).fetch_all(&mut *tx).await?;
+    let next = if rows.len() > 50 {
+        Some(rows[49].0)
+    } else {
+        None
+    };
+    Ok(Json(
+        json!({"rows":rows.into_iter().take(50).map(|(seq,at,client,action)|json!({"seq":seq,"at":at,"client":client,"action":action})).collect::<Vec<_>>(),"next":next}),
+    ))
+}
+async fn stream(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
+    let key = browser(&h)?;
+    key.verify(&mut *s.db.pool.acquire().await?).await?;
+    let mut receiver = s.db.changed.subscribe();
+    let events = async_stream::stream! {
+        let mut ticker=interval(Duration::from_secs(12));
+        let mut sent=None;
+        loop{
+            tokio::select!{
+                _=ticker.tick()=>{},
+                c=receiver.changed()=>{if c.is_err(){break}}
+            }
+            let Ok(mut connection)=s.db.pool.acquire().await else{break};
+            if let Err(e)=key.verify(&mut connection).await{
+                if e.code=="unauthorized"{yield Ok::<_,Infallible>(Event::default().data("revoked"));}
+                break
+            }
+            let Ok(seq)=sqlx::query_scalar::<_,i64>("SELECT seq FROM meta").fetch_one(&mut *connection).await else{break};
+            drop(connection);
+            if sent!=Some(seq){sent=Some(seq);yield Ok(Event::default().data(seq.to_string()));}
+        }
+    };
+    Ok(Sse::new(events)
+        .keep_alive(KeepAlive::default())
+        .into_response())
+}
+async fn tools(State(s): State<Service>, h: HeaderMap) -> Result<Json<Value>> {
+    let key = Key::parse(&h)?;
+    if key.channel == Channel::Native {
+        return Err(auth::forbidden());
+    }
+    let a = key.verify(&mut *s.db.pool.acquire().await?).await?;
+    let list = registry::tools()
+        .iter()
+        .filter(|t| a.grants.as_ref().is_none_or(|g| g.contains(t.name)))
+        .collect::<Vec<_>>();
+    Ok(Json(json!({"version":1,"tools":list})))
+}
+async fn owner(
+    State(s): State<Service>,
+    Path(action): Path<String>,
+    h: HeaderMap,
+    Json(params): Json<Value>,
+) -> Result<Json<Value>> {
+    let key = Key::parse(&h)?;
+    let res = match action.as_str() {
+        "batch" | "preference" | "undo" => operations::edit(&s.db, &key, &action, params).await?,
+        _ => auth::administer(&s.db, &key, &action, params).await?,
+    };
+    Ok(Json(res))
+}
+async fn call(
+    State(s): State<Service>,
+    Path(name): Path<String>,
+    h: HeaderMap,
+    Json(args): Json<Value>,
+) -> Result<Json<Value>> {
+    Ok(Json(
+        operations::run(&s.db, &Key::parse(&h)?, &name, args).await?,
+    ))
+}
+async fn rpc(State(s): State<Service>, h: HeaderMap, body: Bytes) -> Result<Response> {
+    mcp::handle(&s.db, &h, &body).await
+}
+
+#[cfg(web_ready)]
+static UI: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/web/dist");
+pub async fn asset(uri: axum::http::Uri) -> Response {
+    let path = match uri.path() {
+        "/" => "index.html",
+        p => p.trim_start_matches('/'),
+    };
+    #[cfg(web_ready)]
+    if let Some(file) = UI.get_file(path) {
+        let kind = mime_guess::from_path(path)
+            .first_or_octet_stream()
+            .to_string();
+        return ([(header::CONTENT_TYPE, kind)], file.contents()).into_response();
+    }
+    let _ = path;
+    StatusCode::NOT_FOUND.into_response()
+}

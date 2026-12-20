@@ -1,0 +1,864 @@
+//! Read every planning feature through the same contract checked by HTTP and MCP.
+use chrono::{Duration, NaiveDate};
+use planner::{
+    model::{Data, Item, List, Plan, Result, Tag, View},
+    queries,
+    registry::{Context, tool},
+    time,
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashSet};
+use uuid::Uuid;
+fn id(n: u128) -> Uuid {
+    Uuid::from_u128(n)
+}
+fn day(s: &str) -> NaiveDate {
+    s.parse().unwrap()
+}
+fn plan(n: u128, d: &str, m: Option<i32>) -> Plan {
+    Plan {
+        id: id(n),
+        revision: 4,
+        day: day(d),
+        start: m,
+        minutes: 60,
+        order: n as i64,
+        ..Default::default()
+    }
+}
+fn task(n: u128, title: &str, list: u128, plans: Vec<Plan>) -> Item {
+    Item {
+        id: id(n),
+        revision: 5,
+        title: title.to_owned(),
+        list: id(list),
+        plans,
+        order: n as i64,
+        ..Default::default()
+    }
+}
+fn fixture() -> (Data, Context) {
+    let mut data = Data {
+        lists: ["Atlas", "Operations", "Home"]
+            .into_iter()
+            .enumerate()
+            .map(|(j, s)| List {
+                id: id(j as u128 + 1),
+                revision: 1,
+                name: s.into(),
+                order: j as i64,
+            })
+            .collect(),
+        tags: ["design", "launch", "alt"]
+            .into_iter()
+            .enumerate()
+            .map(|(j, s)| Tag {
+                id: id(j as u128 + 5),
+                revision: 1,
+                name: s.into(),
+            })
+            .collect(),
+        views: vec![
+            View {
+                id: id(8),
+                revision: 1,
+                name: "Work".into(),
+                lists: vec![id(1), id(2)],
+                ..Default::default()
+            },
+            View {
+                id: id(9),
+                revision: 2,
+                name: "Design".into(),
+                lists: vec![],
+                tag: Some(id(5)),
+                ..Default::default()
+            },
+        ],
+        settings: [
+            ("zone".into(), json!("America/New_York")),
+            ("defaults".into(), json!("15,0")),
+        ]
+        .into_iter()
+        .collect(),
+        ..Default::default()
+    };
+    let mut brief = task(
+        11,
+        "Launch brief",
+        1,
+        vec![
+            Plan {
+                finished: true,
+                ..plan(31, "2027-01-11", Some(765))
+            },
+            Plan {
+                minutes: 90,
+                ..plan(32, "2027-01-13", Some(690))
+            },
+            Plan {
+                minutes: 90,
+                ..plan(33, "2027-01-14", Some(840))
+            },
+        ],
+    );
+    brief.due = Some(day("2027-01-15"));
+    brief.due_alert = "on".into();
+    brief.tags = vec![id(5), id(6)];
+    brief.focus = true;
+    let mut day_task = task(12, "Send mockups", 1, vec![plan(34, "2027-01-13", None)]);
+    day_task.plans[0].alert = "14:00".into();
+    let mut meeting = task(
+        13,
+        "Launch review",
+        1,
+        vec![plan(35, "2027-01-13", Some(540))],
+    );
+    meeting.event = true;
+    meeting.notes = "sensitive appointment".into();
+    let mut dentist = task(14, "Dentist", 3, vec![plan(36, "2027-01-13", Some(780))]);
+    dentist.event = true;
+    let mut retained = task(15, "Draft FAQ", 1, vec![]);
+    retained.due = Some(day("2027-01-17"));
+    retained.tags = vec![id(5)];
+    let mut other = task(16, "Review onboarding checklist", 2, vec![]);
+    other.tags = vec![id(5), id(7)];
+    let mut home = task(17, "Home project", 3, vec![]);
+    home.tags = vec![id(5)];
+    data.items = vec![brief, day_task, meeting, dentist, other, home, retained];
+    let ctx = Context {
+        now: "2027-01-13T16:15:00Z".parse().unwrap(),
+        seq: 5,
+        epoch: id(1000),
+        grants: None,
+    };
+    (data, ctx)
+}
+fn run(data: &Data, ctx: &Context, name: &str, args: Value) -> Result<Value> {
+    let schema = tool(name).unwrap();
+    schema.validate_input(&args)?;
+    let result = queries::run(name, args, data, ctx);
+    let value = match &result {
+        Ok(value) => value.clone(),
+        Err(err) => json!({"error":err}),
+    };
+    schema
+        .validate_output(&value)
+        .unwrap_or_else(|e| panic!("{e:?} for {name}: {value}"));
+    result
+}
+fn read(data: &Data, c: &Context, name: &str, args: Value) -> Value {
+    run(data, c, name, args).unwrap_or_else(|e| panic!("{name} {e:?}"))
+}
+fn titles(v: &Value) -> Vec<&str> {
+    v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["title"].as_str().unwrap())
+        .collect()
+}
+fn restricted(c: &Context, names: &[&str]) -> Context {
+    Context {
+        grants: Some(names.iter().copied().map(String::from).collect()),
+        ..c.clone()
+    }
+}
+
+#[test]
+fn three_reference_queries_match_the_owners_lists_agenda_and_search() {
+    let (d, c) = fixture();
+    let before = d.clone();
+    let q = read(
+        &d,
+        &c,
+        "list_tasks",
+        json!({"view":"Work","tags_all":["design"],"status":"open","placement":"none"}),
+    );
+    assert_eq!(titles(&q), ["Draft FAQ", "Review onboarding checklist"]);
+    assert_eq!(
+        q["rows"][0]["due"], "2027-01-17",
+        "a deadline is not a placement"
+    );
+    let a = read(
+        &d,
+        &c,
+        "query_view",
+        json!({"view":"Work","date":"2027-01-13","layout":"agenda"}),
+    );
+    assert_eq!(
+        titles(&a),
+        ["Send mockups", "Launch review", "Launch brief"]
+    );
+    let s = read(
+        &d,
+        &c,
+        "search",
+        json!({"text":"Launch brief","kinds":["task","session"]}),
+    );
+    assert_eq!(titles(&s), vec!["Launch brief"; 4]);
+    assert_eq!(s["rows"][0]["kind"], "task");
+    let mut found = HashSet::new();
+    for row in s["rows"].as_array().unwrap() {
+        assert_eq!(row["item_id"], json!(id(11)));
+        assert!(found.insert(row["id"].clone()));
+    }
+    assert_eq!(d, before);
+}
+
+#[test]
+fn saved_view_intersection_and_independent_tag_filters() {
+    let (d, c) = fixture();
+    let v = read(&d, &c, "get_view", json!({"id":"work"}));
+    assert_eq!(v["view"]["source"], "saved");
+    assert_eq!(v["view"]["lists"][0]["name"], "Atlas");
+    assert_eq!(v["view"]["lists"][1]["name"], "Operations");
+    let a = read(
+        &d,
+        &c,
+        "list_tasks",
+        json!({"view":v["id"],"tags_all":["#Design"],"tags_any":["launch","alt"],"tags_none":[id(7)]}),
+    );
+    assert_eq!(titles(&a), ["Launch brief"]);
+    assert_eq!(
+        titles(&read(&d, &c, "query_view", json!({"view":"Focus"}))),
+        ["Launch brief"]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "query_view",
+            json!({"view":"Design","list":id(2)})
+        )),
+        ["Review onboarding checklist"]
+    );
+    assert_eq!(
+        titles(&read(&d, &c, "list_tasks", json!({"untagged":true}))),
+        ["Send mockups"]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "query_view",
+            json!({"view":"Atlas","has_due":false})
+        )),
+        ["Send mockups"]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "query_view",
+            json!({"view":"Unscheduled","has_due":true})
+        )),
+        ["Draft FAQ"]
+    );
+    assert_eq!(
+        read(&d, &c, "get_tag", json!({"id":"#design"}))["id"],
+        json!(id(5))
+    );
+    assert_eq!(
+        read(&d, &c, "get_list", json!({"id":"Atlas"}))["id"],
+        json!(id(1))
+    );
+    assert_eq!(
+        read(&d, &c, "get_view", json!({"id":"Atlas"}))["view"]["source"],
+        "list"
+    );
+}
+
+#[test]
+fn note_search_keeps_every_character_and_duplicate_titles_require_an_id() {
+    let (mut d, c) = fixture();
+    let notes = format!("## Intro\n\n{}\nStraße École\n", "áβ😀\n".repeat(70_000));
+    let i = d.items.iter_mut().find(|i| i.id == id(15)).unwrap();
+    i.notes = notes.clone();
+    d.items.push(task(19, "draft faq", 3, vec![]));
+    let found = read(
+        &d,
+        &c,
+        "search",
+        json!({"text":"STRASSE E\u{301}COLE","kinds":["task"]}),
+    );
+    assert_eq!(titles(&found), ["Draft FAQ"]);
+    let err = run(&d, &c, "get_task", json!({"id":"Draft FAQ"})).unwrap_err();
+    assert_eq!(err.code, "ambiguous_name");
+    assert_eq!(err.details.unwrap()["candidates"], json!([id(15), id(19)]));
+    assert_eq!(
+        read(&d, &c, "get_task", json!({"id":found["rows"][0]["id"]}))["notes"],
+        notes
+    );
+    assert_eq!(
+        run(&d, &c, "get_task", json!({"id":"Dentist"}))
+            .unwrap_err()
+            .code,
+        "not_found"
+    );
+}
+
+#[test]
+fn joint_session_filters_must_match_the_same_occurrence() {
+    let (d, c) = fixture();
+    let no = read(
+        &d,
+        &c,
+        "list_tasks",
+        json!({"session_status":"finished","date":"today"}),
+    );
+    assert!(titles(&no).is_empty());
+    let yes = read(
+        &d,
+        &c,
+        "list_tasks",
+        json!({"session_status":"finished","date":"2027-01-11","status":"open"}),
+    );
+    assert_eq!(titles(&yes), ["Launch brief"]);
+    let window = read(
+        &d,
+        &c,
+        "get_calendar",
+        json!({"date":"today","start":"12:59","end":"13:00"}),
+    );
+    assert_eq!(titles(&window), ["Launch brief"]);
+    let both = read(
+        &d,
+        &c,
+        "get_calendar",
+        json!({"date":"today","start":"12:59","end":"13:01"}),
+    );
+    assert_eq!(titles(&both), ["Launch brief", "Dentist"]);
+    let monday = read(&d, &c, "get_session", json!({"id":id(31)}));
+    assert_eq!(monday["revision"], 4);
+    assert_eq!(monday["item_revision"], 5);
+    assert_eq!(monday["schedule"]["finished"], true);
+    assert_eq!(monday["done"], false);
+    let today = read(&d, &c, "get_day_entry", json!({"id":id(34)}));
+    assert_eq!(today["schedule"]["timing"]["minutes"], json!([840]));
+    assert_eq!(today["schedule"]["start"], Value::Null);
+    let event = read(&d, &c, "get_event", json!({"id":id(13)}));
+    assert_eq!(event["schedules"][0]["plan_id"], json!(id(35)));
+    assert!(event.get("done").is_none());
+}
+
+#[test]
+fn overdue_missed_and_upcoming_are_different_sets() {
+    let (mut d, c) = fixture();
+    let mut delayed = task(18, "Delayed", 1, vec![plan(40, "2027-01-13", Some(480))]);
+    delayed.due = Some(day("2027-01-12"));
+    d.items.push(delayed);
+    d.items.push(task(
+        19,
+        "Unfinished",
+        1,
+        vec![plan(41, "2027-01-11", None)],
+    ));
+    assert_eq!(
+        titles(&read(&d, &c, "query_view", json!({"layout":"overdue"}))),
+        ["Delayed"]
+    );
+    assert_eq!(
+        titles(&read(&d, &c, "query_view", json!({"layout":"missed"}))),
+        ["Unfinished", "Delayed"]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "list_tasks",
+            json!({"overdue":true,"missed":true})
+        )),
+        ["Delayed"]
+    );
+    assert_eq!(
+        titles(&read(&d, &c, "list_tasks", json!({"placement":"upcoming"}))),
+        ["Launch brief", "Send mockups"]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "list_tasks",
+            json!({"placement":"no_upcoming","list":"Atlas"})
+        )),
+        ["Draft FAQ", "Delayed", "Unfinished"]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "list_tasks",
+            json!({"placement":"none","list":"Atlas"})
+        )),
+        ["Draft FAQ"]
+    );
+}
+
+#[test]
+fn repeats_return_stable_occurrences_and_full_series_definitions() {
+    let (mut d, c) = fixture();
+    let mut p = plan(41, "2027-01-06", Some(895));
+    p.repeat = Some("weekly".into());
+    p.skip = vec![day("2027-01-13")];
+    p.until = Some(day("2027-02-28"));
+    d.items.push(task(18, "Recurring", 2, vec![p]));
+    let q = json!({"from":"2027-01-01","to":"2027-02-28","recurring":true});
+    let blocks = read(&d, &c, "list_sessions", q);
+    assert_eq!(titles(&blocks), vec!["Recurring"; 7]);
+    let item = read(&d, &c, "get_task", json!({"id":id(18)}));
+    assert_eq!(item["schedules"].as_array().unwrap().len(), 1);
+    assert_eq!(item["schedules"][0]["skip"], json!(["2027-01-13"]));
+    let j = &blocks["rows"][1];
+    assert_eq!(j["schedule"]["day"], "2027-01-20");
+    assert_eq!(j["schedule"]["starts_at"], "2027-01-20T19:55:00Z");
+    let occurrence = j["schedule"]["occurrence_id"].as_str().unwrap();
+    assert_eq!(read(&d, &c, "get_session", json!({"id":occurrence})), *j);
+    assert_eq!(
+        run(
+            &d,
+            &c,
+            "get_session",
+            json!({"id":format!("{}@2027-01-13",id(41))})
+        )
+        .unwrap_err()
+        .code,
+        "not_found"
+    );
+    let mut bill = task(20, "Bill", 2, vec![]);
+    bill.monthly = true;
+    bill.due = Some(day("2027-01-31"));
+    d.items.push(bill);
+    for target in ["2027-02-28", "2027-03-31"] {
+        assert_eq!(
+            titles(&read(
+                &d,
+                &c,
+                "list_tasks",
+                json!({"due_from":target,"due_to":target,"recurring":true})
+            )),
+            ["Bill"]
+        );
+    }
+}
+
+#[test]
+fn cursors_pin_request_clock_permissions_epoch_and_change_sequence() {
+    let (mut d, c) = fixture();
+    let mut args = json!({"date":"today","limit":1});
+    let first = read(&d, &c, "get_calendar", args.clone());
+    args["cursor"] = first["next_cursor"].clone();
+    let mut later = c.clone();
+    later.now += Duration::days(2);
+    let second = read(&d, &later, "get_calendar", args.clone());
+    assert_eq!(second["as_of"], first["as_of"]);
+    assert_eq!(second["from"], "2027-01-13");
+    assert_eq!(titles(&second), ["Launch review"]);
+    for change in 0..3 {
+        let mut moved = c.clone();
+        match change {
+            0 => moved.seq += 1,
+            1 => moved.epoch = id(2),
+            _ => moved.grants = Some(BTreeSet::from(["get_calendar".into()])),
+        };
+        assert_eq!(
+            run(&d, &moved, "get_calendar", args.clone())
+                .unwrap_err()
+                .code,
+            "stale_cursor"
+        );
+    }
+    args["date"] = json!("tomorrow");
+    assert_eq!(
+        run(&d, &c, "get_calendar", args).unwrap_err().code,
+        "stale_cursor"
+    );
+    for n in 200..800 {
+        d.items.push(task(n, "Same title", 1, vec![]));
+    }
+    let mut args = json!({"sort":"title","limit":7,"text":"same title"});
+    let mut ids = HashSet::new();
+    loop {
+        let page = read(&d, &c, "list_tasks", args.clone());
+        for r in page["rows"].as_array().unwrap() {
+            assert!(ids.insert(r["id"].clone()))
+        }
+        let Some(cursor) = page["next_cursor"].as_str() else {
+            break;
+        };
+        args["cursor"] = json!(cursor);
+        args["limit"] = json!(19);
+    }
+    assert_eq!(ids.len(), 600);
+}
+
+#[test]
+fn grants_apply_before_filters_name_lookups_details_search_and_availability() {
+    let (d, c) = fixture();
+    let custom = restricted(
+        &c,
+        &[
+            "search",
+            "list_tasks",
+            "get_task",
+            "find_free_time",
+            "list_sessions",
+            "list_reminders",
+            "get_calendar",
+            "get_day_list",
+        ],
+    );
+    let answer = read(&d, &custom, "search", json!({}));
+    for hidden in [
+        "Dentist",
+        "sensitive appointment",
+        "Atlas",
+        "#design",
+        "Launch review",
+    ] {
+        assert!(!answer.to_string().contains(hidden), "{hidden}");
+    }
+    for query in [
+        json!({"list":"Atlas"}),
+        json!({"list":"no such list"}),
+        json!({"tags_all":["design"]}),
+        json!({"view":"Work"}),
+        json!({"kinds":["event"]}),
+    ] {
+        assert_eq!(
+            run(&d, &custom, "search", query).unwrap_err().code,
+            "forbidden"
+        );
+    }
+    assert_eq!(
+        run(&d, &custom, "find_free_time", json!({"minutes":30}))
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+    assert_eq!(
+        run(&d, &custom, "get_calendar", json!({}))
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+    let allowed = read(
+        &d,
+        &custom,
+        "get_calendar",
+        json!({"kinds":["day_entry","session"]}),
+    );
+    assert_eq!(titles(&allowed), ["Send mockups", "Launch brief"]);
+    let restricted_only = restricted(&c, &["list_tasks", "get_task", "search"]);
+    let task = read(
+        &d,
+        &restricted_only,
+        "get_task",
+        json!({"id":"Launch brief"}),
+    );
+    assert!(task.get("tags").is_none() && task.get("timing").is_none());
+    assert_eq!(task["schedules"], json!([]));
+    assert_eq!(
+        run(
+            &d,
+            &restricted_only,
+            "list_tasks",
+            json!({"placement":"none"})
+        )
+        .unwrap_err()
+        .code,
+        "forbidden"
+    );
+    assert!(
+        titles(&read(
+            &d,
+            &restricted_only,
+            "search",
+            json!({"text":"unscheduled"})
+        ))
+        .is_empty()
+    );
+}
+
+#[test]
+fn simulated_clock_drives_trigger_queries_independent_of_global_pause_and_source_dates() {
+    let (mut d, c) = fixture();
+    d.settings.insert("enabled".into(), json!(false));
+    d.items
+        .push(task(20, "Early", 1, vec![plan(50, "2027-01-14", Some(5))]));
+    let q = read(
+        &d,
+        &c,
+        "list_reminders",
+        json!({"date":"today","start":"23:45","end":"24:00"}),
+    );
+    assert_eq!(titles(&q), ["Early"]);
+    let row = &q["rows"][0];
+    assert_eq!(row["reminder"]["day"], "2027-01-14");
+    assert_eq!(row["reminder"]["at"], "2027-01-14T04:50:00Z");
+    assert_eq!(row["reminder"]["delivery_enabled"], false);
+    assert_eq!(read(&d, &c, "get_reminder", json!({"id":row["id"]})), *row);
+    let settings = read(&d, &c, "get_task", json!({"id":"Early"}));
+    assert_eq!(
+        settings["schedules"][0]["timing"]["minutes"],
+        json!([-10, 5])
+    );
+    assert_eq!(settings["schedules"][0]["timing"]["source"], "default");
+    time::set_override(&mut d, row["id"].as_str().unwrap(), None, 6).unwrap();
+    assert_eq!(
+        run(&d, &c, "get_reminder", json!({"id":row["id"]}))
+            .unwrap_err()
+            .code,
+        "not_found"
+    );
+}
+
+#[test]
+fn free_time_checks_overlaps_in_all_lists_and_ignores_untimed_entries() {
+    let (mut d, c) = fixture();
+    let mut p = plan(50, "2027-01-13", Some(825));
+    p.repeat = Some("daily".into());
+    d.items.push(task(20, "Competing", 1, vec![p]));
+    let free = read(&d, &c, "find_free_time", json!({"minutes":30}));
+    assert_eq!(free["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(free["rows"][0]["start"], "14:45");
+    let tomorrow = read(
+        &d,
+        &c,
+        "find_free_time",
+        json!({"minutes":30,"date":"tomorrow"}),
+    );
+    assert_eq!(tomorrow["rows"][0]["start"], "09:00");
+    assert_eq!(tomorrow["rows"][1]["start"], "15:30");
+}
+
+#[test]
+fn schema_and_date_errors_are_actionable() {
+    let (d, c) = fixture();
+    for (name, args) in [
+        ("list_lists", json!({"limit":0})),
+        ("query_view", json!({"typo":true})),
+        ("list_tasks", json!({"from":"2027-01-01"})),
+        ("get_day_list", json!({"date":"2027-02-29"})),
+        (
+            "get_calendar",
+            json!({"from":"2027-01-01","to":"2029-01-01"}),
+        ),
+        ("search", json!({"from":"2027-01-01","to":"2026-01-01"})),
+        ("find_free_time", json!({"minutes":0})),
+        ("list_tasks", json!({"limit":501})),
+        ("list_tasks", json!({"sort":"nonsense"})),
+        ("list_sessions", json!({"start":"24:00"})),
+        ("list_events", json!({"start":"9:00"})),
+        ("list_tags", json!({"kinds":["tag"]})),
+        ("list_views", json!({"cursor":"not-a-cursor"})),
+    ] {
+        let code = run(&d, &c, name, args).unwrap_err().code;
+        assert!(
+            matches!(code.as_str(), "invalid_input" | "stale_cursor"),
+            "{code}"
+        );
+    }
+    for name in ["list_views", "list_tags", "list_lists", "list_events"] {
+        assert!(!titles(&read(&d, &c, name, json!({}))).is_empty())
+    }
+}
+
+#[test]
+fn calendar_anchoring_respects_zone_midnight_skips_and_repeated_hours() {
+    let (mut d, mut c) = fixture();
+    c.now = "2027-01-14T01:15:00.123456789Z".parse().unwrap();
+    let wed = read(&d, &c, "get_calendar", json!({"date":"today","limit":1}));
+    assert_eq!(wed["from"], "2027-01-13");
+    c.now += Duration::hours(8);
+    let next = read(
+        &d,
+        &c,
+        "get_calendar",
+        json!({"date":"today","cursor":wed["next_cursor"]}),
+    );
+    assert_eq!(wed["as_of"], next["as_of"]);
+    assert_eq!(next["from"], "2027-01-13");
+    let week = read(&d, &c, "get_calendar", json!({"date":"next_week"}));
+    assert_eq!(week["from"], "2027-01-18");
+    assert_eq!(week["to"], "2027-01-24");
+    // In New York 2027-03-14 has no 02:xx times. On 2027-11-07 the
+    // elapsed duration of a midnight–02:00 event can be three hours.
+    let gap = read(
+        &d,
+        &c,
+        "find_free_time",
+        json!({"date":"2027-03-14","start":"02:00","end":"04:00","minutes":30}),
+    );
+    assert_eq!(gap["rows"][0]["start"], "03:00");
+    let mut event = task(
+        20,
+        "Clock change",
+        1,
+        vec![Plan {
+            minutes: 180,
+            ..plan(51, "2027-11-07", Some(0))
+        }],
+    );
+    event.event = true;
+    d.items.push(event);
+    let fall = read(
+        &d,
+        &c,
+        "find_free_time",
+        json!({"date":"2027-11-07","start":"00:00","end":"03:00","minutes":60}),
+    );
+    assert_eq!(fall["rows"][0]["start"], "02:00");
+    assert_eq!(fall["rows"][0]["ends_at"], "2027-11-07T08:00:00Z");
+}
+
+#[test]
+fn both_placements_within_range_and_recurring_upcoming_projection() {
+    let (mut d, c) = fixture();
+    d.items[0].plans.push(plan(60, "2027-01-14", None));
+    let x = read(
+        &d,
+        &c,
+        "list_tasks",
+        json!({"date":"today","placement":"both"}),
+    );
+    assert!(titles(&x).is_empty());
+    let y = read(
+        &d,
+        &c,
+        "list_tasks",
+        json!({"date":"tomorrow","placement":"both"}),
+    );
+    assert_eq!(titles(&y), ["Launch brief"]);
+    let event = read(&d, &c, "list_events", json!({"placement":"upcoming"}));
+    assert_eq!(titles(&event), ["Dentist"]);
+    let mut p = plan(61, "2027-01-11", Some(540));
+    p.repeat = Some("weekly".into());
+    p.skip = vec![day("2027-01-18")];
+    d.items.push(task(25, "Research", 1, vec![p]));
+    let session = read(
+        &d,
+        &c,
+        "list_sessions",
+        json!({"item_id":id(25),"placement":"upcoming"}),
+    );
+    assert_eq!(session["rows"][0]["schedule"]["day"], "2027-01-25");
+    assert_eq!(session["rows"][0]["schedule"]["series_start"], "2027-01-11");
+    let subset = restricted(&c, &["list_tasks", "list_sessions"]);
+    let sessions = read(
+        &d,
+        &subset,
+        "list_tasks",
+        json!({"date":"tomorrow","placement":"session"}),
+    );
+    assert_eq!(titles(&sessions), ["Launch brief"]);
+    assert_eq!(
+        sessions["rows"][0]["schedules"].as_array().unwrap().len(),
+        3
+    );
+}
+#[test]
+fn missed_layout_includes_unfinished_work_before_the_current_month() {
+    let (mut d, c) = fixture();
+    d.items.push(task(
+        24,
+        "Old day task",
+        1,
+        vec![plan(81, "2024-11-01", None)],
+    ));
+    d.items.push(task(
+        26,
+        "Old session",
+        1,
+        vec![plan(82, "2024-12-15", Some(460))],
+    ));
+    let result = read(&d, &c, "query_view", json!({"layout":"missed"}));
+    assert_eq!(titles(&result), ["Old day task", "Old session"]);
+    let restricted = restricted(&c, &["query_view", "list_sessions"]);
+    let visible = read(
+        &d,
+        &restricted,
+        "query_view",
+        json!({"layout":"missed","kinds":["session"]}),
+    );
+    assert_eq!(titles(&visible), ["Old session"]);
+    assert_eq!(visible["from"], "2024-12-15");
+}
+#[test]
+fn local_schedule_end_reflects_elapsed_minutes_across_dst() {
+    let (mut d, c) = fixture();
+    d.items.push(task(
+        20,
+        "Spring forward",
+        1,
+        vec![plan(79, "2027-03-14", Some(105))],
+    ));
+    let row = read(&d, &c, "get_session", json!({"id":id(79)}));
+    assert_eq!(row["schedule"]["start"], "01:45");
+    assert_eq!(row["schedule"]["end"], "03:45");
+    assert_eq!(row["schedule"]["end_day"], "2027-03-14");
+}
+
+#[test]
+fn get_view_describes_actual_sources_grouping_order_and_date_defaults() {
+    let (mut d, c) = fixture();
+    d.views[0].lists.reverse();
+    let v = read(&d, &c, "get_view", json!({"id":"Work"}));
+    assert_eq!(v["view"]["all_lists"], false);
+    assert_eq!(v["view"]["lists"][0]["name"], "Atlas");
+    assert_eq!(v["view"]["today"], "2027-01-13");
+    assert_eq!(v["zone"], "America/New_York");
+    assert_eq!(v["view"]["default_layout"], "tasks");
+    assert_eq!(v["view"]["default_dated_layout"], "agenda");
+    let layouts = v["view"]["layouts"].as_array().unwrap();
+    let tasks = layouts.iter().find(|l| l["layout"] == "tasks").unwrap();
+    assert_eq!(tasks["grouping"], json!(["home_list"]));
+    assert_eq!(tasks["order"], json!(["list_order", "task_order", "id"]));
+    let list = read(&d, &c, "get_view", json!({"id":"Atlas"}));
+    assert_eq!(list["view"]["layouts"][0]["grouping"], json!([]));
+    assert_eq!(
+        list["view"]["layouts"][0]["order"],
+        json!(["task_order", "id"])
+    );
+    let design = read(&d, &c, "get_view", json!({"id":"Design"}));
+    assert_eq!(design["view"]["all_lists"], true);
+    assert_eq!(design["view"]["tag"]["name"], "design");
+    let mut finished = task(99, "Finished", 1, vec![plan(30, "2027-01-13", None)]);
+    finished.done = true;
+    d.items.push(finished);
+    for layout in layouts {
+        let args = json!({"view":"Work","layout":layout["layout"]});
+        let page = read(&d, &c, "query_view", args.clone());
+        let mut explicit = args;
+        explicit["sort"] = layout["sort"].clone();
+        assert_eq!(page, read(&d, &c, "query_view", explicit));
+        if layout["layout"] == "agenda" {
+            assert_eq!(layout["date_rule"], "today");
+            assert_eq!(layout["grouping"], json!(["day", "untimed_or_timed"]));
+            assert_eq!(layout["order"][2], "open_day_entries_first");
+            assert_eq!(page["from"], "2027-01-13");
+            assert_eq!(
+                titles(&page),
+                ["Send mockups", "Finished", "Launch review", "Launch brief"]
+            );
+        }
+        if layout["layout"] == "calendar" {
+            assert_eq!(
+                titles(&page),
+                ["Finished", "Send mockups", "Launch review", "Launch brief"]
+            );
+        }
+    }
+    let first = read(
+        &d,
+        &c,
+        "query_view",
+        json!({"view":"Work","date":"today","limit":1}),
+    );
+    let args = json!({"date":"today","view":"Work","cursor":first["next_cursor"],"limit":1});
+    let one = read(&d, &c, "query_view", args.clone());
+    let mut later = c.clone();
+    later.now += Duration::days(5);
+    assert_eq!(one, read(&d, &later, "query_view", args));
+    assert!(one["next_cursor"].is_string());
+}

@@ -1,0 +1,151 @@
+//! One read evaluator for HTTP, CLI and MCP. Grants are checked before name
+//! resolution or filtering, and projected again when including related data.
+mod availability;
+mod contracts;
+mod evaluate;
+mod layouts;
+mod records;
+mod window;
+
+use crate::{
+    model::{Data, Error, Result},
+    registry::{Context, Tool, input, output},
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use contracts::*;
+use records::Catalog;
+use serde_json::Value;
+use unicode_casefold::UnicodeCaseFold;
+use unicode_normalization::UnicodeNormalization;
+use window::{Range, Window};
+
+pub fn tools() -> Vec<Tool> {
+    vec![
+        Tool::read::<Browse, Page<Row>>(
+            "list_lists",
+            "Discover home lists in manual order. Use a list UUID or unique exact name in filters.",
+        ),
+        Tool::read::<Lookup, Row>(
+            "get_list",
+            "Read a list by ID or unique name. Use list_tasks with list to browse its tasks.",
+        ),
+        Tool::read::<Browse, Page<Row>>(
+            "list_tags",
+            "Discover cross-list labels, including tags not currently attached to a task.",
+        ),
+        Tool::read::<Lookup, Row>("get_tag", "Look up a tag by UUID or unique name."),
+        Tool::read::<Browse, Page<Row>>(
+            "list_views",
+            "Discover built-in views, saved filters and single-list contexts. View queries never change a screen.",
+        ),
+        Tool::read::<Lookup, Row>(
+            "get_view",
+            "Read sources, grouping, ordering and date rules for a planning view.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "list_tasks",
+            "Return one row per task with all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
+        ),
+        Tool::read::<Lookup, Row>(
+            "get_task",
+            "Read full task text, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "get_day_list",
+            "Read untimed entries for a date (default today) or inclusive range in manual order.",
+        ),
+        Tool::read::<Lookup, Row>(
+            "get_day_entry",
+            "Read an untimed placement by UUID and identify its home task.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "list_sessions",
+            "Read work sessions independently of task completion. Without dates, returns series definitions. Supply a date or range to expand occurrences.",
+        ),
+        Tool::read::<Lookup, Row>(
+            "get_session",
+            "Read one session or series by placement UUID or one occurrence by occurrence_id.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "list_events",
+            "Read appointments and meetings. Without dates returns one row per event. With dates returns individual occurrences.",
+        ),
+        Tool::read::<Lookup, Row>(
+            "get_event",
+            "Read full event notes, schedules, recurrence and permitted reminders by UUID or unique title.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "list_reminders",
+            "Read reminder triggers including paused schedules. The default window is today through the next 29 days. Date and clock filters apply to trigger times.",
+        ),
+        Tool::read::<Lookup, Row>(
+            "get_reminder",
+            "Read a scheduled alert by trigger ID from list_reminders.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "get_calendar",
+            "Read the untimed Day list, work sessions and appointments by date or range (default today). Requires the collection grants for the requested kinds.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "query_view",
+            "Run a view with extra filters. Use layout agenda for Today, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "search",
+            "Search all granted collections for words or structured filters. Results group by kind. Supply kinds to select domains, and dates to expand repeating schedules.",
+        ),
+        Tool::read::<Availability, Page<Opening>>(
+            "find_free_time",
+            "Suggest the first fit in each free interval across all sessions and events. Requires list_sessions and list_events. Untimed entries reserve no time.",
+        ),
+    ]
+}
+
+fn fold(text: &str) -> String {
+    text.case_fold().nfc().collect()
+}
+
+fn not_found() -> Error {
+    Error::new(
+        "not_found",
+        "No matching record. Use search or a collection to discover IDs.",
+    )
+}
+
+pub fn run(name: &str, args: Value, data: &Data, ctx: &Context) -> Result<Value> {
+    ctx.require(name)?;
+
+    macro_rules! collection {
+        ($t:ty) => {{
+            let f = input::<$t>(args.clone())?;
+            let window = Window::parse(name, args, ctx, f.limit, f.cursor.as_deref())?;
+            (Catalog::new(data, ctx, window.now), window, f)
+        }};
+    }
+    match name {
+        "list_lists" | "list_tags" | "list_views" => {
+            let (cat, w, b) = collection!(Browse);
+            output(&cat.browse(name, b, &w))
+        }
+        "get_list" | "get_tag" | "get_view" | "get_task" | "get_session" | "get_day_entry"
+        | "get_event" | "get_reminder" => {
+            let cat = Catalog::new(data, ctx, ctx.now);
+            let mut detail = cat.detail(name, input(args)?)?;
+            let excluded = cat.excluded();
+            if !excluded.is_empty() {
+                detail.excluded = Some(excluded);
+            }
+            output(&detail)
+        }
+        "find_free_time" => {
+            let (cat, w, f) = collection!(Availability);
+            output(&cat.openings(f, &w)?)
+        }
+        "list_tasks" | "get_calendar" | "get_day_list" | "list_sessions" | "list_events"
+        | "list_reminders" | "query_view" | "search" => {
+            let (cat, w, f) = collection!(Filter);
+            output(&cat.query(name, f, &w)?)
+        }
+        _ => Err(Error::new("not_found", "Unknown read operation")),
+    }
+}

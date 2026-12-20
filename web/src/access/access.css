@@ -1,0 +1,136 @@
+.signin.pairing {
+  overflow: auto;
+  padding: clamp(12px, 5vw, 30px);
+  align-items: safe center;
+}
+.signin.pairing form {
+  width: min(100%, 398px);
+  min-width: 0;
+  padding: clamp(18px, 6vw, 34px);
+}
+.pairing input,
+.pairing .primary {
+  min-height: 42px;
+  font-size: 16px;
+}
+.pairing p,
+.pairing details {
+  color: var(--sub);
+}
+.pairing details {
+  font-size: 13px;
+}
+.pairing .notice {
+  color: var(--danger);
+}
+.pairing details p {
+  margin-top: 8px;
+}
+.pairing code {
+  color: var(--ink);
+}
+.inviteDigits {
+  font-size: 21px;
+  letter-spacing: 0.22em;
+  font-variant-numeric: tabular-nums;
+}
+dialog:has(> .access) {
+  width: min(580px, calc(100% - 20px));
+}
+.access section + section {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.access .accessRow {
+  padding: 8px 0;
+}
+.accessRow + .accessRow {
+  border-top: 1px solid var(--muted-line);
+}
+.accessRow > svg {
+  color: var(--sub);
+}
+.accessRow .tag {
+  margin-left: 8px;
+}
+.accessRow .grow {
+  min-width: 128px;
+}
+.accessRow .row {
+  margin-left: auto;
+  gap: 4px;
+}
+.accessRow button {
+  font-size: 13px;
+  padding-inline: 7px;
+}
+.accessCode {
+  background: var(--shade);
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: 8px;
+}
+.copyValue input {
+  flex: 1;
+}
+.access .backButton {
+  align-self: flex-start;
+  color: var(--accent);
+  font-size: 13px;
+  margin-left: -8px;
+}
+.accessForm .filter {
+  position: sticky;
+  top: 64px;
+  z-index: 1;
+}
+.accessForm .grants {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.accessForm legend {
+  font-size: 13px;
+  font-weight: 650;
+  padding: 10px 0 4px;
+}
+.accessForm .grants label {
+  padding: 6px;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.accessForm .grants label:hover {
+  background: var(--shade);
+}
+.accessForm .actions {
+  position: sticky;
+  bottom: 0;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  background: var(--paper);
+}
+@media (max-width: 460px) {
+  dialog > .access.stack {
+    padding: 14px;
+  }
+  .access .accessRow button {
+    min-height: 36px;
+  }
+  .accessForm .filter {
+    position: static;
+  }
+}
+.accessHistory ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.accessHistory li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--muted-line);
+  overflow-wrap: anywhere;
+}
+.accessHistory time {
+  color: var(--sub);
+  font-size: 12px;
+}

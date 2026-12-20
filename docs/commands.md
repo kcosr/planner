@@ -1,0 +1,93 @@
+# Editing a plan from an agent
+
+The CLI, MCP tools and HTTP operations share one set of arguments and results. Run `planner tools` with the agent's `PLANNER_TOKEN` to discover its current grants. Run `planner schema` to inspect all input and output schemas. Use `planner call <tool> '<JSON>'` for one command, or pass `-` in place of JSON to read from stdin. HTTP clients send the same arguments to `POST /api/ops/{tool}` with the agent bearer credential.
+
+Every write takes an `operation_id` UUID. The CLI supplies and prints one when omitted. HTTP and MCP clients supply it themselves. If a response was lost, retry with **the same operation ID and exact same arguments**. Use a new operation ID for a different request. On `conflict`, read the target again before deciding whether to apply your edit.
+
+## Add an Atlas task to Today and also book time
+
+1. Call `list_lists` to find the Atlas list UUID, or create it with `create_list`.
+2. Call `create_task` with its `list_id` and a `title`, such as **Draft FAQ**. The receipt's `id` identifies the task.
+3. Call `add_to_day_list` with that `task_id`. Omitting `day` means Today in the owner's time zone. The resulting ID and revision belong to the untimed entry.
+4. Call `schedule_session` with the same `task_id`, a date, local start time and duration. Keep this second placement's ID and revision separately.
+5. Call `remove_from_day_list` with the untimed entry's `id` and its `expected_revision`. The timed session remains.
+6. Call `unschedule_session` with the session's `id` and `expected_revision`. `get_task` still finds Draft FAQ in Atlas.
+
+For example, a scheduled session takes these arguments.
+
+```json
+{
+  "operation_id": "d6b24d2b-45bb-433b-b5d5-b13916a68836",
+  "task_id": "367665a9-b611-4ab0-8bfd-372401f9d036",
+  "day": "2027-01-13",
+  "start": "14:00",
+  "minutes": 45
+}
+```
+
+Use real IDs from your plan. A new task can also include a `session` object with the date, start and minutes for its first block. The task and block commit together. Additional actions need their own permissions, including `schedule_session`, `attach_tag`, `set_due_date` and `set_recurrence` when used.
+
+## Manage lists and saved views
+
+A list owns tasks and events. A saved view selects items from one or more lists. Both have durable IDs. Use these tools with an explicit grant for each deletion.
+
+| Object | Create | Change | Delete |
+| --- | --- | --- | --- |
+| List | `create_list` with `name` | `rename_list` with `name`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
+| Saved view | `create_view` with `name`, `lists` (list UUIDs), optional `tag` (tag UUID) and `focus` (starred only) | `rename_view` changes the name alone. `update_view` replaces the filter using `lists`, `tag` and `focus`. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
+| Tag | `create_tag` with `name`, without the leading # | `rename_tag` with `name`. Use `attach_tag` or `detach_tag` on the task or event ID with `tag_id`. | `delete_tag` detaches the label everywhere. Update any saved views using this tag first. |
+
+Supply `id` and `expected_revision` for edits and deletes. Use the record's current revision, including after a rename. A create can supply a new UUID as `id`. The list and view names share a namespace. Everything, Focus, All tasks, Unscheduled and Starred are reserved. Built-in views cannot be renamed or deleted.
+
+For example, to create **Client work** from two lists, call `create_view` with arguments like these.
+
+```json
+{
+  "operation_id": "696172f6-1e12-4901-8686-5f32d441f4b9",
+  "name": "Client work",
+  "lists": [
+    "30c56cde-f29d-4486-a03e-947304d7e5a2",
+    "d73be23a-ad98-4527-a71f-f6b30e8d6dce"
+  ]
+}
+```
+
+Rename that view with `rename_view`. Take the ID and revision from the create result.
+
+```json
+{
+  "operation_id": "a1e89fdc-ec34-4b00-9540-3017c41bd22a",
+  "id": "10c3407c-25ef-408c-8bee-1ec49505124f",
+  "expected_revision": 17,
+  "name": "Studio"
+}
+```
+
+## Choose the target carefully
+
+- `update_task` changes the title or full notes. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task` and `set_starred` for separate actions. Reordering a list, task or Day entry takes a neighboring ID as `before` or `after`. Omit both to move to the end. Tasks stay within one list and Day entries within one date.
+- A Day list entry is unique per task and date. Adding the same task again returns the existing entry. Moving an entry onto an existing one returns `day_entry_exists` and preserves both.
+- To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.
+- Use `create_event` to create an appointment with a source list. `update_event` edits the title, notes or source list. `reschedule_event` takes the **plan ID and plan revision**. `delete_event` takes the **event ID and event revision**. To remove one recurring time, include its `plan_id`, `occurrence` and `scope`. To delete the entire repeating event including detached exceptions, use `scope: "all"` and omit `plan_id`.
+- For rescheduling or removing a repeating session, use the plan ID, revision and original `occurrence` date with `scope` set to `once`, `future` or `all`. Independent exceptions keep their own IDs. `finish_session` takes the original date for one occurrence. It leaves the task open. Use the returned exception ID to reopen that session.
+- A change to one occurrence or a future portion of a series creates a separate plan. Supply an optional new UUID as `exception_id` to choose that plan’s ID. Omit it for edits to the whole series or edits with no effect. The returned `id` and `revision` identify the changed plan. Use `series_id` and `series_revision` to edit the original series again. If all original dates have been detached, `series_removed` is true and `series_revision` is null.
+- A block can repeat daily, weekly or monthly. Set a repeat's inclusive `until` date with `set_recurrence` to stop after a date. To resume, reapply the rule without `until`. To keep only the first remaining occurrence use `delete_recurrence`. For a monthly deadline, set `monthly: true` in `set_due_date`. Completing it advances one anchored month. Clear a due reminder and repeat rule before removing the deadline.
+
+## Scheduling decisions and alerts
+
+**Overlap.** Planner allows overlapping blocks. A write to scheduled time reports overlaps for the requested date when the caller has both `list_sessions` and `list_events`. A null result means the check wasn't applicable or the caller lacks access. An empty array means no matches.
+
+**Deadline.** A plan extending past the task's deadline returns `deadline_warning` without saving. Explain the conflict. If the owner chooses to go ahead, add `error.details.confirm_past_due` as `confirm_past_due` and submit the revised request with a new operation ID. The warning binds the task revision, due date and proposed time. An existing task requires `get_task` or `list_tasks` to resolve that decision. The deadline stays in place.
+
+**Defer.** `defer_plan` requires the appropriate move permission. `later_today` finds a free start in 15-minute increments between 09:00 and 17:00. This requires access to both collections. If none fits, `no_opening` invites manual scheduling. For an untimed entry, this shortcut keeps it untimed and sets a clock reminder two hours ahead, capped at 23:59. That action requires `set_reminder`. `next_week` preserves the weekday, any start and duration.
+
+**Reminders.** Use `set_reminder` to create or update a rule, and `delete_reminder` to clear it. See [time and reminder behavior](time.md) for defaults, disconnected devices and snoozing.
+
+| Source | Target | Timing |
+| --- | --- | --- |
+| `deadline` | Task ID and revision | `when_due` of `on_date` or `day_before` |
+| `item` | Task or event ID and revision | `minutes_before` such as `[15, 0]`, or `off: true` |
+| `plan` | Plan ID and revision, with occurrence and scope if repeating | `clock` as HH:MM on a Day entry. On a timed block, use `minutes_before` or `off`. |
+| `carried_clock` | Timed plan ID and revision | Fixed local `clock` retained on conversion |
+
+A generated alert has its own opaque ID and revision. Pass them to `dismiss_reminder` or `snooze_reminder`, including a future UTC millisecond timestamp as `until` for snooze. These change one alert and leave the scheduler and global delivery switch alone.

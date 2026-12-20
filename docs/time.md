@@ -1,0 +1,42 @@
+# Dates, repeat rules and reminders
+
+Planner uses one calendar time zone across clients. Pick a named zone such as `America/New_York`. Today changes at midnight in that zone. Deadlines and Day list entries are calendar dates. Changing the zone keeps local dates and scheduled wall-clock times and recalculates the instants used for upcoming alerts.
+
+## Scheduling rules
+
+- A Day list entry reserves no time. A task can appear on the same day's list once and can have any number of timed work sessions. A meeting or appointment uses its own scheduled times.
+- A block can end at midnight. Split overnight work across two dates. Planner permits overlapping commitments and treats two adjacent blocks as separate intervals. Free-time calculations include commitments outside the selected view.
+- Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
+- A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.
+
+## Changing a repeat
+
+A task can have several independent schedules. Each schedule can repeat daily, weekly or monthly. An end date includes that day. Identify one occurrence by the plan ID and its calendar date.
+
+| Choice | Effect |
+| --- | --- |
+| This occurrence | Skip just that date in the series. For an edit or completion, keep the changed block as its own plan. |
+| This and future occurrences | End the original series immediately before that date. For an edit, start the revised schedule as a new series. |
+| Entire series | Change the series from its first occurrence. Previously detached edits and finished occurrences remain independent. |
+
+When changing the repeat frequency, a skipped date that belongs to the revised series stays skipped. A moved or completed occurrence therefore keeps its own history.
+
+Monthly schedules remember their original day. January 31 is followed by February 28 or 29, then March 31. Moving a monthly series to a new date sets a new anchor. Changing just the time at the February occurrence keeps the old anchor. For a monthly deadline, completing the task advances its deadline one month at a time so a late completion never skips a month.
+
+## Notifications
+
+Select the default lead times for scheduled work and events. An item's custom setting replaces the default. A session or appointment time can override the item's setting. Choosing **Off** on a block silences the inherited alerts for that block. Lead times count elapsed minutes before the start, even if the alert falls on the previous date.
+
+A Day list reminder uses a local clock. Keeping that reminder during conversion to a timed session preserves the original clock in addition to relative alerts. Two alerts at exactly the same instant for one occurrence are combined. A second commitment at the same time keeps its own alert.
+
+A task's own deadline reminder fires on the due date or the previous date, at 9 AM by default. Change the deadline reminder clock independently of timed sessions. Repeating monthly deadlines generate reminders for upcoming months. Finished sessions and completed tasks have no pending alerts.
+
+**Pause all** leaves the schedule available to inspect. Clients check the delivery switch before posting alerts. On resume, only future alerts are eligible. A disconnected device can continue to use its last known settings until it reconnects.
+
+Dismissing or snoozing one alert affects that trigger alone. A snooze can cross days. Moving or deleting the source invalidates obsolete triggers. The server generates a stable alert ID from the source item, placement, occurrence date and original trigger instant. Clients should treat it as an opaque ID. A snooze retains the ID, changes the delivery time and advances the revision for that trigger. Use the latest alert revision when snoozing again or dismissing.
+
+### Reminder history and Undo
+
+Planner keeps a dismissal for 30 days after the original alert time and a snooze for 30 days after the delayed time. The next successful write clears expired records. Pausing notifications leaves future snoozes and dismissals intact. Queries for older dates show the original schedule once that history expires.
+
+If a change removes a trigger, Planner clears its snooze or dismissal in the same transaction. This includes completing a task, skipping an occurrence and changing the reminder's time or time zone. Unrelated reminders stay in place. Undoing the edit restores the unexpired actions for triggers that exist again, preserving any newer action. Retrying a committed request with the same operation ID returns its original receipt and leaves the current reminder schedule alone.

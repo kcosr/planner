@@ -1,0 +1,312 @@
+export const at = (d: number) => new Date(d * 86400000)
+export const iso = (d: number) => at(d).toISOString().slice(0, 10)
+export const fromISO = (value: string) =>
+  Math.round((Date.parse(value + 'T00:00:00Z') - at(0).getTime()) / 86400000)
+const labelFormats=new Map<string,Intl.DateTimeFormat>()
+export function name(
+  d: number,
+  opts: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' },
+) {
+  const key=JSON.stringify(opts)
+  if (!labelFormats.has(key))labelFormats.set(key,new Intl.DateTimeFormat('en-US',{...opts,timeZone:'UTC'}))
+  return labelFormats.get(key)!.format(at(d))
+}
+export const weekday = (d: number) => name(d, { weekday: 'short' })
+export const dateLabel = (d: number) => name(d, { month: 'short', day: 'numeric' })
+export const monday = (d: number) => Math.floor((d + 3) / 7) * 7 - 3
+export const clock = (n: number) =>
+  String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
+export function time(n: number, full = true) {
+  return (
+    (Math.floor(n / 60) % 12 || 12) +
+    (n % 60 ? ':' + String(n % 60).padStart(2, '0') : '') +
+    (full ? (n % 1440 < 720 ? ' AM' : ' PM') : '')
+  )
+}
+export const range = (t: number, l: number) =>
+  time(t, Math.floor(t / 720) !== Math.floor((t + l) / 720)) + ' – ' + time(t + l)
+export const sequence = (length: number, start = 0) => Array.from({ length }, (_, i) => i + start)
+
+export type View = { id?: string; revision?: number; name: string; lists: string[]; tag?: string; focus?: boolean }
+// crypto.randomUUID requires a secure context. The LAN app also runs on HTTP.
+export function uid() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 15) | 64
+  bytes[8] = (bytes[8]! & 63) | 128
+  const h = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-')
+}
+export type Plan = {
+  revision?: number
+  id: string
+  day: number
+  start: number | null
+  minutes: number
+  carry?: string
+  alert: string
+  finished: boolean
+  order: number
+  repeat?: 'daily' | 'weekly' | 'monthly'
+  monthAnchor?: number
+  until?: number
+  skip?: number[]
+  // Occurrence projections are never stored in the source task.
+  series?: string
+}
+export type Item = {
+  revision?: number
+  order?: number
+  id: string
+  title: string
+  list: string
+  plans: Plan[]
+  tags: string[]
+  event: boolean
+  focus: boolean
+  done: boolean
+  due: number | null
+  dueAlert: string
+  monthly: boolean
+  monthAnchor?: number
+  notes?: string
+  timing?: string
+}
+export const plan = (
+  day: number,
+  start: number | null = null,
+  minutes = 60,
+  alert = '',
+  finished = false,
+): Plan => ({ id: uid(), day, start, minutes, alert, finished, order: Date.now() })
+export function item(title: string, list: string, plans: Plan[], options: Partial<Item> = {}): Item {
+  return {
+    id: uid(),
+    title,
+    list,
+    plans,
+    tags: [],
+    event: false,
+    focus: false,
+    done: false,
+    due: null,
+    dueAlert: '',
+    monthly: false,
+    ...options,
+  }
+}
+export function isMissed(i: Item, p: Plan) {
+  return (
+    !i.done &&
+    !i.event &&
+    !p.finished &&
+    (p.day < today || (p.day === today && p.start !== null && p.start + p.minutes <= now))
+  )
+}
+export const overdue = (i: Item) => !i.done && i.due !== null && i.due < today
+export const matches = (i: Item, v: View) =>
+  v.lists.includes(i.list) && (!v.focus || i.focus) && (!v.tag || i.tags.includes(v.tag))
+export type Entry = { i: Item; p?: Plan }
+export const allPlans = (items: Item[]) => items.flatMap((i) => i.plans.map((p) => ({ i, p })))
+export function freeTime(items: Item[], d: number, minutes: number, skip?: string) {
+  const occupied = plansFor(items, d, d).filter(
+    ({ p }) => p.day === d && p.start !== null && p.id !== skip && seriesKey(p) !== skip,
+  )
+  for (let t = d === today ? Math.max(540, Math.ceil((now + 1) / 15) * 15) : 540; t + minutes <= 1020; t += 15) {
+    if (!occupied.some(({ p }) => p.start! < t + minutes && p.start! + p.minutes > t)) return t
+  }
+  return null
+}
+export function nextMonth(d: number, offset = 1, anchor = at(d).getUTCDate()) {
+  const date = at(d),
+    target = date.getUTCMonth() + offset,
+    y = date.getUTCFullYear()
+  const day = new Date(Date.UTC(y, target, Math.min(anchor, new Date(Date.UTC(y, target + 1, 0)).getUTCDate())))
+  return (day.getTime() - at(0).getTime()) / 86400000
+}
+// One series per schedule. Derive only the occurrences used by a given view.
+export function seriesKey(p: Plan) {
+  return p.series ?? p.id
+}
+// The same ordinal model as the server keeps exceptions on the right occurrence
+// when a monthly series crosses a short month or is split into a new series.
+function ordinal(p: Plan, d: number) {
+  if (d <= p.day) return 0
+  if (p.repeat === 'monthly') {
+    const a = at(p.day),
+      b = at(d)
+    return (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth()
+  }
+  return Math.floor((d - p.day) / (p.repeat === 'weekly' ? 7 : 1))
+}
+function nth(p: Plan, index: number) {
+  if (index === 0) return p.day
+  return p.repeat === 'monthly'
+    ? nextMonth(p.day, index, p.monthAnchor)
+    : p.day + index * (p.repeat === 'weekly' ? 7 : 1)
+}
+export function occurrences(p: Plan, from: number, to: number): Plan[] {
+  if (!p.repeat) return p.day >= from && p.day <= to ? [p] : []
+  const last = Math.min(to, p.until ?? to)
+  if (last < p.day) return []
+  const out: Plan[] = []
+  const skipped = new Set(p.skip)
+  for (let k = ordinal(p, from); ; k++) {
+    const d = nth(p, k)
+    if (!Number.isFinite(d) || d > last) break
+    if (d >= from && !skipped.has(d)) out.push({ ...p, id: p.id + '@' + d, series: p.id, day: d })
+  }
+  return out
+}
+export function plansFor(items: Item[], from: number, to: number) {
+  return items.flatMap((i) => i.plans.flatMap((p) => occurrences(p, from, to).map((p) => ({ i, p }))))
+}
+export function upcoming(p: Plan) {
+  if (!p.repeat) return p
+  const from = Math.max(p.day, today)
+  return (
+    occurrences(p, from, from + 32 * ((p.skip?.length ?? 0) + 2))[0] ??
+    occurrences(
+      p,
+      Math.max(p.day, Math.min(from, p.until ?? from) - 32 * ((p.skip?.length ?? 0) + 2)),
+      Math.min(from, p.until ?? from),
+    ).at(-1) ??
+    p
+  )
+}
+export function editingAt(i: Item, p?: Plan) {
+  if (!p?.series) return i
+  return { ...i, plans: i.plans.map((x) => (x.id === p.series ? { ...x, day: p.day } : x)) }
+}
+export type Scope = 'once' | 'future' | 'all'
+export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined, scope: Scope): Plan[] {
+  const retained: Plan[] = []
+  if (scope !== 'all' && (scope === 'once' || atDay > root.day)) {
+    const before: Plan =
+      scope === 'once'
+        ? { ...root, skip: [...(root.skip ?? []), atDay].sort((a, b) => a - b) }
+        : { ...root, until: atDay - 1, skip: root.skip?.filter((d) => d < atDay) }
+    if (
+      before.until == null ||
+      occurrences(before, before.day, Math.min(before.until, before.day + 32 * ((before.skip?.length ?? 0) + 1)))
+        .length
+    )
+      retained.push(before)
+  }
+  if (!change) return retained
+  const shift = change.day - atDay
+  const next: Plan = {
+    ...change,
+    id: scope === 'all' ? root.id : uid(),
+    revision: scope === 'all' ? root.revision : undefined,
+    repeat: scope === 'once' ? undefined : change.repeat,
+    series: undefined,
+    monthAnchor: undefined,
+    skip: undefined,
+  }
+  if (!next.repeat) next.until = undefined
+  else {
+    if (next.until === root.until && root.until != null) next.until = root.until + shift
+    if (scope === 'all') next.day = root.day + shift
+    if (next.repeat === root.repeat) {
+      if (next.repeat === 'monthly' && !shift) next.monthAnchor = root.monthAnchor ?? at(root.day).getUTCDate()
+      const first = scope === 'all' ? 0 : ordinal(root, atDay)
+      next.skip = (root.skip ?? []).flatMap((day) => {
+        const index = ordinal(root, day)
+        if (index < first || nth(root, index) !== day) return []
+        const shifted = nth(next, index - first)
+        return next.until != null && shifted > next.until ? [] : [shifted]
+      })
+    } else {
+      next.skip = (root.skip ?? []).filter(
+        (d) =>
+          (scope === 'all' || d >= atDay) &&
+          d >= next.day &&
+          (next.until == null || d <= next.until) &&
+          nth(next, ordinal(next, d)) === d,
+      )
+    }
+  }
+  return [...retained, next]
+}
+// Check a pair of civil-time rules without expanding all days in the calendar.
+// Weekly and daily intersections repeat immediately. A Gregorian month paired
+// with a weekday repeats on the 400-year calendar cycle, including leap days.
+function firstSharedDay(a:Plan,b:Plan) {
+  const start=Math.max(a.day,b.day)
+  const end=Math.min(a.repeat?a.until??Infinity:a.day,b.repeat?b.until??Infinity:b.day)
+  if(start>end)return null
+  const spacing=(p:Plan)=>p.repeat==='monthly'?31:p.repeat==='weekly'?7:1
+  const [stepping,tested]=spacing(a)>spacing(b)?[a,b]:[b,a]
+  const first=ordinal(stepping,start)
+  const skips=new Set([...(a.skip??[]),...(b.skip??[])])
+  const cycle=stepping.repeat==='monthly'?4800:1
+  // Each skipped matching occurrence may require trying the next full cycle.
+  const final=first+(1+skips.size)*cycle+1
+  for(let k=first;k<=final;k++){
+    const day=nth(stepping,k)
+    if(day>end || !Number.isFinite(day)) break
+    if(day>=start && !skips.has(day) && nth(tested,ordinal(tested,day))===day)return day
+  }
+  return null
+}
+export function overlaps(items: Item[], i: Item, p: Plan) {
+  if (p.start === null) return []
+  const candidates=allPlans([...items.filter((x)=>x.id!==i.id),i])
+  return candidates.flatMap(({i:owner,p:other})=>{
+    if (seriesKey(other)===seriesKey(p)||other.start===null||other.start>=p.start!+p.minutes||other.start+other.minutes<=p.start!)return []
+    const day=firstSharedDay(p,other)
+    return day===null?[]:[{i:owner,p:{...other,day}}]
+  }).sort((a,b)=>planOrder(a.p,b.p))
+}
+export function alertTimes(p: Plan, i: Item, defaults: string) {
+  const value = p.alert || i.timing || defaults
+  return !value || value === 'off' || p.start === null
+    ? []
+    : [...new Set(value.split(',').map(Number))].filter(Number.isFinite).sort((a, b) => b - a)
+}
+export const sourceColor = (list: string) =>
+  'source-' + Array.from(list).reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 7, 0)
+
+export let today = 0,
+  now = 0
+export function updateClock(zone: string, instant = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(instant)
+  const get = (key: string) => Number(parts.find((p) => p.type === key)!.value)
+  today = Date.UTC(get('year'), get('month') - 1, get('day')) / 86400000
+  now = get('hour') * 60 + get('minute')
+}
+updateClock('UTC')
+
+export function planOrder(a: Plan, b: Plan) {
+  return (
+    a.day - b.day ||
+    (a.start ?? -1) - (b.start ?? -1) ||
+    a.order - b.order ||
+    seriesKey(a).localeCompare(seriesKey(b))
+  )
+}
+
+// Keep ordinary moves to one item. Reindex only the affected date if its two
+// neighboring order keys no longer have an integer gap.
+export function normalizeDayOrder(items: Item[], moved: Plan, before?: string) {
+  const siblings = items.flatMap((i) =>
+    i.plans.filter((p) => p.day === moved.day && p.start === null && p.id !== moved.id),
+  )
+  if (Number.isSafeInteger(moved.order) && siblings.every((p) => p.order !== moved.order)) return items
+  siblings.sort(planOrder)
+  const index = siblings.findIndex((p) => p.id === before)
+  siblings.splice(index < 0 ? siblings.length : index, 0, moved)
+  const positions = new Map(siblings.map((p, n) => [p.id, (n + 1) * 1024]))
+  return items.map((i) => ({
+    ...i,
+    plans: i.plans.map((p) => (positions.has(p.id) ? { ...p, order: positions.get(p.id)! } : p)),
+  }))
+}

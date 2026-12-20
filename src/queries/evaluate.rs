@@ -1,0 +1,740 @@
+use super::*;
+use crate::{
+    model::{Item, Plan},
+    time,
+};
+use chrono::{Days, Duration, Timelike};
+use records::ContextView;
+use uuid::Uuid;
+use window::{hours, parse_day};
+
+struct Query<'a> {
+    f: Filter,
+    kinds: Vec<Kind>,
+    range: Option<Range>,
+    view: Option<&'a ContextView>,
+    list: Option<Uuid>,
+    all: Vec<Uuid>,
+    any: Vec<Uuid>,
+    none: Vec<Uuid>,
+    text: Vec<String>,
+    due_from: Option<NaiveDate>,
+    due_to: Option<NaiveDate>,
+    interval: Option<(i32, i32)>,
+    sort: Sort,
+    open_first: bool,
+}
+
+impl Catalog<'_> {
+    fn prepare(&self, name: &str, mut f: Filter) -> Result<Query<'_>> {
+        let mut range = Range::of(
+            f.date.as_deref(),
+            f.from.as_deref(),
+            f.to.as_deref(),
+            self.today,
+        )?;
+        if name != "query_view" && f.layout.is_some() {
+            return Err(Error::invalid("Use layout with query_view"));
+        }
+        let layout = match name {
+            "query_view" => Some(
+                f.layout
+                    .unwrap_or_else(|| Layout::default_for(range.is_some())),
+            ),
+            "get_calendar" => Some(Layout::Calendar),
+            "get_day_list" => Some(Layout::DayList),
+            _ => None,
+        };
+        let rule = layout.map(|l| l.rule(self.ctx.can("list_lists")));
+        let open_first = rule
+            .as_ref()
+            .is_some_and(|r| r.order.contains(&OrderKey::OpenDayEntriesFirst));
+        let allowed = if let Some(rule) = &rule {
+            if rule.date_rule == DateRule::Today {
+                range.get_or_insert(Range::day(self.today));
+            }
+            match rule.layout {
+                Layout::Overdue => {
+                    if f.overdue == Some(false) {
+                        return Err(Error::invalid("Overdue view cannot exclude overdue tasks"));
+                    }
+                    f.overdue = Some(true);
+                }
+                Layout::Missed => {
+                    if f.missed == Some(false) {
+                        return Err(Error::invalid("Missed view cannot exclude missed plans"));
+                    }
+                    f.missed = Some(true);
+                }
+                _ => (),
+            }
+            rule.kinds.clone()
+        } else {
+            match name {
+                "list_tasks" => vec![Kind::Task],
+                "list_sessions" => vec![Kind::Session],
+                "list_events" => vec![Kind::Event],
+                "list_reminders" => vec![Kind::Reminder],
+                _ => Kind::ALL.to_vec(),
+            }
+        };
+        let kinds = if f.kinds.is_empty() {
+            if name == "search" {
+                allowed
+                    .into_iter()
+                    .filter(|k| self.ctx.can(k.grant()))
+                    .collect()
+            } else {
+                allowed
+            }
+        } else {
+            if f.kinds.iter().any(|k| !allowed.contains(k)) {
+                return Err(Error::invalid(
+                    "Requested kind is outside this collection or layout",
+                ));
+            }
+            f.kinds.clone()
+        };
+        for k in &kinds {
+            self.ctx.require(k.grant())?
+        }
+        if kinds.is_empty() {
+            return Err(Error::new(
+                "forbidden",
+                "Search requires at least one collection grant",
+            ));
+        }
+        if kinds.iter().all(|k| *k == Kind::Reminder) {
+            range.get_or_insert(Range {
+                from: self.today,
+                to: self.today + Days::new(29),
+            });
+        }
+        // Apply grants to filters as well as output fields. For example, a caller
+        // without appointments cannot infer them by asking for a free interval.
+        let tasks = kinds.contains(&Kind::Task);
+        let task_filter = f.status.is_some()
+            || f.overdue.is_some()
+            || f.has_due.is_some()
+            || f.due_from.is_some()
+            || f.due_to.is_some();
+        if task_filter || f.sort == Some(Sort::Due) {
+            self.ctx.require("list_tasks")?
+        }
+        if f.session_status.is_some() {
+            self.ctx.require("list_sessions")?
+        }
+        match f.placement {
+            Some(Placement::Day) => self.ctx.require("get_day_list")?,
+            Some(Placement::Session) => self.ctx.require("list_sessions")?,
+            Some(Placement::Upcoming | Placement::NoUpcoming)
+                if kinds.iter().all(|k| *k == Kind::Event) => {}
+            Some(_) => self.need_placement_grants()?,
+            None => (),
+        }
+        // A filter restricted to one placement kind only needs that source.
+        if tasks
+            && f.session_status.is_none()
+            && !matches!(f.placement, Some(Placement::Session | Placement::Day))
+            && (range.is_some()
+                || f.plan_id.is_some()
+                || f.missed.is_some()
+                || f.recurring.is_some()
+                || f.start.is_some()
+                || f.end.is_some())
+        {
+            self.need_placement_grants()?
+        }
+        if f.list.is_some() {
+            self.ctx.require("list_lists")?
+        }
+        if f.untagged.is_some()
+            || !f.tags_all.is_empty()
+            || !f.tags_any.is_empty()
+            || !f.tags_none.is_empty()
+        {
+            self.ctx.require("list_tags")?
+        }
+        let view = if let Some(needle) = f.view.as_deref() {
+            self.ctx.require("list_views")?;
+            let v = self.resolve_view(needle)?;
+            if !v.view.lists.is_empty() {
+                self.ctx.require("list_lists")?
+            }
+            if v.view.tag.is_some() {
+                self.ctx.require("list_tags")?
+            }
+            if v.unscheduled {
+                self.need_placement_grants()?
+            }
+            Some(v)
+        } else {
+            None
+        };
+        let list = f
+            .list
+            .as_deref()
+            .map(|n| self.resolve_list(n))
+            .transpose()?;
+        let ids = |tags: &[String]| {
+            tags.iter()
+                .map(|t| self.resolve_tag(t))
+                .collect::<Result<Vec<_>>>()
+        };
+        let due_from = f
+            .due_from
+            .as_deref()
+            .map(|s| parse_day(s, self.today))
+            .transpose()?;
+        let due_to = f
+            .due_to
+            .as_deref()
+            .map(|s| parse_day(s, self.today))
+            .transpose()?;
+        if let (Some(a), Some(b)) = (due_from, due_to)
+            && b < a
+        {
+            return Err(Error::invalid("due_to precedes due_from"));
+        }
+        if f.has_due == Some(false) && (due_from.is_some() || due_to.is_some()) {
+            return Err(Error::invalid(
+                "Cannot filter a due range with has_due false",
+            ));
+        }
+        let interval = if f.start.is_some() || f.end.is_some() {
+            Some(hours(
+                f.start.as_deref().unwrap_or("00:00"),
+                f.end.as_deref().unwrap_or("24:00"),
+            )?)
+        } else {
+            None
+        };
+        let sort = f
+            .sort
+            .or_else(|| rule.map(|r| r.sort))
+            .unwrap_or(match name {
+                "search" => Sort::Kind,
+                "list_tasks" => Sort::Manual,
+                _ => Sort::Time,
+            });
+        Ok(Query {
+            range,
+            kinds,
+            list,
+            view,
+            all: ids(&f.tags_all)?,
+            any: ids(&f.tags_any)?,
+            none: ids(&f.tags_none)?,
+            text: fold(f.text.as_deref().unwrap_or_default())
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
+            due_from,
+            due_to,
+            interval,
+            sort,
+            open_first,
+            f,
+        })
+    }
+
+    fn need_placement_grants(&self) -> Result<()> {
+        self.ctx.require("get_day_list")?;
+        self.ctx.require("list_sessions")
+    }
+
+    fn upcoming(&self, i: &Item, p: &Plan, day: NaiveDate) -> bool {
+        !i.done
+            && !p.finished
+            && !time::missed(self.data, i, p, day, self.now)
+            && p.start
+                .is_none_or(|s| time::bounds(self.data.zone(), day, s, p.minutes).1 > self.now)
+    }
+
+    fn next_open(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
+        if i.done || p.finished {
+            return None;
+        }
+        let day = time::next_occurrence(p, self.today)?;
+        if self.upcoming(i, p, day) {
+            Some(day)
+        } else {
+            time::next_occurrence(p, day.succ_opt()?)
+        }
+    }
+
+    fn matches_item(&self, q: &Query<'_>, i: &Item) -> bool {
+        let f = &q.f;
+        if q.list.is_some_and(|l| l != i.list)
+            || q.view.is_some_and(|v| !v.matches(i))
+            || f.item_id.is_some_and(|id| id != i.id)
+            || f.starred.is_some_and(|b| b != i.focus)
+            || f.untagged.is_some_and(|b| b != i.tags.is_empty())
+            || !q.all.iter().all(|tag| i.tags.contains(tag))
+            || !q.any.is_empty() && !q.any.iter().any(|tag| i.tags.contains(tag))
+            || q.none.iter().any(|tag| i.tags.contains(tag))
+        {
+            return false;
+        }
+        if f.status
+            .is_some_and(|s| i.event || (s == Status::Completed) != i.done)
+            || f.overdue.is_some_and(|b| i.event || b != self.overdue(i))
+            || f.has_due.is_some_and(|b| i.event || b != i.due.is_some())
+        {
+            return false;
+        }
+        if q.due_from.is_some() || q.due_to.is_some() {
+            let Some(due) = i.due else { return false };
+            // Find the first deadline in or after the requested month without
+            // expanding an unbounded interval.
+            let from = q.due_from.unwrap_or(due);
+            let bound = due.max(from) + Days::new(32);
+            let last = q.due_to.unwrap_or(bound).min(bound);
+            if last < from || time::due_dates(i, from, last).is_empty() {
+                return false;
+            }
+        }
+        match f.placement {
+            None => true,
+            Some(Placement::None) => !i.event && i.plans.is_empty(),
+            Some(Placement::Upcoming) => true,
+            Some(Placement::NoUpcoming) => !i.plans.iter().any(|p| self.next_open(i, p).is_some()),
+            Some(Placement::Both) => {
+                let placed = |timed| {
+                    i.plans.iter().any(|p| {
+                        p.start.is_some() == timed
+                            && q.range.is_none_or(|r| {
+                                time::next_occurrence(p, r.from).is_some_and(|d| d <= r.to)
+                            })
+                    })
+                };
+                !i.event && placed(true) && placed(false)
+            }
+            Some(_) => !i.event,
+        }
+    }
+
+    fn matches_plan(
+        &self,
+        q: &Query<'_>,
+        i: &Item,
+        p: &Plan,
+        d: NaiveDate,
+        is_trigger: bool,
+    ) -> bool {
+        let f = &q.f;
+        if f.plan_id.is_some_and(|id| id != p.id)
+            || f.missed
+                .is_some_and(|b| i.event || b != time::missed(self.data, i, p, d, self.now))
+            || f.session_status.is_some_and(|s| {
+                i.event || p.start.is_none() || p.finished != (s == SessionStatus::Finished)
+            })
+            || f.recurring.is_some_and(|b| b != p.repeat.is_some())
+        {
+            return false;
+        }
+        if !is_trigger && let Some((left, right)) = q.interval {
+            let Some(s) = p.start else { return false };
+            let zone = self.data.zone();
+            let (a, b) = time::bounds(zone, d, s, p.minutes);
+            if a >= time::resolve(zone, d, right) || b <= time::resolve(zone, d, left) {
+                return false;
+            }
+        }
+        match f.placement {
+            Some(Placement::Day) => p.start.is_none(),
+            Some(Placement::Session) => p.start.is_some(),
+            Some(Placement::Upcoming) => self.upcoming(i, p, d),
+            _ => true,
+        }
+    }
+
+    /// Evaluate all predicates on the same occurrence. A finished Monday
+    /// session never makes an open Wednesday session a finished match.
+    fn matching_days(&self, q: &Query<'_>, i: &Item, p: &Plan) -> Vec<NaiveDate> {
+        let mut days = if let Some(range) = q.range {
+            time::occurrences(p, range.from, range.to)
+        } else if q.f.placement == Some(Placement::Upcoming)
+            || q.f.missed == Some(false) && !p.finished && !i.done
+        {
+            self.next_open(i, p).into_iter().collect()
+        } else {
+            time::next_occurrence(p, p.day).into_iter().collect()
+        };
+        days.retain(|d| self.matches_plan(q, i, p, *d, false));
+        days
+    }
+
+    fn source_matches(&self, q: &Query<'_>, i: &Item) -> bool {
+        if !q.needs_plan() {
+            let recurring = i.monthly || i.plans.iter().any(|p| p.repeat.is_some());
+            return q.f.recurring.is_none_or(|b| b == recurring);
+        }
+        i.plans
+            .iter()
+            .any(|p| !self.matching_days(q, i, p).is_empty())
+    }
+
+    fn matches_text(
+        &self,
+        q: &Query<'_>,
+        i: &Item,
+        p: Option<&Plan>,
+        d: Option<NaiveDate>,
+        extra: &str,
+    ) -> bool {
+        if q.text.is_empty() {
+            return true;
+        }
+        let mut fields = vec![i.title.clone(), extra.to_owned()];
+        if self.ctx.can("list_lists")
+            && let Some(l) = self.lists.get(&i.list)
+        {
+            fields.push(l.name.clone())
+        }
+        if self.ctx.can("list_tags") {
+            fields.extend(
+                i.tags
+                    .iter()
+                    .filter_map(|id| self.tags.get(id))
+                    .map(|t| format!("#{}", t.name)),
+            );
+        }
+        if i.focus {
+            fields.push("starred".into());
+        }
+        if i.event {
+            fields.extend([i.notes.clone(), "event appointment meeting".into()]);
+        } else if self.ctx.can("list_tasks") {
+            fields.push(i.notes.clone());
+            fields.push(if i.done { "done completed" } else { "open" }.into());
+            if self.overdue(i) {
+                fields.push("overdue".into())
+            }
+            if let Some(d) = i.due {
+                fields.push(format!("due {d}"))
+            }
+            if self.ctx.can("list_sessions") && self.ctx.can("get_day_list") {
+                fields.push(
+                    if i.plans.is_empty() {
+                        "unscheduled"
+                    } else {
+                        "scheduled"
+                    }
+                    .into(),
+                );
+            }
+        }
+        if let Some(p) = p {
+            let day = d.unwrap_or(p.day);
+            if !i.event {
+                fields.push(
+                    if p.start.is_some() {
+                        "work session time block"
+                    } else {
+                        "day list"
+                    }
+                    .into(),
+                );
+            }
+            fields.push(day.to_string());
+            if let Some(s) = p.start {
+                fields.push(window::clock(s))
+            }
+            if let Some(rule) = &p.repeat {
+                fields.push(rule.clone())
+            }
+            if time::missed(self.data, i, p, day, self.now) {
+                fields.push("missed".into())
+            }
+        }
+        q.text_matches(&fields.join(" "))
+    }
+
+    pub fn query(&self, name: &str, f: Filter, w: &Window) -> Result<Page<Row>> {
+        let mut q = self.prepare(name, f)?;
+        if q.f.layout == Some(Layout::Missed) && q.range.is_none() {
+            // Today includes earlier unfinished work, however old it is.
+            // Only permitted sources may influence the reported date range.
+            let from = self
+                .data
+                .items
+                .iter()
+                .filter(|i| !i.event && !i.done && self.matches_item(&q, i))
+                .flat_map(|i| &i.plans)
+                .filter(|p| {
+                    !p.finished
+                        && q.kinds.contains(&if p.start.is_some() {
+                            Kind::Session
+                        } else {
+                            Kind::DayEntry
+                        })
+                })
+                .map(|p| p.day)
+                .fold(self.today, NaiveDate::min);
+            q.range = Some(Range {
+                from,
+                to: self.today,
+            });
+        }
+        let mut hits = Vec::new();
+        if !q.item_filters() {
+            for kind in [Kind::List, Kind::Tag, Kind::View] {
+                if !q.kinds.contains(&kind) {
+                    continue;
+                }
+                for row in self.metadata(kind) {
+                    let key = if kind == Kind::Tag {
+                        format!("#{}", row.title)
+                    } else {
+                        row.title.clone()
+                    };
+                    if q.text_matches(&key) {
+                        hits.push(Hit::Other(Box::new(row)))
+                    }
+                }
+            }
+        }
+        for item in &self.data.items {
+            if q.f.missed == Some(true) && (item.done || item.event) || !self.matches_item(&q, item)
+            {
+                continue;
+            }
+            let entity = if item.event { Kind::Event } else { Kind::Task };
+            let source_event = item.event && q.range.is_none();
+            if (!item.event || source_event)
+                && q.kinds.contains(&entity)
+                && self.source_matches(&q, item)
+                && (self.matches_text(&q, item, None, None, "")
+                    || (source_event
+                        && item
+                            .plans
+                            .iter()
+                            .any(|p| self.matches_text(&q, item, Some(p), None, ""))))
+            {
+                hits.push(Hit::Item(item))
+            }
+            if source_event {
+                continue;
+            }
+            for p in &item.plans {
+                if !q.kinds.contains(&Kind::of(item, p)) {
+                    continue;
+                }
+                for day in self.matching_days(&q, item, p) {
+                    if self.matches_text(&q, item, Some(p), Some(day), "") {
+                        let expanded = q.range.is_some()
+                            || q.f.missed.is_some()
+                            || q.f.placement == Some(Placement::Upcoming);
+                        hits.push(Hit::Plan(item, p, expanded.then_some(day)));
+                    }
+                }
+            }
+        }
+        if q.kinds.contains(&Kind::Reminder) {
+            self.add_alarms(&q, &mut hits)?;
+        }
+        hits.sort_by_cached_key(|hit| hit.order(self, &q));
+        if q.f.descending {
+            hits.reverse()
+        }
+        Ok(w.page(
+            hits,
+            self.data.zone().to_string(),
+            q.range,
+            self.excluded(),
+            |hit| match hit {
+                Hit::Item(i) => self.item(i),
+                Hit::Plan(i, p, d) => self.placement(i, p, d),
+                Hit::Other(r) => *r,
+            },
+        ))
+    }
+
+    fn add_alarms(&self, q: &Query<'_>, hits: &mut Vec<Hit<'_>>) -> Result<()> {
+        let zone = self.data.zone();
+        let r = q.range.unwrap_or(Range {
+            from: self.today,
+            to: self.today + Days::new(29),
+        });
+        let first = time::resolve(zone, r.from, 0);
+        let last = time::resolve(zone, r.to, 1440) - Duration::milliseconds(1);
+        for a in time::alarms(self.data, first, last) {
+            if !self.permitted_alarm(&a) {
+                continue;
+            }
+            let Some(i) = self.items.get(&a.item_id) else {
+                continue;
+            };
+            if !self.matches_item(q, i) {
+                continue;
+            }
+            if let Some((l, r)) = q.interval {
+                let moment = DateTime::from_timestamp_millis(a.at)
+                    .ok_or_else(|| Error::invalid("Invalid alert time"))?
+                    .with_timezone(&zone);
+                let min = moment.hour() as i32 * 60 + moment.minute() as i32;
+                if !(l..r).contains(&min) {
+                    continue;
+                }
+            }
+            let plan = a.plan_id.and_then(|id| i.plans.iter().find(|p| p.id == id));
+            if let Some(p) = plan {
+                if !self.matches_plan(q, i, p, a.day, true) {
+                    continue;
+                }
+            } else if q.f.plan_id.is_some()
+                || q.f.missed.is_some()
+                || q.f.session_status.is_some()
+                || q.f.recurring.is_some_and(|b| b != i.monthly)
+                || matches!(
+                    q.f.placement,
+                    Some(Placement::Day | Placement::Session | Placement::Upcoming)
+                )
+            {
+                continue;
+            }
+            if !self.matches_text(q, i, plan, Some(a.day), &a.body) {
+                continue;
+            }
+            hits.push(Hit::Other(Box::new(self.trigger(a)?)));
+        }
+        Ok(())
+    }
+}
+
+impl Query<'_> {
+    fn needs_plan(&self) -> bool {
+        self.range.is_some()
+            || self.f.plan_id.is_some()
+            || self.f.missed.is_some()
+            || self.f.session_status.is_some()
+            || self.interval.is_some()
+            || matches!(
+                self.f.placement,
+                Some(Placement::Day | Placement::Session | Placement::Upcoming)
+            )
+    }
+    fn item_filters(&self) -> bool {
+        let f = &self.f;
+        self.needs_plan()
+            || self.view.is_some()
+            || self.list.is_some()
+            || f.item_id.is_some()
+            || f.starred.is_some()
+            || f.status.is_some()
+            || f.placement.is_some()
+            || f.recurring.is_some()
+            || f.has_due.is_some()
+            || f.overdue.is_some()
+            || f.untagged.is_some()
+            || self.due_from.is_some()
+            || self.due_to.is_some()
+            || !self.any.is_empty()
+            || !self.all.is_empty()
+            || !self.none.is_empty()
+    }
+    fn text_matches(&self, value: &str) -> bool {
+        let s = fold(value);
+        self.text.iter().all(|term| s.contains(term))
+    }
+}
+
+// Delay copying notes, schedules and linked data until after pagination.
+enum Hit<'a> {
+    Item(&'a Item),
+    Plan(&'a Item, &'a Plan, Option<NaiveDate>),
+    Other(Box<Row>),
+}
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum SortValue {
+    Position(i64, i64),
+    Text(String),
+    Time(i64, bool, i64),
+}
+impl Hit<'_> {
+    fn order(&self, c: &Catalog<'_>, q: &Query<'_>) -> (Option<Kind>, SortValue, String) {
+        let (kind, title, id, item, p, d) = match self {
+            Self::Item(i) => (
+                if i.event { Kind::Event } else { Kind::Task },
+                i.title.as_str(),
+                i.id.to_string(),
+                Some(*i),
+                None,
+                None,
+            ),
+            Self::Plan(i, p, d) => (
+                Kind::of(i, p),
+                i.title.as_str(),
+                format!("{}@{}", p.id, d.unwrap_or(p.day)),
+                Some(*i),
+                Some(*p),
+                *d,
+            ),
+            Self::Other(r) => (r.kind, r.title.as_str(), r.id.clone(), None, None, None),
+        };
+        let sort = if q.sort == Sort::Kind {
+            match kind {
+                Kind::Task | Kind::List => Sort::Manual,
+                Kind::Tag | Kind::View => Sort::Title,
+                _ => Sort::Time,
+            }
+        } else {
+            q.sort
+        };
+        let key = match sort {
+            Sort::Title => SortValue::Text(fold(title)),
+            Sort::Manual => {
+                let order = match self {
+                    Self::Item(i) => i.order,
+                    Self::Plan(_, p, _) => p.order,
+                    Self::Other(r) => r.order.unwrap_or_default(),
+                };
+                let list = if c.ctx.can("list_lists") {
+                    item.and_then(|i| c.lists.get(&i.list))
+                        .map_or(0, |l| l.order)
+                } else {
+                    0
+                };
+                SortValue::Position(list, order)
+            }
+            Sort::Due => SortValue::Position(
+                item.and_then(|i| i.due)
+                    .map_or(i64::MAX, |due| i64::from(due.to_epoch_days())),
+                0,
+            ),
+            _ => {
+                let plan = p.or_else(|| {
+                    item.filter(|i| {
+                        i.event || c.ctx.can("list_sessions") && c.ctx.can("get_day_list")
+                    })?
+                    .plans
+                    .iter()
+                    .min_by_key(|s| (s.day, s.start))
+                });
+                if let Some(p) = plan {
+                    let day = d.unwrap_or(p.day);
+                    let t = time::resolve(c.data.zone(), day, p.start.unwrap_or_default())
+                        .timestamp_millis();
+                    SortValue::Time(
+                        if p.start.is_none() {
+                            t.saturating_sub(1)
+                        } else {
+                            t
+                        },
+                        p.start.is_none() && q.open_first && item.is_some_and(|i| i.done),
+                        p.order,
+                    )
+                } else {
+                    let alarm = if let Self::Other(r) = self {
+                        r.reminder.as_ref().map(|a| a.at.timestamp_millis())
+                    } else {
+                        None
+                    };
+                    SortValue::Time(alarm.unwrap_or(i64::MAX), false, 0)
+                }
+            }
+        };
+        ((q.sort == Sort::Kind).then_some(kind), key, id)
+    }
+}
