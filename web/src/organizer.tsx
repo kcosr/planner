@@ -306,12 +306,12 @@ function Source({ o, i }: { o: Organize; i: Item }) {
     </button>
   )
 }
-function MoreActions({ o, i, rows, placement }: { o: Organize; i: Item; rows?: Item[]; placement?: Plan }) {
+function MoreActions({ o, i, placement }: { o: Organize; i: Item; placement?: Plan }) {
   return (
     <IconButton
       label={'Actions for ' + i.title + (placement?.start != null ? ' · ' + time(placement.start) : '')}
       aria-haspopup="menu"
-      onClick={(e) => o.more(i, { rows, placement, anchor: e.currentTarget })}
+      onClick={(e) => o.more(i, { placement, anchor: e.currentTarget })}
     >
       <Ellipsis />
     </IconButton>
@@ -433,7 +433,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
         {!i.done && !nowEntry && (
           <RowAction action="Add to Today" task={i} icon={<Sun />} onClick={() => o.today(i)} />
         )}
-        <MoreActions o={o} i={i} rows={o.lists.includes(o.selected) ? rows : undefined} />
+        <MoreActions o={o} i={i} />
       </div>
     </div>
   )
@@ -686,8 +686,8 @@ export function TaskLists({ o }: { o: Organize }) {
                 .map(upcoming)
                 .sort((a, b) => a.day - b.day)[0]
               if (p) o.open(i, p)
-              else o.more(i, { rows: named ? filtered : undefined })
-            } else o.more(i, { rows: named ? filtered : undefined, moveOnly: key === 'm' })
+              else o.more(i)
+            } else o.more(i, { moveOnly: key === 'm' })
           }}
         >
           {filtered.map((i) => (
@@ -858,7 +858,7 @@ export function DayAgenda({
     else if (key === 's' || key === 'd') o.open(i, p)
     else if (key === 't') {
       if (!i.done && !todaysEntry(i)) o.today(i)
-    } else o.more(i, { rows: p.start === null ? group(i) : undefined, placement: p, moveOnly: key === 'm' })
+    } else o.more(i, { placement: p, moveOnly: key === 'm' })
   }
   return (
     <div className="scroll catalog">
@@ -927,7 +927,7 @@ export function DayAgenda({
                       icon={<X />}
                       onClick={() => o.remove(i, p)}
                     />
-                    <MoreActions o={o} i={i} rows={group(i)} placement={p} />
+                    <MoreActions o={o} i={i} placement={p} />
                   </div>
                 </div>
               ))}

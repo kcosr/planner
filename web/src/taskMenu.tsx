@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowDown,
-  ArrowUp,
   CalendarClock,
   CalendarDays,
   CalendarMinus,
@@ -19,7 +17,6 @@ import { usePreferences } from './preferences'
 
 export type MenuContext = {
   anchor?: HTMLElement
-  rows?: Item[]
   placement?: Plan
   moveOnly?: boolean
 }
@@ -32,7 +29,6 @@ export function TaskActions({
   o,
   i,
   close,
-  rows,
   placement,
   anchor,
   moveOnly,
@@ -41,7 +37,6 @@ export function TaskActions({
   const [to, set] = useState(i.list)
   const showKeys = usePreferences().device === 'desktop'
   const selector = useRef<HTMLSelectElement>(null)
-  const index = rows?.indexOf(i) ?? -1
   const entry = placement && i.plans.find((p) => p.start === null && p.day === placement.day)
   const back = () => (moveOnly ? close() : show('actions'))
   useEffect(() => {
@@ -137,20 +132,6 @@ export function TaskActions({
         <button role="menuitem" onClick={() => show('move')}>
           <FolderInput /> Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}
         </button>
-        {rows && rows.length > 1 && index >= 0 && (
-          <>
-            <button role="menuitem" disabled={index === 0} onClick={() => o.order(rows, i, rows[index - 1])}>
-              <ArrowUp /> Move up
-            </button>
-            <button
-              role="menuitem"
-              disabled={index === rows.length - 1}
-              onClick={() => o.order(rows, i, rows[index + 1])}
-            >
-              <ArrowDown /> Move down
-            </button>
-          </>
-        )}
         <button role="menuitem" className="danger" onClick={() => o.deleteTask(i)}>
           <Trash2 /> Delete task
         </button>

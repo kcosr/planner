@@ -179,7 +179,7 @@ Every MCP tool must publish **both input and output JSON Schemas** and return va
 | `G` | Open **Go to** for Lists, Day, Calendar, a particular list or a saved view. |
 | Enter | Open the focused list, task, session or event. In a menu, choose the highlighted action. |
 | Space | On a task row, complete or reopen the task everywhere. On a work session, finish or reopen only that session. Keep ordinary button and checkbox behavior when a control has focus. |
-| Shift+F10 · Menu key · `.` | Open the focused item’s actions, including move, reorder, defer and remove placement where applicable. Also allow Enter or Space on the visible menu button. |
+| Shift+F10 · Menu key · `.` | Open the focused item’s actions, including moving to another list and managing planned work. Keep reordering on the drag grip and Alt+↑ / Alt+↓. Also allow Enter or Space on the visible menu button. |
 | Esc | Close the innermost menu or dialog and return focus to its opener. Preserve unsaved-change prompts. |
 | ⌘K / Ctrl+K · `/` | Search across Planner. Group available actions separately from item results. Use arrows and Enter to choose. |
 | `N` | Create a task in the current list or choose a home list when needed. |

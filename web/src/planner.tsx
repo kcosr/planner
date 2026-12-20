@@ -832,10 +832,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       if (!rows.includes(i) || !rows.includes(dest) || i === dest) return
       const dated = main === 'Day'
       if (dated ? i.done !== dest.done : main !== 'Lists' || !lists.includes(selected)) return
-      if (
-        (dated && menu?.placement && menu.placement.day !== agendaDay) ||
-        [i, dest].some((row) => items.find((x) => x.id === row.id)?.revision !== row.revision)
-      ) {
+      if ([i, dest].some((row) => items.find((x) => x.id === row.id)?.revision !== row.revision)) {
         close()
         return notify('The list changed. Check the order and try again.')
       }

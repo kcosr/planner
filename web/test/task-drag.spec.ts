@@ -23,6 +23,10 @@ test('mouse drag still reorders tasks and moves them to a sidebar list', async (
   const titles = page.locator('.entries .listTitle')
   const grip = page.locator('.entries .reorder').first()
   await expect(titles).toHaveText(['Draft', 'Review'])
+  await page.getByRole('button', { name: 'Actions for Draft' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Move to list' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: /^Move (up|down)$/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await grip.dragTo(titles.last())
   await expect(titles).toHaveText(['Review', 'Draft'])
   const grips = page.locator('.entries .reorder')
@@ -42,7 +46,7 @@ test('mouse drag still reorders tasks and moves them to a sidebar list', async (
   await expect(titles).toHaveText(['Draft'])
 })
 
-test('Day mouse drag, menu and keyboard reorder only visible peers on the selected date', async ({
+test('Day uses the grip and keyboard to reorder visible peers on the selected date', async ({
   page,
   planner,
 }, info) => {
@@ -70,9 +74,11 @@ test('Day mouse drag, menu and keyboard reorder only visible peers on the select
   await titles.nth(1).press('Alt+ArrowDown')
   await expect(titles).toHaveText(['Second', 'Third', 'First', 'Completed'])
   await page.getByRole('button', { name: 'Actions for First' }).click()
-  await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: 'Move to list' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: /^Move (up|down)$/ })).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('day-menu.png'), animations: 'disabled' })
-  await page.getByRole('menuitem', { name: 'Move up' }).click()
+  await page.keyboard.press('Escape')
+  await titles.nth(2).press('Alt+ArrowUp')
   await expect(titles).toHaveText(['Second', 'First', 'Third', 'Completed'])
   await page.getByRole('button', { name: 'Unschedule', exact: true }).click()
   await expect(titles).toHaveText(['Hidden', 'Second', 'First', 'Third', 'Completed'])
