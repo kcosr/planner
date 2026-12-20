@@ -53,6 +53,10 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await picker.selectOption(task_id)
   await button(page, 'Add').click()
   await expect(rows).toHaveText(['Print tickets', 'Pack'])
+  await button(page, 'Pick tasks from Lists').click()
+  await expect(dlg).toContainText('All open tasks in this view are already on this Day list.')
+  await expect(button(page, 'Add')).toBeDisabled()
+  await page.keyboard.press('Escape')
   const pack = async () => (await planner.state()).items.find((i) => i.id === task_id)!
   expect((await pack()).plans.map((p) => p.day).sort()).toEqual([iso(today()), iso(tomorrow)])
   await page.screenshot({ path: info.outputPath('day-tomorrow.png') })
@@ -127,8 +131,30 @@ test('pick a Day by month or date, step across years, and restore the selected d
   await expect(page.locator('.column')).toHaveAttribute('data-day', String(today()))
   await nav(page, 'Day')
   await expect(heading(page)).toContainText(name(end + 32))
-  await button(page, 'Jump to today').click()
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'Search everywhere' }).fill('today')
+  await page.keyboard.press('Enter')
   await expect(heading(page)).toContainText(name(today()))
+})
+
+test('Day arrows, month grid and direct date entry agree on the supported years', async ({
+  page,
+  planner: _planner,
+}) => {
+  await nav(page, 'Day')
+  for (const [date, direction] of [
+    ['0001-01-01', 'Previous'],
+    ['9999-12-31', 'Next'],
+  ]) {
+    await heading(page).click()
+    await page.getByLabel('Go to date').fill(date)
+    await button(page, 'Go').click()
+    await expect(button(page, direction + ' day')).toBeDisabled()
+    await heading(page).click()
+    await expect(button(page, direction + ' month')).toBeDisabled()
+    if (direction === 'Next') await expect(page.locator('.dayPicker .other').last()).toBeDisabled()
+    await page.keyboard.press('Escape')
+  }
 })
 
 test('Day follows the calendar zone until a specific date is chosen', async ({ page, planner }) => {

@@ -1023,6 +1023,10 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
             : undefined
         }
         go={navigate}
+        goToday={() => {
+          navigate('Day')
+          chooseDay(today)
+        }}
         close={close}
         create={newTask}
         popup={popup}

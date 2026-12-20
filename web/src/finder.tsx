@@ -83,6 +83,7 @@ export function Finder({
   selection,
   undo,
   go,
+  goToday,
   close,
   create,
   popup,
@@ -92,6 +93,7 @@ export function Finder({
   selection: { id: string; placement?: string } | null
   undo?: () => void
   go: (v: Destination) => void
+  goToday: () => void
   close: () => void
   create: () => void
   popup: (v: Popup) => void
@@ -196,6 +198,7 @@ export function Finder({
       icon: [<ListTodo />, <Sun />, <CalendarDays />][k],
       action: () => go(dest),
     })),
+    { text: 'Today', kind: 'Go to', hint: 'Day · ' + name(today), icon: <Sun />, action: goToday },
     ...o.views
       .filter((v) => !o.lists.includes(v.name))
       .map((v) => ({

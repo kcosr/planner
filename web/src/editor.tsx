@@ -269,6 +269,14 @@ export function Details({
   const alreadyPlanned = (task: Item) =>
     item.plans[0]?.start === null &&
     task.plans.some((entry) => entry.start === null && entry.day === item.plans[0].day)
+  const matching = existingMode
+    ? candidates.filter(
+        (x) =>
+          !x.event &&
+          !x.done &&
+          (x.id === existing || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
+      )
+    : []
   useEffect(() => explainDate(''), [p?.id, p?.day, daily])
   const reopenFirst = !daily && (p?.finished || previous?.finished)
   const scheduled = !!p && !daily
@@ -738,21 +746,22 @@ export function Details({
                 }}
               >
                 <option value="">Choose a task…</option>
-                {candidates
-                  .filter(
-                    (x) =>
-                      !x.event &&
-                      !x.done &&
-                      (x.id === existing || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
-                  )
-                  .map((x) => (
-                    <option key={x.id} value={x.id} disabled={alreadyPlanned(x)}>
-                      {x.title} · {x.list}
-                      {alreadyPlanned(x) ? ' · Already on this Day list' : ''}
-                    </option>
-                  ))}
+                {matching.map((x) => (
+                  <option key={x.id} value={x.id} disabled={alreadyPlanned(x)}>
+                    {x.title} · {x.list}
+                    {alreadyPlanned(x) ? ' · Already on this Day list' : ''}
+                  </option>
+                ))}
               </select>
-              {!candidates.some((x) => !x.event && !x.done) && <small>No open tasks in this view.</small>}
+              {!matching.length ? (
+                <small>{find ? 'No matching open tasks.' : 'No open tasks in this view.'}</small>
+              ) : matching.every(alreadyPlanned) ? (
+                <small>
+                  {find
+                    ? 'All matching tasks are already on this Day list.'
+                    : 'All open tasks in this view are already on this Day list.'}
+                </small>
+              ) : null}
             </div>
           ) : (
             <>

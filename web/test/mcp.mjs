@@ -266,13 +266,20 @@ async function checkBrowser({ call }, { brief }) {
     await page.keyboard.press('Escape')
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
     await page.getByLabel('Day view').selectOption('Work')
-    const plan = await call('query_view', agenda)
     const appointments = page.locator('[data-day-entry], [data-appointment]')
-    await expect(appointments).toHaveCount(plan.rows.length)
-    assert.deepEqual(
-      await appointments.evaluateAll((rs) => rs.map((r) => r.dataset.today ?? r.dataset.appointment)),
-      plan.rows.map((r) => (r.kind === 'day_entry' ? r.item_id : r.schedule.plan_id)),
-    )
+    async function checkDay(date) {
+      const plan = await call('query_view', { ...agenda, date })
+      await expect(appointments).toHaveCount(plan.rows.length)
+      assert.deepEqual(
+        await appointments.evaluateAll((rs) => rs.map((r) => r.dataset.dayEntry ?? r.dataset.appointment)),
+        plan.rows.map((r) => (r.kind === 'day_entry' ? r.item_id : r.schedule.plan_id)),
+      )
+    }
+    await checkDay(wednesday)
+    const nextDay = page.getByRole('button', { name: 'Next day', exact: true })
+    await nextDay.click()
+    await nextDay.click()
+    await checkDay(friday)
   } finally {
     await browser.close()
   }
