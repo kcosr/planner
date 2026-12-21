@@ -107,12 +107,16 @@ impl Mapping {
         self.ids.insert(original, *id);
     }
 
-    fn translate(&self, ids: &mut [Uuid]) {
-        for id in ids {
+    fn translate(&self, ids: &mut Vec<Uuid>) {
+        // A server rename and a phone addition can point two names at the
+        // same list or tag. Keep one membership, preserving its position.
+        let mut seen = HashSet::new();
+        ids.retain_mut(|id| {
             if let Some(mapped) = self.ids.get(id) {
                 *id = *mapped;
             }
-        }
+            seen.insert(*id)
+        });
     }
 
     fn skip_choice(&mut self, id: Uuid, name: &str) {
@@ -431,7 +435,9 @@ fn plan(
     }
     for item in &mut added.items {
         map.copy_id(&mut item.id);
-        map.translate(std::slice::from_mut(&mut item.list));
+        if let Some(list) = map.ids.get(&item.list) {
+            item.list = *list;
+        }
         map.translate(&mut item.tags);
         for p in &mut item.plans {
             map.copy_id(&mut p.id);

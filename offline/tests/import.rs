@@ -364,3 +364,32 @@ fn restored_inbox_can_map_to_a_new_server_inbox_or_be_skipped() {
     assert!(addition.views.is_empty());
     merge(&remote, &addition, Uuid::new_v4(), 34).unwrap();
 }
+
+#[test]
+fn recovery_coalesces_membership_when_a_server_rename_matches_a_new_phone_tag() {
+    let confirmed = plan("UTC", "Holidays");
+    let mut remote = confirmed.clone();
+    remote.tags[0].name = "Trips".into();
+    let mut phone = confirmed.clone();
+    let tag = Uuid::new_v4();
+    phone.tags.push(Tag {
+        id: tag,
+        name: "trips".into(),
+        revision: 2,
+    });
+    let mut item = task(&phone);
+    item.tags.push(tag);
+    phone.views.push(View {
+        id: Uuid::new_v4(),
+        name: "Combined".into(),
+        tags_all: item.tags.clone(),
+        ..View::default()
+    });
+    phone.items.push(item);
+    let summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    let addition = build(&phone, &remote, &summary, Some(&confirmed)).unwrap();
+    assert!(addition.tags.is_empty());
+    assert_eq!(addition.items[0].tags, vec![remote.tags[0].id]);
+    assert_eq!(addition.views[0].tags_all, vec![remote.tags[0].id]);
+    merge(&remote, &addition, Uuid::new_v4(), 3).unwrap();
+}
