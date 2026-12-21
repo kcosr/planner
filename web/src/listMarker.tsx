@@ -54,7 +54,7 @@ export function ListColorPicker({
           value={color}
           spellCheck={false}
           autoComplete="off"
-          onChange={(e) => change(e.target.value.trim())}
+          onChange={(e) => change(e.target.value.trim().toLowerCase())}
         />
         <button type="button" className="border" aria-pressed={!color} onClick={() => change('')}>
           Automatic

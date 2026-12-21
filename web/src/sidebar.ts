@@ -28,8 +28,9 @@ export function useSidebar(device: string, pinned: boolean, overlay: boolean, mo
   const wide = viewport > 1120
   const visible = (wide && pinned) || overlay
   const enabled = visible && !mobile
-  // Fit the current window without shrinking the preference for larger windows.
-  const limit = overlay ? sidebar.max : Math.max(standard, Math.min(sidebar.max, viewport - 860))
+  // On wide screens the toolbar aligns to the sidebar, even when a drawer
+  // opened in a narrower window is still visible. Keep its controls in view.
+  const limit = wide ? Math.min(sidebar.max, viewport - 860) : sidebar.max
   function save(width: number) {
     setPreferred(width)
     writeStorage(key, width === standard ? null : String(width))

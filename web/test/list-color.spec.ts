@@ -85,6 +85,9 @@ test('on a narrow phone the name and color save and undo together', async ({ pag
   const before = (await planner.state()).lists[1]
   expect(before).toMatchObject({ color: '#af30fc', name: 'Travel' })
   await button('Edit list').click()
+  await dialog.getByLabel('Hex color').fill('#AF30FC')
+  await expect(button('Save')).toBeDisabled()
+  await expect(button('Move up')).toBeEnabled()
   await dialog.getByLabel('List name').fill('Trips')
   await dialog.getByLabel('Hex color').fill('#fff')
   await expect(dialog.getByRole('alert')).toBeVisible()
