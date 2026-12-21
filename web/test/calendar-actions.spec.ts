@@ -1,0 +1,211 @@
+import type { Locator, Page } from '@playwright/test'
+import { iso } from '../src/calendar'
+import { test, expect, type Planner } from './fixture'
+
+const day = (offset = 0) => iso(Math.floor(Date.now() / 86400000) + offset)
+const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
+const menu = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true })
+const dialog = (p: Page) => p.getByRole('dialog').last()
+async function calendar(page: Page) {
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Calendar').click()
+  const dayTab = button(page.getByRole('group', { name: 'Calendar range' }), 'Day')
+  await dayTab.click()
+}
+async function sample(planner: Planner, repeat = false) {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { title: 'Send report', list_id })
+  const block = await planner.op('schedule_session', {
+    task_id,
+    day: day(),
+    start: '10:00',
+    minutes: 60,
+    repeat: repeat ? 'weekly' : undefined,
+  })
+  await planner.op('set_reminder', {
+    id: block.id,
+    expected_revision: block.revision,
+    source: 'plan',
+    minutes_before: [15],
+    ...(repeat ? { scope: 'all', occurrence: day() } : {}),
+  })
+  return { list_id, task_id }
+}
+
+test('Calendar keyboard and right-click actions distinguish this session from its whole task', async ({
+  page,
+  planner,
+}) => {
+  const { task_id } = await sample(planner)
+  await planner.op('add_to_day_list', { task_id, day: day() })
+  await planner.op('schedule_session', { task_id, day: day(), start: '12:00' })
+  await calendar(page)
+  const block = page.locator('.blockItem').first()
+  await block.press('Shift+F10')
+  await expect(menu(page, 'Edit session')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(block).toBeFocused()
+  await block.click({ button: 'right' })
+  await menu(page, 'Unschedule').click()
+  await expect(page.locator('.blockItem')).toHaveCount(1)
+  const remaining = (await planner.state()).items[0].plans
+  expect(remaining).toHaveLength(2)
+  expect(remaining).toContainEqual(expect.objectContaining({ start: 720 }))
+  expect(remaining).toContainEqual(expect.objectContaining({ start: null }))
+  await button(page, 'Undo last change').click()
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await block.press('.')
+  await menu(page, 'Delete task').click()
+  await expect(dialog(page)).toContainText('all of its sessions, Day list entries and reminders')
+  await button(dialog(page), 'Cancel').click()
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await menu(page, 'Delete task').click()
+  await button(dialog(page), 'Delete task').click()
+  await expect(page.locator('.blockItem')).toHaveCount(0)
+  expect((await planner.state()).items).toHaveLength(0)
+  await button(page, 'Undo last change').click()
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await page.locator('.dayItems .calendarMore').click()
+  await expect(menu(page, 'Delete task')).toBeVisible()
+})
+
+test('Calendar edits show compact summaries and keep field choices, draft values and recurrence scope', async ({
+  page,
+  planner,
+}, info) => {
+  await sample(planner, true)
+  await calendar(page)
+  const block = page.locator('.blockItem')
+  await block.click()
+  const editor = page.getByRole('dialog', { name: 'Work session' })
+  const repeat = editor.getByLabel('Repeat', { exact: true })
+  const alert = editor.getByLabel('Session reminder', { exact: true })
+  await expect(repeat).toHaveCount(0)
+  await expect(alert).toHaveCount(0)
+  await expect(button(editor, 'Show Repeat')).toContainText('Weekly')
+  await expect(button(editor, 'Show Session reminder')).toContainText('15 min before')
+  await editor.screenshot({ animations: 'disabled', path: info.outputPath('session.png') })
+  await button(editor, 'Show Session reminder').click()
+  await alert.selectOption('30')
+  await button(editor, 'Show Repeat').click()
+  await expect(repeat).toHaveValue('weekly')
+  await button(editor, 'Customize').click()
+  await button(dialog(page), 'Pin Repeat').click()
+  await button(dialog(page), 'Unpin Placement').click()
+  await button(dialog(page), 'Done').click()
+  await expect(repeat).toHaveValue('weekly')
+  await expect(alert).toHaveCount(0)
+  await expect(button(editor, 'Show Session reminder')).toContainText('30 min before')
+  await expect(editor.getByLabel('Placement')).toHaveCount(0)
+  await button(editor, 'More options').click()
+  await expect(editor.getByLabel('Placement')).toBeVisible()
+  await expect(alert).toHaveValue('30')
+  await expect(button(editor, 'Find free time')).toBeVisible()
+  await expect(button(editor, 'Add session')).toBeVisible()
+  await expect(editor.getByLabel('Session finished')).toBeVisible()
+  await button(editor, 'Save').click()
+  await button(dialog(page), 'Entire series').click()
+  await expect(editor).toHaveCount(0)
+  await page.reload()
+  await block.click()
+  await expect(repeat).toHaveValue('weekly')
+  await expect(button(editor, 'Show Session reminder')).toContainText('30 min before')
+  await button(editor, 'Actions for Send report').click()
+  await menu(page, 'Unschedule').click()
+  await button(dialog(page), 'This occurrence').click()
+  await expect(block).toHaveCount(0)
+  expect((await planner.state()).items[0].plans[0]).toMatchObject({ repeat: 'weekly', alert: '30', skip: [day()] })
+})
+
+test.describe('Phone Calendar', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 720 }, colorScheme: 'dark' })
+  test('touch actions stay separate from drag and phone pins survive a restart', async ({
+    page,
+    planner,
+  }, info) => {
+    await sample(planner)
+    await calendar(page)
+    const block = page.locator('.blockItem')
+    const actions = button(page, 'Actions for Send report · 10 AM')
+    await expect(actions).toBeVisible()
+    for (const target of [actions, block.locator('.handleGrip')]) {
+      await expect(target).toBeInViewport()
+      expect(
+        await target.evaluate((el) => {
+          const r = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        }),
+      ).toBe(true)
+    }
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('grid.png') })
+    await actions.tap()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('menu.png') })
+    await menu(page, 'Unschedule').tap()
+    await expect(dialog(page)).toHaveAccessibleName('Unschedule session?')
+    await button(dialog(page), 'Cancel').tap()
+    await menu(page, 'Edit session').tap()
+    const editor = page.getByRole('dialog', { name: 'Work session' })
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('phone-editor.png') })
+    await button(editor, 'Customize').tap()
+    await button(dialog(page), 'This phone only').tap()
+    await button(dialog(page), 'Pin Session or appointment reminder').tap()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('customize.png') })
+    await button(dialog(page), 'Done').tap()
+    await expect(editor.getByLabel('Session reminder', { exact: true })).toHaveValue('15')
+    await expect
+      .poll(async () => (await planner.state()).settings.phone)
+      .toMatchObject({ schedulePins: ['placement', 'reminder'] })
+    expect((await planner.state()).settings.shared).toBeUndefined()
+    await page.reload()
+    await block.tap()
+    await expect(editor.getByLabel('Session reminder', { exact: true })).toHaveValue('15')
+    await button(editor, 'Customize').tap()
+    await button(dialog(page), 'Reset layout').tap()
+    await button(dialog(page), 'Done').tap()
+    await expect(button(editor, 'Show Session reminder')).toBeVisible()
+  })
+  test('appointment menu omits task commands and removes only the chosen repeat occurrence', async ({
+    page,
+    planner,
+  }) => {
+    const list_id = (await planner.state()).lists[0].id
+    await planner.op('create_event', { list_id, title: 'Dentist', day: day(-7), start: '09:00', repeat: 'weekly' })
+    await calendar(page)
+    const actions = button(page, 'Actions for Dentist · 9 AM')
+    await actions.tap()
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Edit appointment',
+      'Next week',
+      'Show in Inbox',
+      'Delete appointment',
+    ])
+    await menu(page, 'Delete appointment').tap()
+    await expect(dialog(page)).toContainText('Which occurrences')
+    await button(dialog(page), 'This occurrence').tap()
+    await expect(page.locator('.blockItem')).toHaveCount(0)
+    expect((await planner.state()).items[0].plans[0]).toMatchObject({ day: day(-7), skip: [day()] })
+  })
+})
+
+test('a tiny appointment can be deferred from its header, then deleted with confirmation', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_event', { list_id, title: 'Check in', day: day(), start: '10:00', minutes: 15 })
+  await calendar(page)
+  const block = page.locator('.blockItem')
+  await expect(page.locator('.linkedBlock .calendarMore')).toBeHidden()
+  for (const delta of [7, 14]) {
+    await block.click()
+    await button(dialog(page), 'Actions for Check in').click()
+    await menu(page, 'Next week').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect((await planner.state()).items[0].plans).toMatchObject([{ day: day(delta), start: 600, minutes: 15 }])
+  }
+  await block.click({ button: 'right' })
+  await menu(page, 'Delete appointment').click()
+  await expect(dialog(page)).toHaveAccessibleName('Remove appointment?')
+  await button(dialog(page), 'Remove').click()
+  await expect(block).toHaveCount(0)
+  expect((await planner.state()).items).toHaveLength(0)
+})

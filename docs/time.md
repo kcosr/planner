@@ -26,7 +26,17 @@ Tap the task title to edit it. For a new timed session, choose **⋯ → Schedul
 
 Under **Settings → This device → Confirmations**, choose separately whether to ask before removing a Day list entry or unscheduling a work session. Both switches start on in the Android app and on touch-first browsers, and off with a mouse or trackpad. Each paired device remembers its choices.
 
-These prompts cover **×** on date and time chips in Lists, and the **Remove** and **Unschedule** row actions in Day. Check the task, date, time and affected reminder before confirming. The task stays in its list and keeps its other plans. The menu, editor and command palette keep their existing actions. Repeating sessions ask which occurrences to remove just once. Deleting a task always requires confirmation.
+These prompts cover **×** on date and time chips in Lists, the **Remove** and **Unschedule** row actions in Day, and **Unschedule** in a Calendar block’s menu. Check the task, date, time and affected reminder before confirming. The task stays in its list and keeps its other plans. You can still remove individual plans from **Planned work**, the editor and the command palette. Repeating sessions ask which occurrences to remove just once. Deleting a task always requires confirmation.
+
+### Calendar actions and scheduling fields
+
+Tap a time block to edit it. Use **⋯** to act on it directly, or right-click the block. With the keyboard, focus the block and press **Shift+F10**. If the block is too small for the button, open it and use **⋯** in the editor header before changing any fields.
+
+- **Unschedule** removes that session and its reminders. **Delete task** asks before deleting the whole task, including all its sessions and Day entries. **Delete appointment** affects only the selected appointment. When removing repeating times, select the occurrence, this and future occurrences, or the entire series.
+- **Next week** keeps the weekday and time, moving future blocks forward a week. Missed blocks from earlier weeks move to next week. **Later today** finds an opening today for a work session.
+- **Show in** opens a task’s list. For an appointment, it filters Calendar to the appointment’s source list.
+
+Open **Customize → Scheduling fields** to choose which controls appear when editing a saved time block. **More options** reveals unpinned controls. Tap a summary to change just that setting, such as a weekly repeat or a reminder. Hiding a control keeps its value. Choose **Shared layout** or a device override. When creating a schedule, the full set of scheduling controls is available immediately.
 
 In **Calendar**, choose **Day list** for just the tasks, **Schedule** for just the time grid, or **Both** to drag from one to the other. This works in Day and Week. In Both, the list grows as needed up to half the space below the controls. Scroll a longer list independently of the hours. On narrow screens, the double-chevron button controls **Hide empty hours**. Planner remembers the two choices separately on each device.
 

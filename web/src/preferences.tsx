@@ -18,6 +18,12 @@ import {
   Link2,
   Folder,
   Flag,
+  CalendarClock,
+  Clock3,
+  Repeat,
+  Plus,
+  ListTodo,
+  CheckCircle2,
 } from 'lucide-react'
 import { bundled } from './offline'
 import { SyncControl, PhoneSettings } from './SyncButton'
@@ -38,7 +44,18 @@ export const fields = {
 export type Field = keyof typeof fields
 export const fieldNames = Object.keys(fields) as Field[]
 export const calendarPanes = ['Day list', 'Both', 'Schedule'] as const
-type Layout = { order: Field[]; pinned: Field[] }
+const scheduleFields = {
+  placement: { label: 'Placement', Icon: ListTodo },
+  repeat: { label: 'Repeat', Icon: Repeat },
+  reminder: { label: 'Session or appointment reminder', Icon: Bell },
+  freeTime: { label: 'Find free time', Icon: Clock3 },
+  additional: { label: 'Additional sessions', Icon: Plus },
+  defer: { label: 'Later today and Next week', Icon: CalendarClock },
+  finished: { label: 'Session finished', Icon: CheckCircle2 },
+}
+export type ScheduleField = keyof typeof scheduleFields
+const defaultSchedule: ScheduleField[] = ['placement']
+type Layout = { order: Field[]; pinned: Field[]; schedulePins?: ScheduleField[] }
 const starter: Layout = { order: fieldNames, pinned: ['list', 'deadline', 'notes', 'addToTop'] }
 type Prefs = {
   shared: Layout
@@ -93,7 +110,12 @@ function useSettings(mobile: boolean) {
     next.splice(at + direction, 0, field)
     editLayout({ order: next })
   }
-  return { settings, patch, custom, device, layout, pin, order, editLayout }
+  const schedulePins = layout.schedulePins ?? defaultSchedule
+  function pinSchedule(field: ScheduleField) {
+    const next = schedulePins.includes(field) ? schedulePins.filter((f) => f !== field) : [...schedulePins, field]
+    editLayout({ schedulePins: next.length === 1 && next[0] === 'placement' ? undefined : next })
+  }
+  return { settings, patch, custom, device, layout, pin, order, schedulePins, pinSchedule }
 }
 const Context = createContext<ReturnType<typeof useSettings> | null>(null)
 export function Preferences({ mobile, children }: { mobile: boolean; children: ReactNode }) {
@@ -103,20 +125,22 @@ export function Preferences({ mobile, children }: { mobile: boolean; children: R
 export const usePreferences = () => useContext(Context)!
 export function PinField({ field }: { field: Field }) {
   const { layout, pin } = usePreferences()
-  const on = layout.pinned.includes(field)
+  return <PinButton label={fields[field].label} on={layout.pinned.includes(field)} toggle={() => pin(field)} />
+}
+function PinButton({ label, on, toggle }: { label: string; on: boolean; toggle: () => void }) {
   return (
     <IconButton
       className={'icon pinField' + (on ? ' activePin' : '')}
       aria-pressed={on}
-      label={(on ? 'Unpin ' : 'Pin ') + fields[field].label}
-      onClick={() => pin(field)}
+      label={(on ? 'Unpin ' : 'Pin ') + label}
+      onClick={toggle}
     >
       {on ? <Pin fill="currentColor" /> : <PinOff />}
     </IconButton>
   )
 }
 export function FieldSettings({ close }: { close: () => void }) {
-  const { device, patch, custom, layout, order, editLayout } = usePreferences()
+  const { device, patch, custom, layout, order, schedulePins, pinSchedule } = usePreferences()
   const [undo, keep] = useState<{ layout: Layout; custom: boolean } | null>(null)
   return (
     <Dialog title="Customize task fields" close={close}>
@@ -171,6 +195,26 @@ export function FieldSettings({ close }: { close: () => void }) {
             )
           })}
         </div>
+        <div>
+          <h3>Scheduling fields</h3>
+          <small>
+            Choose what shows when editing a work session or appointment. Date, start time and duration always
+            show.
+          </small>
+        </div>
+        <div className="fieldOrder">
+          {(Object.keys(scheduleFields) as ScheduleField[]).map((field) => {
+            const { Icon, label } = scheduleFields[field]
+            const on = schedulePins.includes(field)
+            return (
+              <div key={field} className="row">
+                <Icon />
+                <b className="grow">{label}</b>
+                <PinButton label={label} on={on} toggle={() => pinSchedule(field)} />
+              </div>
+            )
+          })}
+        </div>
         <div className="actions">
           {undo && (
             <button
@@ -185,7 +229,7 @@ export function FieldSettings({ close }: { close: () => void }) {
           <button
             onClick={() => {
               keep({ layout, custom })
-              editLayout(starter)
+              patch({ [custom ? device : 'shared']: starter })
             }}
           >
             <RotateCcw />

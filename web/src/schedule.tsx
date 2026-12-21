@@ -20,6 +20,7 @@ import {
   Circle,
   Flag,
   GripVertical,
+  Ellipsis,
   ChevronsDownUp,
   ChevronsUpDown,
   Plus,
@@ -104,7 +105,7 @@ export function Month({
 }
 
 type Interact = {
-  more: (i: Item, p?: Plan) => void
+  more: (i: Item, p?: Plan, anchor?: HTMLElement) => void
   schedule: (i: Item, p?: Plan) => void
   shift: (i: Item, p: Plan, delta: number) => void
   preview: (i: Item, p: Plan | undefined, d: number, t: number | null) => string
@@ -136,7 +137,11 @@ function edgeScroller(axis: 'scrollTop' | 'scrollLeft') {
   }
 }
 function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, actions: Interact) {
-  if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('.checkTask, .itemLink')))
+  if (
+    e.button !== 0 ||
+    !e.isPrimary ||
+    (e.target instanceof Element && e.target.closest('.checkTask, .itemLink, .calendarMore'))
+  )
     return
   if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('.handleGrip')) return
   const el = e.currentTarget,
@@ -390,6 +395,11 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
   return (
     <div
       className={'task ' + (i.done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
+      onContextMenu={(e) => {
+        if ((e.target as Element).closest('.itemLink')) return
+        e.preventDefault()
+        actions.more(i, p, e.currentTarget)
+      }}
       data-before={p?.id}
       data-owner={i.id}
       data-placement={p?.id}
@@ -447,6 +457,16 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
         ) : null}
         {full && !late && <Origin list={i.list} />}
       </button>
+      {p && (
+        <IconButton
+          className="icon calendarMore"
+          label={'Actions for ' + i.title}
+          aria-haspopup="menu"
+          onClick={(e) => actions.more(i, p, e.currentTarget)}
+        >
+          <Ellipsis />
+        </IconButton>
+      )}
       <span className="handleGrip" title="Drag to a date or time">
         <GripVertical />
       </span>
@@ -526,7 +546,10 @@ function TimeBlock({
         missed ? 'missed' : '',
         ended ? 'finished' : '',
       ].join(' ')}
-      style={i.url ? undefined : bounds}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        actions.more(i, p, e.currentTarget)
+      }}
       onPointerDown={(e) => drag(e, i, p, actions)}
       onClick={() => actions.edit(i, p)}
     >
@@ -572,16 +595,28 @@ function TimeBlock({
       </span>
     </button>
   )
-  if (!i.url) return block
   return (
     <div className="linkedBlock" style={bounds}>
       {block}
       <ItemLink item={i} />
+      <IconButton
+        className="icon calendarMore"
+        tabIndex={-1}
+        aria-haspopup="menu"
+        label={'Actions for ' + i.title + ' · ' + time(p.start!)}
+        onClick={(e) => actions.more(i, p, e.currentTarget)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          actions.more(i, p, e.currentTarget)
+        }}
+      >
+        <Ellipsis />
+      </IconButton>
     </div>
   )
 }
 
-// The link follows its block in the grid's tab order.
+// Only the active block and its controls participate in Tab navigation.
 function slotButton(target: Element) {
   return (
     target.closest<HTMLButtonElement>('button[data-minute]') ??
@@ -591,8 +626,10 @@ function slotButton(target: Element) {
 
 function markSlot(button: HTMLButtonElement, active: boolean) {
   button.tabIndex = active ? 0 : -1
-  const link = button.nextElementSibling
-  if (link instanceof HTMLAnchorElement) link.tabIndex = button.tabIndex
+  if (button.dataset.block) {
+    for (const control of button.parentElement!.querySelectorAll<HTMLElement>('.itemLink, .calendarMore'))
+      control.tabIndex = button.tabIndex
+  }
 }
 
 function DayItems({ day, children }: { day: number; children: React.ReactNode }) {
@@ -901,7 +938,7 @@ export function Schedule({
           onKeyDown={(e) => {
             const target = e.target as HTMLElement
             const navigating = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
-            if (!navigating && target.closest('.itemLink')) return
+            if (!navigating && target.closest('.itemLink, .calendarMore')) return
             const b = slotButton(target)
             if (!b || e.ctrlKey || e.metaKey) return
             const time = Number(b.dataset.minute),
@@ -923,6 +960,8 @@ export function Schedule({
               if (block && !e.repeat) {
                 if (!block.i.event && e.key === 'm') actions.pickList(block.i)
                 else if (!block.i.event && e.key === 't') actions.today(block.i)
+                else if (e.key === '.' || e.key === 'ContextMenu' || e.key === 'F10')
+                  actions.more(block.i, block.p, b)
                 else actions.edit(block.i, block.p)
               }
               return

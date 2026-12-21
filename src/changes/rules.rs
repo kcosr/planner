@@ -101,6 +101,26 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
             let fields = [
                 "list", "deadline", "notes", "tags", "schedule", "timing", "url", "addToTop",
             ];
+            let schedule = [
+                "placement",
+                "repeat",
+                "reminder",
+                "freeTime",
+                "additional",
+                "defer",
+                "finished",
+            ];
+            if value.get("schedulePins").is_some_and(|pins| {
+                !pins.as_array().is_some_and(|pins| {
+                    let mut seen = HashSet::new();
+                    pins.iter().all(|p| {
+                        p.as_str()
+                            .is_some_and(|key| schedule.contains(&key) && seen.insert(key))
+                    })
+                })
+            }) {
+                return Err(Error::invalid("Invalid scheduling fields"));
+            }
             if order.len() != fields.len()
                 || !fields.iter().all(|s| order.iter().any(|v| v == s))
                 || !value["pinned"]

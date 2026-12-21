@@ -416,6 +416,7 @@ test('a scheduled task keeps its Day list place and reminder through multiple se
   await expect(reminder).toHaveText('8:15 AM')
   await expect(page.locator('.dayLayout .source')).toHaveCount(0)
   await sessions.click()
+  await button(page, 'Show other plans').click()
   await button(page, 'Add session').click()
   await expect(page.getByLabel('Planned date', { exact: true })).toHaveValue(day)
   await expect(page.getByLabel('Starts', { exact: true })).toHaveValue('10:30')

@@ -116,6 +116,7 @@ export function Dialog({
   large,
   locked,
   menu,
+  headerAction,
   dismissOnBackdrop,
 }: {
   title: string
@@ -125,6 +126,7 @@ export function Dialog({
   large?: boolean
   locked?: boolean
   menu?: { anchor?: HTMLElement }
+  headerAction?: ReactNode
   dismissOnBackdrop?: boolean
 }) {
   const id = useId()
@@ -223,6 +225,7 @@ export function Dialog({
         <h2 className="grow" id={id}>
           {title}
         </h2>
+        {headerAction}
         <IconButton label="Close dialog" disabled={locked} onClick={close}>
           <X />
         </IconButton>

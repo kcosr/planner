@@ -1,5 +1,7 @@
 import { Component, lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import {
+  Bell,
+  Ellipsis,
   ChevronDown,
   ChevronUp,
   Pencil,
@@ -23,6 +25,7 @@ import { TagChoices } from './views'
 import {
   usePreferences,
   type Field,
+  type ScheduleField,
   fields,
   FieldSettings,
   PinField,
@@ -33,6 +36,7 @@ import {
 import {
   overlaps,
   clock,
+  clockLabel,
   dateLabel,
   freeTime,
   fromISO,
@@ -223,6 +227,7 @@ type Props = {
   chooseTags?: string[]
   lists: string[]
   unschedule: (i: Item, p: Plan) => void
+  sessionActions?: () => void
   selected?: string
   fresh: boolean
   day: number
@@ -254,8 +259,9 @@ export function Details({
   defer,
   lists,
   unschedule,
+  sessionActions,
 }: Props) {
-  const { layout, settings, patch: setPreference } = usePreferences()
+  const { layout, schedulePins, settings, patch: setPreference } = usePreferences()
   // Schedule starts the same editor on a proposed block. Expanding keeps
   // the draft, including its reminder and repeat rule, in this one form.
   const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
@@ -267,6 +273,7 @@ export function Details({
   const [anotherDay, chooseDay] = useState<string | null>(null)
   const [dateNotice, explainDate] = useState('')
   const [expanded, expand] = useState(false)
+  const [revealed, showField] = useState<ScheduleField[]>([])
   const [customize, configure] = useState<typeof layout | null>(null)
   // Opening a calendar slot reveals it for this edit. A task can also have a
   // selected day just to keep the right placement ready under More options.
@@ -402,7 +409,54 @@ export function Details({
           .join(' · ')
       : '',
   }
-  const fixed = !!i.event || quick || existingMode || (!!showPlan && extra.includes('schedule'))
+  // Keep the date and time in view when customizing a specific Calendar block.
+  // Creation, quick scheduling and untimed Day entries retain their full controls.
+  const compact = !fresh && !newSession && scheduled && !!previous
+  const fixed = !!i.event || quick || existingMode || (!!showPlan && (compact || extra.includes('schedule')))
+  const shows = (field: ScheduleField) =>
+    !compact || expanded || schedulePins.includes(field) || revealed.includes(field)
+  const placement = !quick && !i.event && shows('placement')
+  const additional = shows('additional') || invalid
+  const reminder = shows('reminder')
+  const repeat = shows('repeat') || (p?.until != null && p.day > p.until)
+  const moreSchedule = compact && !expanded && (
+    <div className="row wrap knownFields scheduleSummary">
+      {!repeat && p.repeat && (
+        <button type="button" aria-label="Show Repeat" onClick={() => showField([...revealed, 'repeat'])}>
+          <Repeat />
+          {p.repeat[0].toUpperCase() + p.repeat.slice(1)}
+          {p.until != null && ' · Ends ' + dateLabel(p.until)}
+        </button>
+      )}
+      {!reminder && (p.alert || p.carry) && (
+        <button
+          type="button"
+          aria-label={i.event ? 'Show Appointment reminder' : 'Show Session reminder'}
+          onClick={() => showField([...revealed, 'reminder'])}
+        >
+          <Bell />
+          {p.alert === 'off' ? 'Reminder off' : p.alert ? timingLabel(p.alert) : ''}
+          {p.carry && (p.alert ? ' · ' : '') + 'Day reminder ' + clockLabel(p.carry)}
+        </button>
+      )}
+      {!additional && i.plans.length > 1 && (
+        <button type="button" aria-label="Show other plans" onClick={() => showField([...revealed, 'additional'])}>
+          <CalendarClock />
+          {summaries.schedule}
+        </button>
+      )}
+      {!shows('finished') && p.finished && (
+        <button
+          type="button"
+          aria-label="Show Session finished"
+          onClick={() => showField([...revealed, 'finished'])}
+        >
+          <Check />
+          Session finished
+        </button>
+      )}
+    </div>
+  )
   const visible = (f: Field) =>
     layout.pinned.includes(f) ||
     extra.includes(f) ||
@@ -439,7 +493,7 @@ export function Details({
             : 'Unscheduled task'
   const scheduleForm = (
     <div className="stack compact">
-      {!quick && (
+      {!quick && (!compact || (additional && !i.event)) && (
         <div className="row wrap">
           <h3 className="grow">{i.event ? 'Appointment time' : 'Planned work'}</h3>
           {!i.event && !existingMode && (
@@ -459,7 +513,7 @@ export function Details({
           )}
         </div>
       )}
-      {!quick && i.plans.length > 1 && !existingMode && (
+      {!quick && additional && i.plans.length > 1 && !existingMode && (
         <div className="sessions row wrap">
           {options.map((x) => (
             <button
@@ -478,7 +532,7 @@ export function Details({
       )}
       {p ? (
         <div className="stack compact planControls" key={p.id}>
-          <div className={quick ? '' : 'fields'}>
+          <div className={placement || i.event ? 'fields' : ''}>
             <label>
               {quick
                 ? 'Date'
@@ -501,7 +555,7 @@ export function Details({
                 }}
               />
             </label>
-            {quick ? null : !i.event ? (
+            {placement ? (
               <label>
                 Placement
                 <select
@@ -527,12 +581,12 @@ export function Details({
                   <option value="slot">Time block</option>
                 </select>
               </label>
-            ) : (
+            ) : i.event ? (
               <label>
                 Duration
                 <Length p={p} edit={editPlan} />
               </label>
-            )}
+            ) : null}
           </div>
           {dateNotice && <small role="status">{dateNotice}</small>}
           {reopenFirst && <small>Reopen this session and save before moving it to the Day list.</small>}
@@ -569,7 +623,7 @@ export function Details({
                   </label>
                 )}
               </div>
-              {!i.event && (
+              {!i.event && shows('freeTime') && (
                 <div className="row wrap">
                   <button
                     type="button"
@@ -585,15 +639,16 @@ export function Details({
                   <small>{range(p.start!, p.minutes)}</small>
                 </div>
               )}
-              <RepeatRule p={p} change={editPlan} />
+              {moreSchedule}
+              {repeat && <RepeatRule p={p} change={editPlan} />}
               <Overlap items={items} i={i} p={p} />
-              {!newSession && !touched && !fresh && (
+              {additional && !newSession && !touched && !fresh && (
                 <button type="button" className="bookMore" onClick={() => addAt(p.day, p.start!)}>
                   <Plus />
                   Add another at {time(p.start!)}
                 </button>
               )}
-              {p.carry && (
+              {reminder && p.carry && (
                 <label>
                   Kept Day list reminder
                   <input
@@ -604,13 +659,15 @@ export function Details({
                   />
                 </label>
               )}
-              <Timing
-                key={p.id}
-                label={i.event ? 'Appointment reminder' : 'Session reminder'}
-                value={p.alert}
-                inherit={effective}
-                change={(alert) => editPlan({ alert })}
-              />
+              {reminder && (
+                <Timing
+                  key={p.id}
+                  label={i.event ? 'Appointment reminder' : 'Session reminder'}
+                  value={p.alert}
+                  inherit={effective}
+                  change={(alert) => editPlan({ alert })}
+                />
+              )}
             </>
           )}
           {daily && (
@@ -632,7 +689,7 @@ export function Details({
                 : 'Check the end date and choose a time ending by midnight.'}
             </small>
           )}
-          {!newSession && !i.event && !fresh && !i.done && !p.finished && !touched && (
+          {shows('defer') && !newSession && !i.event && !fresh && !i.done && !p.finished && !touched && (
             <>
               <Later timed={!daily} later={(week) => defer(i, p, week)} />
               <small>
@@ -644,7 +701,7 @@ export function Details({
               </small>
             </>
           )}
-          {!i.event && previous?.start != null && scheduled && (
+          {shows('finished') && !i.event && previous?.start != null && scheduled && (
             <label className="check">
               <input
                 type="checkbox"
@@ -654,7 +711,7 @@ export function Details({
               Session finished
             </label>
           )}
-          {!quick && !existingMode && (!i.event || !fresh) && (
+          {(!compact || expanded) && !quick && !existingMode && (!i.event || !fresh) && (
             <div className="detach">
               <button
                 className="border"
@@ -820,13 +877,31 @@ export function Details({
         className={'editorField ' + (field === 'schedule' && !quick ? 'section' : '')}
       >
         {body[field]}
-        {expanded && !(i.event && field === 'schedule') && <PinField field={field} />}
+        {expanded && !((i.event || (compact && fixed)) && field === 'schedule') && <PinField field={field} />}
       </section>
     )
   }
   return (
     <>
-      <Dialog title={title} close={dismiss}>
+      <Dialog
+        title={title}
+        close={dismiss}
+        headerAction={
+          sessionActions &&
+          compact &&
+          !touched &&
+          p.id === selected && (
+            <IconButton
+              label={'Actions for ' + i.title}
+              aria-haspopup="menu"
+              disabled={busy}
+              onClick={sessionActions}
+            >
+              <Ellipsis />
+            </IconButton>
+          )
+        }
+      >
         <form
           className="stack details"
           inert={busy}
@@ -1075,6 +1150,7 @@ export function Details({
             // Return to the quick layout, including when a user unpinned a field
             // that was temporarily open via its summary or More options.
             expand(false)
+            showField([])
             reveal([])
           }}
         />

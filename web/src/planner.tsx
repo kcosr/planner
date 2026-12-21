@@ -10,7 +10,7 @@ import {
   type Destination,
 } from './organizer'
 import { shortcuts } from './catalogNames'
-import { TaskActions, type MenuContext } from './taskMenu'
+import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors } from './listMarker'
@@ -739,7 +739,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     )
   }
   function defer(i: Item, p: Plan | undefined, week: boolean) {
-    const d = week ? monday(today) + 7 + ((p?.day ?? today) - monday(p?.day ?? today)) : today
+    // Deferring a future block must still move it forward. Overdue work
+    // lands on the same weekday next week.
+    const date = p?.day ?? today
+    const d = week ? monday(Math.max(today, date)) + 7 + (date - monday(date)) : today
     const timed = p?.start != null
     const t = week ? (p?.start ?? null) : timed ? freeTime(items, d, p.minutes, p.id) : null
     if (timed && t === null) {
@@ -811,7 +814,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     complete,
     add,
     finish,
-    more: (i: Item, p?: Plan) => more(i, { placement: p }),
+    more: (i: Item, p?: Plan, anchor?: HTMLElement) =>
+      more(i, { placement: p, calendar: true, ...(anchor && { anchor }) }),
     schedule,
   }
   function openView(v?: View) {
@@ -1215,7 +1219,28 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         }
       />
     )
-  if (menu) modal = <TaskActions o={{ ...organizer, lists }} {...menu} close={close} />
+  if (menu) {
+    const { i, placement } = menu
+    modal =
+      menu.calendar && placement?.start != null ? (
+        <CalendarActions
+          o={organizer}
+          i={i}
+          p={placement}
+          anchor={menu.anchor}
+          close={close}
+          showList={() => {
+            // Appointments belong to a calendar list but aren't tasks in Lists.
+            if (i.event) {
+              selectScheduleList(i.list)
+              show(placement.day, placement.start)
+            } else browse(i.list, '', i.id)
+          }}
+        />
+      ) : (
+        <TaskActions o={{ ...organizer, lists }} {...menu} close={close} />
+      )
+  }
   if (screen === 'reminders') modal = <Notifications items={items} open={open} close={close} zone={zone} />
   if (screen === 'fields') modal = <FieldSettings close={close} />
   if (screen === 'view')
@@ -1269,6 +1294,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         addAt={add}
         lists={edit.fresh && !edit.shared ? (scheduleList ? [scheduleList] : visibleLists) : lists}
         unschedule={detach}
+        sessionActions={
+          edit.source?.start != null && !edit.newSession
+            ? () => {
+                const original = items.find((x) => x.id === edit.item.id)
+                if (!original || original.revision !== edit.item.revision)
+                  return notify('This item changed elsewhere. Close and reopen it.')
+                more(original, { placement: edit.source, calendar: true })
+              }
+            : undefined
+        }
         close={close}
         day={edit.shared ? today : main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
         save={(item, message, p, addToTop) =>

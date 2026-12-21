@@ -115,6 +115,10 @@ Keep task capture simple. The one-line Add control still works. Opening an edito
 
 Honor the **Planned work** pin when adding a task from Day, opening a Day list title or editing task details from the menu. Unpinning keeps the selected day, draft changes and reminders. Select the summary to reopen the relevant placement. Opening a specific schedule from Calendar or **Planned work** shows its controls directly. Appointments, scheduling a session and placing an existing task always show the fields needed for that action.
 
+**Calendar actions.** Tapping a saved block edits it. Offer **⋯** on blocks with enough room and in the unchanged block editor. Right-click or use the keyboard menu shortcut on any block. Keep the drag grip separate. Unscheduling a work session retains the task. Deleting the task always requires confirmation. Appointments have their own menu and no task commands. Preserve the selected occurrence for recurring changes.
+
+**Scheduling fields.** When editing a saved time block always show the date, start and duration. Pin Placement by default for work sessions. Offer separate pins for Repeat, session or appointment reminder, Find free time, additional sessions, deferral and Session finished. Use More options for hidden controls and clickable summaries for saved choices. Keep validation and overlap warnings visible. New schedules and untimed Day entries retain the full scheduling form.
+
 **Preference scope.** Use the owner’s shared layout by default and allow an override on a device. Apply layout changes immediately, independently of saving the task. The mockup simulates shared, desktop and phone layouts within one browser. Open **Draft FAQ** and switch between desktop and phone layouts to try it. The standalone file remembers the layouts locally when storage is available. The Sedes preview resets on reload.
 
 ### Item links

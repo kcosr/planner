@@ -1022,10 +1022,10 @@
   user-select: none !important;
 }
 .dragging,
-.linkedBlock .dragging + .itemLink {
+.linkedBlock .dragging ~ * {
   opacity: 0.42;
 }
-.linkedBlock .dragging + .itemLink {
+.linkedBlock .dragging ~ * {
   pointer-events: none;
 }
 .dragTarget {
@@ -1585,7 +1585,7 @@ dialog > .bringToday {
   display: none;
 }
 @container linkedBlock (min-width: 132px) and (min-height: 30px) {
-  .linkedBlock .blockItem {
+  .linkedBlock:has(.itemLink) .blockItem {
     padding-left: 32px;
   }
   .linkedBlock .itemLink {
@@ -1599,10 +1599,92 @@ dialog > .bringToday {
   .linkedBlock .short + .itemLink {
     top: 0;
   }
-  .linkedBlock .session + .itemLink {
+  .linkedBlock .session ~ .itemLink {
     color: var(--session);
   }
-  .linkedBlock .missed + .itemLink {
+  .linkedBlock .missed ~ .itemLink {
     color: var(--missed);
+  }
+}
+
+.scheduleSummary:empty {
+  display: none;
+}
+.timeGrid .calendarMore,
+.dayItems .task .calendarMore {
+  padding: 0;
+  width: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  height: 26px;
+  flex: none;
+}
+.dayItems .task .calendarMore {
+  margin-right: 18px;
+}
+.dayItems .task button.taskName {
+  padding-right: 1px;
+}
+.timeGrid .calendarMore {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  top: 1px;
+  right: 1px;
+  color: var(--event);
+}
+.timeGrid .session ~ .calendarMore {
+  color: var(--session);
+}
+.timeGrid .missed ~ .calendarMore {
+  color: var(--missed);
+}
+.timeGrid .calendarMore svg.lucide,
+.dayItems .task .calendarMore svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+@media (hover: none) {
+  .dayItems .task .calendarMore {
+    min-height: 32px;
+    min-width: 32px;
+    margin-right: 30px;
+  }
+}
+/* Short and narrow blocks retain their full edit/drag surface. Their menu
+   is also in the editor header and available by context click or keyboard. */
+@container linkedBlock (min-width: 90px) and (min-height: 28px) {
+  .timeGrid .calendarMore {
+    display: inline-grid;
+    place-items: center;
+    width: min(32px, 100cqh - 2px);
+    height: min(32px, 100cqh - 2px);
+  }
+  .timeGrid .linkedBlock .blockItem {
+    padding-right: 35px;
+  }
+  .timeGrid .linkedBlock .blockItem .handleGrip {
+    top: auto;
+    bottom: 0;
+    transform: none;
+  }
+}
+@container linkedBlock (min-width: 90px) and (28px <= height < 64px) {
+  .timeGrid .linkedBlock .blockItem .handleGrip {
+    right: 33px;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  .timeGrid .linkedBlock .blockItem {
+    padding-right: 54px;
+  }
+  .timeGrid .linkedBlock .eventTitle svg {
+    display: none;
+  }
+  @media (hover: none) {
+    .timeGrid .linkedBlock .blockItem {
+      padding-right: 63px;
+    }
   }
 }

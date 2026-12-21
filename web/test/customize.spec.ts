@@ -159,7 +159,7 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
   }
   const saved = async () => (await planner.state()).settings.shared
   await expect.poll(saved).toEqual(custom)
-  await expect(dialog(page).locator('.fieldOrder b')).toHaveText([
+  await expect(dialog(page).locator('.fieldOrder').first().locator('b')).toHaveText([
     'List',
     'Tags',
     'Deadline',

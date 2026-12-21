@@ -1103,10 +1103,23 @@ mod stored_reads {
             .unwrap();
         let layout = json!({
             "order":["list","deadline","notes","tags","schedule","timing","url","addToTop"],
-            "pinned":["tags"]
+            "pinned":["tags"],
+            "schedulePins":["placement","reminder","repeat"]
         });
         let mut seq = 1_i64;
         for (key, invalid) in [
+            (
+                "shared",
+                json!({"order":layout["order"],"pinned":[],"schedulePins":["unknown"]}),
+            ),
+            (
+                "phone",
+                json!({"order":layout["order"],"pinned":[],"schedulePins":["defer","defer"]}),
+            ),
+            (
+                "desktop",
+                json!({"order":layout["order"],"pinned":[],"schedulePins":false}),
+            ),
             ("calendarPane", json!(true)),
             ("calendarPane", json!("Neither")),
             ("confirmDayRemoval", json!("false")),

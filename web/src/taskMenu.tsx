@@ -3,6 +3,7 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarMinus,
+  Clock3,
   Check,
   ChevronRight,
   FolderInput,
@@ -22,10 +23,72 @@ export type MenuContext = {
   anchor?: HTMLElement
   placement?: Plan
   moveOnly?: boolean
+  calendar?: boolean
 }
 
 function dayLabel(p: Plan) {
   return p.day === today ? 'Today' : name(p.day)
+}
+
+// A calendar action belongs to the occurrence that was clicked. A task
+// can also have other sessions, Day entries and an independent deadline.
+export function CalendarActions({
+  o,
+  i,
+  p,
+  anchor,
+  close,
+  showList,
+}: {
+  o: Organize
+  i: Item
+  p: Plan
+  anchor?: HTMLElement
+  close: () => void
+  showList: () => void
+}) {
+  const active = !i.done && !p.finished
+  return (
+    <Dialog title={i.title} close={close} menu={{ anchor }}>
+      <div className="taskActions" role="menu" aria-label={i.event ? 'Appointment actions' : 'Session actions'}>
+        <button role="menuitem" onClick={() => o.open(i, p)}>
+          <Pencil /> {i.event ? 'Edit appointment' : 'Edit session'}
+        </button>
+        {!i.event && !i.done && (
+          <button role="menuitem" onClick={() => o.finish(i, p)}>
+            {p.finished ? <Undo2 /> : <Check />}
+            {p.finished ? 'Reopen this session' : 'Finish this session'}
+          </button>
+        )}
+        {!i.event && active && !todaysEntry(i) && (
+          <button role="menuitem" onClick={() => o.today(i)}>
+            <Sun /> Add to Today
+          </button>
+        )}
+        {!i.event && active && (
+          <button role="menuitem" onClick={() => o.defer(i, p, false)}>
+            <Clock3 /> Later today
+          </button>
+        )}
+        {active && (
+          <button role="menuitem" onClick={() => o.defer(i, p, true)}>
+            <CalendarClock /> Next week
+          </button>
+        )}
+        <button role="menuitem" onClick={showList}>
+          <ListTodo /> Show in {i.list}
+        </button>
+        {!i.event && (
+          <button role="menuitem" onClick={() => o.removeFromRow(i, p)}>
+            <CalendarMinus /> Unschedule
+          </button>
+        )}
+        <button role="menuitem" className="danger" onClick={() => (i.event ? o.remove(i, p) : o.deleteTask(i))}>
+          <Trash2 /> {i.event ? 'Delete appointment' : 'Delete task'}
+        </button>
+      </div>
+    </Dialog>
+  )
 }
 
 export function TaskActions({
