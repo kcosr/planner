@@ -621,7 +621,9 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         </div>
         {local('compact', 'Hide empty hours')}
         {local('addToTop', 'Add to top')}
-        <small>Start new tasks at the top of their list or Day. Quick entry uses the same choice.</small>
+        <small>
+          Remember this choice for new tasks, quick entry and Add to Today. Timed entries stay in time order.
+        </small>
         {local('singleKeys', 'Single-character shortcuts')}
         <section className="confirmSettings" aria-labelledby="confirm-heading">
           <div className="row">

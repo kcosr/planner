@@ -18,6 +18,7 @@ import { Confirm, Dialog, IconButton } from './app/ui'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { trimUrl, webLink } from './links'
 import { useStore } from './store'
+import type { SaveOptions } from './records'
 import { TagChoices } from './views'
 import {
   usePreferences,
@@ -226,7 +227,7 @@ type Props = {
   fresh: boolean
   day: number
   close: () => void
-  save: (item: Item, message: string, show?: Plan) => void
+  save: (item: Item, message: string, show?: Plan, addToTop?: SaveOptions['addToTop']) => void
   defer: (item: Item, p: Plan | undefined, week: boolean) => void
 }
 
@@ -407,13 +408,20 @@ export function Details({
     extra.includes(f) ||
     (f === 'schedule' && (fixed || invalid)) ||
     (f === 'list' && (shared || needsList))
+  // List capture orders the home list. A dated capture can only order new
+  // untimed entries. Previously saved dates on a picked task do not count.
+  const freshPlacement = fresh && !!item.plans.length
+  let topTarget: SaveOptions['addToTop']
+  if (fresh && !i.event) {
+    if (!freshPlacement) topTarget = 'task'
+    else if (existingMode ? hasTarget && daily : dayEntries.length > 0) topTarget = 'day_entry'
+  }
   const allowed = layout.order.filter((f) => {
-    if (f === 'addToTop') return fresh && !i.event && (!existingMode || (hasTarget && daily))
+    if (f === 'addToTop') return !!topTarget
     return !existingMode && (!i.event || !['deadline', 'timing'].includes(f))
   })
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
-  const freshPlacement = fresh && !!item.plans.length
   const title = shared
     ? 'Add shared task'
     : quick
@@ -834,6 +842,7 @@ export function Details({
                     ? 'Added to ' + i.list
                     : 'Changes saved',
                 p,
+                settings.addToTop ? topTarget : undefined,
               )
           }}
         >
@@ -976,14 +985,16 @@ export function Details({
                       })}
                   </div>
                 )}
-                <div className="row fieldLinks">
-                  <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-                    {expanded ? <ChevronUp /> : <ChevronDown />}
-                    {expanded ? 'Fewer options' : 'More options'}
-                  </button>
-                  <span className="grow" />
-                  <Customize open={() => configure(layout)} />
-                </div>
+                {(!existingMode || hidden.length > 0) && (
+                  <div className="row fieldLinks">
+                    <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+                      {expanded ? <ChevronUp /> : <ChevronDown />}
+                      {expanded ? 'Fewer options' : 'More options'}
+                    </button>
+                    <span className="grow" />
+                    {!existingMode && <Customize open={() => configure(layout)} />}
+                  </div>
+                )}
                 {expanded && hidden.map(render)}
               </>
             )

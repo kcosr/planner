@@ -107,6 +107,16 @@ test('Add to top follows quick entry and the editor, keeping Day and list order 
   await expect(list.last()).toHaveText('Last')
   await button(page, 'New task').click()
   await expect(top).not.toBeChecked()
+  await top.check()
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect.poll(async () => (await planner.state()).settings.addToTop).toBe(true)
+  await button(page, 'New task').click()
+  await expect(top).toBeChecked()
+  await top.uncheck()
+  await submit('Append this one')
+  await expect(list.last()).toHaveText('Append this one')
+  await quick('Append the next one')
+  await expect(list.last()).toHaveText('Append the next one')
 })
 
 test('Add to top in Calendar and the existing-task picker only orders that date', async ({ page, planner }) => {
@@ -121,6 +131,10 @@ test('Add to top in Calendar and the existing-task picker only orders that date'
   const editor = page.getByRole('dialog')
   const top = editor.getByRole('checkbox', { name: 'Add to top' })
   const save = editor.getByRole('button', { name: 'Add', exact: true })
+  await expect(editor.getByRole('button', { name: 'More options' })).toHaveCount(0)
+  await editor.getByLabel('Placement').selectOption('slot')
+  await expect(top).toHaveCount(0)
+  await editor.getByLabel('Placement').selectOption('day')
   await top.check()
   await save.click()
   await expect(rows(page)).toHaveText(['Read', 'Walk'])
@@ -130,8 +144,24 @@ test('Add to top in Calendar and the existing-task picker only orders that date'
   await editor.getByLabel('Title', { exact: true }).fill('Write')
   await save.click()
   await expect(page.locator('.dayTasks.today .taskName .clip')).toHaveText(['Write', 'Read', 'Walk'])
+  await button(page, 'New').click()
+  await editor.getByLabel('Placement').selectOption('slot')
+  await expect(top).toHaveCount(0)
+  await editor.getByLabel('Title', { exact: true }).fill('Timed task')
+  await save.click()
+  await expect(page.locator('.blockItem')).toContainText('Timed task')
+  await button(page, 'Add unscheduled task').click()
+  await expect(top).toBeChecked()
+  await editor.getByLabel('Title', { exact: true }).fill('Unscheduled task')
+  await save.click()
   await tab(page, 'Lists').click()
-  await expect(page.locator('.entries .listTitle')).toHaveText(['Read', 'Walk', 'Write'])
+  await expect(page.locator('.entries .listTitle')).toHaveText([
+    'Unscheduled task',
+    'Read',
+    'Walk',
+    'Write',
+    'Timed task',
+  ])
 })
 
 test('the Lists header keeps the pencil by the title and opens the task editor from the far right', async ({

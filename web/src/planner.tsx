@@ -1231,14 +1231,12 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         unschedule={detach}
         close={close}
         day={edit.shared ? today : main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
-        save={(item, message, p) => {
-          // Day capture orders the new entries independently of the task's home list.
-          const dayCapture = edit.item.plans.length > 0 && item.plans.some((plan) => plan.start === null)
+        save={(item, message, p, addToTop) =>
           save(item, message, p, {
             jump: !!edit.newSession && p?.id === edit.newSession.id && p.start != null,
-            addToTop: edit.fresh && settings.addToTop ? (dayCapture ? 'day_entry' : 'task') : undefined,
+            addToTop,
           })
-        }}
+        }
         defer={defer}
       />
     )
