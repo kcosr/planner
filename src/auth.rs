@@ -45,12 +45,7 @@ pub fn unauthorized() -> Error {
         "Pair this device or supply a valid agent credential",
     )
 }
-pub fn forbidden() -> Error {
-    Error::new(
-        "forbidden",
-        "This operation is not available to this client",
-    )
-}
+pub use crate::registry::forbidden;
 pub fn hash(text: &str) -> Vec<u8> {
     Sha256::digest(text.as_bytes()).to_vec()
 }
@@ -286,9 +281,6 @@ pub async fn administer(store: &Database, key: &Key, op: &str, params: Value) ->
     let mut tx = store.write().await?;
     let actor = key.verify(&mut tx).await?;
     actor.owner()?;
-    if key.channel != Channel::Browser && op != "revoke" {
-        return Err(forbidden());
-    }
     let result = match op {
         "codes" => json!(issue(&mut tx).await?),
         "agents" => {
@@ -321,9 +313,6 @@ pub async fn administer(store: &Database, key: &Key, op: &str, params: Value) ->
         }
         "revoke" => {
             let Revoke { id } = registry::input(params)?;
-            if key.channel == Channel::Native && actor.id != id {
-                return Err(forbidden());
-            }
             if sqlx::query("UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL")
                 .bind(Utc::now().to_rfc3339())
                 .bind(id.to_string())

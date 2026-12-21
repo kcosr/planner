@@ -16,6 +16,9 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[path = "service/feeds.rs"]
+mod feeds;
+
 fn planner(dir: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_planner"));
     // Never inherit service settings, credentials or proxy configuration.
@@ -162,7 +165,7 @@ impl Service {
         snapshot
     }
     async fn changes(&self, device: &Device) -> Events {
-        let res = response(self.read(device, "changes"), 200).await;
+        let res = response(self.read(device, "sync/events"), 200).await;
         assert!(
             res.headers()[header::CONTENT_TYPE]
                 .to_str()
@@ -319,7 +322,7 @@ async fn cli_pair_replaces_unused_code_and_native_web_sessions_share_revocation(
     let alarms = || s.get("api/alarms").bearer_auth(token);
     assert!(ok(alarms()).await["alarms"].is_array());
     error(
-        s.post("revoke", &json!({"id":desk.id})).bearer_auth(token),
+        s.post("batch", &batch(vec![])).bearer_auth(token),
         403,
         "forbidden",
     )
@@ -922,7 +925,7 @@ async fn revoking_phone_ends_its_webview_stream_and_native_alarm_access() {
     assert!(events.next().await.is_none());
     error(alarms(), 401, "unauthorized").await;
     error(session(), 401, "unauthorized").await;
-    for endpoint in ["changes", "state", "alarms"] {
+    for endpoint in ["sync/events", "sync/info", "sync/pull", "state", "alarms"] {
         error(s.read(&webview, endpoint), 401, "unauthorized").await;
     }
     let retained = s.state(&desktop).await;

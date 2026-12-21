@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react'
-import { api, ApiError } from './api'
+import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
-import { commandsFor, library, type Library, type SaveOptions, type Snapshot } from './records'
+import { Coordinator, applyPull, type Feed, type Pull } from './feed'
+import { commandsFor, type Library, type SaveOptions, type Snapshot } from './records'
 export type { Library, Snapshot }
 
-type Alarm = { id: string; revision: number; at: number; title: string; body: string; item_id: string }
-type Schedule = { enabled: boolean; through: number; alarms: Alarm[] }
+export type Alarm = { id: string; revision: number; at: number; title: string; body: string; item_id: string }
+type Schedule = { alarm_seq: number; enabled: boolean; through: number; alarms: Alarm[] }
 type Fault = { message: string; retry?: () => void }
 type State = {
   status: 'loading' | 'ready' | 'unpaired' | 'error'
@@ -28,7 +29,8 @@ const initial: State = {
   canUndo: false,
 }
 let state = initial
-let raw: Snapshot
+let feed: Feed
+let coordinator: Coordinator
 let epoch = 0
 let lastUndo: string | undefined
 let source: EventSource | undefined
@@ -46,9 +48,11 @@ function emit(patch: Partial<State>) {
 }
 export const useStore = () => useSyncExternalStore(subscribe, () => state)
 const pending = new Map<string, { value: unknown; op: string }>()
+const committed = new Map<string, { value: unknown; seq: number }>()
 function settings() {
-  const result = { ...raw.settings }
-  for (const [k, { value }] of pending) {
+  if (!pending.size && !committed.size) return feed.raw.settings
+  const result = { ...feed.raw.settings }
+  for (const [k, { value }] of [...committed, ...pending]) {
     if (value === null) delete result[k]
     else result[k] = value
   }
@@ -70,9 +74,14 @@ function disconnect() {
 }
 function stop() {
   disconnect()
+  coordinator?.stop()
+  endSession()
   epoch++
   lastUndo = undefined
+  loadingAlarms = undefined
   pending.clear()
+  committed.clear()
+  saves = Promise.resolve(true)
   state.deadline?.decide(false)
 }
 window.addEventListener('planner:unpaired', () => {
@@ -80,41 +89,95 @@ window.addEventListener('planner:unpaired', () => {
   stop()
   emit({ ...initial, status: 'unpaired', fault: undefined })
 })
-let alarmVersion = 0
-export async function refreshAlarms() {
-  const version = ++alarmVersion,
-    current = epoch
-  try {
-    const alarms = await api<Schedule>('/api/alarms')
-    if (current === epoch && version === alarmVersion) emit({ alarms })
-  } catch {
-    /* The next update or reconnect refreshes all occurrences. */
-  }
-}
-async function refresh(force = false) {
-  const current = epoch
-  const next = await api<Snapshot>('/api/state')
-  if (current !== epoch) return
-  if (
-    state.status === 'ready' &&
-    raw.device_id === next.device_id &&
-    raw.epoch === next.epoch &&
-    raw.seq >= next.seq
-  ) {
-    if (state.offline) emit({ offline: false })
-    if (force) void refreshAlarms()
-    return
-  }
-  raw = next
-  emit({ status: 'ready', library: library(next), settings: settings(), offline: false })
-  void refreshAlarms()
-  if (!document.hidden) window.PlannerAndroid?.refresh()
-}
+
 // Android owns background delivery. Avoid a second network loop from a WebView
 // that is still in memory after the phone has left the Planner screen.
 const suspended = () => Boolean(window.PlannerAndroid && document.hidden)
+let loadingAlarms: { version: number; task: Promise<void> } | undefined
+let extendAt = 0
+function checkAlarms() {
+  const current = epoch,
+    version = feed.raw.alarm_seq
+  if (loadingAlarms?.version === version) return loadingAlarms.task
+  // Extend the window daily even if nobody edits the plan.
+  if (state.alarms?.alarm_seq === version && Date.now() < extendAt) return
+  async function load() {
+    try {
+      const alarms = await api<Schedule>('/api/alarms?from=' + (Date.now() - 30 * 60000))
+      if (current !== epoch || feed.raw.alarm_seq !== version) return
+      if (alarms.alarm_seq === version) {
+        extendAt = Date.now() + 86400000
+        emit({ alarms })
+      } else if (alarms.alarm_seq > version) void catchUp(alarms.alarm_seq)
+    } catch {
+      // The next check retries even when the plan itself has not changed.
+    } finally {
+      if (current === epoch && loadingAlarms?.version === version) loadingAlarms = undefined
+    }
+  }
+  const task = load()
+  loadingAlarms = { version, task }
+  return task
+}
+async function pull(full: boolean) {
+  const current = epoch
+  const previous = state.status === 'ready' ? feed : undefined
+  const cursor = previous?.raw
+  const query =
+    !cursor || full
+      ? ''
+      : '?after=' + cursor.seq + '&epoch=' + encodeURIComponent(cursor.epoch) + '&format=' + cursor.format
+  let delta: Pull
+  try {
+    delta = await api<Pull>('/api/sync/pull' + query)
+  } catch (e) {
+    if (current === epoch && e instanceof ApiError && ['wrong_epoch', 'rollback'].includes(e.problem.code))
+      window.dispatchEvent(new Event('planner:unpaired'))
+    throw e
+  }
+  if (current !== epoch) return -1
+  if (cursor && (delta.device_id !== cursor.device_id || delta.epoch !== cursor.epoch)) {
+    window.dispatchEvent(new Event('planner:unpaired'))
+    return -1
+  }
+  if (cursor && delta.after !== null && (cursor.format !== delta.format || delta.after !== cursor.seq)) {
+    if (full) throw Error('Could not load a complete Planner snapshot.')
+    return pull(true)
+  }
+  const next = applyPull(previous, delta)
+  const refresh = !cursor || cursor.alarm_seq !== next.raw.alarm_seq || cursor.format !== next.raw.format
+  if (next !== previous) {
+    feed = next
+    for (const [key, ack] of committed) if (ack.seq <= feed.raw.seq) committed.delete(key)
+    if (refresh && !document.hidden) window.PlannerAndroid?.refresh()
+    if (refresh || previous?.library !== next.library || cursor?.settings !== next.raw.settings || state.offline)
+      emit({
+        status: 'ready',
+        library: next.library,
+        settings: settings(),
+        offline: false,
+        ...(refresh ? { alarms: null } : {}),
+      })
+  } else if (state.offline) emit({ offline: false })
+  if (!suspended()) void checkAlarms()
+  return next.raw.seq
+}
+async function catchUp(seq?: number, full = false) {
+  const current = epoch
+  try {
+    await coordinator.reach(seq, full)
+    return current === epoch
+  } catch {
+    if (current === epoch && !state.offline) emit({ offline: true })
+    return false
+  }
+}
+async function recover() {
+  const before = feed.raw.seq
+  if ((await catchUp()) && before === feed.raw.seq) await catchUp(undefined, true)
+}
 function revalidate() {
-  if (state.status === 'ready' && !suspended()) void refresh(true).catch(() => emit({ offline: true }))
+  if (state.status === 'ready' && !suspended()) void catchUp()
 }
 window.addEventListener('focus', revalidate)
 window.addEventListener('online', revalidate)
@@ -127,7 +190,7 @@ document.addEventListener('visibilitychange', () => {
 })
 function connect() {
   if (source || suspended()) return
-  const stream = new EventSource('/api/changes')
+  const stream = new EventSource('/api/sync/events')
   source = stream
   stream.onmessage = ({ data }) => {
     if (source !== stream) return
@@ -135,22 +198,21 @@ function connect() {
       window.dispatchEvent(new Event('planner:unpaired'))
       return
     }
-    if (Number(data) > raw.seq || state.offline) revalidate()
+    const seq = Number(data)
+    void catchUp(!Number.isSafeInteger(seq) || state.offline ? undefined : seq)
   }
   stream.onerror = () => {
-    if (source === stream) {
-      emit({ offline: true })
-      revalidate()
-    }
+    if (source === stream && !state.offline) emit({ offline: true })
   }
   timer = window.setInterval(revalidate, 60000)
 }
 export async function start() {
   stop()
+  coordinator = new Coordinator(pull)
   const current = epoch
   emit({ ...initial, fault: undefined })
   try {
-    await refresh()
+    await coordinator.reach()
     if (current !== epoch || state.status !== 'ready') return
     connect()
   } catch (e) {
@@ -163,10 +225,11 @@ export async function start() {
 type Receipt = { seq: number; undoable: boolean }
 // Retry a dropped response using the identical operation ID and body.
 async function write<T>(path: string, body: unknown): Promise<T> {
+  const current = epoch
   try {
     return await api<T>(path, body)
   } catch (e) {
-    if (e instanceof ApiError && !e.problem.retryable) throw e
+    if (current !== epoch || (e instanceof ApiError && !e.problem.retryable)) throw e
     return api<T>(path, body)
   }
 }
@@ -208,11 +271,11 @@ async function change(path: string, body: Record<string, unknown>, approved = fa
     if (current !== epoch) return false
     lastUndo = result.undoable ? String(body.operation_id) : undefined
     emit({ canUndo: !!lastUndo })
-    await refresh().catch(() => emit({ offline: true }))
+    await catchUp(result.seq)
     return current === epoch
   } catch (e) {
     if (current === epoch) {
-      if (e instanceof ApiError && e.status === 409) revalidate()
+      if (e instanceof ApiError && e.status === 409) void recover()
       fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(path, body))
     }
     return false
@@ -222,7 +285,8 @@ async function change(path: string, body: Record<string, unknown>, approved = fa
 }
 export function useLibrary() {
   const { library, busy, canUndo } = useStore()
-  const base = raw
+  const { raw: base, byId } = feed
+  const current = epoch
   return {
     library,
     catalog: { device_id: base.device_id, lists: base.lists, tags: base.tags, views: base.views },
@@ -230,7 +294,8 @@ export function useLibrary() {
     canUndo,
     save: async (next: Library, _message: string, options: SaveOptions = {}) => {
       try {
-        const batch = commandsFor(base, next, options)
+        if (current !== epoch) return false
+        const batch = commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
         return change('/api/batch', { operation_id: uid(), ...batch }, options.allowLate)
       } catch (e) {
@@ -269,35 +334,31 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
   emit({ settings: settings() })
   saves = saves.then(async () => {
     if (current !== epoch || pending.get(key)?.op !== op) return false
-    const req = { operation_id: op, key, previous: raw.settings[key] ?? null, value }
+    const previous = committed.has(key) ? committed.get(key)!.value : (feed.raw.settings[key] ?? null)
     try {
-      const ack = await write<Receipt>('/api/preference', req)
+      const ack = await write<Receipt>('/api/preference', { operation_id: op, key, previous, value })
       if (current !== epoch) return false
-      // A committed preference survives a lost refresh. Retain the snapshot
-      // cursor so any unrelated changes still arrive on the next read.
-      if (raw.seq < ack.seq) {
-        raw = { ...raw, settings: { ...raw.settings } }
-        if (value === null) delete raw.settings[key]
-        else raw.settings[key] = value
-      }
-      await refresh().catch(() => emit({ offline: true }))
+      // A lost pull must not revert an acknowledged value, or cause the next
+      // guarded write to compare against the value before the first edit.
+      if (feed.raw.seq < ack.seq) committed.set(key, { seq: ack.seq, value })
+      await catchUp(ack.seq)
       return true
     } catch (e) {
-      if (current === epoch) {
-        await refresh().catch(() => emit({ offline: true }))
-        if (pending.get(key)?.op === op)
-          fail(
-            new Error(
-              (preferenceLabels[key] ?? key) +
-                ' could not be saved. ' +
-                (e instanceof Error ? e.message : 'Try again.'),
-            ),
-            () => {
-              dismissError()
-              void setPreference(key, value)
-            },
-          )
-      }
+      if (current !== epoch) return false
+      if (e instanceof ApiError && e.status === 409) await recover()
+      else await catchUp()
+      if (current === epoch && pending.get(key)?.op === op)
+        fail(
+          new Error(
+            (preferenceLabels[key] ?? key) +
+              ' could not be saved. ' +
+              (e instanceof Error ? e.message : 'Try again.'),
+          ),
+          () => {
+            dismissError()
+            void setPreference(key, value)
+          },
+        )
       return false
     } finally {
       if (current === epoch && pending.get(key)?.op === op) {
@@ -308,20 +369,34 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
   })
   return saves
 }
-export async function actOnAlarm(id: string, minutes?: number, revision?: number) {
-  const rev = revision ?? state.alarms?.alarms.find((a) => a.id === id)?.revision
-  if (rev == null) return false
+export async function actOnAlarm(alarm: Alarm, minutes?: number) {
+  const current = epoch
+  if (!state.alarms) await checkAlarms()
+  if (current !== epoch) return false
+  const trigger = state.alarms?.alarms.find((a) => a.id === alarm.id && a.at === alarm.at)
+  const item = feed.byId.get(alarm.item_id)
+  if (!trigger || !item) {
+    fail(Error('This reminder changed. Check the current schedule.'))
+    return false
+  }
   try {
-    await write('/api/ops/' + (minutes ? 'snooze_reminder' : 'dismiss_reminder'), {
-      id,
-      operation_id: uid(),
-      expected_revision: rev,
-      until: minutes ? Date.now() + minutes * 60000 : undefined,
-    })
-    await refresh(true).catch(() => emit({ offline: true }))
+    const result = await write<{ alarm_revision: number }>(
+      '/api/ops/' + (minutes ? 'snooze_reminder' : 'dismiss_reminder'),
+      {
+        id: alarm.id,
+        operation_id: uid(),
+        expected_revision: Math.max(trigger.revision, item.revision),
+        until: minutes ? Date.now() + minutes * 60000 : undefined,
+      },
+    )
+    if (current !== epoch) return false
+    await catchUp(result.alarm_revision)
     return true
   } catch (e) {
-    fail(e)
+    if (current === epoch) {
+      if (e instanceof ApiError && e.status === 409) void recover()
+      fail(e)
+    }
     return false
   }
 }

@@ -130,3 +130,13 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+
+pub fn normalize(data: &mut Data) {
+    data.lists.sort_by_key(|l| (l.order, l.id));
+    data.views.sort_by_key(|v| v.id);
+    data.tags.sort_by_key(|t| t.id);
+    data.items.sort_by_key(|i| (i.list, i.order, i.id));
+    for i in &mut data.items {
+        i.plans.sort_by_key(|p| (p.day, p.start, p.order, p.id));
+    }
+}

@@ -3,7 +3,7 @@
 //! *one* of its placements, never a mass replacement of its calendar.
 use crate::{
     model::{Data, Error, Item, Plan, Result},
-    registry::{Context, Tool, input, output},
+    registry::{Context, input, output},
     time::{self, Scope},
 };
 use chrono::NaiveDate;
@@ -246,9 +246,7 @@ pub(super) struct Edit {
 
 macro_rules! commands {
     ($($access:ident $module:ident::$op:ident($args:ty) => $description:literal;)*) => {
-        pub fn tools()->Vec<Tool>{
-            vec![$(Tool::$access::<$args,Change>(stringify!($op),$description)),*]
-        }
+        crate::registry::command_catalog! { $($access $op($args) => $description;)* }
 
         pub fn run(name:&str,args:Value,data:&mut Data,ctx:&Context)->Result<Value>{
             ctx.require(name)?;

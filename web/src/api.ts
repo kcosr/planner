@@ -13,15 +13,22 @@ export class ApiError extends Error {
     super(problem.message)
   }
 }
+let session = new AbortController()
+export function endSession() {
+  session.abort()
+  session = new AbortController()
+}
 export async function api<T>(path: string, body?: unknown): Promise<T> {
+  const { signal } = session
   const result = await fetch(path, {
+    signal,
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'X-Planner': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: JSON.stringify(body),
     cache: 'no-store',
     redirect: 'error',
   })
-  if (result.status === 401) {
+  if (!signal.aborted && result.status === 401) {
     window.dispatchEvent(new Event('planner:unpaired'))
   }
   if (!result.ok) {

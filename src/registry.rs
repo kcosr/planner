@@ -1,23 +1,16 @@
 //! The single operation catalog for HTTP, MCP and the CLI.
 use crate::model::{Error, Result};
-use chrono::{DateTime, Utc};
 use schemars::{JsonSchema, schema_for};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
-use uuid::Uuid;
 
 pub const CATALOG_VERSION: u32 = 5;
 
-#[derive(Clone, Debug)]
-pub struct Context {
-    pub now: DateTime<Utc>,
-    pub seq: i64,
-    pub epoch: Uuid,
-    /// None denotes the owner. Agents always have an explicit set.
-    pub grants: Option<BTreeSet<String>>,
-}
+mod context;
+pub use context::{Context, forbidden, input, output};
+
 // Only grants actually exercised by a successful command (including
 // optional disclosures) must still hold when its receipt is replayed.
 tokio::task_local! {static USED:std::cell::RefCell<BTreeSet<String>>;}
@@ -27,43 +20,23 @@ pub fn with_grants<T>(run: impl FnOnce() -> Result<T>) -> Result<(T, BTreeSet<St
         Ok((output, USED.with(|set| set.take())))
     })
 }
-impl Context {
-    pub fn can(&self, name: &str) -> bool {
-        self.can_all(&[name])
-    }
-    /// A partial grant cannot expose an optional result. Only depend on the
-    /// entire set when the caller can actually receive that result.
-    pub fn can_all(&self, names: &[&str]) -> bool {
-        let Some(grants) = &self.grants else {
-            return true;
-        };
-        if !names.iter().all(|name| grants.contains(*name)) {
-            return false;
+fn record_grants(names: &[&str]) {
+    let _ = USED.try_with(|set| {
+        set.borrow_mut()
+            .extend(names.iter().copied().map(String::from))
+    });
+}
+
+// The Android engine uses the dispatch table without generating MCP schemas.
+macro_rules! command_catalog {
+    ($($access:ident $op:ident($args:ty) => $description:literal;)*) => {
+        pub fn tools() -> Vec<$crate::registry::Tool> {
+            vec![$($crate::registry::Tool::$access::<$args, Change>(stringify!($op), $description)),*]
         }
-        let _ = USED.try_with(|set| {
-            set.borrow_mut()
-                .extend(names.iter().copied().map(String::from))
-        });
-        true
-    }
-    pub fn require(&self, name: &str) -> Result<()> {
-        if self.can(name) {
-            Ok(())
-        } else {
-            Err(Error::new(
-                "forbidden",
-                format!("Grant {name} to this agent to use this operation"),
-            ))
-        }
-    }
+    };
 }
-pub fn input<I: DeserializeOwned>(args: Value) -> Result<I> {
-    serde_json::from_value(args).map_err(|e| Error::invalid(e.to_string()))
-}
-pub fn output<O: Serialize>(value: &O) -> Result<Value> {
-    serde_json::to_value(value)
-        .map_err(|_| Error::new("contract_error", "Unable to serialize result"))
-}
+pub(crate) use command_catalog;
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Failure {

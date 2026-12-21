@@ -55,6 +55,8 @@ function Alerts() {
       show([])
       return
     }
+    // A remote Snooze keeps its trigger ID but moves the effective instant.
+    show((active) => active.flatMap((a) => alarms.alarms.find((b) => a.id === b.id && a.at === b.at) ?? []))
     if (paused.current) {
       earliest.current = Date.now()
       paused.current = false
@@ -104,21 +106,21 @@ function Alerts() {
               <button
                 onClick={() => {
                   openItem(a.item_id)
-                  show((items) => items.filter((i) => i !== a))
+                  show((items) => items.filter((i) => i.id !== a.id || i.at !== a.at))
                 }}
               >
                 Open
               </button>
               <button
                 onClick={async () => {
-                  if (await actOnAlarm(a.id, 10, a.revision)) show((items) => items.filter((i) => i !== a))
+                  if (await actOnAlarm(a, 10)) show((items) => items.filter((i) => i.id !== a.id || i.at !== a.at))
                 }}
               >
                 Snooze 10 min
               </button>
               <button
                 onClick={async () => {
-                  if (await actOnAlarm(a.id, undefined, a.revision)) show((items) => items.filter((i) => i !== a))
+                  if (await actOnAlarm(a)) show((items) => items.filter((i) => i.id !== a.id || i.at !== a.at))
                 }}
               >
                 Dismiss

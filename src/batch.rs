@@ -31,7 +31,7 @@ struct Step {
 
 pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
     if ctx.grants.is_some() {
-        return Err(crate::auth::forbidden());
+        return Err(crate::registry::forbidden());
     }
     let req: Request = input(args)?;
     for guard in req.guard {

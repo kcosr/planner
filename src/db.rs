@@ -86,15 +86,7 @@ async fn load(db: &mut SqliteConnection) -> Result<Data> {
     Ok(state)
 }
 
-pub fn normalize(data: &mut Data) {
-    data.lists.sort_by_key(|l| (l.order, l.id));
-    data.views.sort_by_key(|v| v.id);
-    data.tags.sort_by_key(|t| t.id);
-    data.items.sort_by_key(|i| (i.list, i.order, i.id));
-    for i in &mut data.items {
-        i.plans.sort_by_key(|p| (p.day, p.start, p.order, p.id));
-    }
-}
+pub use crate::model::normalize;
 impl Database {
     pub async fn open(path: &Path, zone: chrono_tz::Tz) -> Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {

@@ -102,7 +102,7 @@ test('deadline removal clears its own reminder and recurrence in the same guarde
   Object.assign(raw.items[0], { due: '2028-01-31', monthly: true, month_anchor: 31, due_alert: 'before' })
   const ui = library(raw)
   Object.assign(ui.items[0], { due: null, monthly: false, monthAnchor: undefined, dueAlert: '' })
-  const { guard, steps } = commandsFor(raw, ui, {})
+  const { guard, steps } = commandsFor(raw, ui, { item: { id: 'first', value: ui.items[0] } })
   assert.deepEqual(guard, [{ id: 'first', revision: 5 }])
   assert.deepEqual(
     steps.map((s) => s.name),

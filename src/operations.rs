@@ -9,7 +9,7 @@ use crate::{
 use chrono::Utc;
 use serde_json::{Value, json};
 use sqlx::Row;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use uuid::Uuid;
 
 pub async fn run(db: &Database, key: &Key, name: &str, args: Value) -> Result<Value> {
@@ -55,6 +55,47 @@ fn uuid(v: &Value) -> Result<Uuid> {
         .filter(|u| !u.is_nil())
         .ok_or_else(|| Error::invalid("Expected a UUID"))
 }
+// Persist stamps every changed item (including a placement edit) with seq.
+// Compare by ID so moving a task in the sidebar doesn't invalidate the queue.
+// The client advances cached reminder revisions on all item deltas.
+fn schedule_changed(old: &Data, new: &Data, seq: i64) -> bool {
+    if old.items.len() != new.items.len()
+        || old.settings.keys().chain(new.settings.keys()).any(|key| {
+            !key.starts_with("device/")
+                && !matches!(key.as_str(), "shared" | "themes")
+                && old.settings.get(key) != new.settings.get(key)
+        })
+    {
+        return true;
+    }
+    let mut changed: HashMap<_, _> = new
+        .items
+        .iter()
+        .filter(|i| i.revision == seq)
+        .map(|i| (i.id, i))
+        .collect();
+    for before in &old.items {
+        if changed.is_empty() {
+            break;
+        }
+        if let Some(after) = changed.remove(&before.id)
+            && (before.title != after.title
+                || before.event != after.event
+                || before.done != after.done
+                || before.due != after.due
+                || before.due_alert != after.due_alert
+                || before.monthly != after.monthly
+                || before.month_anchor != after.month_anchor
+                || before.timing != after.timing
+                || before.plans != after.plans)
+        {
+            return true;
+        }
+    }
+    // An insertion and a deletion in the same batch can leave the count equal.
+    !changed.is_empty()
+}
+
 async fn mutate(
     store: &Database,
     key: &Key,
@@ -180,6 +221,12 @@ async fn mutate(
             .execute(&mut *tx)
             .await?;
         let inverse = changes::persist(&mut tx, &s.data, &mut data, seq, name == "undo").await?;
+        if schedule_changed(&s.data, &data, seq) {
+            sqlx::query("UPDATE alarm_clock SET seq=? WHERE singleton=1")
+                .bind(seq)
+                .execute(&mut *tx)
+                .await?;
+        }
         if name == "batch" && !inverse.is_empty() {
             result["undoable"] = json!(true);
             sqlx::query("UPDATE receipts SET undo=NULL WHERE actor=? AND undo IS NOT NULL")

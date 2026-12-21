@@ -11,7 +11,7 @@ One process serves the browser app, HTTP operations, event stream and MCP. SQLit
 | `serve --origin` or `PLANNER_ORIGIN` | Direct IP or localhost and listening port | Set the exact browser origin when using DNS or a reverse proxy, for example `http://planner.home:4180`. |
 | `serve --zone` | `UTC` | Calendar zone for new databases. One calendar zone applies across devices. |
 
-A proxy must preserve the public Host and browser Origin, stream `/api/changes` without buffering, and forward both `/api` and `/mcp`. Give each installation a distinct hostname or IP to keep browser cookies separate. Use a local filesystem. Keep the database and backups private. WAL and SHM files beside the database are part of normal operation.
+A proxy must preserve the public Host and browser Origin, stream `/api/sync/events` without buffering, and forward both `/api` and `/mcp`. Give each installation a distinct hostname or IP to keep browser cookies separate. Use a local filesystem. Keep the database and backups private. WAL and SHM files beside the database are part of normal operation.
 
 ### LAN and Tailscale
 

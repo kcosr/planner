@@ -3,12 +3,12 @@ use crate::{
     db::Database,
     mcp,
     model::{Error, Result},
-    operations, registry, time,
+    operations, registry, sync, time,
 };
 use axum::{
     Json, Router,
-    body::Bytes,
-    extract::{DefaultBodyLimit, Path, Request, State},
+    body::{Body, Bytes},
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{HeaderMap, Method, StatusCode, header, uri::Authority},
     middleware::{self, Next},
     response::{
@@ -17,10 +17,11 @@ use axum::{
     },
     routing::{get, post},
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{convert::Infallible, net::SocketAddr, str::FromStr, time::Duration};
-use tokio::time::interval;
+use tokio::{io::AsyncReadExt, time::interval};
 use url::Url;
 
 #[derive(Clone)]
@@ -95,7 +96,10 @@ impl Service {
             .route("/api/session", post(session))
             .route("/api/access", get(access))
             .route("/api/state", get(snapshot))
-            .route("/api/changes", get(stream))
+            .route("/api/sync/info", get(info))
+            .route("/api/sync/pull", get(pull))
+            .route("/api/sync/events", get(stream))
+            .route("/api/backup", post(backup))
             .route("/api/alarms", get(alarms))
             .route("/api/activity", get(activity))
             .route("/api/tools", get(tools))
@@ -116,8 +120,9 @@ impl IntoResponse for Error {
             "forbidden" | "invalid_code" | "grants_changed" => 403,
             "not_found" => 404,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
-            | "day_entry_exists" => 409,
-            "contract_error" | "internal" | "invalid_record" => 500,
+            | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "wrong_protocol"
+            | "rollback" | "stale_head" | "cancelled" => 409,
+            "contract_error" | "internal" | "invalid_record" | "backup_error" => 500,
             "storage_error" => 503,
             _ => 400,
         };
@@ -158,7 +163,7 @@ async fn health(State(s): State<Service>) -> Result<Json<Value>> {
         json!({"status":"ready","version":env!("CARGO_PKG_VERSION")}),
     ))
 }
-fn with_cookie(s: &Service, token: String, body: Value) -> Response {
+fn with_cookie(s: &Service, token: String, body: impl Serialize) -> Response {
     let secure = if s.origin.as_ref().is_some_and(|v| v.starts_with("https://")) {
         "; Secure"
     } else {
@@ -190,8 +195,15 @@ fn browser(h: &HeaderMap) -> Result<Key> {
     }
     Ok(k)
 }
+fn device(h: &HeaderMap) -> Result<Key> {
+    let key = Key::parse(h)?;
+    if key.channel == Channel::Agent {
+        return Err(auth::forbidden());
+    }
+    Ok(key)
+}
 async fn access(State(s): State<Service>, h: HeaderMap) -> Result<Json<Value>> {
-    let key = browser(&h)?;
+    let key = device(&h)?;
     let mut tx = s.db.pool.begin().await?;
     let a = key.verify(&mut tx).await?;
     Ok(Json(auth::access(&mut tx, &a).await?))
@@ -222,25 +234,120 @@ fn read_cookie(h: &HeaderMap) -> String {
         .unwrap_or("")
         .into()
 }
-async fn alarms(State(s): State<Service>, h: HeaderMap) -> Result<Json<Value>> {
+async fn info(State(s): State<Service>, h: HeaderMap) -> Result<Json<sync::Info>> {
+    let key = device(&h)?;
+    let mut tx = s.db.pool.begin().await?;
+    let actor = key.verify(&mut tx).await?;
+    let info = sync::info(&mut tx, actor.id).await?;
+    tx.commit().await?;
+    Ok(Json(info))
+}
+
+async fn pull(
+    State(s): State<Service>,
+    h: HeaderMap,
+    Query(cursor): Query<sync::Cursor>,
+) -> Result<Response> {
+    let key = device(&h)?;
+    let mut tx = s.db.pool.begin().await?;
+    let actor = key.verify(&mut tx).await?;
+    let native = key.channel == Channel::Native;
+    let pull = sync::pull(&s.db, &mut tx, actor.id, native, cursor).await?;
+    tx.commit().await?;
+    let payload = pull.payload(native);
+    Ok(if native {
+        Json(payload).into_response()
+    } else {
+        with_cookie(&s, read_cookie(&h), payload)
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Backup {}
+async fn backup(State(s): State<Service>, h: HeaderMap, Json(_): Json<Backup>) -> Result<Response> {
+    let key = browser(&h)?;
+    key.verify(&mut *s.db.pool.acquire().await?).await?;
+    let problem =
+        |_: std::io::Error| Error::new("backup_error", "Could not prepare a Planner backup.");
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let dir = builder
+        .prefix("planner-backup-")
+        .tempdir()
+        .map_err(problem)?;
+    let path = dir.path().join("planner.sqlite");
+    s.db.backup(&path).await?;
+    // A device might have been revoked during the copy.
+    key.verify(&mut *s.db.pool.acquire().await?).await?;
+    let file = tokio::fs::File::open(path).await.map_err(problem)?;
+    let size = file.metadata().await.map_err(problem)?.len();
+    let stream = async_stream::stream! {
+        let _dir = dir;
+        let mut file = file;
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            match file.read(&mut buffer).await {
+                Ok(0) => break,
+                Ok(n) => yield Ok(Bytes::copy_from_slice(&buffer[..n])),
+                Err(error) => { yield Err(error); break; }
+            }
+        }
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/vnd.sqlite3".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"planner.sqlite\"".to_owned(),
+            ),
+            (header::CONTENT_LENGTH, size.to_string()),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct AlarmRange {
+    from: Option<i64>,
+}
+async fn alarms(
+    State(s): State<Service>,
+    h: HeaderMap,
+    Query(range): Query<AlarmRange>,
+) -> Result<Json<Value>> {
     let key = Key::parse(&h)?;
     let mut tx = s.db.pool.begin().await?;
     key.verify(&mut tx).await?.owner()?;
+    let alarm_seq: i64 = sqlx::query_scalar("SELECT seq FROM alarm_clock")
+        .fetch_one(&mut *tx)
+        .await?;
     let snap = s.db.snapshot(&mut tx).await?;
     tx.commit().await?;
     let now = Utc::now();
     let through = now + chrono::Duration::days(30);
-    let list = time::alarms(&snap.data, now, through);
+    // A refresh should keep recently displayed alerts actionable.
+    let from = range
+        .from
+        .and_then(DateTime::from_timestamp_millis)
+        .unwrap_or(now)
+        .clamp(now - chrono::Duration::minutes(30), now);
+    let list = time::alarms(&snap.data, from, through);
     Ok(Json(
-        json!({"enabled":snap.data.enabled(),"through":through.timestamp_millis(),"alarms":list}),
+        json!({"enabled":snap.data.enabled(),"through":through.timestamp_millis(),"alarms":list,"alarm_seq":alarm_seq}),
     ))
 }
 async fn activity(
     State(s): State<Service>,
     h: HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<std::collections::HashMap<String, i64>>,
+    Query(query): Query<std::collections::HashMap<String, i64>>,
 ) -> Result<Json<Value>> {
-    let key = browser(&h)?;
+    let key = device(&h)?;
     let mut tx = s.db.pool.begin().await?;
     key.verify(&mut tx).await?;
     let rows:Vec<(i64,String,String,String)>=sqlx::query_as("SELECT c.seq,c.at,d.name,c.action FROM changes c JOIN devices d ON d.id=c.actor WHERE c.seq<? ORDER BY seq DESC LIMIT 51")
@@ -255,7 +362,7 @@ async fn activity(
     ))
 }
 async fn stream(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
-    let key = browser(&h)?;
+    let key = device(&h)?;
     key.verify(&mut *s.db.pool.acquire().await?).await?;
     let mut receiver = s.db.changed.subscribe();
     let events = async_stream::stream! {

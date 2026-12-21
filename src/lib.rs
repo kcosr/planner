@@ -9,4 +9,5 @@ pub mod operations;
 pub mod queries;
 pub mod registry;
 pub mod server;
+mod sync;
 pub mod time;

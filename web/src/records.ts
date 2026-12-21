@@ -53,6 +53,7 @@ export type Snapshot = {
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type SaveOptions = {
+  item?: { id: string; value: Item | null }
   addToTop?: 'task' | 'day_entry'
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
@@ -158,7 +159,7 @@ function equivalent(a: unknown, b: unknown): boolean {
   }
   return false
 }
-export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
+function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
   const changes: Edit[] = []
   function compare<T extends Entity>(kind: Kind, old: T[], next: T[]) {
     const byId = new Map(old.map((x) => [x.id, x]))
@@ -263,14 +264,19 @@ function slot(p: RawPlan) {
 function leads(value: string) {
   return value === 'off' ? { off: true } : { minutes_before: value.split(',').map(Number) }
 }
-export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions) {
+export function commandsFor(
+  state: Snapshot,
+  lib: Library,
+  options: SaveOptions,
+  index?: ReadonlyMap<string, RawItem>,
+) {
   // Send the selected row and its visible neighbor. Only the database can
   // decide if a rebalance is needed, including hidden rows and tied keys.
   if (options.reorder) {
     const { kind, target, neighbor, edge } = options.reorder
     const lookup = (key: string) => {
       if (kind === 'list') return state.lists.find((l) => l.name === key)
-      if (kind === 'task') return state.items.find((i) => i.id === key)
+      if (kind === 'task') return index ? index.get(key) : state.items.find((i) => i.id === key)
       for (const i of state.items) {
         const p = i.plans.find((p) => p.id === key && p.start === null)
         if (p) return p
@@ -286,7 +292,19 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
       guard: [],
     }
   }
-  const edits = diff(state, lib, options)
+  // Only a deliberate item edit can generate task commands. A stale draft or
+  // catalog edit that lacks another client's new row must never delete it.
+  const item = options.item
+  const prior = item && (index ? index.get(item.id) : state.items.find((i) => i.id === item.id))
+  if (item?.value && (item.value.id !== item.id || item.value.revision !== prior?.revision))
+    throw Error('This item changed elsewhere. Close and reopen it before saving.')
+  const edits = item
+    ? diff(
+        { ...state, items: prior ? [prior] : [], views: [] },
+        { lists: state.lists.map((l) => l.name), items: item.value ? [item.value] : [], views: [] },
+        options,
+      )
+    : diff({ ...state, items: [] }, { ...lib, items: [] }, options)
   const steps: Step[] = [],
     ordering: Step[] = []
   const guard: { id: string; revision: number }[] = []
@@ -320,7 +338,6 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
     const tag = edit.value as Label
     add('create_tag', { id: tag.id, name: tag.name })
   }
-  const oldItems = new Map(state.items.map((i) => [i.id, i]))
   for (const { kind, id, revision, value } of edits) {
     const ref = { id, expected_revision: revision }
     if (kind === 'tags') continue
@@ -350,7 +367,7 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
       }
       continue
     }
-    const old = oldItems.get(id),
+    const old = prior,
       i = value as RawItem | null
     if (old) guard.push({ id, revision })
     if (!i) {

@@ -397,7 +397,7 @@ export function Notifications({
                   <button
                     type="button"
                     title="Dismiss this alert"
-                    onClick={() => void actOnAlarm(alarm.id, undefined, alarm.revision)}
+                    onClick={() => void actOnAlarm(alarm)}
                   >
                     Dismiss
                   </button>

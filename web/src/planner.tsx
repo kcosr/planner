@@ -346,13 +346,13 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     if (
       !(await persist(
         {
+          ...library,
           lists: next,
-          views: views.map((g) => ({
-            ...g,
-            lists: g.lists.map((l) => (l === was ? value : l)),
-            excludeLists: g.excludeLists?.map((l) => (l === was ? value : l)),
+          views: views.map((view) => ({
+            ...view,
+            lists: view.lists.map((l) => (l === was ? value : l)),
+            excludeLists: view.excludeLists?.map((l) => (l === was ? value : l)),
           })),
-          items: was ? items.map((x) => (x.list === was ? { ...x, list: value } : x)) : items,
         },
         message,
         { editList: { id, name: value, color } },
@@ -386,7 +386,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   async function removeTask(i: Item) {
     const current = items.find((x) => x.id === i.id)
     if (!current || current.revision !== i.revision) return notify('This task changed. Reopen it before deleting.')
-    if (await persist({ ...library, items: items.filter((x) => x.id !== i.id) }, 'Task deleted')) {
+    if (await persist(library, 'Task deleted', { item: { id: i.id, value: null } })) {
       close()
       notify('Task deleted')
     }
@@ -506,15 +506,17 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       completeMonthly = i.id
       message = 'Completed · Next due ' + dateLabel(next)
     }
-    const updated =
-      i.event && !i.plans.length
-        ? items.filter((x) => x.id !== i.id)
-        : existing
-          ? items.map((x) => (x.id === i.id ? i : x))
-          : [...items, i]
-    const edits = target && target.start === null ? normalizeDayOrder(updated, target, beforeId) : updated
-    const options = { allowLate: !!why, series, completeMonthly, addToTop }
-    if (!(await persist({ ...library, items: edits }, message, options))) return
+    let next = library
+    let value: Item | null = i.event && !i.plans.length ? null : i
+    if (value && target?.start === null) {
+      // Only day positioning needs sibling context to pick a neighbor.
+      const updated = existing ? items.map((x) => (x.id === i.id ? i : x)) : [...items, i]
+      const ordered = normalizeDayOrder(updated, target, beforeId)
+      next = { ...library, items: ordered }
+      value = ordered.find((x) => x.id === i.id)!
+    }
+    const options = { item: { id: i.id, value }, allowLate: !!why, series, completeMonthly, addToTop }
+    if (!(await persist(next, message, options))) return
     if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
     warning(null)
     close()
@@ -894,7 +896,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         const message = 'Added to ' + list + ' · ' + when
         // Clear successfully submitted text even if the user has moved to another date.
         const current = visit.current
-        const ok = await storeSave({ ...library, items: [...items, task] }, message, {
+        const ok = await storeSave(library, message, {
+          item: { id: task.id, value: task },
           addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
         })
         if (ok && current === visit.current) {

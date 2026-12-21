@@ -28,7 +28,7 @@ async function prepare(page: Page, planner: Planner) {
   await expect(page.locator('main').first()).toBeVisible()
   return page.locator('.plannerAlerts article')
 }
-const schedule = (page: Page) => page.waitForResponse((r) => r.url().endsWith('/api/alarms') && r.ok())
+const schedule = (page: Page) => page.waitForResponse((r) => new URL(r.url()).pathname === '/api/alarms' && r.ok())
 test('reminder leads, simultaneous starts, snooze and dismissal survive refresh without repeated delivery', async ({
   page,
   planner,
@@ -65,7 +65,7 @@ test('pause skips triggers without cancelling the next session or replaying rece
   await page.getByRole('button', { name: 'Reminders', exact: true }).click()
   async function toggle(label: string, enabled: boolean) {
     const alarms = page.waitForResponse(
-      async (r) => r.url().endsWith('/api/alarms') && r.ok() && (await r.json()).enabled === enabled,
+      async (r) => new URL(r.url()).pathname === '/api/alarms' && r.ok() && (await r.json()).enabled === enabled,
     )
     await page.getByRole('button', { name: label, exact: true }).click()
     expect((await (await alarms).json()).alarms).toHaveLength(3)
@@ -129,4 +129,26 @@ test('a hidden Android WebView stops its stream and polling, then catches up on 
   await visibility(false)
   await expect(page.locator('html')).toHaveAttribute('data-stream', 'open')
   await expect(page.locator('.listTitle')).toContainText('Edited on desktop')
+})
+
+test('an already visible reminder accepts a newer star revision without refreshing the schedule', async ({
+  page,
+  planner,
+}) => {
+  const alerts = await prepare(page, planner)
+  await page.clock.fastForward(303000)
+  const report = alerts.filter({ hasText: 'Write report' })
+  await expect(report).toHaveCount(1)
+  const schedules: string[] = []
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/alarms') schedules.push(r.url())
+  })
+  const task = (await planner.state()).items.find((i) => i.title === 'Write report')!
+  await planner.op('set_starred', { id: task.id, expected_revision: task.revision, starred: true })
+  await expect(page.locator('.listTitle .star')).toBeVisible()
+  expect(schedules).toEqual([])
+  const ack = page.waitForResponse('**/api/ops/snooze_reminder')
+  await report.getByText('Snooze 10 min').click()
+  expect((await ack).ok()).toBe(true)
+  await expect(report).toHaveCount(0)
 })
