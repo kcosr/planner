@@ -4,6 +4,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Set;
+import java.util.function.LongConsumer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -20,7 +26,13 @@ final class PlannerApi {
 
     static final class Rejected extends IOException {
         final int status;
-        Rejected(int status) { super("Planner returned HTTP " + status); this.status = status; }
+        final JSONObject error;
+        Rejected(int status, JSONObject error) {
+            super("Planner returned HTTP " + status);
+            this.status = status;
+            this.error = error;
+        }
+        String code() { return error == null ? "" : error.optString("code"); }
     }
 
     static URI origin(String value) {
@@ -57,6 +69,11 @@ final class PlannerApi {
     private record Response(String cookie, String body) { }
 
     private static Response request(URI origin, String path, String token, String payload) throws IOException {
+        return request(origin, path, token, payload, null);
+    }
+
+    private static Response request(URI origin, String path, String token, String payload, String operation)
+            throws IOException {
         HttpURLConnection call = (HttpURLConnection) origin.resolve(path).toURL().openConnection();
         try {
             call.setInstanceFollowRedirects(false);
@@ -71,11 +88,15 @@ final class PlannerApi {
                 call.setRequestProperty("Content-Type", "application/json");
                 call.setDoOutput(true);
                 byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+                if (operation != null) {
+                    call.setRequestProperty("X-Planner-Operation", operation);
+                    call.setRequestProperty("X-Planner-SHA256", digest(bytes));
+                }
                 call.setFixedLengthStreamingMode(bytes.length);
                 try (var out = call.getOutputStream()) { out.write(bytes); }
             }
             int status = call.getResponseCode();
-            if (status < 200 || status >= 300) throw new Rejected(status);
+            if (status < 200 || status >= 300) throw rejected(call, status);
             try (InputStream in = call.getInputStream(); var bytes = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
                 int size;
@@ -110,5 +131,108 @@ final class PlannerApi {
 
     static void revoke(URI origin, Identity device) throws IOException, JSONException {
         request(origin, "/api/revoke", device.token, new JSONObject().put("id", device.id).toString());
+    }
+
+    private static String digest(byte[] bytes) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder out = new StringBuilder();
+            for (byte b : hash) out.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
+            return out.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private static Rejected rejected(HttpURLConnection call, int status) {
+        JSONObject error = null;
+        try (var input = call.getErrorStream()) {
+            if (input != null) {
+                var out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096];
+                int size;
+                while (out.size() < 1024 * 1024 && (size = input.read(buffer)) >= 0) out.write(buffer, 0, size);
+                error = new JSONObject(out.toString("UTF-8")).optJSONObject("error");
+            }
+        } catch (IOException | JSONException ignored) {
+            // A proxy or a lost response is never evidence of a definitive rejection.
+        }
+        return new Rejected(status, error);
+    }
+
+    private static final Set<String> OWNER = Set.of("/api/agents", "/api/grants", "/api/codes", "/api/revoke");
+
+    static JSONObject admin(URI origin, Identity owner, String path, JSONObject body) throws IOException, JSONException {
+        boolean allowed = body == null
+                ? path.equals("/api/access") || path.matches("/api/activity([?]before=[0-9]{1,19})?")
+                : OWNER.contains(path);
+        if (!allowed) throw new IOException("Unknown owner action");
+        return new JSONObject(request(origin, path, owner.token, body == null ? null : body.toString()).body);
+    }
+
+    static JSONObject pull(URI origin, Identity device, JSONObject cursor) throws IOException, JSONException {
+        String path = "/api/sync/pull";
+        if (cursor != null && !cursor.isNull("after")) {
+            path += "?after=" + cursor.getLong("after") + "&format=" + cursor.getLong("format")
+                    + "&epoch=" + UUID.fromString(cursor.getString("epoch"));
+        }
+        var snapshot = new JSONObject(request(origin, path, device.token, null).body);
+        if (!device.id.equals(snapshot.getString("device_id")) || !snapshot.getBoolean("complete")) {
+            throw new IOException("Unexpected pull response");
+        }
+        return snapshot;
+    }
+
+    static JSONObject send(URI origin, Identity device, String bytes, String operation, boolean settle)
+            throws IOException, JSONException {
+        String path = settle ? "/api/sync/settle" : "/api/sync/push";
+        return new JSONObject(request(origin, path, device.token, bytes, operation).body);
+    }
+
+    // A signal is only a hint. The authenticated pull always checks the durable cursor.
+    static final class Events implements AutoCloseable {
+        private volatile HttpURLConnection stream;
+        private volatile boolean stopped;
+
+        void listen(URI origin, Identity device, LongConsumer signal) throws IOException {
+            var call = (HttpURLConnection) origin.resolve("/api/sync/events").toURL().openConnection();
+            stream = call;
+            try {
+                if (stopped) return;
+                call.setConnectTimeout(8000);
+                call.setReadTimeout(40000);
+                call.setUseCaches(false);
+                call.setInstanceFollowRedirects(false);
+                call.setRequestProperty("Accept", "text/event-stream");
+                call.setRequestProperty("Authorization", "Bearer " + device.token);
+                int status = call.getResponseCode();
+                if (status != 200) throw rejected(call, status);
+                try (var in = new BufferedReader(new InputStreamReader(call.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (!stopped && (line = in.readLine()) != null) {
+                        if (!line.startsWith("data:")) continue;
+                        String value = line.substring(5).trim();
+                        if (value.equals("revoked")) {
+                            signal.accept(-1);
+                            break;
+                        }
+                        try {
+                            signal.accept(Long.parseLong(value));
+                        } catch (NumberFormatException badEvent) {
+                            throw new IOException("Invalid Planner event");
+                        }
+                    }
+                }
+            } finally {
+                stream = null;
+                call.disconnect();
+            }
+        }
+
+        @Override public void close() {
+            stopped = true;
+            var call = stream;
+            if (call != null) call.disconnect();
+        }
     }
 }

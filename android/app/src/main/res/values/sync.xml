@@ -1,0 +1,5 @@
+<resources>
+    <string name="sync_channel">Sync and recovery</string>
+    <string name="sync_locked">Planner reminders paused. Open Planner to recover this phone.</string>
+    <string name="sync_review">Open Planner to review changes that need your attention.</string>
+</resources>

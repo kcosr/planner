@@ -7,13 +7,15 @@ import android.content.Intent;
 public final class AlarmReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         Context app = context.getApplicationContext();
-        if (!Reminders.background(app)) return;
         if (intent.getAction() != null) {
-            // Reboot, clock change, exact-alarm access or application update.
+            // Boot after unlock, package replacement, clock, zone or exact alarm access.
+            // Synchronization is independent of this phone's reminder switch.
             RefreshJob.schedule(app);
             RefreshJob.soon(app);
         }
         var pending = goAsync();
-        Reminders.recheck(app, pending::finish);
+        Reminders.recheck(app, () -> {
+            if (pending != null) pending.finish();
+        });
     }
 }

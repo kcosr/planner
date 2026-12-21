@@ -17,7 +17,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
-/** Only the native client can open the durable credential. WebView receives a linked cookie. */
+/** The credential belongs to the native sync client. The bundled UI never receives it. */
 record Device(URI origin, String id) {
     private static final String ALIAS = "planner-device";
     private static final String KEYSTORE = "AndroidKeyStore";

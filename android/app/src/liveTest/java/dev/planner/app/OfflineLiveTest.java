@@ -1,0 +1,255 @@
+package dev.planner.app;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.Assert.*;
+
+/** Real host JNI transitions and Android transport against disposable server SQLite. */
+public final class OfflineLiveTest {
+    @Rule public TemporaryFolder folder = new TemporaryFolder();
+    private Process server;
+    private URI origin;
+    private Phone phone;
+
+    @Before public void startServer() throws Exception {
+        var builder = new ProcessBuilder(System.getProperty("planner.binary"), "--database",
+                folder.getRoot().toPath().resolve("live.sqlite").toString(),
+                "serve", "--listen", "127.0.0.1:0", "--zone", "UTC");
+        builder.environment().remove("PLANNER_ORIGIN");
+        builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+        server = builder.start();
+        try (var output = new BufferedReader(new InputStreamReader(server.getInputStream(), StandardCharsets.UTF_8))) {
+            String code = output.readLine().split(" ")[2];
+            origin = PlannerApi.origin(output.readLine().split(" ")[2]);
+            phone = new Phone(PlannerApi.pair(origin, "Phone", code));
+        }
+    }
+
+    @After public void stopServer() throws Exception {
+        if (server == null) return;
+        server.destroy();
+        if (!server.waitFor(5, TimeUnit.SECONDS)) server.destroyForcibly();
+    }
+
+    private Phone pairTablet() throws Exception {
+        String code = PlannerApi.admin(origin, phone.identity, "/api/codes", new JSONObject()).getString("code");
+        var tablet = new Phone(PlannerApi.pair(origin, "Tablet", code));
+        tablet.pull();
+        return tablet;
+    }
+
+    private static JSONObject only(JSONObject parent, String key) throws Exception {
+        JSONArray rows = parent.getJSONArray(key);
+        assertEquals(key, 1, rows.length());
+        return rows.getJSONObject(0);
+    }
+
+    private final class Phone {
+        final PlannerApi.Identity identity;
+        byte[] state;
+        JSONObject status;
+
+        Phone(PlannerApi.Identity identity) { this.identity = identity; }
+
+        Object apply(String operation, JSONObject arg) throws Exception {
+            var transition = Engine.apply(state, operation, arg);
+            if (transition.state() != null) {
+                state = transition.state();
+                status = transition.status();
+            }
+            return transition.result();
+        }
+
+        JSONObject snapshot() throws Exception { return (JSONObject) apply("snapshot", new JSONObject()); }
+        JSONObject item() throws Exception { return only(snapshot(), "items"); }
+        JSONObject alarm() throws Exception { return only((JSONObject) apply("alarms", new JSONObject()), "alarms"); }
+
+        void edit(String action, JSONObject body) throws Exception {
+            apply("edit", new JSONObject().put("operation_id", UUID.randomUUID().toString())
+                    .put("action", action).put("body", body));
+        }
+
+        void command(String name, JSONObject args) throws Exception {
+            var step = new JSONObject().put("name", name).put("arguments", args);
+            var batch = new JSONObject().put("steps", new JSONArray().put(step));
+            if (args.has("expected_revision")) {
+                var guard = new JSONObject().put("id", args.getString("id"))
+                        .put("revision", args.getLong("expected_revision"));
+                batch.put("guard", new JSONArray().put(guard));
+            }
+            edit("batch", batch);
+        }
+
+        void create() throws Exception {
+            var slot = new JSONObject().put("id", UUID.randomUUID().toString())
+                    .put("day", LocalDate.now(ZoneOffset.UTC).plusDays(2).toString())
+                    .put("start", "09:30").put("minutes", 45);
+            command("create_task", new JSONObject().put("id", UUID.randomUUID().toString())
+                    .put("list_id", only(snapshot(), "lists").getString("id"))
+                    .put("title", "Review 📋").put("notes", "Original").put("session", slot));
+        }
+
+        void update(String field, String value) throws Exception {
+            var row = item();
+            command("update_task", new JSONObject().put("id", row.getString("id"))
+                    .put("expected_revision", row.getLong("revision")).put(field, value));
+        }
+
+        long snooze() throws Exception {
+            var reminder = alarm();
+            long until = reminder.getLong("at") + 300_000;
+            edit("snooze_reminder", new JSONObject().put("id", reminder.getString("id"))
+                    .put("expected_revision", reminder.getLong("revision")).put("until", until));
+            assertEquals(until, alarm().getLong("at"));
+            return until;
+        }
+
+        void pull() throws Exception {
+            var delta = PlannerApi.pull(origin, identity, status);
+            if (status != null) assertEquals(status.getLong("after"), delta.getLong("after"));
+            apply("pull", delta);
+        }
+
+        String attempt() throws Exception {
+            var bytes = apply("attempt", new JSONObject());
+            assertTrue(bytes instanceof String);
+            return (String) bytes;
+        }
+
+        JSONObject send(String bytes, boolean settle) throws Exception {
+            String operation = new JSONObject(bytes).getString("operation_id");
+            return PlannerApi.send(origin, identity, bytes, operation, settle);
+        }
+
+        void receipt(String bytes, String kind, JSONObject value) throws Exception {
+            apply("receipt", new JSONObject().put("operation_id", new JSONObject(bytes).getString("operation_id"))
+                    .put(kind, value));
+        }
+
+        void syncOne() throws Exception {
+            String bytes = attempt();
+            receipt(bytes, "receipt", send(bytes, false));
+            pull();
+            assertEquals(0, status.getInt("pending"));
+        }
+    }
+
+    @Test(timeout = 60_000) public void lostReplySurvivesRestartAndSnoozePreservesTabletEdit() throws Exception {
+        phone.pull();
+        var tablet = pairTablet();
+        long cursor = phone.status.getLong("after");
+        phone.create();
+        String id = phone.item().getString("id");
+        assertEquals("Review 📋", phone.alarm().getString("title"));
+        assertEquals(0, PlannerApi.pull(origin, tablet.identity, null).getJSONArray("items").length());
+
+        String bytes = phone.attempt();
+        var checkpoint = folder.newFile().toPath();
+        Files.write(checkpoint, phone.state);
+        phone.send(bytes, false); // Committed remotely, but no local receipt before process death.
+        tablet.pull();
+        long accepted = tablet.status.getLong("after");
+        tablet.update("title", "Tablet title");
+        tablet.syncOne();
+
+        phone = new Phone(phone.identity);
+        phone.state = Files.readAllBytes(checkpoint);
+        long until = phone.snooze();
+        assertTrue(phone.status.getBoolean("in_flight"));
+        assertEquals(bytes, phone.attempt());
+        var ack = phone.send(bytes, false);
+        assertEquals(accepted, ack.getLong("seq"));
+        phone.receipt(bytes, "receipt", ack);
+        assertEquals(cursor, phone.status.getLong("after"));
+        assertTrue(phone.status.getBoolean("awaiting_pull"));
+        phone.pull();
+        assertEquals("Tablet title", phone.item().getString("title"));
+        assertEquals(until, phone.alarm().getLong("at"));
+        phone.syncOne();
+        tablet.pull();
+        assertEquals(id, tablet.item().getString("id"));
+        assertEquals("Tablet title", tablet.alarm().getString("title"));
+        assertEquals(until, tablet.alarm().getLong("at"));
+        assertEquals(phone.status.getLong("after"), tablet.status.getLong("after"));
+    }
+
+    @Test(timeout = 60_000) public void staleArrivalShowsBothNotesAndPublishesTheReviewedMerge() throws Exception {
+        phone.pull();
+        phone.create();
+        phone.syncOne();
+        var tablet = pairTablet();
+        phone.update("notes", "Phone note");
+        String delayed = phone.attempt();
+        tablet.update("notes", "Tablet note");
+        tablet.syncOne();
+
+        var rejection = assertThrows(PlannerApi.Rejected.class, () -> phone.send(delayed, false));
+        assertEquals(409, rejection.status);
+        assertEquals("stale_head", rejection.code());
+        phone.receipt(delayed, "error", rejection.error);
+        phone.pull();
+        var conflict = only(phone.status, "conflicts");
+        assertEquals("Original", only(conflict.getJSONObject("original"), "items").getString("notes"));
+        assertEquals("Phone note", only(conflict.getJSONObject("phone"), "items").getString("notes"));
+        assertEquals("Tablet note", only(conflict.getJSONObject("server"), "items").getString("notes"));
+        assertEquals(JSONObject.NULL, phone.apply("attempt", new JSONObject()));
+
+        String merged = "Tablet note\nPhone note";
+        phone.apply("resolve", new JSONObject().put("id", conflict.getString("id"))
+                .put("review_seq", conflict.getLong("review_seq")).put("choice", "edit").put("notes", merged));
+        phone.syncOne();
+        tablet.pull();
+        assertEquals(merged, tablet.item().getString("notes"));
+        assertEquals(0, phone.status.getJSONArray("conflicts").length());
+    }
+
+    @Test(timeout = 60_000) public void phoneOnlyImportMapsInboxAndPreservesSnoozeAndPrivateControls() throws Exception {
+        phone.apply("init", new JSONObject().put("zone", "UTC"));
+        phone.create();
+        phone.edit("preference", new JSONObject().put("key", "addToTop")
+                .put("previous", JSONObject.NULL).put("value", true));
+        long until = phone.snooze();
+        assertEquals("local", phone.status.getString("mode"));
+        var tablet = pairTablet();
+        var remote = PlannerApi.pull(origin, phone.identity, null);
+        String destination = only(remote, "lists").getString("id");
+        var arg = new JSONObject().put("remote", remote);
+        var preview = (JSONObject) phone.apply("preview", arg);
+        var inbox = only(preview, "collisions");
+        assertEquals(destination, inbox.getString("target"));
+        assertEquals(0, preview.getInt("untransferred"));
+        var choices = new JSONObject().put(inbox.getString("id"), new JSONObject().put("target", destination));
+        phone.apply("import", arg.put("stamp", preview.getString("stamp")).put("choices", choices));
+
+        String bytes = phone.attempt();
+        assertEquals("import", new JSONObject(bytes).getString("action"));
+        assertEquals(0, PlannerApi.pull(origin, tablet.identity, null).getJSONArray("items").length());
+        var accepted = phone.send(bytes, false);
+        var settled = phone.send(bytes, true);
+        assertEquals(accepted.getLong("seq"), settled.getLong("seq"));
+        phone.receipt(bytes, "receipt", settled);
+        phone.pull();
+        tablet.pull();
+        assertEquals(0, phone.status.getInt("pending"));
+        assertEquals(destination, tablet.item().getString("list"));
+        assertEquals(until, tablet.alarm().getLong("at"));
+        assertTrue(phone.snapshot().getJSONObject("settings").getBoolean("addToTop"));
+        assertFalse(tablet.snapshot().getJSONObject("settings").has("addToTop"));
+    }
+}

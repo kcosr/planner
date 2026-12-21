@@ -7,8 +7,8 @@ android {
         applicationId 'dev.planner.app'
         minSdk 29
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     sourceSets {
@@ -32,6 +32,7 @@ android {
 dependencies {
     implementation 'androidx.activity:activity:1.11.0'
     implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.webkit:webkit:1.14.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
     androidTestImplementation 'androidx.test:runner:1.7.0'
@@ -47,3 +48,5 @@ if (project.hasProperty('plannerBinary')) {
         systemProperty 'planner.binary', service.absolutePath
     }
 }
+
+apply from: 'offline.gradle'

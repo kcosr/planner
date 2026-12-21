@@ -2,7 +2,9 @@ package dev.planner.app;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.app.KeyguardManager;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
@@ -14,6 +16,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.WebView;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -22,46 +25,76 @@ import android.widget.Toast;
 import androidx.activity.ComponentActivity;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.IOException;
 import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.text.DateFormat;
+import java.time.LocalDate;
 import java.util.Date;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
 public final class MainActivity extends ComponentActivity implements PlannerBrowser.Host {
+    private static final Executor AUTH = Executors.newSingleThreadExecutor();
+    private Context app;
     private PlannerBrowser browser;
+    private final PhoneDialogs dialogs = new PhoneDialogs(this);
+    private final SharedText shares = new SharedText();
     private View panel, holder;
     private TextView title, problem, details;
     private EditText server, name, code;
     private UUID pendingItem;
-    private final SharedText shares = new SharedText();
-    private boolean working, refreshing, refreshAgain, resumed;
+    // Never persist a backup password in saved instance state or an Intent.
+    private record Export(String key, boolean original, String phrase) {}
+    private Export pendingExport;
+    private boolean working, resumed, webProblem, upgrading;
+    private String mode, planKey;
+    private final Runnable listener = this::changed;
+    private final Consumer<JSONObject> alarmListener = alarm -> {
+        if (showing()) browser.alert(alarm);
+    };
+
     private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
         @Override public void onAvailable(Network network) {
-            runOnUiThread(() -> { if (!isDestroyed() && browser != null) refresh(); });
+            runOnUiThread(() -> {
+                if (resumed && !working && !upgrading && mode.equals("paired")) Phone.sync(app);
+            });
         }
     };
 
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() {
-            if (browser == null || working) return;
-            if (panel.getVisibility() == View.VISIBLE) showBrowser();
-            else browser.back();
+            if (working) return;
+            if (findViewById(R.id.setup).isShown()) closeForm();
+            else if (panel.getVisibility() == View.VISIBLE) showBrowser();
+            else if (browser != null) browser.back();
         }
     };
 
-    private final androidx.activity.result.ActivityResultLauncher<String> notifyPermission =
-            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> status());
+    private final ActivityResultLauncher<String> notifyPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), granted -> status());
+    private final ActivityResultLauncher<String> createDocument = registerForActivityResult(
+            new ActivityResultContracts.CreateDocument("application/octet-stream"), this::export);
+    private final ActivityResultLauncher<String[]> openDocument = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), this::restore);
+    private final ActivityResultLauncher<Intent> confirmDevice = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (mode.equals("locked") && result.getResultCode() == RESULT_OK) authenticate(null);
+            });
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        app = getApplicationContext();
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
         View screen = findViewById(R.id.screen);
@@ -82,94 +115,146 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         code = findViewById(R.id.code);
         name = findViewById(R.id.name);
         name.setText(Build.MODEL);
+        bindActions();
+        Reminders.setup(app);
+        Phone.addListener(listener);
+        Phone.addAlarmListener(alarmListener);
+        mode = Phone.mode(app);
+        planKey = Phone.status(app).optString("planKey");
+        if (!active()) PlannerBrowser.clearStorage(app);
+        if (state == null) receive(getIntent());
+        upgrading = (mode.equals("setup") || mode.equals("paired")) && Recovery.method(app).isEmpty();
+        route();
+        if (upgrading) enrollUpgrade();
+    }
+
+    private void bindActions() {
+        findViewById(R.id.connect).setOnClickListener(v -> connectForm());
+        findViewById(R.id.local).setOnClickListener(v -> dialogs.local(zone -> {
+            busy(R.string.opening);
+            Phone.create(app, zone, finishWith(null));
+        }));
         findViewById(R.id.pair).setOnClickListener(v -> pair());
+        findViewById(R.id.cancel).setOnClickListener(v -> closeForm());
         code.setOnEditorActionListener((field, action, key) -> {
             if (action != EditorInfo.IME_ACTION_DONE) return false;
             pair();
             return true;
         });
-        findViewById(R.id.open).setOnClickListener(v -> {
-            if (browser == null) connect(null, null, null);
-            else showBrowser();
-        });
+        findViewById(R.id.open).setOnClickListener(v -> openPlan());
         findViewById(R.id.unpair).setOnClickListener(v -> confirmUnpair(false));
-        findViewById(R.id.refresh).setOnClickListener(v -> refresh());
+        findViewById(R.id.discard).setOnClickListener(v -> confirmUnpair(true));
+        findViewById(R.id.refresh).setOnClickListener(v -> {
+            if (upgrading) enrollUpgrade();
+            else Phone.sync(app);
+        });
+        findViewById(R.id.retry_storage).setOnClickListener(v -> recreate());
+        findViewById(R.id.recover).setOnClickListener(v -> recover());
+        findViewById(R.id.join).setOnClickListener(v -> {
+            if (mode.equals("local")) connectForm();
+            else {
+                busy(R.string.connecting);
+                Phone.preview(app, finishWith(this::review));
+            }
+        });
+        findViewById(R.id.cancel_join).setOnClickListener(v -> dialogs.show(new AlertDialog.Builder(this)
+                .setTitle(R.string.cancel_join).setMessage(R.string.cancel_join_hint)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.cancel_join, (dialog, button) -> {
+                    busy(R.string.saving);
+                    Phone.cancelJoin(app, finishWith(null));
+                })));
+        findViewById(R.id.export).setOnClickListener(v -> chooseExport(false));
+        findViewById(R.id.export_original).setOnClickListener(v -> chooseExport(true));
+        findViewById(R.id.remove_original).setOnClickListener(v -> dialogs.show(new AlertDialog.Builder(this)
+                .setTitle(R.string.remove_original).setMessage(R.string.remove_original_hint)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.remove_original, (dialog, button) -> {
+                    busy(R.string.saving);
+                    Phone.discardOriginal(app, finishWith(result -> settings()));
+                })));
+        findViewById(R.id.restore).setOnClickListener(v -> {
+            try {
+                openDocument.launch(new String[]{"*/*"});
+            } catch (ActivityNotFoundException unavailable) {
+                message(getString(R.string.file_error));
+            }
+        });
         CompoundButton background = findViewById(R.id.background);
         background.setOnCheckedChangeListener((button, enabled) -> {
-            if (enabled == Reminders.background(this)) return;
-            Reminders.setBackground(getApplicationContext(), enabled);
-            message(0);
+            if (enabled == Reminders.background(app)) return;
+            Reminders.setBackground(app, enabled);
             status();
-            if (enabled) refresh();
+        });
+        CompoundButton sync = findViewById(R.id.background_sync);
+        sync.setOnCheckedChangeListener((button, enabled) -> {
+            if (enabled != Phone.background(app)) Phone.setBackground(app, enabled);
         });
         findViewById(R.id.notifications).setOnClickListener(v -> openSettings(
                 new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
-        View timing = findViewById(R.id.timing);
         if (Build.VERSION.SDK_INT >= 31) {
-            timing.setOnClickListener(v -> openSettings(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                    .setData(Uri.fromParts("package", getPackageName(), null))));
-        } else timing.setVisibility(View.GONE);
-        Reminders.setup(this);
-        Intent launch = getIntent();
-        if (Intent.ACTION_SEND.equals(launch.getAction())) {
-            if (state == null) receiveShare(launch);
-        } else pendingItem = alertItem(launch);
-        if (Device.current(this) == null) pairing(0);
-        else connect(null, null, null);
-    }
-
-    @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        if (Intent.ACTION_SEND.equals(intent.getAction())) {
-            if (receiveShare(intent) && !working) {
-                if (browser == null) connect(null, null, null);
-                else {
-                    showBrowser();
-                    browser.deliverShare();
-                }
-            }
-            return;
+            findViewById(R.id.timing).setOnClickListener(v -> openSettings(
+                    new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                            .setData(Uri.fromParts("package", getPackageName(), null))));
         }
-        UUID item = alertItem(intent);
-        if (item == null) return;
-        if (browser == null || working) pendingItem = item;
-        else {
-            showBrowser();
-            browser.select(item);
-        }
-    }
-
-    private boolean receiveShare(Intent intent) {
-        // Returning from Recents must not replay the share that opened Planner.
-        setIntent(new Intent(Intent.ACTION_MAIN));
-        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
-        int message = Device.current(this) == null ? R.string.share_pair : shares.accept(intent);
-        if (message != 0) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-        return message == 0;
-    }
-
-    @Override public String takeShare() {
-        return shares.take();
-    }
-
-    private UUID alertItem(Intent intent) {
-        Uri value = intent.getData();
-        if (value == null || !"planner".equals(value.getScheme()) || !"alert".equals(value.getHost())
-                || value.getLastPathSegment() == null) return null;
-        try {
-            return UUID.fromString(value.getLastPathSegment());
-        } catch (IllegalArgumentException invalid) {
-            return null;
-        }
+        findViewById(R.id.update).setOnClickListener(v -> {
+            var provider = WebView.getCurrentWebViewPackage();
+            String packageName = provider == null ? "com.google.android.webview" : provider.packageName;
+            openSettings(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=" + packageName)));
+        });
     }
 
     private void openSettings(Intent intent) {
         try {
             startActivity(intent);
         } catch (ActivityNotFoundException unavailable) {
-            Toast.makeText(this, R.string.settings_missing, Toast.LENGTH_LONG).show();
+            message(getString(R.string.settings_missing));
         }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        receive(intent);
+        if (!working && browser != null && (pendingItem != null || Intent.ACTION_SEND.equals(intent.getAction()))) {
+            showBrowser();
+        }
+    }
+
+    private void receive(Intent intent) {
+        // Never replay a share or notification tap when returning from Recents.
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            int message = active() ? shares.accept(intent) : R.string.share_pair;
+            if (message != 0) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri value = intent.getData();
+        if (!active() || value == null || !"planner".equals(value.getScheme()) || !"alert".equals(value.getHost())
+                || value.getLastPathSegment() == null) return;
+        try {
+            pendingItem = UUID.fromString(value.getLastPathSegment());
+        } catch (IllegalArgumentException ignored) {
+            // An external intent is never a source of authority over the plan.
+        }
+    }
+
+    @Override public String takeShare() {
+        return shares.take();
+    }
+
+    private boolean active() {
+        return Phone.readable(mode);
+    }
+
+    private boolean showing() {
+        return browser != null && holder.getVisibility() == View.VISIBLE;
+    }
+
+    private boolean gone() {
+        return isDestroyed() || isFinishing();
     }
 
     private void destroyBrowser() {
@@ -179,6 +264,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     }
 
     @Override protected void onDestroy() {
+        Phone.removeListener(listener);
+        Phone.removeAlarmListener(alarmListener);
+        dialogs.close();
         destroyBrowser();
         super.onDestroy();
     }
@@ -196,28 +284,73 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
-        Reminders.screen(getApplicationContext(), browser != null && panel.getVisibility() == View.GONE);
-        if (working) return;
-        if ((browser != null || findViewById(R.id.device).isShown()) && Device.current(this) == null) {
-            pairing(R.string.revoked);
-        } else if (Device.current(this) != null) {
-            Reminders.recheck(getApplicationContext(), () -> {});
-            status();
-            refresh();
-        }
+        if (!upgrading) Phone.resume(app);
+        changed();
+        interactive();
+        if (active()) Reminders.recheck(app, () -> {});
     }
 
     @Override protected void onPause() {
         resumed = false;
-        Reminders.screen(getApplicationContext(), false);
+        Reminders.screen(app, false);
+        Phone.pause(app);
         super.onPause();
+    }
+
+    // Mode and binding can change while a picker, system settings or a WebView is open.
+    private void changed() {
+        if (gone()) return;
+        String next = Phone.mode(app);
+        String key = Phone.status(app).optString("planKey");
+        boolean transition = !mode.equals(next) || !key.equals(planKey);
+        mode = next;
+        if (transition && (!active() || !key.equals(planKey))) {
+            dialogs.close();
+            destroyBrowser();
+            shares.clear();
+            pendingItem = null;
+            pendingExport = null;
+            webProblem = false;
+            PlannerBrowser.clearStorage(app);
+        }
+        planKey = key;
+        if (!working && transition) route();
+        else if (!working && findViewById(R.id.device).isShown()) status();
+        if (browser != null) browser.changed();
+    }
+
+    private void route() {
+        if (mode.equals("locked") && !Phone.status(app).has("mode")) {
+            screen(R.string.storage, R.id.storage);
+            message(getString(R.string.storage_hint));
+        } else if (mode.equals("empty")) {
+            screen(R.string.app_name, R.id.welcome);
+        } else if (mode.equals("locked")) {
+            screen(R.string.locked_title, R.id.locked);
+            String method = Recovery.method(app);
+            boolean enrolled = method.equals("phrase") || method.equals("lock");
+            visible(R.id.recover, enrolled);
+            ((TextView) findViewById(R.id.locked_hint)).setText(enrolled ? R.string.locked_hint : R.string.no_recovery);
+        } else if (active() && !upgrading) openPlan();
+        else settings();
+    }
+
+    private void connectForm() {
+        screen(R.string.pair_heading, R.id.setup);
+        ((TextView) findViewById(R.id.pair)).setText(active() ? R.string.review_import : R.string.pair);
+    }
+
+    private void closeForm() {
+        code.setText("");
+        if (active()) settings();
+        else route();
     }
 
     private void pair() {
         if (working) return;
-        URI url;
+        URI origin;
         try {
-            url = PlannerApi.origin(server.getText().toString());
+            origin = PlannerApi.origin(server.getText().toString());
         } catch (IllegalArgumentException invalid) {
             server.setError(getString(R.string.invalid_origin));
             server.requestFocus();
@@ -230,235 +363,366 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
                 return;
             }
         }
+        String label = name.getText().toString().trim();
         String value = code.getText().toString().trim();
-        code.setText("");
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(code.getWindowToken(), 0);
-        connect(url, name.getText().toString().trim(), value);
-    }
-
-    private void connect(URI origin, String label, String pairingCode) {
-        busy();
-        destroyBrowser();
-        var app = getApplicationContext();
-        RefreshJob.NETWORK.execute(() -> {
-            Device device = Device.current(app);
-            int issue;
-            try {
-                if (device == null && pairingCode != null) {
-                    var identity = PlannerApi.pair(origin, label, pairingCode);
-                    device = Device.save(app, origin, identity);
-                }
-                if (device == null) {
-                    runOnUiThread(() -> pairing(R.string.revoked));
-                    return;
-                }
-                RefreshJob.schedule(app);
-                RefreshJob.soon(app);
-                Reminders.recheck(app, () -> {});
-                var saved = device;
-                String cookie = PlannerApi.session(saved.origin(), saved.credential(app).token());
-                runOnUiThread(() -> start(saved, cookie));
-                return;
-            } catch (PlannerApi.Rejected response) {
-                if (response.status == 401 && device != null) {
-                    Reminders.clear(app);
-                    issue = R.string.revoked;
-                } else if (device == null && response.status >= 400 && response.status < 500) {
-                    issue = R.string.pair_denied;
-                } else issue = R.string.session_error;
-            } catch (GeneralSecurityException unreadable) {
-                issue = R.string.credential_error;
-            } catch (IOException offline) {
-                issue = R.string.connect_failed;
-            } catch (JSONException | IllegalArgumentException invalid) {
-                issue = R.string.format_error;
-            }
-            int message = issue;
-            runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                if (Device.current(this) == null) pairing(message);
-                else devicePanel(message);
-            });
+        prepareRecovery(() -> {
+            code.setText("");
+            busy(R.string.connecting);
+            Phone.pair(app, origin, label, value, finishWith(this::review, true));
         });
     }
 
-    private void start(Device device, String cookie) {
-        if (isDestroyed() || isFinishing()) return;
-        if (!device.equals(Device.current(this))) {
-            pairing(R.string.revoked);
+    private void review(JSONObject result) {
+        if (!mode.equals("join") || result == null) return;
+        settings();
+        try {
+            dialogs.review(result, Phone.status(app).optString("origin"), choices -> {
+                busy(R.string.connecting);
+                Phone.join(app, choices, finishWith(null));
+            });
+        } catch (JSONException invalid) {
+            message(getString(R.string.format_error));
+        }
+    }
+
+    private void openPlan() {
+        if (!active()) return;
+        if (browser != null) {
+            showBrowser();
             return;
         }
-        browser = new PlannerBrowser(this, findViewById(R.id.browser), device.origin(), this);
-        browser.start(cookie, pendingItem);
-        pendingItem = null;
+        screen(R.string.opening, 0);
+        webProblem = false;
+        try {
+            browser = new PlannerBrowser(this, findViewById(R.id.browser), this);
+            browser.start(pendingItem);
+            pendingItem = null;
+        } catch (UnsupportedOperationException outdated) {
+            failed();
+            message(getString(R.string.web_missing));
+        } catch (RuntimeException unavailable) {
+            failed();
+        }
     }
 
     @Override public void opened() {
+        if (!active() || working || findViewById(R.id.device).isShown()) return;
         showBrowser();
-        refresh();
-        if (Build.VERSION.SDK_INT >= 33
+        if (resumed && Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                && !Device.storage(this).getBoolean("asked", false)) {
-            Device.storage(this).edit().putBoolean("asked", true).apply();
+                && !Device.storage(app).getBoolean("asked", false)) {
+            Device.storage(app).edit().putBoolean("asked", true).apply();
             notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
         }
     }
 
+    @Override public void interactive() {
+        Reminders.screen(app, resumed && showing() && browser.interactive());
+    }
+
     @Override public void failed() {
         destroyBrowser();
-        devicePanel(R.string.connect_failed);
+        webProblem = true;
+        settings();
+        message(getString(R.string.web_failed));
     }
 
     @Override public void leave() {
-        if (working || isFinishing() || panel.getVisibility() == View.VISIBLE) return;
-        // Let Android finish the activity or move its task to the background.
-        // Restore the callback in case the same activity resumes from Recents.
+        if (working || gone() || !showing()) return;
         back.setEnabled(false);
         try {
             getOnBackPressedDispatcher().onBackPressed();
         } finally {
-            back.setEnabled(!isFinishing() && browser != null);
+            back.setEnabled(!gone() && browser != null);
         }
     }
 
     @Override public void settings() {
-        devicePanel(0);
-        refresh();
+        screen(R.string.this_phone, R.id.device);
+        status();
     }
 
-    // Collapse a burst of edits to one in-flight request and one follow-up.
-    @Override public void refresh() {
-        if (working || isDestroyed()) return;
-        // A visible WebView can still ask native code to verify its pairing
-        // after a 401, even when background delivery has been turned off.
-        if (!resumed && !Reminders.background(this)) return;
-        if (refreshing) {
-            refreshAgain = true;
+    private void chooseExport(boolean original) {
+        dialogs.passphrase(original ? R.string.export_original : R.string.export, R.string.export_hint, true, phrase -> {
+            pendingExport = new Export(planKey, original, phrase);
+            try {
+                String name = original ? "Planner-original-" : "Planner-";
+                createDocument.launch(name + LocalDate.now() + ".planner");
+            } catch (ActivityNotFoundException unavailable) {
+                pendingExport = null;
+                message(getString(R.string.file_error));
+            }
+        });
+    }
+
+    private boolean document(Uri uri) {
+        if (uri == null || working) return false;
+        if ("content".equals(uri.getScheme())) return true;
+        message(getString(R.string.file_error));
+        return false;
+    }
+
+    private void export(Uri uri) {
+        Export request = pendingExport;
+        pendingExport = null;
+        if (!active() || !document(uri)) return;
+        if (request == null || !request.key.equals(planKey)
+                || !request.key.equals(Phone.status(app).optString("planKey"))) {
+            settings();
+            message(getString(R.string.export_retry));
             return;
         }
-        refreshing = true;
-        findViewById(R.id.refresh).setEnabled(false);
-        var app = getApplicationContext();
-        RefreshJob.NETWORK.execute(() -> {
-            int result = RefreshJob.refresh(app);
+        busy(R.string.saving);
+        Phone.Done done = finishWith(result -> {
+            settings();
+            message(getString(R.string.exported));
+        });
+        if (request.original) Phone.exportOriginal(app, uri, request.phrase, done);
+        else Phone.exportBackup(app, uri, request.phrase, done);
+    }
+
+    private void restore(Uri uri) {
+        if (!mode.equals("empty") || !document(uri)) return;
+        dialogs.passphrase(R.string.restore, R.string.restore_hint, false, phrase -> {
+            busy(R.string.saving);
+            Phone.restoreBackup(app, uri, phrase, finishWith(null));
+        });
+    }
+
+    // Upgrading an online-only installation. The credential can already exist
+    // even though there has never been a local plan or a recovery method.
+    private void enrollUpgrade() {
+        prepareRecovery(() -> {
+            upgrading = false;
+            route();
+            if (resumed) Phone.resume(app);
+        });
+    }
+
+    private void prepareRecovery(Runnable next) {
+        if (Recovery.secure(app)) enroll(null, next);
+        else offerPassphrase(next);
+    }
+
+    private void offerPassphrase(Runnable next) {
+        dialogs.recovery(upgrading, phrase -> {
+            if (phrase == null) {
+                Recovery.skip(app);
+                next.run();
+            } else enroll(phrase, next);
+        });
+    }
+
+    private void enroll(String phrase, Runnable next) {
+        busy(R.string.saving);
+        AUTH.execute(() -> {
+            try {
+                if (phrase == null) Recovery.setDeviceLock(app);
+                else Recovery.setPassphrase(app, phrase);
+                runOnUiThread(() -> {
+                    if (gone()) return;
+                    working = false;
+                    if (mode.equals("locked")) route();
+                    else next.run();
+                });
+            } catch (GeneralSecurityException | IOException | RuntimeException unavailable) {
+                runOnUiThread(() -> {
+                    if (gone()) return;
+                    working = false;
+                    if (mode.equals("locked")) {
+                        route();
+                        return;
+                    }
+                    if (upgrading) settings();
+                    else connectForm();
+                    if (phrase == null) offerPassphrase(next);
+                    else message(getString(R.string.recovery_failed));
+                });
+            }
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void recover() {
+        if (Recovery.method(app).equals("phrase")) {
+            dialogs.passphrase(R.string.recover, R.string.recovery_prompt, false, this::authenticate);
+            return;
+        }
+        if (Recovery.method(app).equals("lock") && Recovery.secure(app)) {
+            Intent prompt = getSystemService(KeyguardManager.class).createConfirmDeviceCredentialIntent(
+                    getString(R.string.recover), getString(R.string.recover_auth));
+            if (prompt != null) {
+                confirmDevice.launch(prompt);
+                return;
+            }
+        }
+        message(getString(R.string.recovery_unavailable));
+    }
+
+    private void authenticate(String phrase) {
+        busy(R.string.opening);
+        AUTH.execute(() -> {
+            boolean authorized = phrase == null ? Recovery.authorized(app) : Recovery.matches(app, phrase);
             runOnUiThread(() -> {
-                if (isDestroyed()) return;
-                refreshing = false;
-                findViewById(R.id.refresh).setEnabled(Reminders.background(this));
-                if (working) return;
-                if (result == R.string.revoked) pairing(result);
+                if (gone()) return;
+                if (authorized && mode.equals("locked")) Phone.recover(app, finishWith(null));
                 else {
-                    if (panel.getVisibility() == View.VISIBLE) {
-                        if (Reminders.background(this)) message(result);
-                        status();
-                    }
-                    if (refreshAgain) {
-                        refreshAgain = false;
-                        refresh();
-                    }
+                    working = false;
+                    route();
+                    message(getString(R.string.recovery_unavailable));
                 }
             });
         });
     }
 
     private void confirmUnpair(boolean local) {
-        new AlertDialog.Builder(this)
-                .setTitle(local ? R.string.forget_phone : R.string.unpair)
-                .setMessage(local ? R.string.cant_revoke : R.string.unpair_prompt)
+        boolean locked = mode.equals("locked");
+        var state = Phone.status(app);
+        var confirm = new AlertDialog.Builder(this)
+                .setTitle(locked ? R.string.discard : local ? R.string.forget_phone : R.string.unpair)
+                .setMessage(getString(R.string.discard_prompt)
+                        + (state.optBoolean("original") ? "\n\n" + getString(R.string.discard_original) : "")
+                        + (locked ? "" : "\n\n" + queue(state))
+                        + (local && !locked ? "\n\n" + getString(R.string.cant_revoke) : ""))
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(local ? R.string.forget_phone : R.string.unpair, (dialog, button) -> {
-                    busy();
-                    var app = getApplicationContext();
-                    RefreshJob.NETWORK.execute(() -> {
-                        var device = Device.current(app);
-                        boolean confirmed = device == null || local;
-                        if (!confirmed) {
-                            try {
-                                PlannerApi.revoke(device.origin(), device.credential(app));
-                                confirmed = true;
-                            } catch (PlannerApi.Rejected error) {
-                                confirmed = error.status == 401;
-                            } catch (IOException | JSONException | GeneralSecurityException ignored) {
-                                // Let the owner explicitly choose local removal while offline.
-                            }
+                .setPositiveButton(local ? R.string.discard : R.string.unpair, (dialog, button) -> {
+                    busy(R.string.saving);
+                    Phone.unpair(app, local, (result, error) -> {
+                        if (error == null) AUTH.execute(() -> Recovery.clear(app));
+                        if (gone()) return;
+                        if (error == null) upgrading = false;
+                        finishWith(null).complete(result, error);
+                        if (error != null && !local && (mode.equals("paired") || mode.equals("setup"))) {
+                            confirmUnpair(true);
                         }
-                        if (confirmed) Reminders.clear(app);
-                        runOnUiThread(() -> {
-                            if (isDestroyed()) return;
-                            if (Device.current(this) == null) pairing(0);
-                            else {
-                                devicePanel(R.string.connect_failed);
-                                confirmUnpair(true);
-                            }
-                        });
                     });
-                }).show();
+                });
+        if (mode.equals("paired")) confirm.setNeutralButton(R.string.sync_first,
+                (dialog, button) -> Phone.sync(app));
+        dialogs.show(confirm);
     }
 
-    private void busy() {
+    private Phone.Done finishWith(Consumer<JSONObject> then) {
+        return finishWith(then, false);
+    }
+
+    private Phone.Done finishWith(Consumer<JSONObject> then, boolean pairing) {
+        return (result, error) -> {
+            if (gone()) return;
+            changed();
+            working = false;
+            if (error != null) {
+                if (pairing && (mode.equals("empty") || mode.equals("local"))) connectForm();
+                else if (active()) settings();
+                else route();
+                message(error);
+                return;
+            }
+            route();
+            if (then != null) then.accept(result);
+        };
+    }
+
+    private void busy(int heading) {
         working = true;
-        screen(R.string.connecting, 0, 0);
+        screen(heading, 0);
     }
 
-    private void pairing(int issue) {
-        destroyBrowser();
-        shares.clear();
-        PlannerBrowser.clearStorage(this);
-        working = false;
-        pendingItem = null;
-        screen(R.string.pair_heading, issue, R.id.setup);
-    }
-
-    private void devicePanel(int issue) {
-        working = false;
-        screen(R.string.this_phone, issue, R.id.device);
-        ((TextView) findViewById(R.id.open)).setText(browser == null ? R.string.retry : R.string.open);
-        status();
+    private String queue(JSONObject status) {
+        var conflicts = status.optJSONArray("conflicts");
+        return getString(R.string.pending, status.optInt("pending"), status.optInt("blocked"),
+                conflicts == null ? 0 : conflicts.length())
+                + (status.optBoolean("in_flight") ? "\n" + getString(R.string.uncertain) : "");
     }
 
     private void status() {
-        Device device = Device.current(this);
-        if (device == null) return;
-        boolean background = Reminders.background(this);
-        ((CompoundButton) findViewById(R.id.background)).setChecked(background);
-        findViewById(R.id.refresh).setEnabled(background && !refreshing);
-        if (!background) {
-            details.setText(getString(R.string.background_off, device.origin()));
-            return;
-        }
-        var settings = Device.storage(this);
+        if (findViewById(R.id.device).getVisibility() != View.VISIBLE) return;
+        var state = Phone.status(app);
+        boolean paired = mode.equals("paired");
+        boolean joining = mode.equals("join");
+        boolean setup = mode.equals("setup");
+        visible(R.id.open, active() && !upgrading);
+        ((TextView) findViewById(R.id.open)).setText(browser == null ? R.string.reopen : R.string.open);
+        visible(R.id.update, webProblem);
+        visible(R.id.refresh, paired || setup);
+        findViewById(R.id.refresh).setEnabled(!state.optBoolean("syncing"));
+        visible(R.id.export, active() && !upgrading);
+        visible(R.id.original, active() && !upgrading && state.optBoolean("original"));
+        visible(R.id.unpair, paired || setup);
+        visible(R.id.join, mode.equals("local") || joining);
+        ((TextView) findViewById(R.id.join)).setText(joining ? R.string.review_import : R.string.connect);
+        visible(R.id.cancel_join, joining && !state.optBoolean("in_flight"));
+        visible(R.id.background_sync, paired && !upgrading);
+        visible(R.id.sync_hint, paired && !upgrading);
+        visible(R.id.background, active());
+        visible(R.id.alarm_hint, active());
+        visible(R.id.timing, Build.VERSION.SDK_INT >= 31);
+        ((CompoundButton) findViewById(R.id.background)).setChecked(Reminders.background(app));
+        ((CompoundButton) findViewById(R.id.background_sync)).setChecked(Phone.background(app));
         var date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT);
-        long refreshed = settings.getLong("refreshed", 0);
-        String snapshot = refreshed == 0 ? getString(R.string.no_snapshot) : getString(R.string.snapshot,
-                date.format(new Date(refreshed)), date.format(new Date(settings.getLong("through", 0))));
-        String delivery = refreshed == 0 ? "" : getString(settings.getBoolean("enabled", false)
-                ? R.string.planner_on : R.string.planner_paused) + "\n";
-        String summary = device.origin() + "\n\n" + snapshot + "\n\n" + delivery
-                + getString(Reminders.allowed(this) ? R.string.notifications_allowed : R.string.notifications_blocked)
-                + "\n" + getString(Reminders.precise(this) ? R.string.exact : R.string.inexact);
+        var summary = new StringBuilder();
+        if (upgrading) summary.append(getString(R.string.upgrade_hint));
+        else if (setup) summary.append(getString(R.string.starting));
+        else if (paired) {
+            summary.append(state.optString("origin")).append('\n').append(queue(state));
+            long lastSync = state.optLong("lastSync");
+            if (lastSync > 0) summary.append('\n').append(getString(R.string.synced, date.format(new Date(lastSync))));
+        } else {
+            summary.append(getString(R.string.phone_only));
+            if (joining) summary.append('\n').append(getString(R.string.pending_import, state.optString("origin")));
+        }
+        if (state.optBoolean("syncing")) summary.append('\n').append(getString(R.string.syncing));
+        String issue = state.optString("problem");
+        if (!issue.isEmpty()) summary.append('\n').append(issue);
+        if (active()) {
+            long backup = state.optLong("lastBackup");
+            if (backup > 0) summary.append('\n').append(getString(R.string.backup_date, date.format(new Date(backup))));
+            else if (!paired) summary.append('\n').append(getString(R.string.only_copy));
+            summary.append("\n\n").append(getString(state.optBoolean("enabled", true)
+                    ? R.string.planner_on : R.string.planner_paused));
+            if (Reminders.background(app) && state.optLong("through") > 0) {
+                summary.append('\n').append(getString(R.string.alarm_date, date.format(new Date(state.optLong("through")))));
+            }
+            summary.append('\n').append(getString(Reminders.allowed(app)
+                    ? R.string.notifications_allowed : R.string.notifications_blocked));
+            summary.append('\n').append(getString(Reminders.precise(app) ? R.string.exact : R.string.inexact));
+        }
         details.setText(summary);
     }
 
-    private void message(int issue) {
-        problem.setVisibility(issue == 0 ? View.GONE : View.VISIBLE);
-        if (issue != 0) problem.setText(issue);
+    private void visible(int id, boolean show) {
+        findViewById(id).setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
-    private void screen(int heading, int issue, int visible) {
-        Reminders.screen(getApplicationContext(), false);
+    private void message(String issue) {
+        problem.setVisibility(issue == null ? View.GONE : View.VISIBLE);
+        problem.setText(issue);
+    }
+
+    private void screen(int heading, int visible) {
+        Reminders.screen(app, false);
         panel.setVisibility(View.VISIBLE);
         holder.setVisibility(View.GONE);
         title.setText(heading);
-        message(issue);
-        findViewById(R.id.setup).setVisibility(visible == R.id.setup ? View.VISIBLE : View.GONE);
-        findViewById(R.id.device).setVisibility(visible == R.id.device ? View.VISIBLE : View.GONE);
+        message(null);
+        for (int section : new int[]{R.id.welcome, R.id.setup, R.id.device, R.id.locked, R.id.storage}) {
+            visible(section, section == visible);
+        }
+        panel.scrollTo(0, 0);
+        back.setEnabled(visible == R.id.setup || browser != null || working);
     }
 
     private void showBrowser() {
-        working = false;
+        if (browser == null) return;
         back.setEnabled(true);
         panel.setVisibility(View.GONE);
         holder.setVisibility(View.VISIBLE);
-        Reminders.screen(getApplicationContext(), resumed);
+        interactive();
+        browser.deliverShare();
+        if (pendingItem != null) {
+            browser.select(pendingItem);
+            pendingItem = null;
+        }
     }
 }

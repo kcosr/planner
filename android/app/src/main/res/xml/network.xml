@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- LAN origin chosen at runtime. Both native requests and WebView stay on that origin. -->
+    <!-- LAN origin chosen at runtime. Only native sync can use it. The WebView stays on appassets HTTPS. -->
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

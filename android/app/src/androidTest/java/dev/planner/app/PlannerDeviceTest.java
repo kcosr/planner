@@ -13,27 +13,24 @@ import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.CompoundButton;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import androidx.lifecycle.Lifecycle;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.util.HashSet;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static org.junit.Assert.*;
 
@@ -44,10 +41,13 @@ public class PlannerDeviceTest {
     private final String registration = UUID.randomUUID().toString();
     private final String item = UUID.randomUUID().toString();
     private MainActivity activity;
+    private boolean disposable;
 
     @Before public void setup() {
         assertTrue("Use the debug test application", app.getPackageName().endsWith(".debug"));
         assertNull("Use a disposable emulator with no existing Planner data", Device.current(app));
+        assertEquals("Use an empty debug installation", "empty", Phone.mode(app));
+        disposable = true;
         Reminders.setup(app);
         if (Build.VERSION.SDK_INT >= 33
                 && app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -61,8 +61,28 @@ public class PlannerDeviceTest {
 
     @After public void done() {
         if (activity != null) runner.runOnMainSync(activity::finish);
-        var device = Device.current(app);
-        if (device != null && device.id().equals(registration)) Reminders.clear(app);
+        if (!disposable) return;
+        runner.runOnMainSync(() -> {
+            Reminders.setBackground(app, true);
+            Phone.setBackground(app, true);
+        });
+        if (!Phone.mode(app).equals("empty")) complete(done -> Phone.unpair(app, true, done));
+        runner.runOnMainSync(() -> {
+            Reminders.reset(app);
+            PlannerBrowser.clearStorage(app);
+        });
+        Recovery.clear(app);
+    }
+
+    private void complete(Consumer<Phone.Done> start) {
+        var finished = new AtomicBoolean();
+        var problem = new AtomicReference<String>();
+        runner.runOnMainSync(() -> start.accept((result, error) -> {
+            problem.set(error);
+            finished.set(true);
+        }));
+        await("phone operation", finished::get);
+        assertNull(problem.get());
     }
 
     private void await(String what, BooleanSupplier test) {
@@ -132,201 +152,189 @@ public class PlannerDeviceTest {
         assertNull(queue.take());
     }
 
-    @Test public void textSharesWaitForThePairedPageAndArriveOnceInOrder() throws Exception {
-        String text = "First line\nhttps://example.test/one?q=1&v=2\n‘quoted’ </script> \\\\ \"";
-        try (var server = new TestServer(request -> switch (request.path()) {
-            case "/api/session" -> new TestServer.Reply(200,
-                    "Set-Cookie: planner_session=linked; Path=/; HttpOnly; SameSite=Strict", "{}");
-            case "/api/alarms" -> TestServer.Reply.json(schedule(true, System.currentTimeMillis() + 3_600_000));
-            case "/" -> new TestServer.Reply(200, "Content-Type: text/html; charset=utf-8",
-                    "<title>Waiting</title><script>window.shares=[];"
-                    + "addEventListener('message',e=>{if(e.source!==null)return;"
-                    + "shares.push(JSON.parse(e.data));document.title='Share '+shares.length})</script>");
-            default -> new TestServer.Reply(404, "Content-Type: text/plain", "");
+    private void workspace() {
+        awaitUi("bundled entry", () -> web() != null && web().isShown());
+        awaitJs("offline workspace", "!!document.querySelector('.entryInput input')");
+        assertEquals("true", evaluate("location.origin === " + JSONObject.quote(PlannerBrowser.ORIGIN)));
+        assertEquals("true", evaluate("typeof PlannerAndroid.postMessage === 'function'"));
+        assertEquals("\"\"", evaluate("document.cookie"));
+    }
+
+    private void awaitJs(String what, String test) {
+        await(what, () -> "true".equals(evaluate("Boolean(" + test + ")")));
+    }
+
+    @Test public void replacedPlanRejectsEarlierBrowserRequests() throws Exception {
+        complete(done -> Phone.create(app, "UTC", done));
+        String first = Phone.status(app).getString("planKey");
+        complete(done -> Phone.unpair(app, true, done));
+        complete(done -> Phone.create(app, "UTC", done));
+        assertNotEquals(first, Phone.status(app).getString("planKey"));
+        var response = new AtomicReference<JSONObject>();
+        runner.runOnMainSync(() -> Phone.request(app, first, "snapshot", new JSONObject(), response::set));
+        await("expired browser request", () -> response.get() != null);
+        assertTrue(response.get().has("error"));
+        assertFalse(response.get().has("result"));
+    }
+
+    @Test public void offlineSharesUseTheRealEditorAndSurviveReload() throws Exception {
+        complete(done -> Phone.create(app, "UTC", done));
+        String text = "https://example.test/open?q=1&v=2\n" + new String(new char[64 * 1024]).replace('\0', 'Ž');
+        activity = (MainActivity) runner.startActivitySync(share(text)
+                .putExtra(Intent.EXTRA_SUBJECT, "First").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        workspace();
+        String field = "document.querySelector('dialog input.titleField')?.value";
+        awaitJs("first shared draft", field + " === 'First'");
+        assertEquals("\"/\"", evaluate("location.pathname+location.search+location.hash"));
+        assertEquals("true", evaluate("!!document.querySelector('dialog a.itemLink')"));
+        app.startActivity(share("Second"));
+        assertEquals("\"First\"", evaluate(field));
+        evaluate("document.querySelector('dialog button[type=submit]').click()");
+        awaitJs("queued share", field + " === 'Second'");
+        evaluate("document.querySelector('dialog button[type=submit]').click()");
+        awaitJs("two tasks", "!document.querySelector('dialog') && document.body.innerText.includes('Second')");
+        evaluate("window.beforeReload=true");
+        runner.runOnMainSync(() -> web().reload());
+        awaitJs("new document", "!window.beforeReload && document.querySelector('.entryInput input')");
+        workspace();
+        awaitJs("reloaded list", "document.body.innerText.includes('First') && document.body.innerText.includes('Second')");
+        assertEquals("false", evaluate("!!document.querySelector('dialog')"));
+        var response = new AtomicReference<JSONObject>();
+        runner.runOnMainSync(() -> Phone.request(app, "snapshot", new JSONObject(), response::set));
+        await("SQLite snapshot", () -> response.get() != null);
+        var items = response.get().getJSONObject("result").getJSONArray("items");
+        assertEquals(2, items.length());
+        var first = items.getJSONObject(items.getJSONObject(0).getString("title").equals("First") ? 0 : 1);
+        assertEquals("First", first.getString("title"));
+        assertEquals(text.substring(text.indexOf('\n') + 1), first.getString("notes"));
+
+        // Missing assets and out-of-origin requests are never a remote UI fallback.
+        evaluate("fetch('/missing.js').then(r=>window.missing=r.status)");
+        awaitJs("local 404", "window.missing === 404");
+        assertEquals("true", evaluate("performance.getEntriesByType('resource').every(x=>x.name.startsWith(location.origin+'/'))"));
+        evaluate("fetch('https://example.test/').catch(()=>window.foreignBlocked=true)");
+        awaitJs("foreign request blocked", "window.foreignBlocked");
+    }
+
+    @Test public void quickEntryBackAndPhoneSettingsWorkWithoutPairing() {
+        launch();
+        awaitUi("first launch", () -> activity.findViewById(R.id.local).isShown());
+        runner.runOnMainSync(() -> activity.findViewById(R.id.connect).performClick());
+        awaitUi("connection form", () -> activity.findViewById(R.id.pair).isShown());
+        back();
+        awaitUi("return to setup", () -> activity.findViewById(R.id.local).isShown());
+        complete(done -> Phone.create(app, "UTC", done));
+        workspace();
+        evaluate("(()=>{const e=document.querySelector('.entryInput input');"
+                + "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Local task');"
+                + "e.dispatchEvent(new Event('input',{bubbles:true}));e.form.requestSubmit()})()");
+        awaitJs("quick entry", "document.body.innerText.includes('Local task')");
+        evaluate("PlannerAndroid.postMessage(JSON.stringify({id:'settings',method:'settings',body:{}}))");
+        awaitUi("phone settings", () -> activity.findViewById(R.id.device).isShown());
+        assertEquals("local", Phone.mode(app));
+        assertNull(Device.current(app));
+        runner.runOnMainSync(() -> activity.findViewById(R.id.background).performClick());
+        awaitUi("background disabled", () -> !((CompoundButton) activity.findViewById(R.id.background)).isChecked());
+        assertFalse(Reminders.background(app));
+        back();
+        workspace();
+        assertEquals("true", evaluate("document.body.innerText.includes('Local task')"));
+        changeBackCallback("undefined");
+        back();
+        awaitUi("missing Back callback offers recovery", () -> activity.findViewById(R.id.device).isShown());
+        back();
+        changeBackCallback("() => false");
+        back();
+        awaitUi("root hands Back to Android", () -> activity.isFinishing()
+                || !activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED));
+        launch();
+        workspace();
+        assertEquals("true", evaluate("document.body.innerText.includes('Local task')"));
+        assertFalse(Reminders.background(app));
+    }
+
+    @Test public void nativeCredentialNeverEntersWebViewAndRevocationLocksCopy() throws Exception {
+        String token = "native_" + UUID.randomUUID();
+        String baseline = "{\"device_id\":\"" + registration + "\",\"epoch\":\"" + UUID.randomUUID()
+                + "\",\"seq\":1,\"alarm_seq\":1,\"format\":6,\"protocol\":1,\"complete\":true,"
+                + "\"after\":null,\"settings\":{\"zone\":\"UTC\"},\"items\":[],\"views\":[],\"tags\":[],"
+                + "\"lists\":[{\"id\":\"" + UUID.randomUUID() + "\",\"name\":\"Inbox\",\"revision\":1,\"order\":0}],"
+                + "\"removed\":{\"items\":[],\"lists\":[],\"tags\":[],\"views\":[],\"settings\":[]}}";
+        var granted = new AtomicBoolean(true);
+        var authorization = new AtomicReference<String>();
+        var requestedUI = new AtomicBoolean();
+        var form = new AtomicReference<String>();
+        try (var server = new TestServer(request -> {
+            if (request.path().equals("/api/pair")) {
+                form.set(request.body());
+                return TestServer.Reply.json("{\"id\":\"" + registration + "\",\"token\":\"" + token + "\"}");
+            }
+            if (!granted.get()) return new TestServer.Reply(401, "Content-Type: application/json",
+                    "{\"error\":{\"code\":\"unauthorized\",\"message\":\"Pair this device\"}}");
+            if (request.path().startsWith("/api/sync/pull")) {
+                authorization.set(request.headers().get("Authorization"));
+                return TestServer.Reply.json(baseline);
+            }
+            if (request.path().equals("/api/sync/events")) {
+                return new TestServer.Reply(200, "Content-Type: text/event-stream", "data: 1\n\n");
+            }
+            requestedUI.set(true);
+            return new TestServer.Reply(404, "Content-Type: text/plain", "");
         })) {
-            Device.save(app, server.origin(), new PlannerApi.Identity(registration, "synthetic"));
-            activity = (MainActivity) runner.startActivitySync(share(text)
-                    .putExtra(Intent.EXTRA_SUBJECT, "First").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK));
-            awaitUi("cold start", () -> web() != null && web().isShown() && "Waiting".equals(web().getTitle()));
-            assertEquals("[]", evaluate("shares"));
-            evaluate("PlannerAndroid.requestShare()");
-            awaitUi("first share", () -> "Share 1".equals(web().getTitle()));
-            var received = new JSONArray(evaluate("shares")).getJSONObject(0);
-            assertEquals("planner.share", received.getString("type"));
-            assertEquals("First", received.getString("subject"));
-            assertEquals(text, received.getString("text"));
-            assertEquals("\"/\"", evaluate("location.pathname+location.search+location.hash"));
-            app.startActivity(share("Second"));
-            evaluate("PlannerAndroid.requestShare()");
-            awaitUi("second share", () -> "Share 2".equals(web().getTitle()));
-            evaluate("PlannerAndroid.requestShare()");
-            app.startActivity(share("Third"));
-            awaitUi("third share", () -> "Share 3".equals(web().getTitle()));
-            var all = new JSONArray(evaluate("shares"));
-            assertEquals("Second", all.getJSONObject(1).getString("text"));
-            assertEquals("Third", all.getJSONObject(2).getString("text"));
+            Recovery.setPassphrase(app, "disposable recovery test");
+            complete(done -> Phone.pair(app, server.origin(), "Test phone", "031415", done));
+            launch();
+            workspace();
+            assertTrue(form.get().contains("031415"));
+            assertEquals("Bearer " + token, authorization.get());
+            assertFalse(requestedUI.get());
+            assertFalse(Device.storage(app).getAll().toString().contains(token));
+            assertEquals(token, Device.current(app).credential(app).token());
+            awaitUi("no paired origin cookie", () -> CookieManager.getInstance().getCookie(server.origin() + "/") == null);
+            runner.runOnMainSync(() -> Phone.setBackground(app, false));
+            assertFalse(Phone.background(app));
+            assertTrue(Reminders.background(app));
+            var jobs = app.getSystemService(JobScheduler.class);
+            await("separate background jobs", () -> jobs.getPendingJob(RefreshJob.PERIODIC) == null
+                    && jobs.getPendingJob(RefreshJob.MAINTENANCE) != null);
+            granted.set(false);
+            runner.runOnMainSync(() -> Phone.sync(app));
+            awaitUi("local copy locked", () -> activity.findViewById(R.id.locked).isShown() && web() == null);
+            assertNull(Device.current(app));
+            assertFalse(Recovery.matches(app, "incorrect phrase"));
+            assertTrue(Recovery.matches(app, "disposable recovery test"));
+            complete(done -> Phone.recover(app, done));
+            workspace();
+            assertEquals("local", Phone.mode(app));
         }
     }
 
-    private String schedule(boolean enabled, long at) {
-        return schedule(enabled, at, at);
-    }
-
-    private String schedule(boolean enabled, long work, long deadline) {
-        return "{\"enabled\":" + enabled + ",\"through\":" + (Math.max(work, deadline) + 60_000) + ",\"alarms\":["
-                + alert("work", work) + "," + alert("due", deadline) + "]}";
+    @Test public void upgradeRetainsPreviouslyQueuedAlertsUntilFirstDownload() throws Exception {
+        try (var server = new TestServer(request -> new TestServer.Reply(503, "Content-Type: text/plain", ""))) {
+            Device.save(app, server.origin(), new PlannerApi.Identity(registration, "synthetic"));
+            long now = System.currentTimeMillis(), at = now + 2_000;
+            String snapshot = "{\"enabled\":true,\"through\":" + (now + 3_600_000) + ",\"alarms\":["
+                    + alert("work", at) + "," + alert("due", at) + "]}";
+            Device.storage(app).edit().putString("snapshot", snapshot).putLong("refreshed", now).commit();
+            assertEquals("setup", Phone.mode(app));
+            var manager = app.getSystemService(NotificationManager.class);
+            var ready = new AtomicBoolean();
+            runner.runOnMainSync(() -> Reminders.recheck(app, () -> ready.set(true)));
+            await("upgraded alarm queue", ready::get);
+            SystemClock.sleep(Math.max(0, at + 100 - System.currentTimeMillis()));
+            app.sendBroadcast(new Intent(app, AlarmReceiver.class));
+            app.sendBroadcast(new Intent(app, AlarmReceiver.class));
+            await("one session and one due notification", () -> manager.getActiveNotifications().length == 2);
+            var posts = manager.getActiveNotifications();
+            assertNotEquals(posts[0].getTag(), posts[1].getTag());
+            runner.runOnMainSync(() -> Reminders.setBackground(app, false));
+            await("cancelled notifications", () -> manager.getActiveNotifications().length == 0);
+            assertEquals(registration, Device.current(app).id());
+        }
     }
 
     private String alert(String id, long at) {
         return "{\"id\":\"" + id + "\",\"revision\":1,\"at\":" + at + ",\"item_id\":\"" + item
                 + "\",\"title\":\"Atlas\",\"body\":\"Draft FAQ\"}";
-    }
-
-    @Test public void keystoreSessionBackAndRevocation() throws Exception {
-        String token = "device_" + UUID.randomUUID();
-        var cookie = new AtomicReference<String>();
-        var sessionAuth = new AtomicReference<String>();
-        var granted = new AtomicBoolean(true);
-        var count = new AtomicInteger();
-        var form = new AtomicReference<String>();
-        try (var server = new TestServer(request -> {
-            switch (request.path()) {
-                case "/api/pair":
-                    form.set(request.body());
-                    return TestServer.Reply.json("{\"id\":\"" + registration + "\",\"token\":\"" + token + "\"}");
-                case "/api/session":
-                    sessionAuth.set(request.headers().get("Authorization"));
-                    return new TestServer.Reply(200, "Set-Cookie: planner_session=linked; Path=/; HttpOnly; SameSite=Strict", "{}");
-                case "/api/alarms":
-                    count.incrementAndGet();
-                    if (!granted.get()) return new TestServer.Reply(401, "Content-Type: application/json", "{}");
-                    return TestServer.Reply.json(schedule(true, System.currentTimeMillis() + 3_600_000));
-                case "/":
-                    cookie.set(request.headers().get("Cookie"));
-                    return new TestServer.Reply(200, "Content-Type: text/html",
-                            "<title>Calendar</title><a href='/android/settings'>Settings</a>"
-                            + "<script>window.plannerBack=()=>{document.title='Atlas';return true}</script>");
-                default:
-                    return new TestServer.Reply(404, "Content-Type: text/plain", "");
-            }
-        })) {
-            launch();
-            runner.runOnMainSync(() -> {
-                ((EditText) activity.findViewById(R.id.server)).setText(server.origin().toString());
-                ((EditText) activity.findViewById(R.id.code)).setText("031415");
-                activity.findViewById(R.id.pair).performClick();
-            });
-            awaitUi("calendar", () -> web() != null && "Calendar".equals(web().getTitle())
-                    && activity.findViewById(R.id.panel).getVisibility() == View.GONE);
-            assertTrue(form.get().contains("031415"));
-            assertEquals("Bearer " + token, sessionAuth.get());
-            assertEquals("planner_session=linked", cookie.get());
-            assertFalse(Device.storage(app).getAll().toString().contains(token));
-            assertEquals(token, Device.current(app).credential(app).token());
-            await("local schedule", () -> Device.storage(app).contains("snapshot"));
-            back();
-            awaitUi("Back restores Atlas", () -> "Atlas".equals(web().getTitle()));
-            runner.runOnMainSync(() -> web().evaluateJavascript("document.querySelector('a').click()", null));
-            awaitUi("native phone settings", () -> activity.findViewById(R.id.device).isShown());
-            runner.runOnMainSync(() -> activity.findViewById(R.id.background).performClick());
-            awaitUi("background disabled on this phone", () ->
-                    !((CompoundButton) activity.findViewById(R.id.background)).isChecked()
-                            && !activity.findViewById(R.id.refresh).isEnabled());
-            assertFalse(Reminders.background(app));
-            assertFalse(Device.storage(app).contains("snapshot"));
-            back();
-            awaitUi("Back from phone settings preserves Atlas", () -> web().isShown() && "Atlas".equals(web().getTitle()));
-            changeBackCallback("undefined");
-            back();
-            awaitUi("missing browser callback opens recovery", () -> activity.findViewById(R.id.device).isShown());
-            back();
-            changeBackCallback("() => false");
-            back();
-            awaitUi("root hands Back to Android", () -> activity.isFinishing()
-                    || !activity.getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED));
-            assertEquals(registration, Device.current(app).id());
-            launch();
-            awaitUi("reopen without pairing again", () -> web() != null && web().isShown()
-                    && "Calendar".equals(web().getTitle()));
-            assertFalse(Reminders.background(app));
-            assertFalse(Device.storage(app).contains("snapshot"));
-            int previous = count.get();
-            granted.set(false);
-            runner.runOnMainSync(() -> web().evaluateJavascript("window.PlannerAndroid.refresh()", null));
-            awaitUi("unpair after revocation", () -> activity.findViewById(R.id.setup).isShown());
-            assertTrue(count.get() > previous);
-            assertNull(Device.current(app));
-            assertFalse(Device.storage(app).contains("snapshot"));
-            awaitUi("linked cookie removal", () -> CookieManager.getInstance()
-                    .getCookie(server.origin().toString() + "/") == null);
-        }
-    }
-
-    @Test public void backgroundSwitchStopsJobsAndIgnoresOldDownloads() throws Exception {
-        var jobs = app.getSystemService(JobScheduler.class);
-        var device = Device.save(app, PlannerApi.origin("http://127.0.0.1:1"),
-                new PlannerApi.Identity(registration, "synthetic"));
-        long start = System.currentTimeMillis();
-        long generation = Reminders.generation();
-        var snapshot = AlarmQueue.read(schedule(true, start + 3_600_000), start);
-        assertTrue(Reminders.background(app));
-        RefreshJob.schedule(app);
-        assertNotNull(jobs.getPendingJob(RefreshJob.PERIODIC));
-        Reminders.replace(app, device, generation, snapshot);
-        assertTrue(Device.storage(app).contains("snapshot"));
-        Reminders.setBackground(app, false);
-        assertEquals(device, Device.current(app));
-        // Neither an update broadcast nor an outstanding download may restart delivery.
-        new AlarmReceiver().onReceive(app, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
-        RefreshJob.schedule(app);
-        RefreshJob.soon(app);
-        Reminders.replace(app, device, generation, snapshot);
-        assertNull(jobs.getPendingJob(RefreshJob.PERIODIC));
-        assertNull(jobs.getPendingJob(RefreshJob.SOON));
-        assertFalse(Device.storage(app).contains("snapshot"));
-        Reminders.setBackground(app, true);
-        assertTrue(Reminders.background(app));
-        assertNotNull(jobs.getPendingJob(RefreshJob.PERIODIC));
-        Reminders.replace(app, device, generation, snapshot);
-        assertFalse(Device.storage(app).contains("snapshot"));
-        Reminders.replace(app, device, Reminders.generation(), snapshot);
-        assertTrue(Device.storage(app).contains("snapshot"));
-    }
-
-    @Test public void localDeliveryWithoutNetworkAndSuppression() throws Exception {
-        var device = Device.save(app, PlannerApi.origin("http://127.0.0.1:1"),
-                new PlannerApi.Identity(registration, "synthetic"));
-        var manager = app.getSystemService(NotificationManager.class);
-        assertTrue(Reminders.allowed(app));
-        long start = System.currentTimeMillis();
-        long fireAt = start + 12_000;
-        // Move the work occurrence forward. The deadline keeps its original time.
-        var previous = AlarmQueue.read(schedule(true, fireAt - 2_000, fireAt), start);
-        Reminders.replace(app, device, Reminders.generation(), previous);
-        var enabled = AlarmQueue.read(schedule(true, fireAt), start);
-        Reminders.replace(app, device, Reminders.generation(), enabled);
-        Reminders.replace(app, device, Reminders.generation(), enabled);
-        var revised = AlarmQueue.read(Device.storage(app).getString("snapshot", ""), start);
-        assertEquals(2, revised.pending().size());
-        assertEquals(fireAt, revised.nextTime());
-        // Simulate an early wake/reboot and a late or repeated alarm broadcast without a server.
-        Reminders.recheck(app, () -> {});
-        SystemClock.sleep(Math.max(0, fireAt + 100 - System.currentTimeMillis()));
-        app.sendBroadcast(new Intent(app, AlarmReceiver.class));
-        app.sendBroadcast(new Intent(app, AlarmReceiver.class));
-        await("session and due notifications", () -> manager.getActiveNotifications().length == 2);
-        var tags = new HashSet<String>();
-        for (var notification : manager.getActiveNotifications()) tags.add(notification.getTag());
-        assertTrue(tags.contains("work"));
-        assertTrue(tags.contains("due"));
-        assertTrue(AlarmQueue.read(Device.storage(app).getString("snapshot", ""), start).pending().isEmpty());
-        Reminders.replace(app, device, Reminders.generation(), AlarmQueue.read(schedule(false, System.currentTimeMillis() + 60_000), start));
-        await("pause removes notifications", () -> manager.getActiveNotifications().length == 0);
-        assertFalse(Device.storage(app).getBoolean("enabled", true));
-        assertEquals(R.string.sync_failed, RefreshJob.refresh(app));
-        assertFalse(Device.storage(app).getBoolean("enabled", true));
-        Reminders.clear(app);
-        Reminders.replace(app, device, Reminders.generation(), enabled);
-        assertFalse(Device.storage(app).contains("snapshot"));
     }
 }

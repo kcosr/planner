@@ -7,17 +7,37 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
-/** A complete server snapshot minus triggers already consumed by this device. */
+/** Validated, time-ordered triggers from the working plan or the pre-upgrade queue. */
 record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pending) {
-    // Allow one background refresh interval for Android to wake a delayed alarm.
-    // A reboot after days away must not replay every "starting now" message.
-    private static final long LATE_WINDOW_MS = 30 * 60 * 1000L;
+    static final long LATE_WINDOW_MS = TimeUnit.MINUTES.toMillis(30);
+    private static final long RETENTION_MS = TimeUnit.DAYS.toMillis(30);
     static final AlarmQueue EMPTY = new AlarmQueue(false, 0, 0, Collections.emptyList());
-    record Alert(String id, long revision, long at, String title, String body, UUID item) {}
+    record Alert(String id, long revision, long at, String title, String body, UUID item) {
+        Key key() {
+            return new Key(id, at);
+        }
+
+        JSONObject json() throws JSONException {
+            return new JSONObject().put("id", id).put("revision", revision).put("at", at)
+                    .put("title", title).put("body", body).put("item_id", item.toString());
+        }
+    }
+
+    // The trigger ID survives a snooze. Its effective time changes. An edit to
+    // the title or an unrelated revision must never give it a second delivery.
+    record Key(String id, long at) {
+        String tag(String plan) {
+            return plan.length() + ":" + plan + ":" + at + ":" + id;
+        }
+    }
+
     record Change(AlarmQueue next, List<Alert> due) {}
 
     private static String string(JSONObject json, String key) throws JSONException {
@@ -32,7 +52,10 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
     }
 
     static AlarmQueue read(String source, long refreshed) throws JSONException {
-        var json = new JSONObject(source);
+        return read(new JSONObject(source), refreshed);
+    }
+
+    static AlarmQueue read(JSONObject json, long refreshed) throws JSONException {
         if (!(json.get("enabled") instanceof Boolean enabled)) throw new JSONException("Missing switch");
         long through = number(json, "through");
         if (through <= 0) throw new JSONException("Missing scheduling horizon");
@@ -53,15 +76,14 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         return new AlarmQueue(enabled, refreshed, through, Collections.unmodifiableList(alarms));
     }
 
-    String encode() throws JSONException {
+    private JSONObject json() throws JSONException {
         var alarms = new JSONArray();
-        for (Alert alarm : pending) {
-            alarms.put(new JSONObject().put("id", alarm.id()).put("revision", alarm.revision())
-                    .put("at", alarm.at()).put("title", alarm.title())
-                    .put("body", alarm.body()).put("item_id", alarm.item().toString()));
-        }
-        return new JSONObject().put("enabled", enabled).put("through", through)
-                .put("alarms", alarms).toString();
+        for (Alert alarm : pending) alarms.put(alarm.json());
+        return new JSONObject().put("enabled", enabled).put("through", through).put("alarms", alarms);
+    }
+
+    String encode() throws JSONException {
+        return json().toString();
     }
 
     Change advance(long now) {
@@ -75,9 +97,8 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         return new Change(next, pending.subList(first, end));
     }
 
-    // Android can delay a trigger until a refresh has already started. Dispatch a pending
-    // trigger once, unless the new schedule moved it or paused all alerts. On resume,
-    // only arm future notifications, even if older ones arrived in the new snapshot.
+    // A forward-only /api/alarms response omits delayed triggers. The local
+    // scheduler below requests the full late window and can verify each one.
     Change replace(AlarmQueue snapshot, long now) {
         if (!snapshot.enabled) return new Change(snapshot, Collections.emptyList());
         var incoming = snapshot.advance(now);
@@ -96,5 +117,106 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
 
     long nextTime() {
         return enabled && !pending.isEmpty() ? pending.get(0).at : 0;
+    }
+
+    // A dismissal, deletion or snooze may withdraw an already posted alert.
+    // Absence outside the recomputed time range says nothing about validity.
+    Set<Key> withdrawn(Set<Key> consumed, long from) {
+        var removed = new HashSet<Key>();
+        for (Key key : consumed) {
+            if (from <= key.at && key.at <= through) removed.add(key);
+        }
+        for (Alert alert : pending) {
+            if (removed.isEmpty()) break;
+            removed.remove(alert.key());
+        }
+        return removed;
+    }
+
+    /** One durable namespace. Due entries stay pending until Android has accepted
+     * the post. On a retry the caller also checks the active notification tags. */
+    record Ledger(String plan, AlarmQueue queue, long cutoff, Set<Key> consumed) {
+        static Ledger start(String plan, AlarmQueue queue) {
+            return new Ledger(plan, queue, 0, Collections.emptySet());
+        }
+
+        String encode() throws JSONException {
+            var keys = new JSONArray();
+            for (Key key : consumed) keys.put(new JSONArray().put(key.id).put(key.at));
+            return queue.json().put("plan", plan).put("refreshed", queue.refreshed)
+                    .put("cutoff", cutoff).put("consumed", keys).toString();
+        }
+
+        static Ledger read(String source) throws JSONException {
+            var json = new JSONObject(source);
+            var queue = AlarmQueue.read(json, number(json, "refreshed"));
+            var consumed = new HashSet<Key>();
+            var keys = json.getJSONArray("consumed");
+            for (int i = 0; i < keys.length(); i++) {
+                var key = keys.getJSONArray(i);
+                consumed.add(new Key(key.getString(0), key.getLong(1)));
+            }
+            return new Ledger(string(json, "plan"), queue, number(json, "cutoff"), consumed);
+        }
+
+        // Only the first validated download for this very registration may
+        // inherit consumption from the old phone queue.
+        Ledger bind(String active, String upgrade) {
+            if (plan.equals(active)) return this;
+            if (plan.equals(upgrade)) return new Ledger(active, queue, cutoff, consumed);
+            return start(active, EMPTY);
+        }
+
+        Delivery evaluate(AlarmQueue current, long started, long now, long since) {
+            var retained = new HashSet<Key>();
+            for (Key key : consumed) {
+                if (key.at >= now - RETENTION_MS) retained.add(key);
+            }
+            // Don't replay alerts on first activation, after a pause, or after
+            // background delivery was disabled. A clock correction can move
+            // the start of a new schedule earlier than the old cutoff.
+            long floor = queue.enabled ? Math.min(cutoff, started) : started;
+            floor = Math.max(floor, since);
+            var expected = new HashSet<Key>();
+            for (Alert alert : queue.advance(now).due) expected.add(alert.key());
+
+            var pending = new ArrayList<Alert>();
+            if (current.enabled) {
+                for (Alert alert : current.pending) {
+                    if (alert.at < floor || alert.at < now - LATE_WINDOW_MS || retained.contains(alert.key())) continue;
+                    // A new edit can introduce past times. Within the prior
+                    // horizon only a previously pending trigger can be late.
+                    if (alert.at < started && alert.at <= queue.through && !expected.contains(alert.key())) continue;
+                    pending.add(alert);
+                }
+            }
+            var validated = new AlarmQueue(current.enabled, now, current.through, pending);
+            var staged = new Ledger(plan, validated, floor, retained);
+            return new Delivery(staged, validated.advance(now));
+        }
+    }
+
+    record Delivery(Ledger staged, Change change) {
+        Ledger complete() {
+            if (change.due.isEmpty()) return staged;
+            var consumed = new HashSet<>(staged.consumed);
+            for (Alert alert : change.due) consumed.add(alert.key());
+            return new Ledger(staged.plan, change.next, staged.cutoff, consumed);
+        }
+
+        boolean alreadyPosted(Alert alert, Set<String> active, String upgrade) {
+            return active.contains(alert.key().tag(staged.plan))
+                    || (upgrade != null && active.contains(alert.key().tag(upgrade)));
+        }
+
+        // The same wake advances the horizon even on a phone with no nearby
+        // appointments. Leave a day of overlap for delayed Android wakeups.
+        long wake(boolean setup) {
+            long next = change.next.nextTime();
+            if (setup || !change.next.enabled) return next;
+            long roll = change.next.through - TimeUnit.DAYS.toMillis(1);
+            if (roll <= change.next.refreshed) roll = change.next.through;
+            return next == 0 ? roll : Math.min(next, roll);
+        }
     }
 }

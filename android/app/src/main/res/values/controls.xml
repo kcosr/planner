@@ -1,0 +1,27 @@
+<resources>
+    <style name="PhoneAction" parent="@android:style/Widget.Material.Button">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+    <style name="PhoneAction.Primary">
+        <item name="android:backgroundTint">?android:attr/colorAccent</item>
+        <item name="android:textColor">?android:attr/colorBackground</item>
+    </style>
+    <style name="PhoneHint">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginBottom">12dp</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+    </style>
+    <style name="PhoneToggle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:switchPadding">12dp</item>
+        <item name="android:saveEnabled">false</item>
+    </style>
+</resources>

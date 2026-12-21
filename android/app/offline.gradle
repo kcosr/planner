@@ -1,0 +1,55 @@
+// Build from the same sources as the server, even for a standalone Gradle build.
+def checkout = rootProject.projectDir.parentFile
+def bundle = layout.buildDirectory.dir('generated/planner/ui')
+def mobile = layout.buildDirectory.dir('generated/planner/native')
+def host = layout.buildDirectory.dir('generated/planner/host')
+def ui = tasks.register('bundlePlanner') {
+    inputs.files(fileTree(new File(checkout, 'web')) {
+        include 'src/**', 'public/**', '*.ts', '*.json', 'index.html', '.npmrc'
+    })
+    outputs.dir(bundle)
+    doLast {
+        def offline = gradle.startParameter.offline
+        providers.exec {
+            workingDir checkout
+            commandLine 'npm', 'ci', '--prefix', 'web', offline ? '--offline' : '--prefer-offline', '--no-audit', '--no-fund'
+        }.result.get().assertNormalExitValue()
+        providers.exec {
+            workingDir checkout
+            commandLine 'npm', 'run', 'build', '--prefix', 'web'
+        }.result.get().assertNormalExitValue()
+        def planner = new File(bundle.get().asFile, 'planner')
+        project.sync {
+            from new File(checkout, 'web/dist')
+            into planner
+        }
+        def paths = fileTree(planner).files.collect {
+            planner.toPath().relativize(it.toPath()).toString().replace(File.separator, '/')
+        }.sort()
+        if (!paths.contains('index.html')) throw new GradleException("Missing Planner web bundle")
+        new File(planner, 'manifest.json').setText(groovy.json.JsonOutput.toJson(paths), 'UTF-8')
+    }
+}
+def core = { name, output, architectures ->
+    tasks.register(name, Exec) {
+        inputs.files(fileTree(checkout) {
+            include 'scripts/build-offline', 'offline/Cargo.*', 'offline/src/**', 'src/**', 'migrations/**'
+        })
+        inputs.property('architectures', architectures)
+        outputs.dir(output)
+        workingDir checkout
+        environment 'ANDROID_HOME', android.sdkDirectory.absolutePath
+        if (gradle.startParameter.offline) environment 'CARGO_NET_OFFLINE', 'true'
+        commandLine(['scripts/build-offline', output.get().asFile.absolutePath] + architectures)
+    }
+}
+def libs = core('buildPlannerCore', mobile, ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'])
+def testLib = core('buildHostCore', host, ['host'])
+android.sourceSets.main.assets.srcDir(bundle)
+android.sourceSets.main.jniLibs.srcDir(mobile)
+tasks.named('preBuild').configure { dependsOn ui, libs }
+tasks.withType(Test).configureEach {
+    dependsOn testLib
+    inputs.dir(host)
+    systemProperty 'java.library.path', new File(host.get().asFile, 'host').absolutePath
+}
