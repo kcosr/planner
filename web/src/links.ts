@@ -54,7 +54,8 @@ function titleWithoutLink(line: string, url: string) {
     .replace(url, '')
     .replace(/\(\s*\)/, '')
     .trim()
-  return label.replace(/(?:^|\s)[–—.,;:!?-]+$/, '').trimEnd()
+  // Keep a title's own final period, question mark or exclamation point.
+  return label.replace(/(?:^|\s)[–—.,;:!?-]+$|[–—,;:-]$/, '').trimEnd()
 }
 
 // Keep the original wording in notes when a title is shortened or a URL

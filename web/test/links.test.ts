@@ -56,3 +56,15 @@ test('a second shared link stays in notes and is never used as the task title', 
   const notes = 'https://second.test/two'
   assert.deepEqual(sharedFields('', url + '\n' + notes), { title: 'first.test', url, notes })
 })
+
+test('a separator before a shared URL is omitted while title punctuation stays', () => {
+  const url = 'https://example.test/post'
+  for (const separator of [':', ',', ';', '—', '-']) {
+    const notes = 'Check this out' + separator + ' ' + url
+    assert.deepEqual(sharedFields('', notes), { title: 'Check this out', url, notes })
+  }
+  for (const title of ['Read this!', 'Worth it?', 'Version 2.']) {
+    const notes = title + ' ' + url
+    assert.deepEqual(sharedFields('', notes), { title, url, notes })
+  }
+})
