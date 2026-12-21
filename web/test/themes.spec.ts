@@ -78,7 +78,13 @@ for (const phone of [false, true]) {
         await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(0.9) })
         for (const x of [0.7, 0.5, 0.3, 0.1])
           await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(x) })
+        // Wait for the swipe and its snap to finish before sending the keyboard sequence.
+        const swipe = await rail.evaluateHandle((el) => ({
+          done: new Promise<void>((resolve) => el.addEventListener('scrollend', () => resolve(), { once: true })),
+        }))
         await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await swipe.evaluate(({ done }) => done)
+        await swipe.dispose()
         await session.detach()
         await expect(first).not.toBeInViewport()
         await expect(prev).toBeEnabled()
