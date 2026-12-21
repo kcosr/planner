@@ -154,6 +154,33 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
   await expect.poll(() => fields(page)).toEqual(custom.order)
 })
 
+test('unpinning URL elsewhere keeps an incomplete address visible and editable', async ({ page, planner }) => {
+  await seed(planner)
+  await open(page)
+  const other = await page.context().newPage()
+  try {
+    await other.goto(planner.origin)
+    await open(other)
+    await customize(other)
+    await control(other, 'Pin URL').click()
+    const url = dialog(page).getByLabel('URL', { exact: true })
+    await url.fill('https://')
+    await expect(control(page, 'Save')).toBeDisabled()
+    await control(other, 'Unpin URL').click()
+    // Wait for a subsequent layout update to reach the editing window.
+    await control(other, 'Pin Tags').click()
+    await expect(dialog(page).getByLabel('Tags', { exact: true })).toBeVisible()
+    await expect(url).toHaveValue('https://')
+    await expect(url).toBeFocused()
+    await expect(dialog(page).getByText(/Enter a web address/)).toBeVisible()
+    await url.pressSequentially('example.org/plan')
+    await control(page, 'Save').click()
+    await expect(page.locator('.listTask .itemLink')).toHaveAttribute('href', 'https://example.org/plan')
+  } finally {
+    await other.close()
+  }
+})
+
 test('paired phone follows shared fields, stores its own override and can rejoin the shared layout', async ({
   page,
   browser,

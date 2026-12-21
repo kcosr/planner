@@ -87,6 +87,25 @@ test('the optional URL is editable, searchable and opens separately from the tas
   await expect(link).toHaveAttribute('href', taskUrl)
 })
 
+test('editing a title preserves URL path characters accepted by the server', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const url = 'https://example.test/report\uFEFFpart\uFEFF'
+  const item = await planner.op('create_task', { list_id, title: 'Read', url })
+  const link = page.locator('.listTask .itemLink')
+  await expect(link).toHaveAttribute('href', new URL(url).href)
+  await page.locator('.listTitle').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Title', { exact: true }).fill('Read report')
+  await button(dialog, 'Save').click()
+  await expect(dialog).toHaveCount(0)
+  expect((await planner.op('get_task', { id: item.id })).url).toBe(url)
+  await page.locator('.listTitle').click()
+  await button(dialog, 'Show URL').click()
+  await dialog.getByLabel('URL', { exact: true }).fill('\u0085' + taskUrl + '\u00a0')
+  await button(dialog, 'Save').click()
+  await expect(link).toHaveAttribute('href', taskUrl)
+})
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true })
   test('links follow placements and appointments and URL can be pinned', async ({ page, planner }, info) => {
@@ -94,7 +113,7 @@ test.describe('phone', () => {
     const day = iso(Math.floor(Date.now() / 86400000))
     const dialog = page.getByRole('dialog')
     const url = dialog.getByLabel('URL', { exact: true })
-    const title = 'Read the brief'
+    const title = 'Read the project proposal for January and check the details'
     const meeting = 'Project sync'
     const eventUrl = 'https://meet.example.test/team'
     const task = await planner.op('create_task', { list_id, title, url: taskUrl })
@@ -134,6 +153,11 @@ test.describe('phone', () => {
     await page.setViewportSize({ width: 320, height: 640 })
     await nav(page, 'Day')
     await expect(eventLink).toBeVisible()
+    const row = page.locator('.agendaTask')
+    const text = (await row.locator('.listTitle').boundingBox())!
+    const icon = (await row.locator('.itemLink').boundingBox())!
+    expect(text.height).toBeGreaterThan(icon.height)
+    expect(icon.y).toBeCloseTo(text.y, 0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
     await page.screenshot({ path: info.outputPath('narrow-day.png') })
   })
@@ -156,22 +180,41 @@ test('Calendar keeps drag and edit separate from links and leaves tiny blocks us
   await button(range, 'Day').click()
   const meeting = events.filter({ hasText: 'Project meeting' })
   const link = meeting.getByRole('link')
+  const block = meeting.locator('.blockItem')
+  const small = events.filter({ hasText: 'Check in' })
+  const checkHit = async () => {
+    await expect(block).toBeFocused()
+    expect(
+      await link.evaluate((a) => {
+        const rect = a.getBoundingClientRect()
+        return a.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      }),
+    ).toBe(true)
+  }
   await expect(link).toHaveAttribute('href', taskUrl)
-  await expect(meeting.locator('.blockItem')).toBeInViewport()
-  await meeting.locator('.blockItem').focus()
+  await expect(block).toBeInViewport()
+  await block.focus()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
+  await checkHit()
   await page.keyboard.press('Tab')
   await expect(link).toBeFocused()
   await link.click({ trial: true })
+  await page.keyboard.press('ArrowDown')
+  await expect(small.locator('button')).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await checkHit()
   await meeting.locator('.handleGrip').hover()
-  const small = events.filter({ hasText: 'Check in' })
   const target = (await small.boundingBox())!
   await page.mouse.down()
   await page.mouse.move(target.x + 50, target.y + 2, { steps: 3 })
-  await expect(meeting.locator('.blockItem')).toHaveClass(/dragging/)
+  await expect(block).toHaveClass(/dragging/)
+  await expect(link).toHaveCSS('pointer-events', 'none')
   await expect(page.locator('.dragGhost')).toContainText('Overlaps Check in')
   await page.keyboard.press('Escape')
   await page.mouse.up()
   await expect(page.locator('.dragGhost')).toHaveCount(0)
+  await checkHit()
   await page.screenshot({ path: info.outputPath('calendar.png'), animations: 'disabled' })
   await expect(small.locator('.itemLink')).toBeHidden()
   await small.locator('button').click()

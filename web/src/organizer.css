@@ -1036,6 +1036,9 @@ dialog .finder {
     min-height: 32px;
     padding-inline: 0;
   }
+  :is(.listTask, .agendaTask) .linkedTitle {
+    align-items: flex-start;
+  }
   :is(.listTask, .agendaTask, .sessionHeading) .itemLink {
     width: 32px;
     height: 32px;

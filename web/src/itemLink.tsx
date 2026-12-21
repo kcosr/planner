@@ -2,9 +2,14 @@ import type { ReactNode } from 'react'
 import { Link2 } from 'lucide-react'
 import type { Item } from './calendar'
 
-export function webLink(value?: string) {
-  const url = value?.trim()
-  if (!url || !/^https?:\/\//i.test(url) || /[\s\p{Cc}]/u.test(url)) return
+// Use the same Unicode whitespace as Rust's str::trim and char::is_whitespace.
+// JavaScript trim() also removes U+FEFF, which can be part of a URL path.
+export function trimUrl(value: string) {
+  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+}
+
+export function webLink(url?: string) {
+  if (!url || !/^https?:\/\//i.test(url) || /[\p{White_Space}\p{Cc}]/u.test(url)) return
   try {
     return new URL(url)
   } catch {

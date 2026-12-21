@@ -339,8 +339,12 @@ button.noteIcon svg.lucide {
   background: var(--sel);
   outline-offset: -3px;
 }
-.timeGrid .blockItem:focus-visible {
+/* Raise the entire block so a focused button never covers its own link. */
+.timeGrid .column > .blockItem:focus-visible,
+.timeGrid .linkedBlock:has(:focus-visible) {
   z-index: 6;
+}
+.timeGrid .blockItem:focus-visible {
   outline-offset: -2px;
   outline: 2px solid var(--focus-ring);
 }

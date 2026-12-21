@@ -233,7 +233,7 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
       monthly: i.monthly,
       month_anchor: i.monthly ? (i.monthAnchor ?? null) : null,
       notes: i.notes ?? '',
-      url: i.url?.trim() ?? '',
+      url: i.url ?? '',
       timing: i.timing ?? '',
     })
   }

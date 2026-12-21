@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
 import {
   ChevronDown,
   ChevronUp,
@@ -15,7 +15,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
-import { ItemLink, LinkedTitle, webLink } from './itemLink'
+import { ItemLink, LinkedTitle, trimUrl, webLink } from './itemLink'
 import { useStore } from './store'
 import { TagChoices } from './views'
 import {
@@ -372,7 +372,12 @@ export function Details({
   // Another client can change the active view or remove a list while a draft is open.
   const needsList = fresh && !existingMode && !lists.includes(i.list)
   const link = webLink(i.url)
-  const invalidUrl = !!i.url?.trim() && !link
+  const invalidUrl = !!i.url && !link
+  // A shared layout can unpin this input mid-edit. Keep it open through
+  // correction, even after the first keystroke that makes the URL valid.
+  useLayoutEffect(() => {
+    if (invalidUrl && !expanded && !extra.includes('url')) reveal([...extra, 'url'])
+  }, [invalidUrl, expanded, extra])
   const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
@@ -724,7 +729,7 @@ export function Details({
             aria-label="URL"
             aria-invalid={invalidUrl}
             aria-describedby={invalidUrl ? 'urlError' : undefined}
-            onChange={(e) => patch({ url: e.target.value })}
+            onChange={(e) => patch({ url: trimUrl(e.target.value) })}
           />
           {invalidUrl && (
             <small className="danger" id="urlError">
@@ -956,14 +961,7 @@ export function Details({
                   </div>
                 )}
                 <div className="row fieldLinks">
-                  <button
-                    type="button"
-                    aria-expanded={expanded}
-                    onClick={() => {
-                      if (expanded && invalidUrl && !extra.includes('url')) reveal([...extra, 'url'])
-                      expand(!expanded)
-                    }}
-                  >
+                  <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
                     {expanded ? <ChevronUp /> : <ChevronDown />}
                     {expanded ? 'Fewer options' : 'More options'}
                   </button>
@@ -1050,7 +1048,7 @@ export function Details({
             // Return to the quick layout, including when a user unpinned a field
             // that was temporarily open via its summary or More options.
             expand(false)
-            reveal(invalidUrl ? ['url'] : [])
+            reveal([])
           }}
         />
       )}

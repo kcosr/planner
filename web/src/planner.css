@@ -939,8 +939,12 @@
   cursor: grabbing !important;
   user-select: none !important;
 }
-.dragging {
+.dragging,
+.linkedBlock .dragging + .itemLink {
   opacity: 0.42;
+}
+.linkedBlock .dragging + .itemLink {
+  pointer-events: none;
 }
 .dragTarget {
   background: var(--sel) !important;

@@ -489,6 +489,13 @@ function TimeBlock({
 }
 
 // The link follows its block in the grid's tab order.
+function slotButton(target: Element) {
+  return (
+    target.closest<HTMLButtonElement>('button[data-minute]') ??
+    target.closest('.linkedBlock')?.querySelector<HTMLButtonElement>('button[data-minute]')
+  )
+}
+
 function markSlot(button: HTMLButtonElement, active: boolean) {
   button.tabIndex = active ? 0 : -1
   const link = button.nextElementSibling
@@ -792,14 +799,17 @@ export function Schedule({
           tabIndex={-1}
           ref={viewport}
           onFocus={(e) => {
-            const b = e.target.closest<HTMLElement>('button[data-minute]')
+            const b = slotButton(e.target)
             if (!b) return
             currentKey.current = positionKey(b)
             for (const el of e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]'))
               markSlot(el, el === b)
           }}
           onKeyDown={(e) => {
-            const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-minute]')
+            const target = e.target as HTMLElement
+            const navigating = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
+            if (!navigating && target.closest('.itemLink')) return
+            const b = slotButton(target)
             if (!b || e.ctrlKey || e.metaKey) return
             const time = Number(b.dataset.minute),
               date = Number(b.closest<HTMLElement>('.column')?.dataset.day ?? active)
@@ -830,7 +840,7 @@ export function Schedule({
               if (x && !x.i.event && !e.repeat) actions.finish(x.i, x.p)
               return
             }
-            if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+            if (!navigating) return
             e.preventDefault()
             const diff = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
             const to = date + diff
