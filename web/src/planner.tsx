@@ -14,10 +14,11 @@ import { TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors } from './listMarker'
-import type { List, SaveOptions } from './records'
+import { compareIds, type List, type SaveOptions } from './records'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
+import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
 import { Finder } from './finder'
@@ -268,21 +269,28 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     [matching, scheduleList],
   )
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
-  const blocks = plansFor(tasks, days[0]!, days.at(-1)!)
-  const late = tasks.filter(overdue).sort((a, b) => a.due! - b.due! || a.id.localeCompare(b.id))
-  const missed = tasks
-    .flatMap((i) =>
-      i.done || i.event
-        ? []
-        : i.plans.flatMap((p) =>
-            p.finished
-              ? []
-              : occurrences(p, p.day, today)
-                  .filter((x) => isMissed(i, x))
-                  .map((x) => ({ i, p: x })),
-          ),
-    )
-    .sort((a, b) => planOrder(a.p, b.p))
+  const blocks = useMemo(() => plansFor(tasks, days[0]!, days.at(-1)!), [tasks, days[0], days.at(-1)])
+  const late = useMemo(
+    () => tasks.filter(overdue).sort((a, b) => a.due! - b.due! || compareIds(a.id, b.id)),
+    [tasks, today],
+  )
+  const missed = useMemo(
+    () =>
+      tasks
+        .flatMap((i) =>
+          i.done || i.event
+            ? []
+            : i.plans.flatMap((p) =>
+                p.finished
+                  ? []
+                  : occurrences(p, p.day, today)
+                      .filter((x) => isMissed(i, x))
+                      .map((x) => ({ i, p: x })),
+              ),
+        )
+        .sort((a, b) => planOrder(a.p, b.p)),
+    [tasks, today, now],
+  )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
   const sidebar = useSidebar(catalog.device_id, pinned, screen === 'sidebar', mobile)
@@ -497,7 +505,14 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   }
   async function commit({ i, show: target, message, jump, why, series, beforeId, addToTop }: Update) {
     const existing = items.find((x) => x.id === i.id)
-    if (i.revision !== existing?.revision)
+    // A catalog rename changes the names shown in the draft without
+    // necessarily changing the item's revision. Never recreate an old tag.
+    const opened = edit?.item ?? menu?.i
+    const renamed =
+      existing &&
+      opened?.id === i.id &&
+      (opened.list !== existing.list || opened.tags.some((tag, n) => tag !== existing.tags[n]))
+    if (renamed || i.revision !== existing?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
     let completeMonthly: string | undefined
     if (i.done && i.monthly && !existing?.done && i.due !== null) {
@@ -1338,6 +1353,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
           <span>Search</span>
           {!mobile && <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'}</kbd>}
         </button>
+        <SyncButton />
         <IconButton
           label="Reminders"
           title={settings.enabled ? 'Reminders & notifications' : 'Notifications paused · Resume'}

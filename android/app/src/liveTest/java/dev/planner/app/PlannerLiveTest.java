@@ -62,7 +62,7 @@ public final class PlannerLiveTest {
             String header = PlannerApi.session(origin, paired.token());
             assertTrue(header.contains("HttpOnly"));
             String cookie = header.split(";")[0];
-            var state = web(origin, cookie, "/api/state", null, 200);
+            var state = web(origin, cookie, "/api/sync/pull", null, 200);
             String list = state.getJSONArray("lists").getJSONObject(0).getString("id");
             var id = UUID.randomUUID();
             LocalDate date = LocalDate.now(ZoneOffset.UTC).plusDays(1);
@@ -110,10 +110,10 @@ public final class PlannerLiveTest {
             assertEquals(0, muted.nextTime());
             assertEquals(dismissed.pending(), muted.pending());
             String rotated = PlannerApi.session(origin, paired.token()).split(";")[0];
-            web(origin, cookie, "/api/state", null, 401);
-            web(origin, rotated, "/api/state", null, 200);
+            web(origin, cookie, "/api/sync/pull", null, 401);
+            web(origin, rotated, "/api/sync/pull", null, 200);
             PlannerApi.revoke(origin, paired);
-            web(origin, rotated, "/api/state", null, 401);
+            web(origin, rotated, "/api/sync/pull", null, 401);
             assertEquals(401, assertThrows(PlannerApi.Rejected.class,
                     () -> PlannerApi.alarms(origin, paired.token())).status);
         } finally {

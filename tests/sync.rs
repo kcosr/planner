@@ -286,7 +286,7 @@ async fn preferences_guard_their_own_value_and_do_not_block_unrelated_planning()
         5
     );
     assert_eq!(p.settle(&noop).await.unwrap()["seq"], 4);
-    assert_eq!(p.alarm_seq().await, 3);
+    assert_eq!(p.alarm_seq().await, 1);
 }
 
 #[tokio::test]
@@ -614,4 +614,33 @@ async fn a_rollback_attempt_stays_fenced_after_catch_up_and_restore_revokes_even
     assert_ne!(s.epoch, p.epoch);
     assert_eq!(s.seq, 2);
     assert_eq!(s.data.items.len(), 1);
+}
+
+#[tokio::test]
+async fn creating_and_removing_plain_tasks_keeps_the_alarm_clock_until_a_reminder_changes() {
+    let p = Plan::new().await;
+    let id = Uuid::new_v4();
+    p.push(&p.task(1, id)).await.unwrap();
+    assert_eq!(p.alarm_seq().await, 1);
+    let delete = p.batch(2, "delete_task", json!({"id":id,"expected_revision":2}));
+    p.push(&delete).await.unwrap();
+    assert_eq!(p.alarm_seq().await, 1);
+    let undo = p.attempt(3, "undo", json!({"undo_id":delete["operation_id"]}));
+    p.push(&undo).await.unwrap();
+    assert_eq!(p.alarm_seq().await, 1);
+
+    // Swapping a task for one with only a due reminder changes the schedule
+    // without changing either the number of items or the number of plans.
+    let replacement = Uuid::new_v4();
+    let swap = p.attempt(4,"batch",json!({"steps":[
+        {"name":"delete_task","arguments":{"id":id,"expected_revision":4}},
+        {"name":"create_task","arguments":{"id":replacement,"list_id":p.inbox,"title":"Due","due":"2099-03-04"}},
+        {"name":"set_reminder","arguments":{"id":replacement,"expected_revision":0,"source":"deadline","when_due":"on_date"}}
+    ]}));
+    p.push(&swap).await.unwrap();
+    assert_eq!(p.alarm_seq().await, 5);
+    p.push(&p.attempt(5, "undo", json!({"undo_id":swap["operation_id"]})))
+        .await
+        .unwrap();
+    assert_eq!(p.alarm_seq().await, 6);
 }

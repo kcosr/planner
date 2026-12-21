@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { Dialog, IconButton } from '../app/ui'
 import { api } from '../api'
+import { bundled, request, serverOrigin } from '../offline'
 import './access.css'
 
 const permissions = { read: 'Read only', write: 'Read and write', custom: 'Custom' } as const
@@ -38,6 +39,52 @@ type Result = { token: string; id: string }
 const message = (error: unknown) =>
   error instanceof Error ? error.message : 'Could not reach Planner. Check your connection.'
 
+type OwnerPath =
+  | '/api/access'
+  | '/api/activity'
+  | `/api/activity?before=${number}`
+  | '/api/agents'
+  | '/api/grants'
+  | '/api/revoke'
+  | '/api/codes'
+
+// Owner actions always need a live server. Never put them in the phone edit queue.
+async function admin<T>(path: OwnerPath, body?: object): Promise<T> {
+  if (!bundled) return api<T>(path, body)
+  if (path === '/api/access') await request('status')
+  if (!serverOrigin())
+    throw new Error('Connect this phone to a Planner server to manage devices, agents and shared activity.')
+  return request<T>('admin', { path, body })
+}
+
+async function loadDirectory() {
+  const directory = await admin<Directory>('/api/access')
+  if (
+    !directory ||
+    typeof directory.current !== 'string' ||
+    !Array.isArray(directory.clients) ||
+    !directory.clients.every(
+      (c) =>
+        c &&
+        typeof c.id === 'string' &&
+        typeof c.name === 'string' &&
+        typeof c.created === 'string' &&
+        ['agent', 'device'].includes(c.kind) &&
+        (c.preset === null || Object.hasOwn(permissions, c.preset)) &&
+        Array.isArray(c.tools) &&
+        c.tools.every((t) => typeof t === 'string'),
+    ) ||
+    !Array.isArray(directory.tools) ||
+    !directory.tools.every(
+      (t) =>
+        t && typeof t.name === 'string' && typeof t.description === 'string' && Object.hasOwn(toolGroups, t.kind),
+    )
+  ) {
+    throw new Error('Could not read devices and agents. Refresh to try again.')
+  }
+  return directory
+}
+
 export function Pairing({ onPaired }: { onPaired: () => void }) {
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
@@ -45,7 +92,7 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
   const [busy, setBusy] = useState(false)
   async function pair(event: FormEvent) {
     event.preventDefault()
-    if (busy) return
+    if (busy || bundled) return
     if (!name.trim() || code.length !== 6) {
       setError('Enter a device name and your six-digit code.')
       return
@@ -405,7 +452,7 @@ export function Access({ close }: { close: () => void }) {
   useEffect(() => {
     let ignore = false
     setError('')
-    api<Directory>('/api/access')
+    loadDirectory()
       .then((v) => {
         if (!ignore) setDirectory(v)
       })
@@ -431,9 +478,15 @@ export function Access({ close }: { close: () => void }) {
   }
   function saveAgent(name: string, preset: Preset, tools: string[]) {
     void act(async () => {
-      if (edit === 'create') setCredential(await api<Result>('/api/agents', { name, preset, tools }))
-      else {
-        await api('/api/grants', { id: edit!.id, preset, tools })
+      if (edit === 'create') {
+        const credential = await admin<Result>('/api/agents', { name, preset, tools })
+        if (!credential || !credential.token || typeof credential.token !== 'string')
+          throw new Error(
+            'Could not read the credential. Refresh and check for the new agent before trying again.',
+          )
+        setCredential(credential)
+      } else {
+        await admin('/api/grants', { id: edit!.id, preset, tools })
         setNotice('Permissions updated for ' + name + '.')
       }
       setEdit(undefined)
@@ -470,14 +523,27 @@ export function Access({ close }: { close: () => void }) {
                   Permissions
                 </button>
               )}
-              <button
-                className="danger"
-                disabled={busy}
-                aria-label={'Revoke ' + client.name}
-                onClick={() => setRevoke(client)}
-              >
-                Revoke
-              </button>
+              {bundled && isCurrent(client) ? (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      await request('settings')
+                    })
+                  }
+                >
+                  Manage this phone
+                </button>
+              ) : (
+                <button
+                  className="danger"
+                  disabled={busy}
+                  aria-label={'Revoke ' + client.name}
+                  onClick={() => setRevoke(client)}
+                >
+                  Revoke
+                </button>
+              )}
             </div>
           </div>
         ))}
@@ -487,6 +553,9 @@ export function Access({ close }: { close: () => void }) {
   return (
     <Dialog title="Devices and agents" close={close} locked={busy}>
       <div className="access stack">
+        {bundled && (
+          <small>These changes require a connection to your Planner server and take effect immediately.</small>
+        )}
         {error && (
           <p role="alert" className="notice error">
             {error}
@@ -517,7 +586,7 @@ export function Access({ close }: { close: () => void }) {
               Copy this credential now. Planner will only show it once. Use it as a bearer token for this agent.
             </p>
             <CopyValue label="Agent credential" value={credential.token} secret />
-            <CopyValue label="MCP endpoint" value={location.origin + '/mcp'} />
+            <CopyValue label="MCP endpoint" value={serverOrigin() + '/mcp'} />
             <p>
               For HTTP access, send a POST request to <code>/api/ops/&lt;name&gt;</code> on this server with the
               same bearer token.
@@ -561,7 +630,15 @@ export function Access({ close }: { close: () => void }) {
                   disabled={busy}
                   onClick={() =>
                     void act(async () => {
-                      setInvite(await api<Invite>('/api/codes', {}))
+                      const code = await admin<Invite>('/api/codes', {})
+                      if (
+                        !code ||
+                        typeof code.code !== 'string' ||
+                        typeof code.expires !== 'string' ||
+                        !Number.isFinite(Date.parse(code.expires))
+                      )
+                        throw new Error('Could not read the pairing code. Try again.')
+                      setInvite(code)
                     })
                   }
                 >
@@ -588,7 +665,7 @@ export function Access({ close }: { close: () => void }) {
               </div>
               <small>Give each agent its own credential for MCP or HTTP.</small>
               {clients('agent')}
-              <CopyValue label="MCP endpoint" value={location.origin + '/mcp'} />
+              <CopyValue label="MCP endpoint" value={serverOrigin() + '/mcp'} />
             </section>
             <section>
               <button
@@ -620,7 +697,7 @@ export function Access({ close }: { close: () => void }) {
                   onClick={() =>
                     void act(async () => {
                       setRevoke(undefined)
-                      await api('/api/revoke', { id: revoke.id })
+                      await admin('/api/revoke', { id: revoke.id })
                       // Use the same transition as live revocation. The server message
                       // can arrive before this response and already show pairing.
                       if (isCurrent(revoke)) window.dispatchEvent(new Event('planner:unpaired'))
@@ -659,8 +736,22 @@ function Activity({ close }: { close: () => void }) {
     const { before } = request
     setLoading(true)
     setError('')
-    api<ActivityPage>('/api/activity' + (before === undefined ? '' : '?before=' + before))
+    admin<ActivityPage>(before === undefined ? '/api/activity' : `/api/activity?before=${before}`)
       .then(({ rows, next }) => {
+        if (
+          !Array.isArray(rows) ||
+          !rows.every(
+            (row) =>
+              row &&
+              typeof row.action === 'string' &&
+              typeof row.client === 'string' &&
+              Number.isSafeInteger(row.seq) &&
+              typeof row.at === 'string' &&
+              Number.isFinite(Date.parse(row.at)),
+          ) ||
+          (next !== null && !Number.isSafeInteger(next))
+        )
+          throw new Error('Could not read activity. Try again.')
         if (!ignore)
           setLog((previous) => ({
             rows: before === undefined ? rows : [...(previous?.rows ?? []), ...rows],

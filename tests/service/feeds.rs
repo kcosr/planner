@@ -1,5 +1,4 @@
-//! HTTP checks for the shared desktop/phone feed. The independent state
-//! endpoint is the oracle for what a paired browser should see at a head.
+//! HTTP checks for the shared desktop/phone feed.
 use super::*;
 
 fn since(cursor: &Value) -> String {
@@ -19,7 +18,7 @@ async fn phone(s: &Service, owner: &Device) -> Value {
 #[tokio::test]
 async fn binding_format_and_unchanged_cookie_renewal() {
     let (s, desk, _) = Service::owners().await;
-    let snapshot = ok(s.read(&desk, "state")).await;
+    let snapshot = ok(s.read(&desk, "sync/pull")).await;
     let info = ok(s.read(&desk, "sync/info")).await;
     assert_eq!(info["device_id"], desk.id);
     assert_eq!(info["protocol"], 1);

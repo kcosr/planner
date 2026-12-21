@@ -95,14 +95,13 @@ impl Service {
             .route("/api/pair", post(pair).layer(DefaultBodyLimit::max(8192)))
             .route("/api/session", post(session))
             .route("/api/access", get(access))
-            .route("/api/state", get(snapshot))
             .route("/api/sync/info", get(info))
             .route("/api/sync/pull", get(pull))
             .route("/api/sync/events", get(stream))
             .route("/api/sync/push", post(submit::<false>))
             .route("/api/sync/settle", post(submit::<true>))
             .route("/api/backup", post(backup))
-            .route("/api/alarms", get(alarms))
+            .route("/api/alarms", get(alarms).post(active_alarms))
             .route("/api/activity", get(activity))
             .route("/api/tools", get(tools))
             .route("/api/ops/{name}", post(call))
@@ -216,22 +215,6 @@ async fn access(State(s): State<Service>, h: HeaderMap) -> Result<Json<Value>> {
     let a = key.verify(&mut tx).await?;
     Ok(Json(auth::access(&mut tx, &a).await?))
 }
-async fn snapshot(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
-    let key = browser(&h)?;
-    let mut tx = s.db.pool.begin().await?;
-    let device = key.verify(&mut tx).await?;
-    let snap = s.db.snapshot(&mut tx).await?;
-    tx.commit().await?;
-    let data = &snap.data;
-    Ok(with_cookie(
-        &s,
-        read_cookie(&h),
-        Json(json!({
-           "device_id":device.id,"seq":snap.seq,"epoch":snap.epoch,"items":data.items,"lists":data.lists,
-           "views":data.views,"tags":data.tags,"settings":crate::changes::settings_for(data,device.id)
-        })),
-    ))
-}
 fn read_cookie(h: &HeaderMap) -> String {
     h.get_all(header::COOKIE)
         .iter()
@@ -333,26 +316,15 @@ struct Backup {}
 async fn backup(State(s): State<Service>, h: HeaderMap, Json(_): Json<Backup>) -> Result<Response> {
     let key = browser(&h)?;
     key.verify(&mut *s.db.pool.acquire().await?).await?;
-    let problem =
-        |_: std::io::Error| Error::new("backup_error", "Could not prepare a Planner backup.");
-    let mut builder = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(std::fs::Permissions::from_mode(0o700));
-    }
-    let dir = builder
-        .prefix("planner-backup-")
-        .tempdir()
-        .map_err(problem)?;
-    let path = dir.path().join("planner.sqlite");
-    s.db.backup(&path).await?;
+    let problem = || Error::new("backup_error", "Could not prepare a Planner backup.");
+    let file =
+        s.db.download()
+            .await
+            .map_err(|error| if error.retryable { error } else { problem() })?;
     // A device might have been revoked during the copy.
     key.verify(&mut *s.db.pool.acquire().await?).await?;
-    let file = tokio::fs::File::open(path).await.map_err(problem)?;
-    let size = file.metadata().await.map_err(problem)?.len();
+    let size = file.metadata().await.map_err(|_| problem())?.len();
     let stream = async_stream::stream! {
-        let _dir = dir;
         let mut file = file;
         let mut buffer = vec![0; 64 * 1024];
         loop {
@@ -386,6 +358,32 @@ async fn alarms(
     h: HeaderMap,
     Query(range): Query<AlarmRange>,
 ) -> Result<Json<Value>> {
+    schedule(s, h, range, &[]).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActiveAlarms {
+    active: Vec<String>,
+}
+
+// Already visible cards can outlive the delivery window. Their trigger IDs
+// belong in the request body rather than a potentially very long URL.
+async fn active_alarms(
+    State(s): State<Service>,
+    h: HeaderMap,
+    Query(range): Query<AlarmRange>,
+    Json(body): Json<ActiveAlarms>,
+) -> Result<Json<Value>> {
+    schedule(s, h, range, &body.active).await
+}
+
+async fn schedule(
+    s: Service,
+    h: HeaderMap,
+    range: AlarmRange,
+    active: &[String],
+) -> Result<Json<Value>> {
     let key = Key::parse(&h)?;
     let mut tx = s.db.pool.begin().await?;
     key.verify(&mut tx).await?.owner()?;
@@ -402,7 +400,7 @@ async fn alarms(
         .and_then(DateTime::from_timestamp_millis)
         .unwrap_or(now)
         .clamp(now - chrono::Duration::minutes(30), now);
-    let list = time::alarms(&snap.data, from, through);
+    let list = time::alarms_with_active(&snap.data, from, through, active);
     Ok(Json(
         json!({"enabled":snap.data.enabled(),"through":through.timestamp_millis(),"alarms":list,"alarm_seq":alarm_seq}),
     ))

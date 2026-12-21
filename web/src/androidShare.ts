@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { sharedFields } from './links'
+import { bundled, requestShare } from './offline'
 
 type Fields = ReturnType<typeof sharedFields>
 
@@ -22,7 +23,7 @@ export function useAndroidShare(busy: boolean, open: (fields: Fields) => void, n
   const [pending, setPending] = useState<Fields | null>(null)
   const present = useEffectEvent(open)
   useEffect(() => {
-    if (pending || !window.PlannerAndroid?.requestShare) return
+    if (pending || (!bundled && !window.PlannerAndroid?.requestShare)) return
     const receive = (event: MessageEvent) => {
       const fields = readShare(event)
       if (!fields) return
@@ -31,7 +32,7 @@ export function useAndroidShare(busy: boolean, open: (fields: Fields) => void, n
       if (document.querySelector('dialog[open]')) notify('Finish this dialog to add the shared task.')
     }
     window.addEventListener('message', receive)
-    window.PlannerAndroid.requestShare()
+    requestShare()
     return () => window.removeEventListener('message', receive)
   }, [pending, notify])
 

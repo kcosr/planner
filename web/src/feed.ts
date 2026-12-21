@@ -1,4 +1,4 @@
-import { library, type Library, type Snapshot } from './records.ts'
+import { compareIds, library, type Library, type Snapshot } from './records.ts'
 
 export type Versioned = Snapshot & { format: number; alarm_seq: number }
 export type Pull = Versioned & {
@@ -12,7 +12,7 @@ export type Feed = {
   library: Library
   byId: ReadonlyMap<string, Snapshot['items'][number]>
 }
-const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)
+const byId = (a: { id: string }, b: { id: string }) => compareIds(a.id, b.id)
 const byOrder = (a: { id: string; order?: number }, b: { id: string; order?: number }) =>
   (a.order ?? 0) - (b.order ?? 0) || byId(a, b)
 
@@ -43,16 +43,28 @@ export function snapshot(raw: Versioned): Feed {
   return { raw, library: library(raw), byId: new Map(raw.items.map((item) => [item.id, item])) }
 }
 
+export class PlannerUpdated extends Error {
+  constructor() {
+    super('Planner was updated. Reload to continue.')
+  }
+}
+
 export function applyPull(previous: Feed | undefined, pull: Pull): Feed {
   const { protocol, complete, after, removed, ...data } = pull
-  if (protocol !== 1 || !complete || !Number.isSafeInteger(data.format) || !Number.isSafeInteger(data.seq))
+  if (protocol !== 1) throw new PlannerUpdated()
+  if (
+    !complete ||
+    !Number.isSafeInteger(data.format) ||
+    !Number.isSafeInteger(data.seq) ||
+    !Number.isSafeInteger(data.alarm_seq)
+  )
     throw Error('Incomplete or unsupported Planner update. Reload to retry.')
   if (previous && (data.device_id !== previous.raw.device_id || data.epoch !== previous.raw.epoch))
     throw Error('The pairing has changed. Reload Planner.')
   if (after === null) return snapshot(data)
   if (!previous || data.format !== previous.raw.format || after !== previous.raw.seq || data.seq < after)
     throw Error('Planner updates arrived out of order. Reload to retry.')
-  if (after === data.seq) return previous
+  if (after === data.seq && data.alarm_seq === previous.raw.alarm_seq) return previous
   const old = previous.raw
   let settings = old.settings
   if (removed.settings.length || Object.keys(data.settings).length) {
@@ -65,7 +77,7 @@ export function applyPull(previous: Feed | undefined, pull: Pull): Feed {
     lists: merge(old.lists, data.lists, removed.lists, byOrder),
     tags: merge(old.tags, data.tags, removed.tags, byId),
     views: merge(old.views, data.views, removed.views, byId),
-    items: merge(old.items, data.items, removed.items, (a, b) => a.list.localeCompare(b.list) || byOrder(a, b)),
+    items: merge(old.items, data.items, removed.items, (a, b) => compareIds(a.list, b.list) || byOrder(a, b)),
   }
   let index = previous.byId
   if (raw.items !== old.items) {
@@ -111,7 +123,7 @@ export class Coordinator {
   }
 
   reach(seq?: number, full = false): Promise<void> {
-    if (this.stopped || (seq != null && seq <= this.cursor && !full)) return Promise.resolve()
+    if (this.stopped || (seq != null && seq <= this.cursor && !full && !this.full)) return Promise.resolve()
     if (seq == null) this.check = true
     else this.target = Math.max(seq, this.target)
     if (full) this.full = true
@@ -120,10 +132,21 @@ export class Coordinator {
 
   private async run() {
     try {
-      while (!this.stopped && (this.check || this.target > this.cursor)) {
+      while (!this.stopped && (this.full || this.check || this.target > this.cursor)) {
         const full = this.full
         this.check = this.full = false
-        this.cursor = await this.pull(full)
+        const requested = this.target
+        try {
+          const next = await this.pull(full)
+          // A no-op can advertise an uncommitted candidate revision. Do not
+          // spin on that target, or discard a higher one signalled during I/O.
+          if (next === this.cursor && requested === this.target) this.target = next
+          this.cursor = next
+        } catch (error) {
+          // A failed repair must not silently downgrade to an incremental read.
+          this.full ||= full
+          throw error
+        }
       }
     } finally {
       this.active = undefined

@@ -129,45 +129,66 @@ fn uuid(v: &Value) -> Result<Uuid> {
         .filter(|u| !u.is_nil())
         .ok_or_else(|| Error::invalid("Expected a UUID"))
 }
-// Persist stamps every changed item (including a placement edit) with seq.
-// Compare by ID so moving a task in the sidebar doesn't invalidate the queue.
-// The client advances cached reminder revisions on all item deltas.
-fn schedule_changed(old: &Data, new: &Data, seq: i64) -> bool {
-    if old.items.len() != new.items.len()
-        || old.settings.keys().chain(new.settings.keys()).any(|key| {
-            !key.starts_with("device/")
-                && !matches!(key.as_str(), "shared" | "themes")
-                && old.settings.get(key) != new.settings.get(key)
-        })
-    {
+// Persist stamps changed items, including placement edits. Deletions are in
+// the inverse but absent from the new snapshot. Keep the ordinary unscheduled
+// task path cheap even when a batch replaces one task with another.
+fn schedule_changed(old: &Data, new: &Data, seq: i64, inverse: &[changes::Edit]) -> bool {
+    if old.settings.keys().chain(new.settings.keys()).any(|key| {
+        !key.starts_with("device/")
+            && !matches!(key.as_str(), "shared" | "themes")
+            && old.settings.get(key) != new.settings.get(key)
+    }) {
         return true;
     }
+    if !inverse.iter().any(|e| e.kind == "items") {
+        return false;
+    }
+    let removed = inverse
+        .iter()
+        .filter(|e| e.kind == "items" && e.revision == 0)
+        .map(|e| (e.id, None));
     let mut changed: HashMap<_, _> = new
         .items
         .iter()
         .filter(|i| i.revision == seq)
-        .map(|i| (i.id, i))
+        .map(|i| (i.id, Some(i)))
+        .chain(removed)
         .collect();
+    let has_alerts = |item: &Item| {
+        !item.done
+            && (!item.due_alert.is_empty()
+                || item.plans.iter().any(|plan| {
+                    !plan.finished
+                        && !crate::time::reminder_times(plan, item, new.defaults()).is_empty()
+                }))
+    };
     for before in &old.items {
         if changed.is_empty() {
             break;
         }
-        if let Some(after) = changed.remove(&before.id)
-            && (before.title != after.title
-                || before.event != after.event
-                || before.done != after.done
-                || before.due != after.due
-                || before.due_alert != after.due_alert
-                || before.monthly != after.monthly
-                || before.month_anchor != after.month_anchor
-                || before.timing != after.timing
-                || before.plans != after.plans)
+        let Some(after) = changed.remove(&before.id) else {
+            continue;
+        };
+        let Some(after) = after else {
+            if has_alerts(before) {
+                return true;
+            }
+            continue;
+        };
+        if before.title != after.title
+            || before.event != after.event
+            || before.done != after.done
+            || before.due != after.due
+            || before.due_alert != after.due_alert
+            || before.monthly != after.monthly
+            || before.month_anchor != after.month_anchor
+            || before.timing != after.timing
+            || before.plans != after.plans
         {
             return true;
         }
     }
-    // An insertion and a deletion in the same batch can leave the count equal.
-    !changed.is_empty()
+    changed.values().any(|row| row.is_none_or(has_alerts))
 }
 
 struct Applied {
@@ -421,7 +442,7 @@ async fn apply(
             .execute(&mut **tx)
             .await?;
         let inverse = changes::persist(tx, &s.data, &mut data, seq, name == "undo").await?;
-        if schedule_changed(&s.data, &data, seq) {
+        if schedule_changed(&s.data, &data, seq, &inverse) {
             sqlx::query("UPDATE alarm_clock SET seq=? WHERE singleton=1")
                 .bind(seq)
                 .execute(&mut **tx)

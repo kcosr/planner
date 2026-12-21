@@ -161,3 +161,38 @@ test('a reconnect during a pull requests another check, failed reads never advan
   await c.reach(5)
   assert.equal(count, 4)
 })
+
+test('an equal cursor still refreshes a changed alarm revision and guards the protocol', () => {
+  const before = initial()
+  const after = applyPull(before, { ...data(3, 3), alarm_seq: 3 })
+  assert.equal(after.raw.alarm_seq, 3)
+  assert.equal(after.library, before.library)
+  assert.throws(() => applyPull(before, { ...data(3, 3), alarm_seq: NaN }))
+})
+
+test('a forced check at the current sequence retries in full after a read failure', async () => {
+  const requests: boolean[] = []
+  const c = new Coordinator(async (full) => {
+    requests.push(full)
+    if (requests.length === 2) throw Error('connection lost')
+    return 2
+  })
+  await c.reach(2)
+  await assert.rejects(c.reach(2, true))
+  await c.reach(2)
+  assert.deepEqual(requests, [false, true, true])
+})
+
+test('a receipt above the server head does not spin or advance the applied cursor', async () => {
+  let calls = 0
+  const c = new Coordinator(async () => {
+    calls++
+    assert.ok(calls <= 3)
+    return calls === 3 ? 9 : 8
+  })
+  await c.reach(8)
+  await c.reach(9)
+  assert.equal(calls, 2)
+  await c.reach(9)
+  assert.equal(calls, 3)
+})

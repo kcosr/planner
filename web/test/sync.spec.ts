@@ -135,3 +135,117 @@ test('the newest appearance choice stays visible during an older pull and simult
   await page.keyboard.press('Escape')
   await expect(page.locator('.listTitle')).toHaveText('New item')
 })
+
+test('a terminal stream error checks authority, reconnects once with backoff and receives later edits', async ({
+  page,
+  planner,
+}) => {
+  await page.addInitScript(() => {
+    const Real = window.EventSource
+    let connected = 0
+    window.EventSource = class extends Real {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options)
+        this.addEventListener('open', () => {
+          document.body.dataset.streamCount = String(++connected)
+        })
+        document.addEventListener(
+          'drop-stream',
+          () => {
+            this.close()
+            this.dispatchEvent(new Event('error'))
+            this.dispatchEvent(new Event('error'))
+          },
+          { once: true },
+        )
+      }
+    }
+  })
+  await page.reload()
+  const body = page.locator('body')
+  await expect(body).toHaveAttribute('data-stream-count', '1')
+  const checks: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/sync/pull')) checks.push(r.url())
+  })
+  await page.evaluate(() => document.dispatchEvent(new Event('drop-stream')))
+  await expect(body).toHaveAttribute('data-stream-count', '2')
+  expect(checks).toHaveLength(1)
+  await planner.op('create_task', { list_id: (await planner.state()).lists[0].id, title: 'After reconnect' })
+  await expect(page.locator('.listTitle')).toHaveText('After reconnect')
+})
+
+test('saving a task after a remote tag rename never recreates the old tag', async ({ page, planner }) => {
+  const label = await planner.op('create_tag', { name: 'followup' })
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'First', tags: [label.id] })
+  await page.locator('.listTitle').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Title', { exact: true }).fill('Edited')
+  const response = page.waitForResponse(pulls)
+  const tag = (await planner.state()).tags[0]
+  await planner.op('rename_tag', { id: tag.id, expected_revision: tag.revision, name: 'Important' })
+  await response
+  await expect(page.locator('.entries')).toContainText('Important')
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Edited')
+  expect((await planner.state()).tags.map((t) => t.name)).toEqual(['Important'])
+})
+
+test('a valid cookie bootstraps again on rollback and a protocol change asks for an explicit reload', async ({
+  page,
+  planner,
+}) => {
+  await planner.op('create_task', { list_id: (await planner.state()).lists[0].id, title: 'Existing' })
+  await expect(page.locator('.listTitle')).toHaveText('Existing')
+  await page.route(
+    pulls,
+    (r) => r.fulfill({ status: 409, json: { error: { code: 'rollback', message: 'Rolled back.' } } }),
+    { times: 1 },
+  )
+  const full = page.waitForResponse('**/api/sync/pull')
+  await focus(page)
+  expect((await full).ok()).toBe(true)
+  await expect(page.locator('.listTitle')).toHaveText('Existing')
+  await page.locator('.listTitle').click()
+  const field = page.getByRole('dialog').getByLabel('Title', { exact: true })
+  await field.fill('Draft')
+  await page.route(
+    pulls,
+    async (r) => {
+      const res = await r.fetch()
+      await r.fulfill({ json: { ...(await res.json()), protocol: 2 } })
+    },
+    { times: 1 },
+  )
+  await focus(page)
+  await expect(page.locator('.plannerFault')).toContainText('Planner was updated')
+  await expect(field).toHaveValue('Draft')
+  await page.getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect(page.locator('.plannerFault')).toHaveCount(0)
+  await expect(page.locator('.listTitle')).toHaveText('Existing')
+})
+
+test('a revision conflict with an empty delta repairs once in full and keeps the editor draft', async ({
+  page,
+  planner,
+}) => {
+  await planner.op('create_task', { list_id: (await planner.state()).lists[0].id, title: 'Existing' })
+  await page.locator('.listTitle').click()
+  const field = page.getByRole('dialog').getByLabel('Title', { exact: true })
+  await field.fill('Draft')
+  const seen: boolean[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/sync/pull')) seen.push(r.url().includes('?after='))
+  })
+  await page.route(
+    '**/api/batch',
+    (r) => r.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Conflict' } } }),
+    { times: 1 },
+  )
+  const full = page.waitForResponse('**/api/sync/pull')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await full
+  await expect(field).toHaveValue('Draft')
+  expect(seen).toEqual([true, false])
+})

@@ -1,0 +1,861 @@
+import { memo, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  ChevronRight,
+  CircleAlert,
+  CloudCheck,
+  CloudOff,
+  Copy,
+  RefreshCw,
+  Smartphone,
+  UploadCloud,
+} from 'lucide-react'
+import { ApiError } from './api'
+import { Confirm, Dialog, IconButton } from './app/ui'
+import { clock } from './calendar'
+import { bundled, onChange, request, serverOrigin } from './offline'
+import type { Snapshot } from './records'
+import { useLibrary, useSettingsData } from './store'
+import './sync.css'
+
+type Data = Pick<Snapshot, 'items' | 'lists' | 'views' | 'tags' | 'settings'>
+type Conflict = {
+  id: string
+  action: string
+  title: string
+  reason: string
+  fields: string[]
+  review_seq: number
+  original: Data
+  phone: Data
+  server: Data
+}
+type Status = {
+  mode: 'local' | 'paired' | 'join'
+  pending: number
+  blocked: number
+  conflicts: Conflict[]
+  in_flight?: boolean
+  awaiting_pull?: boolean
+  lastSync: number
+  lastBackup?: number
+  problem: string
+  syncing: boolean
+  enabled: boolean
+  through: number
+}
+
+const count = (v: number) => Number.isSafeInteger(v) && v >= 0
+const timestamp = (v: number) => count(v) && Number.isFinite(new Date(v).getTime())
+const strings = (v: string[]) => Array.isArray(v) && v.every((s) => typeof s === 'string')
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const message = (e: unknown) =>
+  e instanceof Error ? e.message : 'Could not reach Planner on this phone. Try again.'
+
+function validData(data: Data) {
+  return (
+    data &&
+    object(data.settings) &&
+    [data.lists, data.tags, data.views].every(
+      (rows) =>
+        Array.isArray(rows) &&
+        rows.every((row) => row && typeof row.id === 'string' && typeof row.name === 'string'),
+    ) &&
+    data.lists.every((l) => typeof l.color === 'string') &&
+    Array.isArray(data.items) &&
+    data.items.every(
+      (item) =>
+        item &&
+        strings([item.id, item.title, item.list, item.notes, item.url, item.due_alert, item.timing]) &&
+        (item.due === null || typeof item.due === 'string') &&
+        strings(item.tags) &&
+        [item.done, item.event, item.monthly, item.focus].every((value) => typeof value === 'boolean') &&
+        Array.isArray(item.plans) &&
+        item.plans.every(
+          (p) =>
+            p &&
+            strings([p.id, p.day, p.alert]) &&
+            (p.start === null || count(p.start)) &&
+            typeof p.finished === 'boolean' &&
+            count(p.minutes) &&
+            strings(p.skip) &&
+            [p.repeat, p.carry, p.until].every((s) => s === null || typeof s === 'string'),
+        ),
+    )
+  )
+}
+
+function validConflict(c: Conflict) {
+  return (
+    c &&
+    strings([c.id, c.action, c.title, c.reason]) &&
+    !!c.id &&
+    !!c.action &&
+    strings(c.fields) &&
+    count(c.review_seq) &&
+    validData(c.original) &&
+    validData(c.phone) &&
+    validData(c.server)
+  )
+}
+
+// The toolbar and Settings show the same generation. Coalesce invalidations
+// while a large response is being read, then read the latest generation once.
+let current: { status?: Status; error?: string } = {}
+const listeners = new Set<() => void>()
+let unsubscribe: () => void
+let loading = false
+let again = false
+async function reload() {
+  if (loading) {
+    again = true
+    return
+  }
+  loading = true
+  do {
+    again = false
+    try {
+      const status = await request<Status>('status')
+      if (
+        !status ||
+        !['local', 'paired', 'join'].includes(status.mode) ||
+        !count(status.pending) ||
+        !count(status.blocked) ||
+        !Array.isArray(status.conflicts) ||
+        !timestamp(status.lastSync) ||
+        (status.lastBackup !== undefined && !timestamp(status.lastBackup)) ||
+        !timestamp(status.through) ||
+        typeof status.enabled !== 'boolean' ||
+        typeof status.syncing !== 'boolean' ||
+        [status.in_flight, status.awaiting_pull].some(
+          (value) => value !== undefined && typeof value !== 'boolean',
+        ) ||
+        typeof status.problem !== 'string'
+      )
+        throw new Error('Could not read sync status. Retry or check phone settings.')
+      current = { status }
+    } catch (e) {
+      current = { ...current, error: message(e) }
+    }
+    for (const notify of listeners) notify()
+  } while (again && listeners.size)
+  loading = false
+}
+function subscribe(notify: () => void) {
+  listeners.add(notify)
+  if (listeners.size === 1) {
+    unsubscribe = onChange(reload)
+    void reload()
+  }
+  return () => {
+    listeners.delete(notify)
+    if (!listeners.size) {
+      unsubscribe()
+      current = {}
+    }
+  }
+}
+
+const localDate = (ms: number) =>
+  new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+function summary(s?: Status, error?: string) {
+  if (error) return { Icon: CircleAlert, label: 'Status unavailable', short: 'Retry' }
+  if (!s) return { Icon: RefreshCw, label: 'Checking sync…' }
+  const n = s.conflicts.length
+  if (n)
+    return {
+      Icon: CircleAlert,
+      label: n + (n === 1 ? ' needs review' : ' need review'),
+      short: 'Review',
+      badge: n,
+    }
+  if (s.blocked) return { Icon: CircleAlert, label: s.blocked + ' blocked', short: 'Blocked', badge: s.blocked }
+  if (s.mode === 'local') return { Icon: Smartphone, label: 'Phone only' }
+  if (s.mode === 'join') return { Icon: Smartphone, label: 'Import waiting for review', short: 'Import' }
+  if (s.syncing) return { Icon: RefreshCw, label: 'Syncing', short: 'Syncing' }
+  if (s.problem)
+    return {
+      Icon: CloudOff,
+      label: 'Offline' + (s.pending ? ' · ' + s.pending + ' pending' : ''),
+      short: 'Offline',
+      badge: s.pending,
+    }
+  if (s.pending) return { Icon: UploadCloud, label: s.pending + ' pending', short: 'Pending', badge: s.pending }
+  if (!s.lastSync) return { Icon: RefreshCw, label: 'Waiting for first sync', short: 'Waiting' }
+  return {
+    Icon: CloudCheck,
+    label:
+      'Synced at ' + new Date(s.lastSync).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+  }
+}
+
+export function PhoneSettings({ label }: { label: string }) {
+  const [error, setError] = useState('')
+  return (
+    <>
+      <button
+        className="border"
+        onClick={() => {
+          setError('')
+          void request('settings').catch((e) => setError(message(e)))
+        }}
+      >
+        <Smartphone />
+        {label}
+      </button>
+      {error && (
+        <small className="danger" role="alert">
+          {error}
+        </small>
+      )}
+    </>
+  )
+}
+
+export function SyncButton() {
+  return bundled ? <SyncControl /> : null
+}
+export function SyncControl({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
+  const { status, error } = useSyncExternalStore(subscribe, () => current)
+  const [open, setOpen] = useState(false)
+  function show(value: boolean) {
+    setOpen(value)
+    onOpenChange?.(value)
+  }
+  const { Icon, label, short, badge } = summary(status, error)
+  const title = 'Sync details · ' + label
+  return (
+    <>
+      <button
+        type="button"
+        className={'syncControl' + (Icon === CircleAlert ? ' danger' : '')}
+        title={title}
+        aria-label={title}
+        aria-haspopup="dialog"
+        onClick={() => show(true)}
+      >
+        <Icon />
+        <span className="syncFull">Sync details · {label}</span>
+        {short && <span className="syncShort">{short}</span>}
+        {!!badge && <span className="syncCount">{badge > 99 ? '99+' : badge}</span>}
+      </button>
+      {open &&
+        createPortal(
+          <SyncDetails status={status} error={error} label={label} close={() => show(false)} />,
+          document.body,
+        )}
+    </>
+  )
+}
+
+function SyncDetails({
+  status: s,
+  error,
+  label,
+  close,
+}: {
+  status?: Status
+  error?: string
+  label: string
+  close: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [review, setReview] = useState<Conflict>()
+  async function sync() {
+    setBusy(true)
+    setFailure('')
+    try {
+      await request('refresh')
+    } catch (e) {
+      setFailure(message(e))
+    } finally {
+      await reload()
+      setBusy(false)
+    }
+  }
+  const latest = review && s?.conflicts.find((c) => c?.id === review.id && validConflict(c))
+  return (
+    <Dialog title="Sync details" close={close} locked={!!review}>
+      <div className="stack syncDetails">
+        <div className="row wrap">
+          <div className="grow">
+            <h3 role="status">{label}</h3>
+            {s?.mode === 'paired' && <small>{serverOrigin()}</small>}
+          </div>
+          {s?.mode === 'paired' && (
+            <button className="border" onClick={sync} disabled={busy || s.syncing}>
+              <RefreshCw /> Sync now
+            </button>
+          )}
+        </div>
+        {error && (
+          <>
+            <p role="alert" className="notice error">
+              {error}
+            </p>
+            <button className="border" onClick={reload}>
+              Retry status
+            </button>
+          </>
+        )}
+        {failure && (
+          <p role="alert" className="notice error">
+            {failure}
+          </p>
+        )}
+        {s?.problem && <p className="notice error">Last error · {s.problem}</p>}
+        {s?.mode === 'local' && (
+          <p>Changes stay on this phone. Use phone settings to make an encrypted backup or connect to a server.</p>
+        )}
+        {s?.mode === 'join' && (
+          <p>Review the import in phone settings before sharing this plan with the server.</p>
+        )}
+        {s?.mode === 'paired' && (
+          <div className="stack compact">
+            <p>Last successful sync · {s.lastSync ? localDate(s.lastSync) : 'Never'}</p>
+            <p>
+              {s.pending} pending · {s.blocked} blocked · {s.conflicts.length} to review
+            </p>
+            {s.in_flight && <small>Waiting for the server to confirm a submitted change.</small>}
+            {s.awaiting_pull && <small>Waiting to download accepted changes.</small>}
+            {!!s.blocked && <small>Blocked changes are waiting for earlier changes to be resolved.</small>}
+            {!!s.pending && (
+              <small>Unsynced changes are saved on this phone. Back them up before removing Planner.</small>
+            )}
+          </div>
+        )}
+        {!!s?.conflicts.length && (
+          <section className="stack compact">
+            <h3>Resolve differences</h3>
+            {s.conflicts.map((c, i) =>
+              validConflict(c) ? (
+                <button
+                  key={c.id}
+                  className="border syncDifference"
+                  disabled={!!error}
+                  onClick={() => setReview(c)}
+                >
+                  <span className="grow">
+                    {c.title}
+                    <small>{c.reason}</small>
+                  </span>
+                  <ChevronRight />
+                </button>
+              ) : (
+                <p key={i} className="notice error" role="alert">
+                  Could not read this difference. Sync again or check phone settings.
+                </p>
+              ),
+            )}
+          </section>
+        )}
+        {s && (
+          <div>
+            <h3>Reminders on this phone</h3>
+            <small>
+              {!s.enabled
+                ? 'Paused'
+                : s.through
+                  ? 'Schedule through ' + localDate(s.through)
+                  : 'Schedule unavailable'}
+            </small>
+          </div>
+        )}
+        <div className="stack compact">
+          {s &&
+            (s.lastBackup ? (
+              <small>Last phone backup · {localDate(s.lastBackup)}</small>
+            ) : (
+              s.mode !== 'paired' && <small>Only copy on this phone</small>
+            ))}
+          <PhoneSettings label="Phone settings and encrypted backup" />
+        </div>
+      </div>
+      {review && (
+        <Review
+          conflict={review}
+          latest={error ? undefined : latest}
+          refresh={setReview}
+          close={() => setReview(undefined)}
+        />
+      )}
+    </Dialog>
+  )
+}
+
+type Version = 'original' | 'phone' | 'server'
+const versions = { original: 'Original', phone: 'This phone', server: 'Server' }
+const collections = ['items', 'lists', 'tags', 'views'] as const
+function removed(from: Data, to: Data) {
+  return collections.some((key) => {
+    const ids = new Set(to[key].map((r) => r.id))
+    return from[key].some((r) => !ids.has(r.id))
+  })
+}
+function fieldName(field: string) {
+  const path = field.split('/')
+  if (path[0] === 'alarm') return 'Reminder'
+  if (path[0] === 'settings') return path.at(-1)!.replaceAll('_', ' ')
+  if (path[1] === 'plan') return path[3] === 'order' ? 'Day list order' : 'Schedule and reminders'
+  if (path[1] === 'tag') return 'Tags'
+  if (path[1] === 'focus') return 'Star'
+  if (path[1] === 'deadline') return 'Deadline or completion'
+  if (path.length === 1 && field.length === 36) return 'Whole record'
+  const label = (path[1] || field).replaceAll('_', ' ')
+  return label.charAt(0).toUpperCase() + label.slice(1)
+}
+
+function Notes({ notes, label }: { notes: string; label: string }) {
+  const [notice, setNotice] = useState('')
+  const field = useRef<HTMLTextAreaElement>(null)
+  return (
+    <div className="stack compact">
+      <div className="row">
+        <small className="grow">Notes {notice && <span role="status">· {notice}</span>}</small>
+        <IconButton
+          label={'Copy notes · ' + label}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(notes)
+              setNotice('Copied')
+            } catch {
+              field.current?.focus()
+              field.current?.select()
+              setNotice('Selected. Use Copy.')
+            }
+          }}
+        >
+          <Copy />
+        </IconButton>
+      </div>
+      <textarea ref={field} aria-label={'Notes · ' + label} readOnly rows={3} value={notes} />
+    </div>
+  )
+}
+
+const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: Conflict; source: Version }) {
+  const data = conflict[source]
+  const { catalog } = useLibrary()
+  const settings = { ...useSettingsData(), ...data.settings }
+  const defaults = typeof settings.defaults === 'string' ? settings.defaults : '0'
+  const dueTime = typeof settings.due_time === 'string' ? settings.due_time : '09:00'
+  const label = versions[source]
+  const missing = source !== 'original' && removed(conflict.original, data)
+  const empty = !collections.some((key) => data[key].length) && !Object.keys(data.settings).length
+  const [details, show] = useState(false)
+  return (
+    <section className={'syncVersion stack compact ' + source}>
+      <h3>{label}</h3>
+      {missing ? (
+        <p className="danger">A record was deleted. Its reminders stop with it.</p>
+      ) : (
+        empty && <small>No matching records or settings.</small>
+      )}
+      {data.items.map((item) => {
+        const list = data.lists.find((l) => l.id === item.list) ?? catalog.lists.find((l) => l.id === item.list)
+        return (
+          <article key={item.id} className="stack compact">
+            <div>
+              <strong>{item.title}</strong>
+              <small>
+                {item.event ? 'Appointment' : item.done ? 'Completed task' : 'Open task'}
+                {item.focus && ' · Starred'} · {list?.name ?? 'Missing list · ' + item.list}
+              </small>
+              {!!item.tags.length && (
+                <small>
+                  {item.tags
+                    .map(
+                      (id) =>
+                        '#' +
+                        (data.tags.find((t) => t.id === id)?.name ??
+                          catalog.tags.find((t) => t.id === id)?.name ??
+                          id),
+                    )
+                    .join(' ')}
+                </small>
+              )}
+            </div>
+            {item.url && <p>{item.url}</p>}
+            {item.notes && <Notes notes={item.notes} label={label} />}
+            {item.due && (
+              <p>
+                Due {item.due}
+                {item.monthly && ' · Monthly'}
+                <small>
+                  {item.due_alert
+                    ? 'Reminder at ' +
+                      dueTime +
+                      (item.due_alert === 'before' ? ' the day before' : ' on the due date')
+                    : 'No due reminder'}
+                </small>
+              </p>
+            )}
+            {item.plans.map((p) => {
+              const lead = p.alert || item.timing || defaults
+              const reminder =
+                p.start === null
+                  ? p.alert
+                  : lead === 'off'
+                    ? ''
+                    : lead
+                        .split(',')
+                        .map((m) => (m === '0' ? 'At start' : m + ' min before'))
+                        .join(' + ')
+              return (
+                <div key={p.id} className="syncPlan">
+                  {p.day} · {p.start === null ? 'Day list' : clock(p.start) + '–' + clock(p.start + p.minutes)}
+                  {p.finished && ' · Finished'}
+                  {p.repeat && (
+                    <small>
+                      Repeats {p.repeat}
+                      {p.until && ' through ' + p.until}
+                      {!!p.skip.length && ' · Except ' + p.skip.join(', ')}
+                    </small>
+                  )}
+                  <small>
+                    {reminder ? 'Reminder · ' + reminder : 'No reminder'}
+                    {p.carry && ' · Day reminder at ' + p.carry}
+                  </small>
+                </div>
+              )
+            })}
+            {!item.plans.length && <small>Unscheduled</small>}
+          </article>
+        )
+      })}
+      {data.lists.map((l) => (
+        <p key={l.id}>
+          List · {l.name} · {l.color || 'Automatic color'}
+        </p>
+      ))}
+      {data.tags.map((t) => (
+        <p key={t.id}>Tag · #{t.name}</p>
+      ))}
+      {data.views.map((v) => (
+        <div key={v.id}>
+          <p>Saved view · {v.name}</p>
+          <pre>{JSON.stringify(v, null, 2)}</pre>
+        </div>
+      ))}
+      {Object.entries(data.settings).map(([k, v]) => (
+        <div key={k}>
+          <b>{fieldName('settings/' + k)}</b>
+          {k === 'reminder_overrides' && object(v) ? (
+            Object.entries(v).map(([id, change]) => (
+              <p key={id}>
+                {object(change) && change.at === null
+                  ? 'Dismissed'
+                  : object(change) && typeof change.at === 'number' && timestamp(change.at)
+                    ? 'Snoozed until ' + localDate(change.at) + ' (phone time)'
+                    : 'Unknown reminder change'}
+                <small>{id}</small>
+              </p>
+            ))
+          ) : (
+            <pre>{JSON.stringify(v, null, 2)}</pre>
+          )}
+        </div>
+      ))}
+      {!empty && (
+        <details onToggle={(e) => show(e.currentTarget.open)}>
+          <summary>All record details</summary>
+          {details && <pre>{JSON.stringify(data, null, 2)}</pre>}
+        </details>
+      )}
+    </section>
+  )
+})
+
+type Choice = 'phone' | 'server' | 'copy' | 'edit'
+type Overrides = Partial<Record<'title' | 'notes' | 'url' | 'name' | 'list_id', string>>
+type Deadline = { due: string; day: string; start?: string }
+function deadlineWarning(e: unknown) {
+  if (!(e instanceof ApiError) || e.problem.code !== 'deadline_warning' || !object(e.problem.details)) return
+  const value = e.problem.details.confirm_past_due
+  if (
+    object(value) &&
+    typeof value.due === 'string' &&
+    typeof value.day === 'string' &&
+    (value.start == null || typeof value.start === 'string')
+  )
+    return value as Deadline
+}
+
+function Review({
+  conflict: c,
+  latest,
+  refresh,
+  close,
+}: {
+  conflict: Conflict
+  latest?: Conflict
+  refresh: (next: Conflict) => void
+  close: () => void
+}) {
+  const { catalog } = useLibrary()
+  const settings = useSettingsData()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [choice, choose] = useState<Choice>()
+  const [draft, edit] = useState<Overrides>({})
+  const [warning, warn] = useState<Deadline>()
+  const [discard, askDiscard] = useState(false)
+  const stale = latest?.review_seq !== c.review_seq
+  // Import review includes mapped server records. Let the engine copy the
+  // original import as a unit without applying a single name or list to every row.
+  const isImport = c.action === 'import'
+  const item = !isImport && c.phone.items.length === 1 ? c.phone.items[0] : undefined
+  const named = [...c.phone.lists, ...c.phone.tags, ...c.phone.views]
+  const name = !isImport && named.length === 1 && !c.phone.items.length ? named[0].name : undefined
+  const deletes = removed(c.original, c.phone)
+  const deletedOnServer = removed(c.original, c.server) && !deletes
+  const canCopy = isImport || !!c.phone.items.length || !!named.length
+  const canEdit = !deletedOnServer && (!!item || name !== undefined)
+  const mayMove =
+    item && (!c.original.items.some((i) => i.id === item.id) || c.fields.some((f) => f.endsWith('/list')))
+  const target = draft.list_id ?? item?.list
+  const validList = catalog.lists.some((l) => l.id === target)
+  const dirty = Object.keys(draft).length > 0
+  const cancel = () => (dirty ? askDiscard(true) : close())
+  const choices: [Choice, string, string][] = []
+  if (!deletedOnServer)
+    choices.push([
+      'phone',
+      isImport ? 'Retry import' : 'Use this phone',
+      isImport
+        ? 'Try the original import with the current server destinations.'
+        : deletes
+          ? 'Delete the changed record and its reminders on the server.'
+          : 'Apply the phone change to the current server version.',
+    ])
+  choices.push([
+    'server',
+    'Use server',
+    isImport
+      ? 'Discard the entire pending import and keep the server plan.'
+      : 'Discard this phone change and keep the server version.',
+  ])
+  if (canEdit)
+    choices.push([
+      'edit',
+      'Edit a combined version',
+      'Start with the phone change. Only fields you edit here will override it.',
+    ])
+  if (canCopy)
+    choices.push([
+      'copy',
+      'Save a copy',
+      isImport
+        ? 'Copy the entire import with new IDs and update its references. Planner adds “(phone)” to conflicting list, tag and saved view names, then a number if needed.'
+        : 'Keep the server version and copy the phone records with new identifiers.',
+    ])
+  const needList = !!item && ((choice === 'edit' && mayMove) || choice === 'copy')
+  const overrides = item
+    ? { title: draft.title, notes: draft.notes, url: draft.url, list_id: mayMove ? draft.list_id : undefined }
+    : { name: draft.name }
+  const edited = Object.values(overrides).some((v) => v !== undefined)
+  const disabled = busy || stale || !choice || (needList && !validList) || (choice === 'edit' && !edited)
+
+  async function apply(confirmed?: Deadline) {
+    if (disabled) return
+    setBusy(true)
+    setError('')
+    warn(undefined)
+    try {
+      await request('resolve', {
+        id: c.id,
+        choice,
+        review_seq: c.review_seq,
+        ...(choice === 'edit'
+          ? overrides
+          : choice === 'copy' && !isImport
+            ? { list_id: item && target, name: name && draft.name }
+            : {}),
+        ...(confirmed && { confirm_past_due: confirmed }),
+      })
+      close()
+      void reload()
+    } catch (e) {
+      const deadline = deadlineWarning(e)
+      if (deadline) warn(deadline)
+      else {
+        setError(message(e))
+        void reload()
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title="Resolve differences" locked={busy || (!!warning && !stale) || discard} close={cancel} large>
+      <div className="stack syncReview">
+        <div>
+          <h3>{c.title}</h3>
+          <p>{c.reason}</p>
+          {!!c.fields.length && <small>Phone changes · {[...new Set(c.fields.map(fieldName))].join(', ')}</small>}
+          <small>Calendar times · {typeof settings.zone === 'string' ? settings.zone : 'UTC'}</small>
+        </div>
+        <div className="syncVersions">
+          {(Object.keys(versions) as Version[]).map((source) => (
+            <VersionCard key={source} source={source} conflict={c} />
+          ))}
+        </div>
+        <fieldset className="stack compact" disabled={busy}>
+          <legend>Choose a result</legend>
+          {choices.map(([value, title, help]) => (
+            <label key={value} className="syncChoice">
+              <input
+                type="radio"
+                name="resolution"
+                checked={choice === value}
+                onChange={() => {
+                  choose(value)
+                  setError('')
+                }}
+              />
+              <span>
+                {title}
+                <small>{help}</small>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {choice === 'edit' && item && (
+          <>
+            <label>
+              Title
+              <input
+                disabled={busy}
+                value={draft.title ?? item.title}
+                onChange={(e) => edit({ ...draft, title: e.target.value })}
+              />
+            </label>
+            <label>
+              Notes
+              <textarea
+                aria-label="Notes"
+                disabled={busy}
+                rows={6}
+                value={draft.notes ?? item.notes}
+                onChange={(e) => edit({ ...draft, notes: e.target.value })}
+              />
+            </label>
+            <label>
+              URL
+              <input
+                disabled={busy}
+                value={draft.url ?? item.url}
+                onChange={(e) => edit({ ...draft, url: e.target.value })}
+              />
+            </label>
+          </>
+        )}
+        {(choice === 'edit' || choice === 'copy') && name !== undefined && (
+          <label>
+            Name
+            <input
+              disabled={busy}
+              value={draft.name ?? name}
+              onChange={(e) => edit({ ...draft, name: e.target.value })}
+            />
+          </label>
+        )}
+        {needList && (
+          <label>
+            Destination list
+            <select
+              value={validList ? target : ''}
+              disabled={busy}
+              onChange={(e) => edit({ ...draft, list_id: e.target.value })}
+            >
+              {!validList && (
+                <option value="" disabled>
+                  Choose a list
+                </option>
+              )}
+              {catalog.lists.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {stale && (
+          <div className="stack compact" role="alert">
+            <p>
+              {latest
+                ? 'This change was updated. Compare the new versions before applying. Your edits will stay here.'
+                : 'This difference is no longer available. Close and check sync details.'}
+            </p>
+            {latest && (
+              <button
+                className="border"
+                onClick={(e) => {
+                  refresh(latest)
+                  warn(undefined)
+                  choose(undefined)
+                  setError('')
+                  e.currentTarget.closest('dialog')?.scrollTo(0, 0)
+                }}
+              >
+                Review latest versions
+              </button>
+            )}
+          </div>
+        )}
+        {error && (
+          <p className="notice error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="actions">
+          <button disabled={busy} onClick={cancel}>
+            Decide later
+          </button>
+          <button
+            disabled={disabled}
+            className={'primary' + (choice === 'phone' && deletes ? ' danger' : '')}
+            onClick={() => void apply()}
+          >
+            {busy
+              ? 'Applying…'
+              : choice === 'phone' && deletes
+                ? 'Delete on server'
+                : choice === 'server'
+                  ? isImport
+                    ? 'Discard import'
+                    : 'Discard phone change'
+                  : 'Apply choice'}
+          </button>
+        </div>
+      </div>
+      {warning && !stale && (
+        <Confirm
+          title="Work past the deadline"
+          body={
+            <>
+              This schedule starts on {warning.day}
+              {warning.start && ' at ' + warning.start} and includes work after {warning.due}. Keep the deadline
+              and schedule anyway?
+            </>
+          }
+          action="Schedule anyway"
+          onAccept={() => void apply(warning)}
+          close={() => warn(undefined)}
+        />
+      )}
+      {discard && (
+        <Confirm
+          title="Discard your edits?"
+          body="Your comparison edits will be lost. Both proposals will remain available for review."
+          action="Discard edits"
+          onAccept={close}
+          close={() => askDiscard(false)}
+        />
+      )}
+    </Dialog>
+  )
+}

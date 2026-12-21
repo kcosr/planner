@@ -1,0 +1,130 @@
+button.syncControl {
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.topbar > button.syncControl {
+  border: 0;
+  padding: 5px;
+  min-height: 35px;
+  min-width: 35px;
+  position: relative;
+  flex: none;
+  gap: 4px;
+}
+.topbar > .syncControl .syncFull,
+.syncControl .syncCount,
+.syncControl .syncShort {
+  display: none;
+}
+.topbar .syncControl .syncShort {
+  display: inline;
+  font-size: 12px;
+}
+.topbar .syncControl svg.lucide {
+  width: 18px;
+  height: 18px;
+}
+@container layout (max-width: 435px) or (761px <= width <= 1240px) {
+  .topbar .syncControl .syncShort {
+    display: none;
+  }
+  .topbar .syncControl .syncCount {
+    display: block;
+    position: absolute;
+    top: -2px;
+    right: -1px;
+    line-height: 15px;
+    font-size: 10px;
+    border-radius: 9px;
+    min-width: 15px;
+    text-align: center;
+    padding: 0 2px;
+    color: var(--paper);
+    background: var(--accent);
+  }
+  .topbar .syncControl.danger .syncCount {
+    background: var(--danger);
+  }
+}
+@container layout (361px <= width <= 435px) {
+  .topbar > button.syncControl {
+    flex-direction: column;
+    gap: 1px;
+    padding: 1px 3px;
+  }
+  .topbar .syncControl .syncShort {
+    display: inline;
+    font-size: 10px;
+  }
+}
+@container layout (max-width: 360px) {
+  .toolbar.topbar:has(.syncControl) {
+    padding-inline: 3px;
+    gap: 0;
+  }
+  .toolbar.topbar:has(.syncControl) .currentView {
+    gap: 1px;
+    padding-inline: 1px;
+  }
+}
+.syncReview,
+.syncDetails {
+  overflow-wrap: anywhere;
+}
+.syncReview button,
+.syncDetails button,
+.syncReview summary {
+  min-height: 40px;
+}
+.syncDetails .syncDifference {
+  padding: 10px;
+  text-align: left;
+}
+.syncVersions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing);
+}
+.syncVersion {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+.syncVersion.original {
+  background: var(--shade);
+}
+.syncVersion summary {
+  padding-block: 10px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.syncVersion pre {
+  max-height: 40dvh;
+  overflow: auto;
+}
+.syncVersion strong {
+  white-space: pre-wrap;
+}
+.syncPlan {
+  border-left: 2px solid var(--line);
+  padding-inline-start: 8px;
+}
+.syncReview legend {
+  font-weight: 600;
+  margin-bottom: var(--spacing);
+}
+.syncReview label.syncChoice {
+  flex-direction: row;
+  gap: 10px;
+  padding: 8px;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+.syncChoice:has(:checked) {
+  background: var(--sel);
+}
+@media (max-width: 760px) {
+  .syncVersions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

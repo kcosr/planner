@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
-import { Coordinator, applyPull, type Feed, type Pull } from './feed'
+import { bundled, onChange, request } from './offline'
+import { Coordinator, PlannerUpdated, applyPull, snapshot, type Feed, type Pull } from './feed'
 import { commandsFor, type Library, type SaveOptions, type Snapshot } from './records'
 export type { Library, Snapshot }
 
@@ -13,8 +14,11 @@ type State = {
   library: Library
   settings: Record<string, unknown>
   alarms: Schedule | null
+  alarmPending: boolean
+  alarmFault?: Fault
   busy: boolean
   offline: boolean
+  updated: boolean
   canUndo: boolean
   deadline?: { message: string; decide: (ok: boolean) => void }
   fault?: Fault
@@ -24,8 +28,11 @@ const initial: State = {
   library: { items: [], lists: [], views: [] },
   settings: {},
   alarms: null,
+  alarmPending: false,
+  alarmFault: undefined,
   busy: false,
   offline: false,
+  updated: false,
   canUndo: false,
 }
 let state = initial
@@ -35,6 +42,8 @@ let epoch = 0
 let lastUndo: string | undefined
 let source: EventSource | undefined
 let timer: number | undefined
+let reconnect: number | undefined
+let backoff = 1000
 const listeners = new Set<() => void>()
 const subscribe = (fn: () => void) => {
   listeners.add(fn)
@@ -64,16 +73,19 @@ function fail(e: unknown, retry?: () => void) {
   emit({ fault: { message, retry } })
 }
 export function dismissError() {
-  emit({ fault: undefined })
+  emit(state.fault ? { fault: undefined } : { alarmFault: undefined })
 }
 function disconnect() {
   source?.close()
   window.clearInterval(timer)
+  window.clearTimeout(reconnect)
+  reconnect = undefined
   source = undefined
   timer = undefined
 }
 function stop() {
   disconnect()
+  backoff = 1000
   coordinator?.stop()
   endSession()
   epoch++
@@ -85,7 +97,7 @@ function stop() {
   state.deadline?.decide(false)
 }
 window.addEventListener('planner:unpaired', () => {
-  window.PlannerAndroid?.refresh()
+  if (!bundled) window.PlannerAndroid?.refresh()
   stop()
   emit({ ...initial, status: 'unpaired', fault: undefined })
 })
@@ -95,22 +107,39 @@ window.addEventListener('planner:unpaired', () => {
 const suspended = () => Boolean(window.PlannerAndroid && document.hidden)
 let loadingAlarms: { version: number; task: Promise<void> } | undefined
 let extendAt = 0
+let active: string[] = []
+export function trackAlerts(cards: Alarm[]) {
+  active = cards.map((a) => a.id)
+  return () => {
+    active = []
+  }
+}
 function checkAlarms() {
   const current = epoch,
     version = feed.raw.alarm_seq
   if (loadingAlarms?.version === version) return loadingAlarms.task
   // Extend the window daily even if nobody edits the plan.
-  if (state.alarms?.alarm_seq === version && Date.now() < extendAt) return
+  if (!state.alarmPending && state.alarms?.alarm_seq === version && Date.now() < extendAt) return
   async function load() {
     try {
-      const alarms = await api<Schedule>('/api/alarms?from=' + (Date.now() - 30 * 60000))
+      const from = Date.now() - 30 * 60000
+      const alarms = bundled
+        ? await request<Schedule>('alarms', { from, active })
+        : await api<Schedule>('/api/alarms?from=' + from, active.length ? { active } : undefined)
       if (current !== epoch || feed.raw.alarm_seq !== version) return
       if (alarms.alarm_seq === version) {
         extendAt = Date.now() + 86400000
-        emit({ alarms })
+        emit({ alarms, alarmPending: false, alarmFault: undefined })
       } else if (alarms.alarm_seq > version) void catchUp(alarms.alarm_seq)
+      else throw Error('Stale reminder schedule')
     } catch {
-      // The next check retries even when the plan itself has not changed.
+      if (current === epoch && feed.raw.alarm_seq === version)
+        emit({
+          alarmFault: {
+            message: 'Could not refresh reminders. The last schedule may be out of date.',
+            retry: () => void checkAlarms(),
+          },
+        })
     } finally {
       if (current === epoch && loadingAlarms?.version === version) loadingAlarms = undefined
     }
@@ -119,9 +148,34 @@ function checkAlarms() {
   loadingAlarms = { version, task }
   return task
 }
-async function pull(full: boolean) {
+type LocalSnapshot = Snapshot & { alarm_seq: number; undo_id: string | null }
+async function readPhone(previous?: Feed) {
   const current = epoch
-  const previous = state.status === 'ready' ? feed : undefined
+  const cursor = previous?.raw
+  const local = await request<LocalSnapshot | { unchanged: true; seq: number }>(
+    'snapshot',
+    cursor && {
+      after: cursor.seq,
+      epoch: cursor.epoch,
+      device_id: cursor.device_id,
+    },
+  )
+  if (current !== epoch) return
+  if ('unchanged' in local) {
+    if (!previous || previous.raw.seq !== local.seq) throw Error('Could not confirm the current phone plan.')
+    return previous
+  }
+  if (cursor && (cursor.device_id !== local.device_id || cursor.epoch !== local.epoch)) {
+    // Pairing or restoring a different local plan invalidates the whole visit.
+    void start()
+    return
+  }
+  const next = snapshot({ ...local, format: 1 })
+  lastUndo = local.undo_id ?? undefined
+  return next
+}
+async function readBrowser(full: boolean, previous?: Feed): Promise<Feed | undefined> {
+  const current = epoch
   const cursor = previous?.raw
   const query =
     !cursor || full
@@ -131,32 +185,49 @@ async function pull(full: boolean) {
   try {
     delta = await api<Pull>('/api/sync/pull' + query)
   } catch (e) {
-    if (current === epoch && e instanceof ApiError && ['wrong_epoch', 'rollback'].includes(e.problem.code))
-      window.dispatchEvent(new Event('planner:unpaired'))
+    if (current === epoch && e instanceof ApiError) {
+      if (cursor && e.problem.code === 'rollback') {
+        // Discard obsolete cursors, Undo IDs and pending operations. The
+        // authenticated bootstrap decides whether pairing is still valid.
+        void start()
+        return
+      }
+      if (e.problem.code === 'wrong_epoch') window.dispatchEvent(new Event('planner:unpaired'))
+      if (e.problem.code === 'wrong_protocol') throw new PlannerUpdated()
+    }
     throw e
   }
-  if (current !== epoch) return -1
+  if (current !== epoch) return
   if (cursor && (delta.device_id !== cursor.device_id || delta.epoch !== cursor.epoch)) {
     window.dispatchEvent(new Event('planner:unpaired'))
-    return -1
+    return
   }
+  if (delta.protocol !== 1) throw new PlannerUpdated()
   if (cursor && delta.after !== null && (cursor.format !== delta.format || delta.after !== cursor.seq)) {
     if (full) throw Error('Could not load a complete Planner snapshot.')
-    return pull(true)
+    return readBrowser(true, previous)
   }
-  const next = applyPull(previous, delta)
+  return applyPull(previous, delta)
+}
+async function pull(full: boolean) {
+  const current = epoch
+  const previous = state.status === 'ready' ? feed : undefined
+  const cursor = previous?.raw
+  const next = bundled ? await readPhone(previous) : await readBrowser(full, previous)
+  if (!next || current !== epoch) return -1
   const refresh = !cursor || cursor.alarm_seq !== next.raw.alarm_seq || cursor.format !== next.raw.format
   if (next !== previous) {
     feed = next
     for (const [key, ack] of committed) if (ack.seq <= feed.raw.seq) committed.delete(key)
-    if (refresh && !document.hidden) window.PlannerAndroid?.refresh()
+    if (refresh && !bundled && !document.hidden) window.PlannerAndroid?.refresh()
     if (refresh || previous?.library !== next.library || cursor?.settings !== next.raw.settings || state.offline)
       emit({
         status: 'ready',
+        canUndo: !!lastUndo,
         library: next.library,
         settings: settings(),
         offline: false,
-        ...(refresh ? { alarms: null } : {}),
+        ...(refresh ? { alarmPending: true } : {}),
       })
   } else if (state.offline) emit({ offline: false })
   if (!suspended()) void checkAlarms()
@@ -166,19 +237,25 @@ async function catchUp(seq?: number, full = false) {
   const current = epoch
   try {
     await coordinator.reach(seq, full)
+    if (current === epoch && state.status === 'ready') connect()
     return current === epoch
-  } catch {
-    if (current === epoch && !state.offline) emit({ offline: true })
+  } catch (e) {
+    if (current === epoch && e instanceof PlannerUpdated) emit({ updated: true })
+    else if (current === epoch && !state.offline) emit({ offline: true })
     return false
   }
 }
 async function recover() {
   const before = feed.raw.seq
-  if ((await catchUp()) && before === feed.raw.seq) await catchUp(undefined, true)
+  if ((await catchUp()) && !bundled && before === feed.raw.seq) await catchUp(undefined, true)
 }
 function revalidate() {
   if (state.status === 'ready' && !suspended()) void catchUp()
 }
+if (bundled)
+  onChange(() => {
+    if (!suspended() && (state.status === 'ready' || state.status === 'loading')) void catchUp()
+  })
 window.addEventListener('focus', revalidate)
 window.addEventListener('online', revalidate)
 document.addEventListener('visibilitychange', () => {
@@ -189,11 +266,12 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 function connect() {
-  if (source || suspended()) return
+  if (bundled || source || reconnect != null || suspended()) return
   const stream = new EventSource('/api/sync/events')
   source = stream
   stream.onmessage = ({ data }) => {
     if (source !== stream) return
+    backoff = 1000
     if (data === 'revoked') {
       window.dispatchEvent(new Event('planner:unpaired'))
       return
@@ -202,9 +280,22 @@ function connect() {
     void catchUp(!Number.isSafeInteger(seq) || state.offline ? undefined : seq)
   }
   stream.onerror = () => {
-    if (source === stream && !state.offline) emit({ offline: true })
+    if (source !== stream) return
+    if (!state.offline) emit({ offline: true })
+    // EventSource retries transport failures itself. A terminal failure (such
+    // as a revoked cookie) needs a fresh authority check and a new stream.
+    if (stream.readyState === EventSource.CLOSED) {
+      source = undefined
+      stream.close()
+      reconnect = window.setTimeout(() => {
+        reconnect = undefined
+        if (state.status === 'ready' && !state.offline) connect()
+      }, backoff)
+      backoff = Math.min(backoff * 2, 60000)
+      revalidate()
+    }
   }
-  timer = window.setInterval(revalidate, 60000)
+  timer ??= window.setInterval(revalidate, 60000)
 }
 export async function start() {
   stop()
@@ -217,31 +308,45 @@ export async function start() {
     connect()
   } catch (e) {
     if (current === epoch) {
-      emit({ status: 'error' })
+      emit({ status: 'error', updated: e instanceof PlannerUpdated })
       fail(e, start)
     }
   }
 }
 type Receipt = { seq: number; undoable: boolean }
-// Retry a dropped response using the identical operation ID and body.
-async function write<T>(path: string, body: unknown): Promise<T> {
+type Action = 'batch' | 'preference' | 'undo' | 'snooze_reminder' | 'dismiss_reminder'
+// Only the browser addresses server URLs. A bundled phone always commits
+// through its local SQLite owner, including when a network is available.
+async function write(action: Action, data: Record<string, unknown>): Promise<Receipt> {
+  async function send() {
+    if (bundled) {
+      const { operation_id, ...body } = data
+      return request<Receipt>('edit', { operation_id, action, body })
+    }
+    if (action === 'snooze_reminder' || action === 'dismiss_reminder') {
+      const ack = await api<{ alarm_revision: number }>('/api/ops/' + action, data)
+      return { seq: ack.alarm_revision, undoable: false }
+    }
+    return api<Receipt>('/api/' + action, data)
+  }
+  // Retry a dropped response using the identical operation ID and body.
   const current = epoch
   try {
-    return await api<T>(path, body)
+    return await send()
   } catch (e) {
     if (current !== epoch || (e instanceof ApiError && !e.problem.retryable)) throw e
-    return api<T>(path, body)
+    return send()
   }
 }
-async function change(path: string, body: Record<string, unknown>, approved = false): Promise<boolean> {
-  if (state.busy || state.status !== 'ready') return false
+async function change(action: Action, body: Record<string, unknown>, approved = false): Promise<boolean> {
+  if (state.updated || state.busy || state.status !== 'ready') return false
   const current = epoch
   emit({ busy: true, fault: undefined })
   try {
     let result: Receipt
     for (;;) {
       try {
-        result = await write<Receipt>(path, body)
+        result = await write(action, body)
         break
       } catch (e) {
         if (!(e instanceof ApiError && e.problem.code === 'deadline_warning')) throw e
@@ -275,8 +380,8 @@ async function change(path: string, body: Record<string, unknown>, approved = fa
     return current === epoch
   } catch (e) {
     if (current === epoch) {
-      if (e instanceof ApiError && e.status === 409) void recover()
-      fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(path, body))
+      if (e instanceof ApiError && e.problem.code === 'conflict') void recover()
+      fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(action, body))
     }
     return false
   } finally {
@@ -297,17 +402,24 @@ export function useLibrary() {
         if (current !== epoch) return false
         const batch = commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
-        return change('/api/batch', { operation_id: uid(), ...batch }, options.allowLate)
+        return change('batch', { operation_id: uid(), ...batch }, options.allowLate)
       } catch (e) {
         fail(e)
         return false
       }
     },
-    undo: async () => (lastUndo ? change('/api/undo', { operation_id: uid(), undo_id: lastUndo }) : false),
+    undo: async () => (lastUndo ? change('undo', { operation_id: uid(), undo_id: lastUndo }) : false),
   }
 }
 export const useSettingsData = () => useStore().settings
-export const useAlarms = () => useStore().alarms
+// Keep delivered triggers in the cache for active cards. The reminder
+// schedule and its toolbar indicator only show future occurrences.
+export function useAlarms() {
+  const { alarms } = useStore()
+  const now = Date.now()
+  if (!alarms || !alarms.alarms.length || alarms.alarms[0].at >= now) return alarms
+  return { ...alarms, alarms: alarms.alarms.filter((a) => a.at >= now) }
+}
 const preferenceLabels: Record<string, string> = {
   enabled: 'Notifications',
   defaults: 'Reminder defaults',
@@ -327,6 +439,7 @@ const preferenceLabels: Record<string, string> = {
 }
 let saves = Promise.resolve(true)
 export function setPreference(key: string, next: unknown): Promise<boolean> {
+  if (state.updated || state.status !== 'ready') return Promise.resolve(false)
   const current = epoch,
     op = uid(),
     value = next ?? null
@@ -336,7 +449,7 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
     if (current !== epoch || pending.get(key)?.op !== op) return false
     const previous = committed.has(key) ? committed.get(key)!.value : (feed.raw.settings[key] ?? null)
     try {
-      const ack = await write<Receipt>('/api/preference', { operation_id: op, key, previous, value })
+      const ack = await write('preference', { operation_id: op, key, previous, value })
       if (current !== epoch) return false
       // A lost pull must not revert an acknowledged value, or cause the next
       // guarded write to compare against the value before the first edit.
@@ -345,7 +458,7 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
       return true
     } catch (e) {
       if (current !== epoch) return false
-      if (e instanceof ApiError && e.status === 409) await recover()
+      if (e instanceof ApiError && e.problem.code === 'conflict') await recover()
       else await catchUp()
       if (current === epoch && pending.get(key)?.op === op)
         fail(
@@ -370,9 +483,10 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
   return saves
 }
 export async function actOnAlarm(alarm: Alarm, minutes?: number) {
+  if (state.updated || state.status !== 'ready') return false
   const current = epoch
-  if (!state.alarms) await checkAlarms()
-  if (current !== epoch) return false
+  if (!state.alarms || state.alarmPending) await checkAlarms()
+  if (current !== epoch || state.alarmPending) return false
   const trigger = state.alarms?.alarms.find((a) => a.id === alarm.id && a.at === alarm.at)
   const item = feed.byId.get(alarm.item_id)
   if (!trigger || !item) {
@@ -380,21 +494,18 @@ export async function actOnAlarm(alarm: Alarm, minutes?: number) {
     return false
   }
   try {
-    const result = await write<{ alarm_revision: number }>(
-      '/api/ops/' + (minutes ? 'snooze_reminder' : 'dismiss_reminder'),
-      {
-        id: alarm.id,
-        operation_id: uid(),
-        expected_revision: Math.max(trigger.revision, item.revision),
-        until: minutes ? Date.now() + minutes * 60000 : undefined,
-      },
-    )
+    const result = await write(minutes ? 'snooze_reminder' : 'dismiss_reminder', {
+      id: alarm.id,
+      operation_id: uid(),
+      expected_revision: Math.max(trigger.revision, item.revision),
+      until: minutes ? Date.now() + minutes * 60000 : undefined,
+    })
     if (current !== epoch) return false
-    await catchUp(result.alarm_revision)
+    await catchUp(result.seq)
     return true
   } catch (e) {
     if (current === epoch) {
-      if (e instanceof ApiError && e.status === 409) void recover()
+      if (e instanceof ApiError && e.problem.code === 'conflict') void recover()
       fail(e)
     }
     return false

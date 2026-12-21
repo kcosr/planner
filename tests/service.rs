@@ -157,7 +157,7 @@ impl Service {
         (s, desk, mobile)
     }
     async fn state(&self, owner: &Device) -> Value {
-        let mut snapshot = ok(self.read(owner, "state")).await;
+        let mut snapshot = ok(self.read(owner, "sync/pull")).await;
         // Verify the pairing separately so callers can compare the actual
         // Planner data across browsers and renewed WebView sessions.
         let id = snapshot.as_object_mut().unwrap().remove("device_id");
@@ -212,7 +212,7 @@ async fn pairing_is_single_use_and_owner_revocation_closes_a_live_stream() {
     let (s, first) = Service::start().await;
     let desktop = s.pair(&first, "Desk").await;
     error(s.pair_request(&first, "Reused", false), 403, "invalid_code").await;
-    error(s.get("api/state"), 401, "unauthorized").await;
+    error(s.get("api/sync/pull"), 401, "unauthorized").await;
     error(
         s.post("codes", &json!({}))
             .header(header::COOKIE, &desktop.cookie),
@@ -265,7 +265,7 @@ async fn pairing_is_single_use_and_owner_revocation_closes_a_live_stream() {
     ok(s.write(&desktop, "revoke", &json!({"id":mobile.id}))).await;
     events.expect("revoked").await;
     assert!(events.next().await.is_none());
-    error(s.read(&mobile, "state"), 401, "unauthorized").await;
+    error(s.read(&mobile, "sync/pull"), 401, "unauthorized").await;
     error(
         s.write(&mobile, "ops/create_task", &create),
         401,
@@ -318,7 +318,7 @@ async fn cli_pair_replaces_unused_code_and_native_web_sessions_share_revocation(
         id: native["id"].clone(),
         cookie: cookie(&response(session(), 200).await),
     };
-    error(s.read(&old, "state"), 401, "unauthorized").await;
+    error(s.read(&old, "sync/pull"), 401, "unauthorized").await;
     let alarms = || s.get("api/alarms").bearer_auth(token);
     assert!(ok(alarms()).await["alarms"].is_array());
     error(
@@ -331,7 +331,7 @@ async fn cli_pair_replaces_unused_code_and_native_web_sessions_share_revocation(
     ok(s.write(&desk, "revoke", &json!({"id":phone.id}))).await;
     error(alarms(), 401, "unauthorized").await;
     error(session(), 401, "unauthorized").await;
-    error(s.read(&phone, "state"), 401, "unauthorized").await;
+    error(s.read(&phone, "sync/pull"), 401, "unauthorized").await;
     s.stop().await;
 }
 
@@ -758,7 +758,7 @@ async fn pairing_reports_oversize_and_invalid_labels_without_consuming_code() {
     )
     .await;
     assert_eq!(
-        ok(s.read(&browser, "state")).await["lists"]
+        ok(s.read(&browser, "sync/pull")).await["lists"]
             .as_array()
             .unwrap()
             .len(),
@@ -876,13 +876,14 @@ async fn lan_http_accepts_matching_numeric_host_and_origin_only() {
         .header(header::ORIGIN, &origin);
     assert_eq!(ok(proper).await["current"], desktop.id);
     error(
-        s.read(&desktop, "state").header(header::HOST, &unrelated),
+        s.read(&desktop, "sync/pull")
+            .header(header::HOST, &unrelated),
         403,
         "forbidden",
     )
     .await;
     error(
-        s.read(&desktop, "state")
+        s.read(&desktop, "sync/pull")
             .header(header::ORIGIN, other_origin),
         403,
         "forbidden",
@@ -925,7 +926,7 @@ async fn revoking_phone_ends_its_webview_stream_and_native_alarm_access() {
     assert!(events.next().await.is_none());
     error(alarms(), 401, "unauthorized").await;
     error(session(), 401, "unauthorized").await;
-    for endpoint in ["sync/events", "sync/info", "sync/pull", "state", "alarms"] {
+    for endpoint in ["sync/events", "sync/info", "sync/pull", "alarms"] {
         error(s.read(&webview, endpoint), 401, "unauthorized").await;
     }
     let retained = s.state(&desktop).await;

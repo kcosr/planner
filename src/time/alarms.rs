@@ -228,6 +228,10 @@ impl AlarmKey {
 pub fn alarm(data: &Data, id: &str) -> Option<Alarm> {
     let key = AlarmKey::parse(id)?;
     let item = data.items.iter().find(|i| i.id == key.item_id)?;
+    lookup(data, id, key, item)
+}
+
+fn lookup(data: &Data, id: &str, key: AlarmKey, item: &Item) -> Option<Alarm> {
     let (plan, trigger) = key.source(data, item)?;
     let mut alarm = build(item, plan, key.day, key.instant, trigger);
     if alarm.id != id {
@@ -369,6 +373,17 @@ pub fn restore_overrides(data: &mut Data, removed: Map<String, Value>) {
 /// Disabled devices still need to review their schedules. Never post when
 /// data.enabled() is false. Both endpoints are inclusive.
 pub fn alarms(data: &Data, now: DateTime<Utc>, through: DateTime<Utc>) -> Vec<Alarm> {
+    alarms_with_active(data, now, through, &[])
+}
+
+/// Revalidate any cards still open before the start of the delivery window.
+/// Never widen recurrence expansion or redeliver other past occurrences.
+pub fn alarms_with_active(
+    data: &Data,
+    now: DateTime<Utc>,
+    through: DateTime<Utc>,
+    active: &[String],
+) -> Vec<Alarm> {
     if through < now {
         return vec![];
     }
@@ -420,6 +435,18 @@ pub fn alarms(data: &Data, now: DateTime<Utc>, through: DateTime<Utc>) -> Vec<Al
                 .and_then(DateTime::from_timestamp_millis)
                 && (now..=through).contains(&at)
                 && let Some(alert) = alarm(data, id)
+            {
+                emit(alert);
+            }
+        }
+    }
+    if !active.is_empty() {
+        let items: HashMap<_, _> = data.items.iter().map(|i| (i.id, i)).collect();
+        for id in active {
+            if let Some(key) = AlarmKey::parse(id)
+                && let Some(item) = items.get(&key.item_id)
+                && let Some(alert) = lookup(data, id, key, item)
+                && alert.at < now.timestamp_millis()
             {
                 emit(alert);
             }

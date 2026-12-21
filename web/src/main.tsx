@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { X, AlarmClock } from 'lucide-react'
 import App from './planner'
+import { PlannerUpdated } from './feed'
+import { bundled, onAlarm } from './offline'
+import { PhoneSettings } from './SyncButton'
 import { Confirm } from './app/ui'
 import { Pairing } from './access'
-import { start, useStore, dismissError, actOnAlarm } from './store'
+import { start, useStore, dismissError, actOnAlarm, trackAlerts } from './store'
 import './service.css'
 
 type Schedule = NonNullable<ReturnType<typeof useStore>['alarms']>
@@ -37,10 +40,11 @@ function firstDelivery(a: Alarm, now: number) {
   return true
 }
 function Alerts() {
-  const { alarms, settings } = useStore()
+  const { alarms, alarmPending, settings } = useStore()
   const paused = useRef(false)
   const earliest = useRef(0)
   const [visible, show] = useState<Alarm[]>([])
+  useLayoutEffect(() => trackAlerts(visible), [visible])
   useEffect(() => {
     const item = new URL(location.href).searchParams.get('item')
     if (item) {
@@ -49,7 +53,14 @@ function Alerts() {
     }
   }, [])
   useEffect(() => {
-    if (!alarms) return
+    if (bundled)
+      return onAlarm((a) => {
+        if (document.hidden || settings.enabled === false || !firstDelivery(a, Date.now())) return
+        show((active) => [...active.filter((v) => v.id !== a.id), a])
+      })
+  }, [settings.enabled])
+  useEffect(() => {
+    if (!alarms || alarmPending) return
     if (!alarms.enabled || settings.enabled === false) {
       paused.current = true
       show([])
@@ -57,6 +68,8 @@ function Alerts() {
     }
     // A remote Snooze keeps its trigger ID but moves the effective instant.
     show((active) => active.flatMap((a) => alarms.alarms.find((b) => a.id === b.id && a.at === b.at) ?? []))
+    // On a bundled phone the native queue alone decides when to deliver.
+    if (bundled) return
     if (paused.current) {
       earliest.current = Date.now()
       paused.current = false
@@ -92,7 +105,7 @@ function Alerts() {
       document.removeEventListener('visibilitychange', nativeResume)
       window.removeEventListener('pageshow', nativeResume)
     }
-  }, [alarms, settings.enabled])
+  }, [alarms, alarmPending, settings.enabled])
   if (!visible.length) return null
   return (
     <aside className="plannerAlerts" aria-label="Reminders due" aria-live="polite">
@@ -133,7 +146,14 @@ function Alerts() {
   )
 }
 function Bootstrap() {
-  const { status, fault, offline, deadline } = useStore()
+  const { status, fault: serviceFault, alarmFault, offline, deadline, updated } = useStore()
+  const fault = serviceFault ?? alarmFault
+  const reload = updated && (
+    <>
+      <span>{new PlannerUpdated().message}</span>
+      <button onClick={() => location.reload()}>Reload</button>
+    </>
+  )
   useEffect(() => {
     void start()
   }, [])
@@ -147,15 +167,24 @@ function Bootstrap() {
     return (
       <div className="serviceStatus">
         <strong>This phone is no longer paired</strong>
-        <a href="/android/settings">Open connection settings</a>
+        {bundled ? (
+          <PhoneSettings label="Open phone settings" />
+        ) : (
+          <a href="/android/settings">Open connection settings</a>
+        )}
       </div>
     )
   if (status === 'unpaired') return <Pairing onPaired={start} />
   if (status === 'error')
     return (
       <div className="serviceStatus" role="alert">
-        {fault?.message}
-        <button onClick={start}>Retry</button>
+        {reload || (
+          <>
+            {fault?.message}
+            <button onClick={start}>Retry</button>
+          </>
+        )}
+        {bundled && <PhoneSettings label="Open phone settings" />}
       </div>
     )
   const target = document.querySelectorAll('dialog[open]')
@@ -172,15 +201,22 @@ function Bootstrap() {
           close={() => deadline.decide(false)}
         />
       )}
-      {(fault || offline) &&
+      {(updated || fault || offline) &&
         createPortal(
           <div className="plannerFault" role="alert">
-            <span>{fault?.message ?? 'Reconnecting to Planner…'}</span>
-            {fault?.retry && <button onClick={fault.retry}>Retry</button>}
-            {fault && (
-              <button aria-label="Dismiss error" onClick={dismissError}>
-                <X size={16} />
-              </button>
+            {reload || (
+              <>
+                <span>
+                  {fault?.message ??
+                    (bundled ? 'Checking changes saved on this phone…' : 'Reconnecting to Planner…')}
+                </span>
+                {fault?.retry && <button onClick={fault.retry}>Retry</button>}
+                {fault && (
+                  <button aria-label="Dismiss error" onClick={dismissError}>
+                    <X size={16} />
+                  </button>
+                )}
+              </>
             )}
           </div>,
           target[target.length - 1] ?? document.body,

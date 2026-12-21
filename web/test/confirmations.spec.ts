@@ -72,7 +72,7 @@ test('confirmation defaults follow touch input, and overrides, resets and undo s
     await phone.screenshot({ path: info.outputPath('confirmation-settings.png'), animations: 'disabled' })
     await dayCheck(phone).uncheck()
     const phoneSettings = async () =>
-      (await (await phone.request.get(planner.origin + '/api/state')).json()).settings
+      (await (await phone.request.get(planner.origin + '/api/sync/pull')).json()).settings
     await expect.poll(phoneSettings).toMatchObject({ confirmDayRemoval: false })
     await button(phone, 'Reset confirmations').tap()
     await expect(dayCheck(phone)).toBeChecked()

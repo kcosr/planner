@@ -102,6 +102,8 @@ function names(arr: Label[]) {
   const byId = new Map(arr.map((x) => [x.id, x.name]))
   return (id: string) => byId.get(id)!
 }
+// UUIDs are lowercase ASCII, so code-unit ordering matches the database.
+export const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 export function library(state: Snapshot): Library {
   const list = names(state.lists),
     tag = names(state.tags)
@@ -124,7 +126,7 @@ export function library(state: Snapshot): Library {
   const sort = new Map(state.lists.map((x, k) => [x.id, k]))
   const items = state.items
     .slice()
-    .sort((a, b) => sort.get(a.list)! - sort.get(b.list)! || a.order - b.order || a.id.localeCompare(b.id))
+    .sort((a, b) => sort.get(a.list)! - sort.get(b.list)! || a.order - b.order || compareIds(a.id, b.id))
     .map((i) => ({
       id: i.id,
       revision: i.revision,

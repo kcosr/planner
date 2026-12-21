@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
   ArrowUp,
   ArrowUpToLine,
@@ -6,6 +6,7 @@ import {
   Bell,
   BellOff,
   Check,
+  Download,
   ChevronRight,
   Pin,
   PinOff,
@@ -18,6 +19,8 @@ import {
   Folder,
   Flag,
 } from 'lucide-react'
+import { bundled } from './offline'
+import { SyncControl, PhoneSettings } from './SyncButton'
 import { Dialog, IconButton } from './app/ui'
 import { type Item, type Plan } from './calendar'
 import { useSettingsData, setPreference, useAlarms, actOnAlarm } from './store'
@@ -368,7 +371,11 @@ export function Notifications({
             </button>
           )}
         </div>
-        {'PlannerAndroid' in window && <a href="/android/settings">Android notifications and device settings</a>}
+        {bundled ? (
+          <PhoneSettings label="Android notifications and device settings" />
+        ) : (
+          window.PlannerAndroid && <a href="/android/settings">Android notifications and device settings</a>
+        )}
         <div>
           <h3>Reminder schedule</h3>
           {schedule && (
@@ -394,11 +401,7 @@ export function Notifications({
                     </span>
                     <ChevronRight />
                   </button>
-                  <button
-                    type="button"
-                    title="Dismiss this alert"
-                    onClick={() => void actOnAlarm(alarm)}
-                  >
+                  <button type="button" title="Dismiss this alert" onClick={() => void actOnAlarm(alarm)}>
                     Dismiss
                   </button>
                 </div>
@@ -495,11 +498,72 @@ export function KeyboardGuide({ current, close }: { current: string; close: () =
   )
 }
 
+function ServerBackup() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [controller] = useState(() => new AbortController())
+  useEffect(() => () => controller.abort(), [controller])
+
+  async function download() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/backup', {
+        method: 'POST',
+        headers: { 'X-Planner': '1', 'Content-Type': 'application/json' },
+        body: '{}',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      if (response.status === 401) window.dispatchEvent(new Event('planner:unpaired'))
+      if (!response.ok) {
+        const message = (await response.json().catch(() => null))?.error?.message
+        throw new Error(typeof message === 'string' ? message : 'Could not export this backup. Try again.')
+      }
+      const file = await response.blob()
+      if ((await file.slice(0, 16).text()) !== 'SQLite format 3\0')
+        throw new Error('Invalid Planner backup. Try again.')
+      if (controller.signal.aborted) return
+      const link = document.createElement('a')
+      link.download = 'planner.sqlite'
+      link.href = URL.createObjectURL(file)
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 30_000)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not download the backup. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="stack compact">
+      <h3>Server backup</h3>
+      <small>
+        This SQLite file contains sensitive data. Store it privately. It includes only changes received by the
+        server. Restoring it requires pairing your devices again.
+      </small>
+      <button className="border" disabled={busy} onClick={download}>
+        <Download />
+        {busy ? 'Preparing backup…' : 'Export Backup'}
+      </button>
+      {error && (
+        <small role="alert" className="danger">
+          {error}
+        </small>
+      )}
+    </section>
+  )
+}
+
 type SettingLink = 'fields' | 'shortcuts' | 'appearance' | 'access' | 'reminders'
 export function PlanningPreferences({ close, open }: { close: () => void; open: (key: SettingLink) => void }) {
   const { settings, patch } = usePreferences()
   const [invalid, explain] = useState(false)
   const [restore, remember] = useState<Partial<Prefs> | null>(null)
+  const [syncOpen, setSyncOpen] = useState(false)
   function reset(keys: (keyof Prefs)[]) {
     explain(false)
     remember(Object.fromEntries(keys.map((key) => [key, settings[key]])))
@@ -535,7 +599,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
     ['access', 'Devices and agents'],
   ]
   return (
-    <Dialog title="Settings" close={close}>
+    <Dialog title="Settings" close={close} locked={syncOpen}>
       <div className="stack plannerSettings">
         <div className="row">
           <h3 className="grow">All devices</h3>
@@ -652,6 +716,19 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
             <ChevronRight />
           </button>
         ))}
+        {bundled ? (
+          <section className="stack compact">
+            <h3>This phone</h3>
+            <SyncControl onOpenChange={setSyncOpen} />
+            <small>
+              Protect your local plan, including unsynced changes. Choose Export Backup in Android settings and set
+              a passphrase.
+            </small>
+            <PhoneSettings label="Encrypted backup and phone settings" />
+          </section>
+        ) : (
+          !window.PlannerAndroid && <ServerBackup />
+        )}
         <small>Changes are saved automatically.</small>
       </div>
     </Dialog>

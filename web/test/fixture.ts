@@ -80,7 +80,7 @@ export const test = base.extend<{ planner: Planner }>({
         },
         code,
         pair,
-        state: async () => (await page.request.get(origin + '/api/state')).json(),
+        state: async () => (await page.request.get(origin + '/api/sync/pull')).json(),
         op: async (name, args) => {
           const data = { ...args }
           if (!/^(get_|list_|query_|find_|search)/.test(name)) data.operation_id ??= randomUUID()

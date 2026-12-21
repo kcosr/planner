@@ -20,9 +20,9 @@ pub struct Edit {
 }
 
 mod rules;
+pub(crate) use rules::validate_view;
 pub use rules::{Preference, preference, setting_name, settings_for, stored_preference, validate};
 use rules::{conflict, index_plans, stamp_plans, stamp_row};
-pub(crate) use rules::validate_view;
 
 /// Read the latest planning change in the same snapshot as the query. The
 /// (seq,kind,id) primary key covers this backwards walk. Device preferences,

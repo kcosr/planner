@@ -451,6 +451,25 @@ fn repeating_bills_and_clock_alerts_stay_independent_of_time_blocks() {
 }
 
 #[test]
+fn visible_cards_outlive_the_delivery_window_without_replaying_past_alerts() {
+    let mut d = data(vec![slot("2027-02-01", 540)]);
+    d.settings.insert("defaults".into(), json!("5,0"));
+    let start = utc("2027-02-01T08:00:00Z");
+    let through = utc("2027-02-01T10:00:00Z");
+    let card = alarms(&d, start, through).remove(0);
+    let active = vec![card.id.clone(), "bad-id".into(), card.id.clone()];
+    let later = utc("2027-02-02T11:40:00Z");
+    let refresh = |data: &Data| time::alarms_with_active(data, through, later, &active);
+    assert_eq!(refresh(&d), vec![card.clone()]);
+    set_override(&mut d, &card.id, Some(later), 43).unwrap();
+    let changed = refresh(&d);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].at, later.timestamp_millis());
+    set_override(&mut d, &card.id, None, 44).unwrap();
+    assert!(refresh(&d).is_empty());
+}
+
+#[test]
 fn snoozes_and_dismissals_are_per_trigger_and_cannot_revive_a_removed_slot() {
     let mut d = data(vec![slot("2027-02-01", 540)]);
     d.settings.insert("defaults".into(), json!("5,0"));

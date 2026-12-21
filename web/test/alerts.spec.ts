@@ -152,3 +152,37 @@ test('an already visible reminder accepts a newer star revision without refreshi
   expect((await ack).ok()).toBe(true)
   await expect(report).toHaveCount(0)
 })
+
+test('a failed schedule refresh keeps visible cards, blocks stale writes and offers Retry', async ({
+  page,
+  planner,
+}) => {
+  const cards = await prepare(page, planner)
+  await page.clock.fastForward(303000)
+  const report = cards.filter({ hasText: 'Write report' })
+  await expect(report).toBeVisible()
+  const current = await (await page.request.get(planner.origin + '/api/alarms')).json()
+  const trigger = current.alarms.find((a: { title: string }) => a.title === 'Write report')
+  await page.route('**/api/alarms?*', (r) => r.abort())
+  const writes: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/dismiss_reminder')) writes.push(r.url())
+  })
+  await planner.op('snooze_reminder', {
+    id: trigger.id,
+    expected_revision: trigger.revision,
+    until: trigger.at + 3600000,
+  })
+  await expect(page.locator('.plannerFault')).toContainText('Could not refresh reminders')
+  await expect(report).toBeVisible()
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/alarms'))
+  await report.getByText('Dismiss').click()
+  await failed
+  expect(writes).toHaveLength(0)
+  await page.unroute('**/api/alarms?*')
+  const refreshed = schedule(page)
+  await page.getByRole('button', { name: 'Retry' }).click()
+  expect((await refreshed).request().postDataJSON().active).toContain(trigger.id)
+  await expect(report).toHaveCount(0)
+  await expect(page.locator('.plannerFault')).toHaveCount(0)
+})

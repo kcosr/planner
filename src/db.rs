@@ -6,7 +6,13 @@ use sqlx::{
     Connection, Row, Sqlite, SqliteConnection, SqlitePool, Transaction,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
@@ -89,10 +95,14 @@ async fn load(db: &mut SqliteConnection) -> Result<Data> {
 pub use crate::model::normalize;
 impl Database {
     pub async fn open(path: &Path, zone: chrono_tz::Tz) -> Result<Self> {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| Error::new("storage_error", e.to_string()))?;
-        }
+        let parent = directory(path).to_owned();
+        blocking(move || {
+            fs::create_dir_all(&parent)?;
+            clean_staging(&parent);
+            Ok(())
+        })
+        .await
+        .map_err(|e| Error::new("storage_error", e.to_string()))?;
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true)
@@ -164,10 +174,9 @@ impl Database {
         self.changed.send_replace(s.seq);
         *self.cache.lock().await = Some(s);
     }
-    pub async fn backup(&self, target: &Path) -> Result<()> {
-        let problem = |e: std::io::Error| Error::new("backup_error", e.to_string());
-        let dir = scratch(target).map_err(problem)?;
-        let copy = dir.path().join("snapshot.sqlite");
+    async fn stage_backup(&self, target: &Path) -> Result<Stage> {
+        let stage = Stage::create(target).await.map_err(backup_error)?;
+        let copy = stage.path();
         sqlx::query("VACUUM INTO ?")
             .bind(
                 copy.to_str()
@@ -175,21 +184,44 @@ impl Database {
             )
             .execute(&self.pool)
             .await?;
-        publish(&copy, target).map_err(problem)
+        Ok(stage)
+    }
+    pub async fn backup(&self, target: &Path) -> Result<()> {
+        self.stage_backup(target)
+            .await?
+            .publish(target)
+            .await
+            .map_err(backup_error)
+    }
+    pub(crate) async fn download(&self) -> Result<tokio::fs::File> {
+        let stage = self
+            .stage_backup(self.pool.connect_options().get_filename())
+            .await?;
+        // VACUUM needs a pathname, but streaming does not. Unlink before even
+        // sending the headers so a disconnect or process exit closes the copy.
+        blocking(move || {
+            stage.restrict()?;
+            let file = fs::File::open(stage.path())?;
+            stage.dir.close()?;
+            Ok(tokio::fs::File::from_std(file))
+        })
+        .await
+        .map_err(backup_error)
     }
     // Operate on a private staging copy. Only publish it after revocation and
     // the WAL checkpoint have succeeded. A failed restore never opens its target.
     pub async fn restore(source: &Path, target: &Path) -> Result<()> {
         let problem = |e: std::io::Error| Error::new("restore_error", e.to_string());
-        let dir = scratch(target).map_err(problem)?;
-        let copy = dir.path().join("restored.sqlite");
-        std::fs::copy(source, &copy).map_err(problem)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o600))
-                .map_err(problem)?;
-        }
+        let stage = Stage::create(target).await.map_err(problem)?;
+        let source = source.to_owned();
+        let stage = blocking(move || {
+            fs::copy(source, stage.path())?;
+            stage.restrict()?;
+            Ok(stage)
+        })
+        .await
+        .map_err(problem)?;
+        let copy = stage.path();
         // Reject empty files and unrelated SQLite databases before running migrations.
         let mut probe = SqliteConnection::connect_with(
             &SqliteConnectOptions::new().filename(&copy).read_only(true),
@@ -220,7 +252,7 @@ impl Database {
         }
         db.pool.close().await;
         result?;
-        publish(&copy, target).map_err(problem)
+        stage.publish(target).await.map_err(problem)
     }
     pub async fn restored(&self) -> Result<()> {
         let mut tx = self.write().await?;
@@ -349,24 +381,116 @@ pub fn id_from(row: &sqlx::sqlite::SqliteRow) -> Result<Uuid> {
         .map_err(|_| Error::new("invalid_record", "Invalid credential ID"))
 }
 
-fn scratch(target: &Path) -> std::io::Result<tempfile::TempDir> {
-    let parent = target
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    tempfile::Builder::new()
-        .prefix(".planner-")
-        .tempdir_in(parent)
+fn backup_error(error: io::Error) -> Error {
+    Error::new("backup_error", error.to_string())
 }
-fn publish(copy: &Path, target: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(copy, std::fs::Permissions::from_mode(0o600))?;
+
+async fn blocking<T: Send + 'static>(
+    action: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> io::Result<T> {
+    tokio::task::spawn_blocking(action)
+        .await
+        .map_err(io::Error::other)?
+}
+
+fn directory(path: &Path) -> &Path {
+    path.parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+const STAGE: &str = ".planner-stage-";
+const RANDOM_CHARS: usize = 16;
+const LEASE: &str = "active.lock";
+const COPY: &str = "snapshot.sqlite";
+
+struct Stage {
+    _lease: fs::File,
+    dir: tempfile::TempDir,
+}
+
+impl Stage {
+    // Always stage beside the destination, including HTTP snapshots beside
+    // the source DB. SQLite may create sidecars, so protect the entire folder.
+    async fn create(target: &Path) -> io::Result<Self> {
+        let parent = directory(target).to_owned();
+        blocking(move || {
+            fs::create_dir_all(&parent)?;
+            let mut builder = tempfile::Builder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                builder.permissions(fs::Permissions::from_mode(0o700));
+            }
+            let dir = builder
+                .prefix(STAGE)
+                .rand_bytes(RANDOM_CHARS)
+                .tempdir_in(parent)?;
+            let lease = fs::File::create_new(dir.path().join(LEASE))?;
+            lease.lock()?;
+            Ok(Self { _lease: lease, dir })
+        })
+        .await
     }
-    std::fs::File::open(copy)?.sync_all()?;
-    // The staging directory is on the same volume. Creating a hard link
-    // makes the complete file visible without ever replacing an existing file.
-    std::fs::hard_link(copy, target)
+    fn path(&self) -> PathBuf {
+        self.dir.path().join(COPY)
+    }
+    fn restrict(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(self.path(), fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
+    }
+    async fn publish(self, target: &Path) -> io::Result<()> {
+        let target = target.to_owned();
+        blocking(move || {
+            self.restrict()?;
+            let copy = self.path();
+            fs::File::open(&copy)?.sync_all()?;
+            // Only a completed snapshot is visible. Never replace an existing file.
+            fs::hard_link(copy, target)
+        })
+        .await
+    }
+}
+
+// A killed server can leave a named copy during VACUUM. Check for the copy
+// before taking its lease: the creator locks the lease before creating it.
+// Only remove Planner's known files, never a whole directory by prefix.
+fn clean_staging(parent: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(id) = name.to_str().and_then(|n| n.strip_prefix(STAGE)) else {
+            continue;
+        };
+        if id.len() != RANDOM_CHARS
+            || !id.bytes().all(|b| b.is_ascii_alphanumeric())
+            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            continue;
+        }
+        let dir = entry.path();
+        if !dir.join(COPY).is_file() {
+            continue;
+        }
+        let lock = dir.join(LEASE);
+        let Ok(lease) = fs::File::options().read(true).write(true).open(&lock) else {
+            continue;
+        };
+        if lease.try_lock().is_err() {
+            continue;
+        }
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let _ = fs::remove_file(dir.join(format!("{COPY}{suffix}")));
+        }
+        if fs::remove_file(dir.join(COPY)).is_ok() {
+            let _ = fs::remove_file(lock);
+            let _ = fs::remove_dir(dir);
+        }
+    }
 }

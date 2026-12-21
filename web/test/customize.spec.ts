@@ -230,7 +230,7 @@ test('paired phone follows shared fields, stores its own override and can rejoin
     await planner.pair(phone)
     await open(page)
     await open(phone)
-    const device = async () => (await (await phone.request.get(planner.origin + '/api/state')).json()).settings
+    const device = async () => (await (await phone.request.get(planner.origin + '/api/sync/pull')).json()).settings
     await customize(page)
     await control(page, 'Pin Tags').click()
     await expect.poll(() => fields(phone)).toEqual([...editing, 'tags'])
