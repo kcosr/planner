@@ -39,6 +39,29 @@ test('the Lists and Day add buttons focus the new title on desktop', async ({ pa
   await typeAfterAdd(page, planner, false)
 })
 
+test('the task stripe follows keyboard focus after an editor save', async ({ page, planner }) => {
+  const inbox = (await planner.state()).lists[0].id
+  await planner.op('create_task', { title: 'First', list_id: inbox })
+  await button(page, 'New task').click()
+  const editor = page.getByRole('dialog', { name: 'New item' })
+  await editor.getByLabel('Title', { exact: true }).fill('Second')
+  await editor.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  const tasks = page.locator('.entries .listTask')
+  await expect(tasks).toHaveCount(2)
+  await expect(tasks.last()).toHaveCSS('box-shadow', 'none')
+  await field(page).focus()
+  await page.keyboard.press('Tab')
+  await tasks.first().locator('.listTitle').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(tasks.last().locator('.listTitle')).toBeFocused()
+  await expect(tasks.last()).not.toHaveCSS('box-shadow', 'none')
+  await page.keyboard.press('ArrowUp')
+  await expect(tasks.first().locator('.listTitle')).toBeFocused()
+  await expect(tasks.first()).not.toHaveCSS('box-shadow', 'none')
+  await expect(tasks.last()).toHaveCSS('box-shadow', 'none')
+})
+
 test('Add to top follows quick entry and the editor, keeping Day and list order independent', async ({
   page,
   planner,
@@ -353,6 +376,44 @@ test.describe('Phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 640 } })
   test('the Lists and Day add buttons focus the new title on a phone', async ({ page, planner }) => {
     await typeAfterAdd(page, planner, true)
+  })
+
+  test('a new task scrolls into view once, then looks like its neighbors on touch', async ({
+    page,
+    planner,
+  }, info) => {
+    const inbox = (await planner.state()).lists[0].id
+    for (let n = 1; n <= 12; n++) await planner.op('create_task', { title: 'Task ' + n, list_id: inbox })
+    const list = page.locator('.entries .listTask')
+    const pane = page.locator('.catalog')
+    const addFromEditor = async (name: string) => {
+      await button(page, 'New item').tap()
+      const editor = page.getByRole('dialog', { name: 'New item' })
+      await editor.getByLabel('Title', { exact: true }).fill(name)
+      await editor.getByRole('button', { name: 'Add', exact: true }).tap()
+      await expect(editor).toHaveCount(0)
+      const row = list.filter({ has: page.getByRole('button', { name, exact: true }) })
+      await expect(row).toBeInViewport({ ratio: 0.99 })
+      await expect(row).toHaveCSS('box-shadow', 'none')
+      return row
+    }
+    const added = await addFromEditor('Book tickets')
+    const savedRow = (await added.boundingBox())!
+    expect(savedRow.y + savedRow.height).toBeLessThan((await button(page, 'New item').boundingBox())!.y)
+    await added.evaluate(async (el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const background = await list.first().evaluate((el) => getComputedStyle(el).backgroundColor)
+    await expect(added).toHaveCSS('background-color', background)
+    await page.screenshot({ path: info.outputPath('after-add.png') })
+    await pane.evaluate((el) => el.scrollTo(0, 0))
+    await expect(pane).toHaveJSProperty('scrollTop', 0)
+    await tab(page, 'Day').tap()
+    await tab(page, 'Lists').tap()
+    await expect(pane).toHaveJSProperty('scrollTop', 0)
+    await expect(added).not.toBeInViewport()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const reduced = await addFromEditor('Check train times')
+    expect(await reduced.evaluate((el) => el.getAnimations().length)).toBe(0)
+    await expect(reduced).toHaveCSS('background-color', background)
   })
 
   test('Day quick entry respects a saved view, keeps the title on outside dismissal and supports another tap to add', async ({

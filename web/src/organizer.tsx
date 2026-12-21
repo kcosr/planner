@@ -454,14 +454,10 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
 function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
   const nowEntry = todaysEntry(i)
   const ref = useRef<HTMLDivElement>(null)
-  const active = i.id === o.highlight
-  useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: 'nearest' })
-  }, [active])
   return (
     <div
       ref={ref}
-      className={'library-row listTask' + (i.done ? ' checked' : '') + (active ? ' linked' : '')}
+      className={'library-row listTask' + (i.done ? ' checked' : '')}
       data-task={i.id}
       data-source={i.list}
       onDragOver={(e) => {
@@ -682,10 +678,24 @@ export function TaskLists({ o, addButton }: { o: Organize; addButton: ReactNode 
     if (index < 0 || document.activeElement?.closest('[data-task]')?.getAttribute('data-task') !== roving.current)
       recover.current = null
   })
-  const highlighted = o.items.find((i) => i.id === o.highlight)
-  useEffect(() => {
-    if (highlighted?.done) setFilters((f) => ({ ...f, status: 'All' }))
-  }, [o.highlight])
+  // A jump is consumed once. Returning to Lists restores the user's scroll position.
+  const reveal = useRef(returning ? '' : o.highlight)
+  useLayoutEffect(() => {
+    if (!reveal.current) return
+    const row = region.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(reveal.current)}"]`)
+    if (!row) {
+      if (status === 'Open' && rows.some((i) => i.id === reveal.current && i.done))
+        setFilters((f) => ({ ...f, status: 'All' }))
+      return
+    }
+    reveal.current = ''
+    row.scrollIntoView({ block: 'nearest' })
+    if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches)
+      row.animate(
+        [{ backgroundColor: 'var(--today-bg)' }, { backgroundColor: 'var(--today-bg)', offset: 0.35 }],
+        1200,
+      )
+  })
   return (
     <div
       className="scroll catalog"

@@ -296,12 +296,14 @@ button.globalFind svg.lucide {
   min-height: calc(50px + 2 * var(--row-padding));
   position: relative;
 }
-.listTask:hover {
-  background: color-mix(in srgb, var(--shade), transparent 40%);
+/* Keep an automatically revealed row above the save notice and the phone Add button. */
+.listTask {
+  scroll-margin-bottom: calc(var(--fab-size) + var(--fab-bottom) + 4px);
 }
-.listTask.linked {
-  background: var(--today-bg);
-  box-shadow: inset 2px 0 var(--accent);
+@media (hover: hover) {
+  .listTask:hover {
+    background: color-mix(in srgb, var(--shade), transparent 40%);
+  }
 }
 .taskInfo {
   gap: 2px;
