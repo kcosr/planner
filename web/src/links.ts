@@ -18,19 +18,43 @@ export function webLink(url?: string) {
   }
 }
 
-// A link shared on its own line can include punctuation that belongs to the
-// address. Strip sentence punctuation only from links embedded in prose.
+// Only trim punctuation in prose. A URL can have balanced parentheses of
+// its own, as in "Read (https://example.test/Mercury_(planet))."
+function inlineLink(value: string) {
+  let balance = 0
+  for (const c of value) {
+    if (c === '(') balance++
+    if (c === ')') balance--
+  }
+  let end = value.length
+  while (end) {
+    const c = value[end - 1]!
+    if (c === ')' && balance < 0) balance++
+    else if (!/[.,;:!?'’]/.test(c)) break
+    end--
+  }
+  return value.slice(0, end)
+}
+
 function firstLink(text: string) {
   for (const line of text.split('\n')) {
     const whole = trimUrl(line)
     if (webLink(whole)) return whole
     for (const match of line.matchAll(/https?:\/\/[^\p{White_Space}\p{Cc}<>"“”]+/giu)) {
-      let url = match[0].replace(/[.,;:!?'’]+$/, '')
-      if (url.endsWith(')') && !url.includes('(')) url = url.slice(0, -1)
+      const url = inlineLink(match[0])
       if (webLink(url)) return url
     }
   }
   return ''
+}
+
+function titleWithoutLink(line: string, url: string) {
+  if (!url || !line.includes(url)) return line
+  const label = line
+    .replace(url, '')
+    .replace(/\(\s*\)/, '')
+    .trim()
+  return label.replace(/(?:^|\s)[–—.,;:!?-]+$/, '').trimEnd()
 }
 
 // Keep the original wording in notes when a title is shortened or a URL
@@ -40,17 +64,9 @@ export function sharedFields(subject: string, text: string) {
   const heading = trimUrl(subject.replace(/[\r\n]+/g, ' '))
   const url = firstLink(body) || firstLink(heading)
   const lines = body.split('\n')
-  const first = lines.map(trimUrl).find((line) => line && line !== url)
-  const source = (heading && heading !== url ? heading : first) ?? ''
-  const label =
-    (url
-      ? source
-          .replace(url, '')
-          .replace(/\(\s*\)/, '')
-          .trim()
-      : source) ||
-    webLink(url)?.hostname ||
-    body
+  const first = lines.map(trimUrl).find((line) => line && !webLink(line))
+  const source = heading && !webLink(heading) ? heading : first
+  const label = titleWithoutLink(source ?? '', url) || webLink(url)?.hostname || body
   const characters = Array.from(label)
   const title = characters.length > 100 ? characters.slice(0, 99).join('').trimEnd() + '…' : label
   if (url) {

@@ -43,3 +43,16 @@ test('a URL within a sentence leaves the original and any other links readable',
     notes: 'https://',
   })
 })
+
+test('an embedded link keeps balanced parentheses and leaves sentence punctuation out of the title', () => {
+  const url = 'https://example.test/wiki/Mercury_(planet)'
+  for (const notes of ['Read (' + url + ').', 'Read ' + url + '.', 'Read – ' + url]) {
+    assert.deepEqual(sharedFields('', notes), { title: 'Read', url, notes })
+  }
+})
+
+test('a second shared link stays in notes and is never used as the task title', () => {
+  const url = 'https://first.test/one'
+  const notes = 'https://second.test/two'
+  assert.deepEqual(sharedFields('', url + '\n' + notes), { title: 'first.test', url, notes })
+})
