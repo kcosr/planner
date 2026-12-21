@@ -278,17 +278,37 @@ export function commandsFor(
     // deadline decision to the exact task revision and day shown in review.
     const day = iso(options.bringToToday.day)
     const guard: { id: string; revision: number }[] = []
-    const steps: Step[] = options.bringToToday.tasks.map(({ i, p }) => {
+    const steps: Step[] = []
+    const top = options.addToTop === 'day_entry'
+    const tasks = options.bringToToday.tasks
+    // A move appends, so place it before the first entry on this date, even
+    // when that entry is hidden by the current view. Prepend in reverse order.
+    let first =
+      top && tasks.some(({ p }) => p)
+        ? state.items
+            .flatMap((i) => i.plans.filter((p) => p.start === null && p.day === day))
+            .sort((a, b) => a.order - b.order || compareIds(a.id, b.id))[0]?.id
+        : undefined
+    for (const { i, p } of top ? [...tasks].reverse() : tasks) {
       const task = index ? index.get(i.id) : state.items.find((x) => x.id === i.id)
       if (!task || task.revision !== i.revision || task.done || task.event)
         throw Error('These tasks changed. Go back and review the latest list.')
       guard.push({ id: task.id, revision: task.revision })
       const confirm_past_due =
         task.due && task.due < day ? { task_id: task.id, revision: task.revision, due: task.due, day } : undefined
-      return p
-        ? { name: 'move_day_entry', arguments: { id: p.id, expected_revision: p.revision, day, confirm_past_due } }
-        : { name: 'add_to_day_list', arguments: { task_id: task.id, id: uid(), day, confirm_past_due } }
-    })
+      const id = p?.id ?? uid()
+      if (p) {
+        const target = { id, expected_revision: p.revision }
+        steps.push({ name: 'move_day_entry', arguments: { ...target, day, confirm_past_due } })
+        if (top && first) steps.push({ name: 'reorder_day_entry', arguments: { ...target, before: first } })
+      } else {
+        steps.push({
+          name: 'add_to_day_list',
+          arguments: { task_id: task.id, id, day, at_top: top, confirm_past_due },
+        })
+      }
+      first = id
+    }
     return { steps, guard }
   }
   // Send the selected row and its visible neighbor. Only the database can

@@ -43,7 +43,7 @@ Opening Calendar from Day carries over the selected date and list or saved view.
 
 In Day or Calendar, tap the overdue, unfinished or missed count to open **Needs attention**. Choose **Bring to Today**. The checklist follows the active saved view and list. Each open task appears once, even if it has both a missed session and an overdue deadline. Tasks with a Day entry or a scheduled session today are already on the agenda and stay out of the checklist.
 
-Leave everything checked to bring the whole group, or tap **Clear all** and choose a few tasks. Review the dates, then confirm. Planner moves each task’s most recent unfinished Day entry to today, keeping its reminder time. When there is no past Day entry, Planner adds an untimed entry. Earlier dates, timed sessions, appointments and future plans stay in place.
+Leave everything checked to bring the whole group, or tap **Clear all** and choose a few tasks. Review the dates, then confirm. The group follows the checklist order and goes to the end of the Day list, or to the beginning if **Add to top** is on. Planner moves each task’s most recent unfinished Day entry to today, keeping its reminder time. When there is no past Day entry, Planner adds an untimed entry. Earlier dates, timed sessions, appointments and future plans stay in place.
 
 The due date and its reminder stay the same. An overdue task remains flagged until you complete it or edit its deadline. One **Undo** reverses the group. On Android the group can be saved offline. If another device changed deadlines, review those decisions when you reconnect.
 

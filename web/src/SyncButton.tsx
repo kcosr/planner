@@ -602,7 +602,9 @@ function Review({
   const [draft, edit] = useState<Overrides>({})
   const [decisions, warn] = useState<Deadline[]>()
   const warning = decisions?.at(-1)
-  const warningTask = c.server.items.find((i) => i.id === warning?.task_id)
+  const warningTask =
+    warning &&
+    (c.server.items.find((i) => i.id === warning.task_id) ?? c.phone.items.find((i) => i.id === warning.task_id))
   const [discard, askDiscard] = useState(false)
   const stale = latest?.review_seq !== c.review_seq
   // Import review includes mapped server records. Let the engine copy the
@@ -861,6 +863,7 @@ function Review({
       {warning && !stale && (
         <Confirm
           key={decisions?.length}
+          locked={busy}
           title="Work past the deadline"
           body={
             <>

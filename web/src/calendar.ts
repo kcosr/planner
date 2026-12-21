@@ -335,7 +335,7 @@ export function alertTimes(p: Plan, i: Item, defaults: string) {
 }
 export let today = 0,
   now = 0
-export function updateClock(zone: string, instant = new Date()) {
+export function readClock(zone: string, instant = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone,
     year: 'numeric',
@@ -346,8 +346,15 @@ export function updateClock(zone: string, instant = new Date()) {
     hourCycle: 'h23',
   }).formatToParts(instant)
   const get = (key: string) => Number(parts.find((p) => p.type === key)!.value)
-  today = Date.UTC(get('year'), get('month') - 1, get('day')) / 86400000
-  now = get('hour') * 60 + get('minute')
+  return {
+    day: Date.UTC(get('year'), get('month') - 1, get('day')) / 86400000,
+    minute: get('hour') * 60 + get('minute'),
+  }
+}
+export function updateClock(zone: string, instant = new Date()) {
+  const clock = readClock(zone, instant)
+  today = clock.day
+  now = clock.minute
 }
 updateClock('UTC')
 

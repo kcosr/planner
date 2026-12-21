@@ -410,6 +410,14 @@ test.describe('Phone', () => {
     await tab(page, 'Lists').tap()
     await expect(pane).toHaveJSProperty('scrollTop', 0)
     await expect(added).not.toBeInViewport()
+    for (let jump = 0; jump < 2; jump++) {
+      await button(page, 'Search').tap()
+      await page.getByRole('combobox').fill('Book tickets')
+      await page.getByRole('option', { name: /^Book tickets/ }).tap()
+      await expect(added).toBeInViewport({ ratio: 0.99 })
+      await pane.evaluate((el) => el.scrollTo(0, 0))
+      await expect(added).not.toBeInViewport()
+    }
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const reduced = await addFromEditor('Check train times')
     expect(await reduced.evaluate((el) => el.getAnimations().length)).toBe(0)

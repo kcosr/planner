@@ -686,6 +686,7 @@ export function TaskLists({ o, addButton }: { o: Organize; addButton: ReactNode 
     if (!row) {
       if (status === 'Open' && rows.some((i) => i.id === reveal.current && i.done))
         setFilters((f) => ({ ...f, status: 'All' }))
+      else reveal.current = ''
       return
     }
     reveal.current = ''

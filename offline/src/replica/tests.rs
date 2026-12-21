@@ -1069,7 +1069,20 @@ fn overdue_batch_rechecks_all_deadline_confirmations_in_order_and_commits_once()
     assert_eq!(undone["working"], original);
     assert_eq!(undone["queue"], json!([]));
 
-    // Both original decisions are stale when the remote task revisions change.
+    // A metadata-only edit outside the review does not invalidate either choice.
+    let mut rebased = s.clone();
+    let mut remote = moved.clone();
+    remote["revision"] = json!(41);
+    remote["notes"] = json!("Note from desktop");
+    call(&mut rebased, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    let sent = attempt(&mut rebased);
+    assert_eq!(
+        sent["body"]["steps"][0]["arguments"]["confirm_past_due"]["revision"],
+        41
+    );
+    assert_eq!(rebased["working"]["items"][0]["notes"], "Note from desktop");
+
+    // Both original decisions are stale after a rename and a deadline change.
     moved["revision"] = json!(41);
     moved["title"] = json!("Moved on desktop");
     added["revision"] = json!(41);

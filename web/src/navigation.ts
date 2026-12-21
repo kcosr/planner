@@ -9,7 +9,6 @@ type Route = {
   main: Destination
   selected: string
   tag: string
-  highlight: string
   viewId: string
   planListId: string
   dayFilter: TaskFilter
@@ -22,14 +21,14 @@ type Catalog = Pick<Snapshot, 'device_id' | 'lists' | 'tags'>
 type ListState = Organize['listState']['current']
 // The shared browser profile only remembers identifiers and view choices.
 // Each history entry owns its own filter text, focused row and scroll offsets.
-type Saved = Omit<Route, 'highlight' | 'dayFilter'> & { device: string; pinned: boolean }
+type Saved = Omit<Route, 'dayFilter'> & { device: string; pinned: boolean }
 type WindowFilters = { list: ListState; dayFilter: TaskFilter }
 type Scroll = Record<string, [number, number]>
 type Visit =
   | { main: 'Lists'; scope: string; tag: string; list: ListState }
   | { main: 'Day'; date: number | null; filter: TaskFilter; scroll: Scroll }
   | { main: 'Calendar'; date: number | null; mode: Mode; phoneMode: Mode; scroll: Scroll }
-type Entry = WindowFilters & { id: string; saved: Saved; depth: number; highlight: string; recent?: Visit[] }
+type Entry = WindowFilters & { id: string; saved: Saved; depth: number; recent?: Visit[] }
 type Details = WindowFilters & { id: string; scroll: Scroll }
 const key = 'planner-place'
 function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
@@ -75,7 +74,6 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
     main: main === 'Day' || main === 'Calendar' ? main : 'Lists',
     selected: name ? selected : 'All tasks',
     tag,
-    highlight: entry?.highlight ?? '',
     planListId: saved?.planListId ?? '',
     dayFilter: details?.dayFilter ?? entry?.dayFilter ?? openTasks,
     viewId: saved?.viewId ?? 'Everything',
@@ -218,7 +216,6 @@ export function useNavigation(
       list: { ...list.current },
       dayFilter: route.dayFilter,
       depth,
-      highlight: route.highlight,
       recent: android ? recent.current : undefined,
     }
     if (change && !android) {
@@ -281,7 +278,7 @@ export function useNavigation(
         if (visit.main === 'Lists') {
           const tag = catalog.tags.find((t) => t.id === visit.tag)?.name ?? ''
           list.current = { ...visit.list, key: JSON.stringify([listName(catalog, visit.scope), tag]) }
-          restore({ ...route, main, selected: visit.scope, tag, highlight: '' })
+          restore({ ...route, main, selected: visit.scope, tag })
         } else {
           pendingScroll.current = visit.scroll
           if (visit.main === 'Day') restore({ ...route, main, agendaDate: visit.date, dayFilter: visit.filter })

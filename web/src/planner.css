@@ -1213,6 +1213,29 @@ dialog > .bringToday {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.bringChoices label.check > span {
+  min-width: 0;
+}
+@media (max-height: 480px) {
+  dialog:has(> .bringToday) {
+    max-height: calc(100dvh - 16px);
+    width: min(780px, calc(100% - 24px));
+  }
+  dialog:has(> .bringToday) > header {
+    padding-block: 5px;
+  }
+  dialog > .bringToday {
+    max-height: calc(100dvh - 66px);
+    padding-block: 8px;
+    gap: 4px;
+  }
+  .bringChoices label.check {
+    padding-block: 6px;
+  }
+  .bringToday .actions {
+    padding-top: 0;
+  }
+}
 .bringChoices label + label {
   border-top: 1px solid var(--line);
 }

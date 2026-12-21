@@ -1,7 +1,17 @@
 import { useState } from 'react'
 import { Sun } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { clockLabel, dateLabel, name, occurrences, today, type Entry, type Item, type Plan } from './calendar'
+import {
+  clockLabel,
+  dateLabel,
+  name,
+  occurrences,
+  readClock,
+  today,
+  type Entry,
+  type Item,
+  type Plan,
+} from './calendar'
 
 type Review = { day: number; tasks: Entry[] }
 
@@ -22,11 +32,13 @@ function candidates(late: Item[], missed: { i: Item; p: Plan }[]) {
 }
 
 export function BringToToday({
+  zone,
   late,
   missed,
   busy,
   save,
 }: {
+  zone: string
   late: Item[]
   missed: { i: Item; p: Plan }[]
   busy: boolean
@@ -34,11 +46,13 @@ export function BringToToday({
 }) {
   const available = candidates(late, missed)
   const [review, setReview] = useState<Review>()
+  const [expired, setExpired] = useState(false)
   const [checked, setChecked] = useState(() => new Set<string>())
   const selected = review?.tasks.filter(({ i }) => checked.has(i.id)) ?? []
   const stale =
     review &&
-    (today !== review.day ||
+    (expired ||
+      today !== review.day ||
       selected.some(({ i }) => {
         const latest = available.get(i.id)
         return !latest || latest.i.revision !== i.revision || latest.i.list !== i.list
@@ -51,6 +65,7 @@ export function BringToToday({
           className="primary"
           disabled={busy}
           onClick={() => {
+            setExpired(false)
             setChecked(new Set(available.keys()))
             setReview({ day: today, tasks: [...available.values()] })
           }}
@@ -115,7 +130,8 @@ export function BringToToday({
             </div>
             {stale ? (
               <p className="danger" role="alert">
-                These tasks changed. Go back and review the latest list.
+                {expired || today !== review.day ? 'The day changed.' : 'These tasks changed.'} Go back and review
+                the latest list.
               </p>
             ) : (
               <small>
@@ -131,7 +147,11 @@ export function BringToToday({
               <button
                 className="primary"
                 disabled={busy || stale || !selected.length}
-                onClick={() => save({ day: review.day, tasks: selected })}
+                onClick={() => {
+                  // A tap can beat the first clock refresh after midnight.
+                  if (review.day !== readClock(zone).day) return setExpired(true)
+                  save({ day: review.day, tasks: selected })
+                }}
               >
                 Bring {selected.length} to Today
               </button>

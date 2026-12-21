@@ -53,6 +53,21 @@ fn content<T: Serialize>(record: &T) -> Value {
     v
 }
 
+// A Day-list decision reviews the named task, its deadlines and its schedule.
+// An unrelated note, URL, star, tag or list-order change need not interrupt
+// delivery of the entire selection. Keep other command checks strict.
+fn decision_content(name: &str, item: &Item) -> Value {
+    let mut value = content(item);
+    if matches!(name, "add_to_day_list" | "move_day_entry")
+        && let Some(fields) = value.as_object_mut()
+    {
+        for key in ["notes", "url", "focus", "tags", "order"] {
+            fields.remove(key);
+        }
+    }
+    value
+}
+
 // Atomic semantic fields. In particular a monthly completion changes the due
 // date, never 'done', and tag membership is independent for each tag.
 fn item_fields(i: &Item) -> Fields {
@@ -619,7 +634,7 @@ impl Action {
             if let Ok(task) = uuid(&args["confirm_past_due"]["task_id"])
                 && let Some(old) = self.before.items.iter().find(|i| i.id == task)
                 && let Some(current) = data.items.iter().find(|i| i.id == task)
-                && content(old) == content(current)
+                && decision_content(&name, old) == decision_content(&name, current)
             {
                 args["confirm_past_due"]["revision"] = json!(current.revision);
             }

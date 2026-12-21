@@ -49,6 +49,9 @@ test('Day brings each eligible task once, keeps deadlines and sessions, and undo
   await planner.op('create_event', { title: 'Meeting', list_id, day: day(-1), start: '11:00' })
   const before = (await planner.state()).items
   await page.reload()
+  await button(page, 'Settings').click()
+  await page.getByRole('checkbox', { name: 'Add to top', exact: true }).check()
+  await page.keyboard.press('Escape')
   await tab(page, 'Day').click()
   await button(page, 'Next day').click()
   const picker = await openPicker(page)
@@ -62,6 +65,12 @@ test('Day brings each eligible task once, keeps deadlines and sessions, and undo
   await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
   await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
 
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText([
+    'Pay bill',
+    'Send report',
+    'Call Alex',
+    'Already listed',
+  ])
   const after = (await planner.state()).items
   const item = (id: string) => after.find((i) => i.id === id)!
   const original = (id: string) => before.find((i) => i.id === id)!
@@ -139,4 +148,20 @@ test('an edit elsewhere blocks the stale selection and Cancel leaves both tasks 
   await button(picker, 'Cancel').click()
   await expect(picker).toHaveCount(0)
   expect(await planner.state()).toEqual(latest)
+})
+
+test('a confirmation just after midnight cannot schedule work on yesterday', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { title: 'Review', list_id, due: day(-1) })
+  await page.clock.setFixedTime(new Date(day() + 'T23:59:45Z'))
+  await page.reload()
+  await tab(page, 'Day').click()
+  const picker = await openPicker(page)
+  const save = button(picker, 'Bring 1 to Today')
+  await expect(save).toBeEnabled()
+  await page.clock.setFixedTime(new Date(day(1) + 'T00:00:01Z'))
+  await save.click()
+  await expect(picker.getByRole('alert')).toContainText('The day changed.')
+  await expect(save).toBeDisabled()
+  expect((await planner.state()).items[0].plans).toEqual([])
 })

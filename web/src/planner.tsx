@@ -207,7 +207,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const tagFilter = catalog.tags.find((t) => t.id === filterId)?.name ?? ''
   const setTag = (name: string) => selectTag(tagId(name))
   const listState = useRef(start.list)
-  const [highlight, reveal] = useState('')
+  // Each search jump is a separate request, even when the same task is chosen twice.
+  const [jump, reveal] = useState<{ id: string; key: string }>()
   const [listEditor, setListEditor] = useState<{ original?: List } | null>(null)
   const original = listEditor?.original
   const staleList =
@@ -320,7 +321,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     close()
     setViewId(v.id ?? v.name)
     setTag('')
-    reveal('')
+    reveal(undefined)
   }
   function selectScheduleList(list?: string) {
     close()
@@ -342,7 +343,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     selectList(catalog.lists.find((l) => l.name === list)?.id ?? list)
     setTag(filter)
-    reveal(id)
+    reveal(id ? { id, key: uid() } : undefined)
   }
   function calendar(i?: Item, p?: Plan) {
     navigate('Calendar')
@@ -384,7 +385,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     navigate('Lists')
     selectList(id)
     setTag('')
-    reveal('')
+    reveal(undefined)
     notify(message)
   }
   function deleteTask(i: Item) {
@@ -899,7 +900,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     lists: visibleLists,
     selected,
     tag,
-    highlight,
+    highlight: jump?.id ?? '',
     browse,
     calendar,
     save,
@@ -978,7 +979,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     main,
     selected: selectedId,
     tag,
-    highlight,
     viewId: activeId,
     planListId: currentPlanListId,
     dayFilter,
@@ -1003,7 +1003,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       selectMain(r.main)
       selectList(r.selected)
       setTag(r.tag)
-      reveal(r.highlight)
+      reveal(undefined)
       setDayFilter(r.dayFilter)
       setAgendaDate(r.agendaDate)
       setMode(r.mode)
@@ -1083,13 +1083,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       <Dialog title="Needs attention" close={close} dismissOnBackdrop>
         <div className="stack attention">
           <BringToToday
+            zone={zone}
             late={late}
             missed={missed}
             busy={busy}
             save={async (review) => {
               const count = review.tasks.length
               const message = (count === 1 ? '1 task' : count + ' tasks') + ' brought to Today'
-              if (!(await persist(library, message, { bringToToday: review }))) return
+              if (
+                !(await persist(library, message, {
+                  bringToToday: review,
+                  addToTop: settings.addToTop ? 'day_entry' : undefined,
+                }))
+              )
+                return
               close()
               if (main === 'Calendar') show(review.day, null)
               else {
@@ -1457,7 +1464,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         <main className="planner">
           {main === 'Lists' ? (
             <TaskLists
-              key={JSON.stringify([selected, tag, highlight])}
+              key={JSON.stringify([selected, tag, jump?.key])}
               o={organizer}
               addButton={!mobile && defaultList && addButton}
             />
