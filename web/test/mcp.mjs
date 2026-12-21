@@ -562,7 +562,7 @@ async function run() {
   assert.deepEqual(await reader.call('get_task', detail), snapshot)
   assert.deepEqual(await replacement.call('get_task', detail), snapshot)
   assert.ok((await request('alarms', undefined, phone.token)).enabled)
-  assert.ok((await request('state')).items.some((i) => i.id === week.brief.id && i.notes === notes))
+  assert.ok((await request('sync/pull')).items.some((i) => i.id === week.brief.id && i.notes === notes))
   console.log(
     'Planner SDK acceptance passed with',
     reads.length,
