@@ -48,11 +48,7 @@ choices!(Placement {
 });
 choices!(Status { Open, Completed });
 choices!(SessionStatus { Planned, Finished });
-choices!(ViewSource {
-    BuiltIn,
-    Saved,
-    List
-});
+choices!(ViewSource { BuiltIn, Saved });
 choices!(Group {
     HomeList,
     Day,
@@ -99,7 +95,7 @@ pub(super) struct Browse {
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Filter {
-    /// Saved view, built-in view, or list context, by UUID or unique exact name.
+    /// Saved or built-in view by UUID or exact name. Use list to filter by home list.
     pub view: Option<String>,
     /// A home list, by UUID or unique exact name. Intersects the view.
     pub list: Option<String>,

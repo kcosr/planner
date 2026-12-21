@@ -123,19 +123,6 @@ impl<'a> Catalog<'a> {
             source: ViewSource::Saved,
             unscheduled: false,
         }));
-        if ctx.can("list_lists") {
-            views.extend(data.lists.iter().map(|l| ContextView {
-                view: View {
-                    id: l.id,
-                    name: l.name.clone(),
-                    lists: vec![l.id],
-                    revision: l.revision,
-                    ..View::default()
-                },
-                source: ViewSource::List,
-                unscheduled: false,
-            }));
-        }
         Self {
             data,
             ctx,

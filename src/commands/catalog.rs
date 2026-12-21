@@ -1,8 +1,7 @@
 use super::*;
+use crate::changes::{RESERVED_NAMES, name_key};
 use crate::model::{List, Tag, View};
 use std::collections::{HashMap, HashSet};
-use unicode_casefold::UnicodeCaseFold;
-use unicode_normalization::UnicodeNormalization;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -92,7 +91,11 @@ struct ViewFilter {
     focus: bool,
 }
 
-fn check_name(data: &Data, name: &str, except: Uuid, tag: bool) -> Result<String> {
+fn check_name<'a>(
+    name: &str,
+    mut existing: impl Iterator<Item = &'a str>,
+    tag: bool,
+) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Error::invalid("Enter a nonempty name."));
@@ -100,24 +103,9 @@ fn check_name(data: &Data, name: &str, except: Uuid, tag: bool) -> Result<String
     if tag && name.starts_with('#') {
         return Err(Error::invalid("Use a tag name without the # prefix."));
     }
-    let key = |s: &str| s.trim().case_fold().nfc().collect::<String>();
-    let value = key(name);
-    let conflict = if tag {
-        data.tags
-            .iter()
-            .any(|x| x.id != except && key(&x.name) == value)
-    } else {
-        data.lists
-            .iter()
-            .any(|x| x.id != except && key(&x.name) == value)
-            || data
-                .views
-                .iter()
-                .any(|x| x.id != except && key(&x.name) == value)
-            || ["everything", "focus", "all tasks", "unscheduled", "starred"]
-                .contains(&value.as_str())
-    };
-    if conflict {
+    let value = name_key(name);
+    if (!tag && RESERVED_NAMES.contains(&value.as_str())) || existing.any(|s| name_key(s) == value)
+    {
         return Err(Error::new("conflict", "Choose a different name."));
     }
     Ok(name.into())
@@ -125,7 +113,7 @@ fn check_name(data: &Data, name: &str, except: Uuid, tag: bool) -> Result<String
 
 pub(super) fn create_list(a: CreateName, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
-    let name = check_name(data, &a.name, id, false)?;
+    let name = check_name(&a.name, data.lists.iter().map(|l| l.name.as_str()), false)?;
     let order = insertion_order(data.lists.iter().map(|l| l.order), false)?;
     data.lists.push(List {
         id,
@@ -138,7 +126,7 @@ pub(super) fn create_list(a: CreateName, data: &mut Data, ctx: &Context) -> Resu
 
 pub(super) fn create_tag(a: CreateName, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
-    let name = check_name(data, &a.name, id, true)?;
+    let name = check_name(&a.name, data.tags.iter().map(|t| t.name.as_str()), true)?;
     data.tags.push(Tag {
         id,
         name,
@@ -157,7 +145,12 @@ macro_rules! rename {
                 .ok_or_else(not_found)?;
             let rev = data.$rows[idx].revision;
             check_revision(rev, a.expected_revision)?;
-            let name = check_name(data, &a.name, a.id, $tag)?;
+            let others = data
+                .$rows
+                .iter()
+                .filter(|r| r.id != a.id)
+                .map(|r| r.name.as_str());
+            let name = check_name(&a.name, others, $tag)?;
             let row = &mut data.$rows[idx];
             let revision = changed(rev, row.name != name, ctx);
             row.name = name;
@@ -294,7 +287,7 @@ impl ViewFilter {
 
 pub(super) fn create_view(a: CreateView, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
-    let name = check_name(data, &a.name, id, false)?;
+    let name = check_name(&a.name, data.views.iter().map(|v| v.name.as_str()), false)?;
     data.views.push(a.filter.build(data, id, name, 0)?);
     Ok(Change::row(id, Kind::View, ctx.seq + 1))
 }

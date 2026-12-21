@@ -35,7 +35,17 @@ impl Window {
         obj.remove("cursor");
         query.sort_all_objects();
         let mut key = Sha256::new();
-        key.update(json!([name, query, ctx.epoch, ctx.seq, ctx.grants]).to_string());
+        key.update(
+            json!([
+                crate::registry::CATALOG_VERSION,
+                name,
+                query,
+                ctx.epoch,
+                ctx.seq,
+                ctx.grants
+            ])
+            .to_string(),
+        );
         let mut w = Window {
             now: ctx.now,
             offset: 0,

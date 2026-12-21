@@ -5,11 +5,11 @@ import {
   TaskLists,
   DayAgenda,
   openTasks,
-  shortcuts,
   todaysEntry,
   type Organize,
   type Destination,
 } from './organizer'
+import { shortcuts } from './catalogNames'
 import { TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
@@ -1180,7 +1180,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             notify('List order updated')
           }
         }}
-        blocked={[...lists, ...views.map((x) => x.name), ...shortcuts]}
         usedIn={dependentViews.map((v) => v.name)}
         close={close}
         save={listChange}
@@ -1198,11 +1197,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <ViewEditor
         current={builder}
-        blocked={[
-          ...lists,
-          ...views.filter((v) => !builder || v.id !== builder.id).map((v) => v.name),
-          ...shortcuts,
-        ]}
         close={close}
         remove={
           builder

@@ -1,3 +1,4 @@
+import { builtInViews } from './catalogNames.ts'
 import { fromISO, iso, uid, type View, type Item, type Plan } from './calendar.ts'
 
 type Entity = { id: string; revision: number }
@@ -109,8 +110,7 @@ export function library(state: Snapshot): Library {
     tag = names(state.tags)
   const lists = state.lists.map((x) => x.name)
   const views: View[] = [
-    { name: 'Everything', lists: [] },
-    { name: 'Focus', lists: [], focus: true },
+    ...builtInViews,
     ...state.views.map((v) => ({
       id: v.id,
       revision: v.revision,
@@ -201,7 +201,7 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
     return id
   }
   const views = lib.views
-    .filter((v) => !['Everything', 'Focus'].includes(v.name))
+    .filter((v) => !builtInViews.some((builtIn) => builtIn.name === v.name))
     .map((v) => {
       const sources = v.lists.map(resolveList)
       return {

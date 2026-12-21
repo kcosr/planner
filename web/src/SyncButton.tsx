@@ -13,6 +13,7 @@ import {
 import { ApiError } from './api'
 import { Confirm, Dialog, IconButton } from './app/ui'
 import { clock } from './calendar'
+import { nameIssue } from './catalogNames'
 import { bundled, onChange, request, serverOrigin } from './offline'
 import type { Snapshot } from './records'
 import { useLibrary, useSettingsData } from './store'
@@ -608,6 +609,14 @@ function Review({
   const item = !isImport && c.phone.items.length === 1 ? c.phone.items[0] : undefined
   const named = [...c.phone.lists, ...c.phone.tags, ...c.phone.views]
   const name = !isImport && named.length === 1 && !c.phone.items.length ? named[0].name : undefined
+  const kind = c.phone.lists.length ? 'lists' : c.phone.views.length ? 'views' : 'tags'
+  const proposedName =
+    name !== undefined && (choice === 'edit' || choice === 'copy') ? (draft.name ?? name) : undefined
+  // Copies resolve same-type collisions automatically. Built-in names remain reserved.
+  const issue =
+    proposedName !== undefined &&
+    kind !== 'tags' &&
+    nameIssue(kind, proposedName, choice === 'edit' ? catalog : undefined, named[0].id)
   const deletes = removed(c.original, c.phone)
   const deletedOnServer = removed(c.original, c.server) && !deletes
   const canCopy = isImport || !!c.phone.items.length || !!named.length
@@ -647,15 +656,22 @@ function Review({
       'copy',
       'Save a copy',
       isImport
-        ? 'Copy the entire import with new IDs and update its references. Planner adds “(phone)” to conflicting list, tag and saved view names, then a number if needed.'
+        ? 'Copy the entire import with new IDs and update its references. Planner adds “(phone)” and a number if needed when two lists, two tags or two saved views share a name.'
         : 'Keep the server version and copy the phone records with new identifiers.',
     ])
   const needList = !!item && ((choice === 'edit' && mayMove) || choice === 'copy')
   const overrides = item
     ? { title: draft.title, notes: draft.notes, url: draft.url, list_id: mayMove ? draft.list_id : undefined }
-    : { name: draft.name }
+    : { name: draft.name?.trim() }
   const edited = Object.values(overrides).some((v) => v !== undefined)
-  const disabled = busy || stale || !choice || (needList && !validList) || (choice === 'edit' && !edited)
+  const disabled =
+    busy ||
+    stale ||
+    !choice ||
+    !!issue ||
+    proposedName?.trim() === '' ||
+    (needList && !validList) ||
+    (choice === 'edit' && !edited)
 
   async function apply(confirmed?: Deadline) {
     if (disabled) return
@@ -670,7 +686,7 @@ function Review({
         ...(choice === 'edit'
           ? overrides
           : choice === 'copy' && !isImport
-            ? { list_id: item && target, name: name && draft.name }
+            ? { list_id: item && target, name: name && draft.name?.trim() }
             : {}),
         ...(confirmed && { confirm_past_due: confirmed }),
       })
@@ -752,15 +768,18 @@ function Review({
             </label>
           </>
         )}
-        {(choice === 'edit' || choice === 'copy') && name !== undefined && (
-          <label>
-            Name
-            <input
-              disabled={busy}
-              value={draft.name ?? name}
-              onChange={(e) => edit({ ...draft, name: e.target.value })}
-            />
-          </label>
+        {proposedName !== undefined && (
+          <>
+            <label>
+              {kind === 'lists' ? 'List name' : kind === 'views' ? 'Saved view name' : 'Tag name'}
+              <input
+                disabled={busy}
+                value={proposedName}
+                onChange={(e) => edit({ ...draft, name: e.target.value })}
+              />
+            </label>
+            {issue && <small className="danger">{issue}</small>}
+          </>
         )}
         {needList && (
           <label>

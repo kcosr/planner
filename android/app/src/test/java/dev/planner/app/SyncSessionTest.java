@@ -26,7 +26,7 @@ public final class SyncSessionTest {
 
     private static JSONObject snapshot(Object after, long seq, int format) throws JSONException {
         return new JSONObject().put("device_id", PHONE.id()).put("epoch", EPOCH)
-                .put("protocol", 1).put("complete", true).put("format", format)
+                .put("protocol", 2).put("complete", true).put("format", format)
                 .put("after", after).put("seq", seq);
     }
 
@@ -71,7 +71,7 @@ public final class SyncSessionTest {
                     if (errors.contains("conflict")) return null;
                     if (attempt == null) {
                         attempt = new JSONObject().put("operation_id", UUID.randomUUID().toString())
-                                .put("epoch", EPOCH).put("protocol", 1).put("format", format)
+                                .put("epoch", EPOCH).put("protocol", 2).put("format", format)
                                 .put("after", cursor).put("action", "batch").put("body", new JSONObject())
                                 .toString();
                     }
@@ -163,7 +163,7 @@ public final class SyncSessionTest {
             requests.add(request);
             journal.online = false;
             return TestServer.Reply.json("{\"device_id\":\"" + PHONE.id() + "\",\"after\":4,\"seq\":6,"
-                    + "\"format\":6,\"protocol\":1,\"complete\":true}");
+                    + "\"format\":6,\"protocol\":2,\"complete\":true}");
         })) {
             assertTrue(worker(server).drain());
         }

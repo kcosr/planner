@@ -62,10 +62,10 @@ fn collision_review_guards_the_preview_and_preserves_phone_controls() {
         tags_all: vec![phone.tags[0].id],
         ..View::default()
     });
-    remote.lists.push(List {
+    remote.views.push(View {
         id: Uuid::new_v4(),
         name: "DAY TRIPS".into(),
-        ..List::default()
+        ..View::default()
     });
     phone.settings.insert("addToTop".into(), json!(true));
     phone.settings.insert("defaults".into(), json!("0"));
@@ -216,6 +216,106 @@ fn with_catalog() -> Data {
     });
     data.items.push(task(&data));
     data
+}
+
+#[test]
+fn matching_a_different_kind_does_not_rename_or_redirect_imported_rows() {
+    let mut phone = with_catalog();
+    phone.lists[0].name = "Straße".into();
+    phone.views[0].name = "Day trips".into();
+    let mut remote = with_catalog();
+    remote.lists[0].name = "DAY TRIPS".into();
+    remote.views[0].name = "STRASSE".into();
+
+    let summary = preview(&phone, &remote, &json!({}), None).unwrap();
+    assert_eq!(summary["collisions"], json!([]));
+    let added = build(&phone, &remote, &summary, None).unwrap();
+    assert_eq!(added.lists, phone.lists);
+    assert_eq!(added.views[0].name, "Day trips");
+    assert_eq!(added.views[0].lists, vec![phone.lists[0].id]);
+    assert_eq!(added.items[0].list, phone.lists[0].id);
+    let merged = merge(&remote, &added, Uuid::new_v4(), 10).unwrap();
+    assert!(merged.views.contains(&remote.views[0]));
+    assert!(merged.items.contains(&remote.items[0]));
+}
+
+#[test]
+fn same_kind_collisions_suggest_independent_names_and_only_map_lists_to_lists() {
+    let mut phone = with_catalog();
+    phone.lists[0].name = "Straße".into();
+    phone.views[0].name = "Straße".into();
+    let list = phone.lists[0].id;
+    let view = phone.views[0].id;
+    let mut remote = with_catalog();
+    remote.lists[0].name = "STRASSE".into();
+    remote.views[0].name = "STRASSE".into();
+    remote.views.push(View {
+        id: Uuid::new_v4(),
+        name: "STRASSE (PHONE)".into(),
+        ..View::default()
+    });
+    let dest = remote.lists[0].id;
+    let mut args = preview(&phone, &remote, &json!({}), None).unwrap();
+    assert_eq!(
+        args["collisions"],
+        json!([
+            {"id":list, "kind":"list", "name":"Straße", "rename":"Straße (phone)", "target":dest},
+            {"id":view, "kind":"view", "name":"Straße", "rename":"Straße (phone 2)"}
+        ])
+    );
+    args["choices"] = json!({
+        list.to_string():{"target":remote.views[0].id},
+        view.to_string():{"rename":"Straße (phone 2)"}
+    });
+    assert!(build(&phone, &remote, &args, None).is_err());
+    args["choices"][list.to_string()] = json!({"target":dest});
+    let mapped = build(&phone, &remote, &args, None).unwrap();
+    assert!(mapped.lists.is_empty());
+    assert_eq!(mapped.items[0].list, dest);
+    assert_eq!(mapped.views[0].lists, vec![dest]);
+    merge(&remote, &mapped, Uuid::new_v4(), 10).unwrap();
+
+    args["choices"][list.to_string()] = json!({"rename":"Straße (phone)"});
+    let renamed = build(&phone, &remote, &args, None).unwrap();
+    assert_eq!(renamed.views[0].lists, vec![list]);
+    merge(&remote, &renamed, Uuid::new_v4(), 10).unwrap();
+
+    for id in [list, view] {
+        let mut reserved = args.clone();
+        reserved["choices"][id.to_string()] = json!({"rename":"FoCuS"});
+        let added = build(&phone, &remote, &reserved, None).unwrap();
+        assert_eq!(
+            merge(&remote, &added, Uuid::new_v4(), 10).unwrap_err().code,
+            "conflict"
+        );
+    }
+}
+
+#[test]
+fn reviewed_phone_renames_can_use_the_other_kinds_server_name() {
+    let confirmed = with_catalog();
+    let mut phone = confirmed.clone();
+    phone.lists[0].name.clone_from(&confirmed.views[0].name);
+    phone.views[0].name.clone_from(&confirmed.lists[0].name);
+    let mut args = preview(&phone, &confirmed, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(args["collisions"], json!([]));
+    assert_eq!(args["differing"][0]["title"], "Trip planning");
+    assert_eq!(args["differing"][1]["title"], "Inbox");
+    assert_eq!(
+        build(&phone, &confirmed, &args, Some(&confirmed)).unwrap(),
+        Data::default()
+    );
+
+    args["ignore"] = json!([]);
+    let copies = build(&phone, &confirmed, &args, Some(&confirmed)).unwrap();
+    assert_eq!(copies.lists[0].name, "Trip planning");
+    assert_eq!(copies.views[0].name, "Inbox");
+    assert_ne!(copies.lists[0].id, confirmed.lists[0].id);
+    assert_ne!(copies.views[0].id, confirmed.views[0].id);
+    assert_eq!(copies.views[0].lists, vec![copies.lists[0].id]);
+    let merged = merge(&confirmed, &copies, Uuid::new_v4(), 10).unwrap();
+    assert!(merged.views.contains(&confirmed.views[0]));
+    assert!(merged.lists.contains(&confirmed.lists[0]));
 }
 
 #[test]

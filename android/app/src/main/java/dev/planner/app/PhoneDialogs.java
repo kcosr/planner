@@ -167,7 +167,11 @@ final class PhoneDialogs {
     }
 
     private String recordLabel(JSONObject record) throws JSONException {
-        int format = switch (record.getString("kind")) {
+        return recordLabel(record.getString("kind"), record.getString("title"));
+    }
+
+    private String recordLabel(String kind, String title) throws JSONException {
+        int format = switch (kind) {
             case "task" -> R.string.import_task;
             case "event" -> R.string.import_appointment;
             case "list" -> R.string.import_list;
@@ -175,7 +179,7 @@ final class PhoneDialogs {
             case "view" -> R.string.import_view;
             default -> throw new JSONException("Unknown import record");
         };
-        return host.getString(format, record.getString("title"));
+        return host.getString(format, title);
     }
 
     private String changes(JSONArray fields) throws JSONException {
@@ -244,13 +248,14 @@ final class PhoneDialogs {
             var rename = new EditText(host);
             rename.setSingleLine();
             rename.setText(record.getString("rename"));
-            rename.setHint(host.getString(R.string.import_name, record.getString("name")));
+            String label = recordLabel(record.getString("kind"), record.getString("name"));
+            rename.setHint(host.getString(R.string.import_name, label));
             if (!target.isEmpty()) {
                 existing.setText(host.getString(R.string.import_map, record.getString("name")));
                 existing.setOnCheckedChangeListener((v, checked) -> rename.setEnabled(!checked));
                 existing.setChecked(true);
                 box.addView(existing);
-            } else paragraph(box, R.string.import_name, record.getString("name"));
+            } else paragraph(box, R.string.import_name, label);
             box.addView(rename);
             mappings.add(new Mapping(record.getString("id"), target, existing, rename));
         }

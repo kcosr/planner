@@ -45,7 +45,7 @@ pub async fn info(tx: &mut SqliteConnection, device_id: Uuid) -> Result<Info> {
             .map_err(|_| Error::new("invalid_record", "Invalid database identifier"))?,
         seq,
         format: format(tx).await?,
-        protocol: 1,
+        protocol: crate::model::SYNC_PROTOCOL,
         alarm_seq,
     })
 }

@@ -429,26 +429,22 @@ impl Action {
                     .retain(|l| !live.tags.iter().any(|x| x.id == l.id));
             }
         }
-        let mut names: BTreeSet<_> = live
-            .lists
-            .iter()
-            .map(|l| name_key(&l.name))
-            .chain(live.views.iter().map(|v| name_key(&v.name)))
-            .collect();
+        let mut lists: BTreeSet<_> = live.lists.iter().map(|l| name_key(&l.name)).collect();
+        let mut views: BTreeSet<_> = live.views.iter().map(|v| name_key(&v.name)).collect();
         let mut tags: BTreeSet<_> = live.tags.iter().map(|t| name_key(&t.name)).collect();
         for list in &mut copy.proposed.lists {
             map.insert(list.id, Uuid::new_v4());
             if let Some(name) = arg["name"].as_str() {
                 list.name = name.into();
             }
-            unique(&mut list.name, &mut names);
+            unique(&mut list.name, &mut lists);
         }
         for view in &mut copy.proposed.views {
             map.insert(view.id, Uuid::new_v4());
             if let Some(name) = arg["name"].as_str() {
                 view.name = name.into();
             }
-            unique(&mut view.name, &mut names);
+            unique(&mut view.name, &mut views);
         }
         for tag in &mut copy.proposed.tags {
             map.insert(tag.id, Uuid::new_v4());

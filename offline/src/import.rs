@@ -8,7 +8,7 @@ use crate::{
     rules, time,
 };
 use chrono::{DateTime, Duration};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -59,11 +59,40 @@ fn unique_copy(name: &str, reserved: &mut HashSet<String>) -> String {
     copy
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+    List,
+    Tag,
+    View,
+}
+
+// Both the collision decision and the suggested copy name are scoped to
+// one kind. A list can have the same label as the view filtering it.
+struct Names {
+    server: HashMap<String, Uuid>,
+    reserved: HashSet<String>,
+}
+
+impl Names {
+    fn new<T>(phone: &[T], remote: &[T], label: fn(&T) -> (&str, Uuid)) -> Self {
+        let server: HashMap<_, _> = remote
+            .iter()
+            .map(label)
+            .map(|(name, id)| (name_key(name), id))
+            .collect();
+        let mut reserved: HashSet<_> = server.keys().cloned().collect();
+        reserved.extend(phone.iter().map(label).map(|(name, _)| name_key(name)));
+        Self { server, reserved }
+    }
+}
+
 struct Mapping {
     ids: HashMap<Uuid, Uuid>,
     occupied: HashSet<Uuid>,
-    names: HashSet<String>,
-    reserved: HashSet<String>,
+    lists: Names,
+    tags: Names,
+    views: Names,
     collisions: Vec<Value>,
     choices: Option<HashMap<Uuid, Choice>>,
 }
@@ -75,14 +104,6 @@ impl Mapping {
         choices: Option<HashMap<Uuid, Choice>>,
         recovering: bool,
     ) -> Self {
-        let names = |data: &Data| -> HashSet<String> {
-            data.lists
-                .iter()
-                .map(|l| name_key(&l.name))
-                .chain(data.views.iter().map(|v| name_key(&v.name)))
-                .collect()
-        };
-        let names_on_server = names(remote);
         // A previous sync may have left deletion history for any record
         // in a detached copy. Always allocate new IDs for recovered additions.
         let all_ids = |data: &Data| -> HashSet<Uuid> {
@@ -103,8 +124,9 @@ impl Mapping {
             ids: HashMap::new(),
             occupied,
             choices,
-            reserved: names(phone).union(&names_on_server).cloned().collect(),
-            names: names_on_server,
+            lists: Names::new(&phone.lists, &remote.lists, |l| (&l.name, l.id)),
+            tags: Names::new(&phone.tags, &remote.tags, |t| (&t.name, t.id)),
+            views: Names::new(&phone.views, &remote.views, |v| (&v.name, v.id)),
             collisions: vec![],
         }
     }
@@ -129,26 +151,27 @@ impl Mapping {
         });
     }
 
-    fn skip_choice(&mut self, id: Uuid, name: &str) {
-        if self.names.contains(&name_key(name))
+    fn names(&mut self, kind: Kind) -> &mut Names {
+        match kind {
+            Kind::List => &mut self.lists,
+            Kind::Tag => &mut self.tags,
+            Kind::View => &mut self.views,
+        }
+    }
+
+    fn skip_choice(&mut self, kind: Kind, id: Uuid, name: &str) {
+        if self.names(kind).server.contains_key(&name_key(name))
             && let Some(choices) = &mut self.choices
         {
             choices.remove(&id);
         }
     }
 
-    // Lists share a namespace with saved views. A view cannot take the place
-    // of a list, even if their labels happen to match.
-    fn resolve_name(
-        &mut self,
-        kind: &str,
-        id: Uuid,
-        name: &mut String,
-        target: Option<Uuid>,
-    ) -> Result<bool> {
-        if !self.names.contains(&name_key(name)) {
+    fn resolve_name(&mut self, kind: Kind, id: Uuid, name: &mut String) -> Result<bool> {
+        let Some(&existing) = self.names(kind).server.get(&name_key(name)) else {
             return Ok(true);
-        }
+        };
+        let target = matches!(kind, Kind::List).then_some(existing);
         if let Some(choices) = &mut self.choices {
             return match choices.remove(&id) {
                 Some(Choice::Target(selected)) if Some(selected) == target => {
@@ -164,7 +187,7 @@ impl Mapping {
                 )),
             };
         }
-        let rename = unique_copy(name, &mut self.reserved);
+        let rename = unique_copy(name, &mut self.names(kind).reserved);
         let mut collision = json!({"id":id,"kind":kind,"name":name,"rename":rename});
         if let Some(target) = target {
             collision["target"] = json!(target);
@@ -220,11 +243,8 @@ fn catalog_copies(
     ignore: &mut HashSet<Uuid>,
 ) -> HashMap<Uuid, String> {
     let mut copies = HashMap::new();
-    let server_tags: HashSet<_> = server.tags.values().map(|t| name_key(&t.name)).collect();
-    let mut reserved_tags = server_tags.clone();
-    reserved_tags.extend(phone.tags.iter().map(|t| name_key(&t.name)));
     let mut offer =
-        |id: Uuid, kind: &str, name: &str, before: &str, current: &str, extra: Option<&str>| {
+        |id: Uuid, kind: Kind, name: &str, before: &str, current: &str, extra: Option<&str>| {
             let mut changes = vec![];
             if name != before && name != current {
                 changes.push("name");
@@ -233,10 +253,9 @@ fn catalog_copies(
             if changes.is_empty() {
                 return;
             }
-            let title = if kind == "tag" && server_tags.contains(&name_key(name)) {
-                unique_copy(name, &mut reserved_tags)
-            } else if kind != "tag" && map.names.contains(&name_key(name)) {
-                unique_copy(name, &mut map.reserved)
+            let names = map.names(kind);
+            let title = if names.server.contains_key(&name_key(name)) {
+                unique_copy(name, &mut names.reserved)
             } else {
                 name.to_owned()
             };
@@ -254,7 +273,7 @@ fn catalog_copies(
                 && !list.color.eq_ignore_ascii_case(&live.color);
             offer(
                 list.id,
-                "list",
+                Kind::List,
                 &list.name,
                 &old.name,
                 &live.name,
@@ -264,7 +283,7 @@ fn catalog_copies(
     }
     for tag in &phone.tags {
         if let (Some(old), Some(live)) = (original.tags.get(&tag.id), server.tags.get(&tag.id)) {
-            offer(tag.id, "tag", &tag.name, &old.name, &live.name, None);
+            offer(tag.id, Kind::Tag, &tag.name, &old.name, &live.name, None);
         }
     }
     for view in &phone.views {
@@ -273,7 +292,7 @@ fn catalog_copies(
             let filters = !same_filters(view, old) && !same_filters(view, live);
             offer(
                 view.id,
-                "view",
+                Kind::View,
                 &view.name,
                 &old.name,
                 &live.name,
@@ -409,12 +428,6 @@ fn plan(
     let mut missing = vec![];
     let mut unchanged = HashSet::new();
     let mut duplicates = 0;
-    let lists: HashMap<_, _> = remote
-        .lists
-        .iter()
-        .map(|l| (name_key(&l.name), l))
-        .collect();
-    let tags: HashMap<_, _> = remote.tags.iter().map(|t| (name_key(&t.name), t)).collect();
     let server = Catalog::new(remote);
     let items: HashMap<_, _> = remote.items.iter().map(|i| (i.id, i)).collect();
     let titles: HashSet<_> = remote.items.iter().map(|i| name_key(&i.title)).collect();
@@ -496,7 +509,7 @@ fn plan(
                 continue;
             }
         } else if !selected(view.id, "view", &view.name) {
-            map.skip_choice(view.id, &view.name);
+            map.skip_choice(Kind::View, view.id, &view.name);
             continue;
         }
         required.extend(view.list_ids());
@@ -510,11 +523,10 @@ fn plan(
             continue;
         } else {
             if !selected(list.id, "list", &list.name) && !required.contains(&list.id) {
-                map.skip_choice(list.id, &list.name);
+                map.skip_choice(Kind::List, list.id, &list.name);
                 continue;
             }
-            let existing = lists.get(&name_key(&list.name));
-            if !map.resolve_name("list", list.id, &mut list.name, existing.map(|l| l.id))? {
+            if !map.resolve_name(Kind::List, list.id, &mut list.name)? {
                 continue;
             }
         }
@@ -526,9 +538,9 @@ fn plan(
             tag.name.clone_from(copy);
         } else if server.tags.contains_key(&tag.id) {
             continue;
-        } else if let Some(existing) = tags.get(&name_key(&tag.name)) {
-            map.ids.insert(tag.id, existing.id);
-            matched_tags.push(&existing.name);
+        } else if let Some(&id) = map.tags.server.get(&name_key(&tag.name)) {
+            map.ids.insert(tag.id, id);
+            matched_tags.push(&server.tags[&id].name);
             continue;
         } else if !selected(tag.id, "tag", &tag.name) && !required.contains(&tag.id) {
             continue;
@@ -540,7 +552,7 @@ fn plan(
         if let Some(copy) = copies.get(&view.id) {
             view.name.clone_from(copy);
         } else {
-            map.resolve_name("view", view.id, &mut view.name, None)?;
+            map.resolve_name(Kind::View, view.id, &mut view.name)?;
         }
         map.copy_id(&mut view.id);
         for group in [

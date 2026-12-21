@@ -17,7 +17,7 @@ mod sync;
 mod tests;
 
 const VERSION: i64 = 1;
-const PROTOCOL: i64 = 1;
+const PROTOCOL: i64 = SYNC_PROTOCOL;
 const OVERRIDES: &str = "reminder_overrides";
 
 #[derive(Serialize, Deserialize)]

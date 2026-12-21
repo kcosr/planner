@@ -1,8 +1,9 @@
 import { compareIds, library, type Library, type Snapshot } from './records.ts'
 
+export const syncProtocol = 2
 export type Versioned = Snapshot & { format: number; alarm_seq: number }
 export type Pull = Versioned & {
-  protocol: 1
+  protocol: typeof syncProtocol
   after: number | null
   complete: true
   removed: Record<'items' | 'lists' | 'tags' | 'views' | 'settings', string[]>
@@ -51,7 +52,7 @@ export class PlannerUpdated extends Error {
 
 export function applyPull(previous: Feed | undefined, pull: Pull): Feed {
   const { protocol, complete, after, removed, ...data } = pull
-  if (protocol !== 1) throw new PlannerUpdated()
+  if (protocol !== syncProtocol) throw new PlannerUpdated()
   if (
     !complete ||
     !Number.isSafeInteger(data.format) ||

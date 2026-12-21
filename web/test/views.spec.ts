@@ -150,6 +150,101 @@ test('Day can pick an existing task before choosing a tag for a new item', async
   await page.screenshot({ path: info.outputPath('day-open.png'), animations: 'disabled' })
 })
 
+test('a list and a saved view with the same name stay independent in search, selection and edits', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0].id
+  const street = await label(planner, 'list', 'Straße')
+  await planner.op('create_task', { title: 'Mail', list_id: inbox })
+  await planner.op('create_task', { title: 'Deliver', list_id: street })
+  const lists = page.getByRole('region', { name: 'My lists' })
+  const views = page.getByRole('region', { name: 'Saved views' })
+  const editor = dialog(page)
+  await button(lists, 'Straße').click()
+  await button(views, 'Save a view').click()
+  await editor.getByLabel('View name').fill('Straße')
+  await button(editor, 'Save view').click()
+  await expect(button(views, 'Straße')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(lists, 'Straße')).toHaveAttribute('aria-current', 'page')
+  const saved = (await planner.state()).views[0]
+  await button(views, 'Everything').click()
+  await button(page, 'All tasks').click()
+
+  async function search(kind: 'Lists' | 'Views') {
+    await button(page, 'Search').click()
+    await editor.getByRole('combobox').fill('STRASSE')
+    const group = (name: string) => editor.getByRole('group', { name, exact: true }).getByRole('option')
+    await expect(group('Views')).toContainText('Straße')
+    await expect(group('Lists')).toContainText('Straße')
+    await group(kind).click()
+  }
+  await search('Views')
+  await expect(page.locator('.activeView')).toHaveText('Straße')
+  await expect(rows(page)).toHaveText(['Mail', 'Deliver'])
+  await search('Lists')
+  await expect(rows(page)).toHaveText(['Deliver'])
+  await expect(button(views, 'Straße')).toHaveAttribute('aria-pressed', 'true')
+
+  await button(page, 'Edit list').click()
+  await editor.getByLabel('List name').fill('STRASSE')
+  await button(editor, 'Save').click()
+  await expect(button(lists, 'STRASSE')).toHaveAttribute('aria-current', 'page')
+  expect((await planner.state()).views[0]).toEqual(saved)
+  await button(views, 'Edit Straße view').click()
+  await editor.getByLabel('View name').fill('STRASSE')
+  await button(editor, 'Inbox').click()
+  await button(editor, 'Save view').click()
+  await expect(page.locator('.activeView')).toHaveText('STRASSE')
+  await page.reload()
+  await expect(button(views, 'STRASSE')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(lists, 'STRASSE')).toHaveAttribute('aria-current', 'page')
+  await expect(rows(page)).toHaveText(['Deliver'])
+  const state = await planner.state()
+  expect(state.views[0]).toMatchObject({ id: saved.id, name: 'STRASSE', lists: [street] })
+  expect(state.lists.find((l) => l.id === street)?.name).toBe('STRASSE')
+  expect(state.items.find((i) => i.title === 'Deliver')?.list).toBe(street)
+})
+
+test('both editors reserve built-ins and reject duplicates only within the same kind', async ({
+  page,
+  planner,
+}) => {
+  await planner.op('create_view', { name: 'Straße', all_lists: true })
+  await expect(button(page, 'Edit Straße view')).toBeVisible()
+  const editor = dialog(page)
+  async function reserved(field: string, save: string) {
+    for (const name of [' Everything ', 'fOCus', 'ALL TASKS', 'unscheduled', 'starred']) {
+      await editor.getByLabel(field).fill(name)
+      await expect(button(editor, save)).toBeDisabled()
+      await expect(editor).toContainText('Planner reserves this name')
+    }
+  }
+  await button(page, 'New list').click()
+  await reserved('List name', 'Create list')
+  await editor.getByLabel('List name').fill('INBOX')
+  await expect(button(editor, 'Create list')).toBeDisabled()
+  await expect(editor).toContainText('A list already has this name.')
+  await editor.getByLabel('List name').fill('STRASSE')
+  await button(editor, 'Create list').click()
+  await expect(page.getByRole('heading', { name: 'STRASSE', exact: true })).toBeVisible()
+  await button(page, 'Save a view').click()
+  await reserved('View name', 'Save view')
+  await editor.getByLabel('View name').fill('STRASSE')
+  await expect(button(editor, 'Save view')).toBeDisabled()
+  await expect(editor).toContainText('A saved view already has this name.')
+  await editor.getByLabel('View name').fill('inbox')
+  await button(editor, 'Save view').click()
+  await expect(page.locator('.activeView')).toHaveText('inbox')
+  await button(page, 'Edit list').click()
+  await editor.getByLabel('List name').fill('Inbox')
+  await expect(button(editor, 'Save')).toBeDisabled()
+  await button(editor, 'Cancel').click()
+  await button(page, 'Edit inbox view').click()
+  await editor.getByLabel('View name').fill('straße')
+  await expect(button(editor, 'Save view')).toBeDisabled()
+})
+
 test('an existing view named Day stays editable and independent of the Day tab', async ({ page, planner }) => {
   const inbox = (await planner.state()).lists[0].id
   await planner.op('create_view', { name: 'Day', lists: [inbox] })

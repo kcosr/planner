@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { firstDate, lastDate, uid } from './calendar'
-import { openTasks, shortcuts, type Destination, type Organize, type TaskFilter } from './organizer'
+import { shortcuts } from './catalogNames'
+import { openTasks, type Destination, type Organize, type TaskFilter } from './organizer'
 import type { Snapshot } from './records'
 
 export type Mode = 'Day' | '5 days' | 'Week'

@@ -21,7 +21,7 @@ async fn binding_format_and_unchanged_cookie_renewal() {
     let snapshot = ok(s.read(&desk, "sync/pull")).await;
     let info = ok(s.read(&desk, "sync/info")).await;
     assert_eq!(info["device_id"], desk.id);
-    assert_eq!(info["protocol"], 1);
+    assert_eq!(info["protocol"], 2);
     assert_eq!(info["alarm_seq"], info["seq"]);
     for path in [
         "sync/pull".into(),
@@ -268,7 +268,7 @@ async fn staged_push_and_settle_share_a_receipt_and_never_apply_partial_transfer
     let token = p["token"].as_str().unwrap();
     let info = ok(s.get("api/sync/info").bearer_auth(token)).await;
     let request = op(json!({
-        "epoch":info["epoch"], "format":info["format"], "protocol":1, "after":info["seq"],
+        "epoch":info["epoch"], "format":info["format"], "protocol":info["protocol"], "after":info["seq"],
         "action":"preference", "body":{"key":"addToTop","value":true,"previous":null}
     }));
     error(s.write(&desk, "sync/push", &request), 403, "forbidden").await;

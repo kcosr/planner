@@ -40,7 +40,7 @@ final class SyncSession {
                         && !data.isNull("after") && data.getLong("after") == cursor.getLong("after")
                         && data.getLong("seq") == cursor.getLong("after")
                         && data.getString("epoch").equals(cursor.getString("epoch"))
-                        && data.getLong("format") == cursor.getLong("format") && data.getInt("protocol") == 1;
+                        && data.getLong("format") == cursor.getLong("format") && data.getInt("protocol") == 2;
                 if (unchanged && previous.equals("conflict")) {
                     if (!writer.online()) return false;
                     data = PlannerApi.pull(origin, credentials, null);

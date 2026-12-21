@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
 import { bundled, onChange, request } from './offline'
-import { Coordinator, PlannerUpdated, applyPull, snapshot, type Feed, type Pull } from './feed'
+import { Coordinator, PlannerUpdated, applyPull, snapshot, syncProtocol, type Feed, type Pull } from './feed'
 import { commandsFor, type Library, type SaveOptions, type Snapshot } from './records'
 export type { Library, Snapshot }
 
@@ -202,7 +202,7 @@ async function readBrowser(full: boolean, previous?: Feed): Promise<Feed | undef
     window.dispatchEvent(new Event('planner:unpaired'))
     return
   }
-  if (delta.protocol !== 1) throw new PlannerUpdated()
+  if (delta.protocol !== syncProtocol) throw new PlannerUpdated()
   if (cursor && delta.after !== null && (cursor.format !== delta.format || delta.after !== cursor.seq)) {
     if (full) throw Error('Could not load a complete Planner snapshot.')
     return readBrowser(true, previous)

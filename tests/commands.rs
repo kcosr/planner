@@ -276,9 +276,16 @@ async fn agents_create_rename_edit_delete_lists_and_views_with_independent_grant
     assert_eq!(h.item(task).list, list);
     assert_eq!(h.data.views[0].lists, [list]);
     assert_eq!(h.data.lists[1].name, "Atlas");
+    let v = h
+        .call(
+            "rename_view",
+            json!({"id":view,"expected_revision":v["revision"],"name":"atlas"}),
+        )
+        .await;
+    assert_eq!(h.data.views[0].name, "atlas");
     let collision = h.reject(
-        "rename_view",
-        json!({"id":view,"expected_revision":v["revision"],"name":"atlas"}),
+        "create_view",
+        json!({"name":"Atlas","lists":[list]}),
         "conflict",
     );
     assert_eq!(collision.message, "Choose a different name.");
@@ -333,6 +340,33 @@ async fn agents_create_rename_edit_delete_lists_and_views_with_independent_grant
 }
 
 #[tokio::test]
+async fn names_are_unique_per_kind_and_shortcuts_remain_reserved() {
+    let mut h = Harness::new().await;
+    let view = h
+        .call("create_view", json!({"name":"Straße","lists":[h.inbox]}))
+        .await;
+    let list = h.call("create_list", json!({"name":"STRASSE"})).await;
+    assert_ne!(view["id"], list["id"]);
+    h.call("create_tag", json!({"name":"Straße"})).await;
+    for name in [
+        "Straße",
+        "Everything",
+        "FOCUS",
+        "All tasks",
+        "Unscheduled",
+        "Starred",
+    ] {
+        h.reject("create_list", json!({"name":name}), "conflict");
+        h.reject(
+            "create_view",
+            json!({"name":name,"lists":[h.inbox]}),
+            "conflict",
+        );
+    }
+    h.call("create_tag", json!({"name":"Focus"})).await;
+}
+
+#[tokio::test]
 async fn no_implicit_writes_or_bypassing_deletion_grants() {
     let mut h = Harness::new().await;
     for op in commands::tools() {
@@ -354,13 +388,6 @@ async fn no_implicit_writes_or_bypassing_deletion_grants() {
         "create_list",
         json!({"id":Uuid::nil(),"name":"Test"}),
         "invalid_input",
-    );
-    h.reject("create_list", json!({"name":"Everything"}), "conflict");
-    h.call("create_list", json!({"name":"Straße"})).await;
-    h.reject(
-        "create_view",
-        json!({"name":"STRASSE","lists":[h.inbox]}),
-        "conflict",
     );
     let tag = id(&h.call("create_tag", json!({"name":"Design"})).await);
     h.allow(&["create_task", "update_task"]);

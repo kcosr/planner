@@ -150,6 +150,39 @@ public final class OfflineLiveTest {
         }
     }
 
+    @Test(timeout = 60_000) public void sameNamedListAndViewSurviveVersionSkewAndRebase() throws Exception {
+        phone.pull();
+        var tablet = pairTablet();
+        String inbox = only(phone.snapshot(), "lists").getString("id");
+        String view = UUID.randomUUID().toString();
+        phone.command("create_view", new JSONObject().put("id", view).put("name", "Studio")
+                .put("lists", new JSONArray().put(inbox)));
+        // Even an unchanged feed must stop a new phone sending edits to an older server.
+        var older = PlannerApi.pull(origin, phone.identity, phone.status).put("protocol", 1);
+        var failure = assertThrows(Engine.Failure.class, () -> phone.apply("pull", older));
+        assertEquals("wrong_format", failure.error.getString("code"));
+        assertEquals(1, phone.status.getInt("pending"));
+
+        String list = UUID.randomUUID().toString();
+        tablet.command("create_list", new JSONObject().put("id", list).put("name", "Studio"));
+        tablet.syncOne();
+        phone.pull();
+        phone.syncOne();
+        tablet.pull();
+        for (var replica : new Phone[]{phone, tablet}) {
+            var data = replica.snapshot();
+            var filter = only(data, "views");
+            assertEquals("Studio", filter.getString("name"));
+            assertEquals(view, filter.getString("id"));
+            assertEquals(inbox, filter.getJSONArray("lists").getString(0));
+            var lists = data.getJSONArray("lists");
+            assertEquals(2, lists.length());
+            var studio = lists.getJSONObject(lists.getJSONObject(0).getString("id").equals(inbox) ? 1 : 0);
+            assertEquals(list, studio.getString("id"));
+            assertEquals("Studio", studio.getString("name"));
+        }
+    }
+
     @Test(timeout = 60_000) public void lostReplySurvivesRestartAndSnoozePreservesTabletEdit() throws Exception {
         phone.pull();
         var tablet = pairTablet();

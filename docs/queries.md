@@ -23,7 +23,7 @@ One task can have several search hits. A task result opens the source. Each sess
 | --- | --- | --- |
 | `list_lists` | `get_list` | Home lists in manual order |
 | `list_tags` | `get_tag` | Cross-list labels, including unused tags |
-| `list_views` | `get_view` | Built-in, saved and single-list contexts |
+| `list_views` | `get_view` | Built-in views and saved filters |
 | `list_tasks` | `get_task` | One record per task with full notes, URL, deadlines and permitted schedules |
 | `get_day_list` | `get_day_entry` | Untimed references on a date, defaulting to today |
 | `list_sessions` | `get_session` | Timed task work, including finished sessions |
@@ -32,7 +32,9 @@ One task can have several search hits. A task result opens the source. Each sess
 
 Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags, views, tasks and events also accept a unique exact name, ignoring case. If titles collide, `ambiguous_name` returns the permitted candidate IDs. Day entries and sessions accept their plan UUID or the `occurrence_id` from an expanded schedule. Pass an alert ID unchanged to `get_reminder`.
 
-`query_view` runs the same filters against a context. Supply a name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view selects specific `lists` or uses `all_lists: true` to include future lists too, omitting any `exclude_lists`. Its `tags_all`, `tags_any`, `tags_none` and `focus` rules apply together. Additional filters only narrow the current call.
+A list and a saved view can both be named **Work**. `get_list` looks up the list and `get_view` looks up the view. In `list_tasks`, `query_view` or `get_calendar`, use `{"list":"Work"}` for items in the home list, `{"view":"Work"}` for items matching the view, or `{"list":"Work","view":"Work"}` for their intersection. Search can return both records with separate IDs and kinds.
+
+Supply a built-in or saved view name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view selects specific `lists` or uses `all_lists: true` to include future lists too, omitting any `exclude_lists`. Its `tags_all`, `tags_any`, `tags_none` and `focus` rules apply together. Additional filters only narrow the current call.
 
 `get_view` describes these groups as arrays of labels with IDs and names. It also returns Planner’s time zone and local date, the default layouts and each layout’s record kinds, grouping, sort keys and date rule. Without `list_lists` the source fields are null, and without `list_tags` the three tag groups are null. Running a view with explicit list or tag references, including exclusions, requires the corresponding collection grants.
 

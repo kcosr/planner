@@ -26,7 +26,7 @@ The WebView loads the installed interface. Native code handles the connection an
 
 From **This phone**, tap **Connect to Planner** and pair. You can keep working locally while the import awaits review. **Cancel connection** keeps the private plan. If cancellation happens offline, revoke the unused registration from another device.
 
-In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename any saved view that conflicts with a list or view. Matching tag names share a tag. A matching task title alone never combines tasks.
+In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename a saved view if another saved view has that name. A list and a saved view can share a name. Matching tag names share a tag. A matching task title alone never combines tasks.
 
 When recovering a previous copy, Planner skips identical items. The preview counts include optional copies. Both groups below start unchecked.
 
@@ -69,6 +69,8 @@ When exporting a phone backup, set and repeat a passphrase of at least 12 charac
 Android backups are manual. The app excludes its private database from Android backup and device transfer. Check **Backup size limit on this phone**. Planner limits both export and restore to one fifth of the app's memory limit, which can differ between phones. If export reports that the plan is too large, keep the local copy. Sync all changes to a server and export a server snapshot. Before changing phones, sync pending work or export a backup and check that the replacement phone opens the expected plan.
 
 ## Connection problems and recovery
+
+Android 0.2.1 and its matching server use sync protocol 2 so a list and a saved view can share a name. Update the server and install the APK over the existing app. If the versions differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.

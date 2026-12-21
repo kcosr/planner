@@ -306,7 +306,7 @@ impl Action {
 
     pub(super) fn project(&self, data: &Data) -> Data {
         macro_rules! select {
-            ($table:ident) => {{
+            ($table:ident $(, $name:ident)?) => {{
                 let ids: BTreeSet<_> = self
                     .before
                     .$table
@@ -314,18 +314,24 @@ impl Action {
                     .chain(&self.proposed.$table)
                     .map(|r| r.id)
                     .collect();
+                // Name collisions can involve different IDs. Include the
+                // matching row of this type in Review, never in the merge.
+                $(let names: BTreeSet<_> = self.proposed.$table.iter()
+                    .filter(|_| self.conflict.is_some())
+                    .map(|r| name_key(&r.$name)).collect();)?
                 data.$table
                     .iter()
-                    .filter(|r| ids.contains(&r.id))
+                    .filter(|r| ids.contains(&r.id)
+                        $(|| !names.is_empty() && names.contains(&name_key(&r.$name)))?)
                     .cloned()
                     .collect()
             }};
         }
         Data {
-            lists: select!(lists),
+            lists: select!(lists, name),
             tags: select!(tags),
             items: select!(items),
-            views: select!(views),
+            views: select!(views, name),
             settings: self
                 .before
                 .settings
@@ -934,10 +940,6 @@ impl Action {
                         .lists
                         .iter()
                         .any(|l| name_key(&l.name) == name_key(&name))
-                        || candidate
-                            .views
-                            .iter()
-                            .any(|v| name_key(&v.name) == name_key(&name))
                     {
                         name.push('*');
                     }

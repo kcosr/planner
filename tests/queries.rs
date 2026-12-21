@@ -305,7 +305,7 @@ fn saved_view_intersection_and_independent_tag_filters() {
             &d,
             &c,
             "query_view",
-            json!({"view":"Atlas","has_due":false})
+            json!({"list":"Atlas","has_due":false})
         )),
         ["Send mockups"]
     );
@@ -326,9 +326,90 @@ fn saved_view_intersection_and_independent_tag_filters() {
         read(&d, &c, "get_list", json!({"id":"Atlas"}))["id"],
         json!(id(1))
     );
+    for list in [json!("Atlas"), json!(id(1))] {
+        assert_eq!(
+            run(&d, &c, "get_view", json!({"id":list}))
+                .unwrap_err()
+                .code,
+            "not_found"
+        );
+        assert_eq!(
+            run(&d, &c, "query_view", json!({"view":list}))
+                .unwrap_err()
+                .code,
+            "not_found"
+        );
+    }
     assert_eq!(
-        read(&d, &c, "get_view", json!({"id":"Atlas"}))["view"]["source"],
-        "list"
+        titles(&read(&d, &c, "list_views", json!({"text":"Atlas"}))),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn same_name_discovery_and_filters_use_the_requested_kind() {
+    let (mut d, c) = fixture();
+    d.views[1].name = "Atlas".into();
+    for (get, list, expected) in [("get_list", "list_lists", 1), ("get_view", "list_views", 9)] {
+        assert_eq!(
+            read(&d, &c, get, json!({"id":"ATLAS"}))["id"],
+            json!(id(expected))
+        );
+        let page = read(&d, &c, list, json!({"text":"Atlas"}));
+        assert_eq!(titles(&page), ["Atlas"]);
+        assert_eq!(page["rows"][0]["id"], json!(id(expected)));
+    }
+    let found = read(
+        &d,
+        &c,
+        "search",
+        json!({"text":"Atlas","kinds":["list","view"]}),
+    );
+    // Work also matches because its visible sources include the Atlas list.
+    assert_eq!(titles(&found), ["Atlas", "Atlas", "Work"]);
+    for (kind, expected) in [("list", 1), ("view", 9)] {
+        assert!(
+            found["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["kind"] == kind && r["id"] == json!(id(expected)))
+        );
+    }
+    let views_only = restricted(&c, &["search", "list_views"]);
+    let found = read(&d, &views_only, "search", json!({"text":"Atlas"}));
+    assert_eq!(titles(&found), ["Atlas"]);
+    assert_eq!(found["rows"][0]["id"], json!(id(9)));
+    assert_eq!(
+        titles(&read(&d, &c, "list_tasks", json!({"list":"Atlas"}))),
+        ["Launch brief", "Send mockups", "Draft FAQ"]
+    );
+    assert_eq!(
+        titles(&read(&d, &c, "query_view", json!({"view":"Atlas"}))),
+        [
+            "Launch brief",
+            "Draft FAQ",
+            "Review onboarding checklist",
+            "Home project"
+        ]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "list_tasks",
+            json!({"view":"Atlas","list":"Atlas"})
+        )),
+        ["Launch brief", "Draft FAQ"]
+    );
+    assert_eq!(
+        titles(&read(
+            &d,
+            &c,
+            "get_calendar",
+            json!({"date":"today","view":"Atlas","list":"Atlas"})
+        )),
+        ["Launch brief"]
     );
 }
 
@@ -897,7 +978,13 @@ fn get_view_describes_actual_sources_grouping_order_and_date_defaults() {
     let tasks = layouts.iter().find(|l| l["layout"] == "tasks").unwrap();
     assert_eq!(tasks["grouping"], json!(["home_list"]));
     assert_eq!(tasks["order"], json!(["list_order", "task_order", "id"]));
-    let list = read(&d, &c, "get_view", json!({"id":"Atlas"}));
+    d.views.push(View {
+        id: id(10),
+        name: "Solo".into(),
+        lists: vec![id(1)],
+        ..Default::default()
+    });
+    let list = read(&d, &c, "get_view", json!({"id":"Solo"}));
     assert_eq!(list["view"]["layouts"][0]["grouping"], json!([]));
     assert_eq!(
         list["view"]["layouts"][0]["order"],
@@ -1151,8 +1238,8 @@ mod stored_reads {
         operations::run(
             &db,
             &owner,
-            "create_view",
-            json!({"operation_id":Uuid::new_v4(),"lists":[target["id"]],"name":"Straße"}),
+            "create_list",
+            json!({"operation_id":Uuid::new_v4(),"name":"Straße"}),
         )
         .await
         .unwrap();
@@ -1173,7 +1260,7 @@ mod stored_reads {
         );
         let agent = Key::parse(&headers).unwrap();
         assert_eq!(
-            operations::run(&db, &agent, "list_views", json!({}))
+            operations::run(&db, &agent, "list_lists", json!({}))
                 .await
                 .unwrap_err()
                 .code,

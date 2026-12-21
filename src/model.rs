@@ -6,6 +6,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+// Earlier replicas reject plans with a list and a saved view of the same name.
+pub(crate) const SYNC_PROTOCOL: i64 = 2;
+
 macro_rules! record{
     ($name:ident {$($body:tt)*})=>{
         #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,JsonSchema,Default)]

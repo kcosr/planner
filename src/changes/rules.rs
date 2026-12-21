@@ -115,6 +115,9 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
     time::validate_settings(data)
 }
 
+pub(crate) const RESERVED_NAMES: [&str; 5] =
+    ["everything", "focus", "all tasks", "unscheduled", "starred"];
+
 pub(crate) fn name_key(name: &str) -> String {
     name.case_fold().nfc().collect()
 }
@@ -162,16 +165,14 @@ pub fn validate(data: &Data) -> Result<()> {
             Err(Error::invalid("An identifier is missing or repeated"))
         }
     };
-    let mut names: HashSet<_> = ["everything", "focus", "all tasks", "unscheduled", "starred"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let mut list_names: HashSet<_> = RESERVED_NAMES.into_iter().map(str::to_owned).collect();
+    let mut view_names = list_names.clone();
     let mut lists = HashSet::new();
     let mut tags = HashSet::new();
     let mut tag_names = HashSet::new();
     for l in &data.lists {
         identity(l.id)?;
-        unique(&l.name, &mut names)?;
+        unique(&l.name, &mut list_names)?;
         List::validate_color(&l.color)?;
         lists.insert(l.id);
     }
@@ -188,7 +189,7 @@ pub fn validate(data: &Data) -> Result<()> {
     }
     for v in &data.views {
         identity(v.id)?;
-        unique(&v.name, &mut names)?;
+        unique(&v.name, &mut view_names)?;
         validate_view(v, &lists, &tags)?;
     }
     for i in &data.items {

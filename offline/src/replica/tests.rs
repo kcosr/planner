@@ -10,7 +10,7 @@ const OTHER: &str = "00000000-0000-4000-8000-000000000006";
 
 fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     let mut v = json!({
-        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":1,"complete":true,
+        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":PROTOCOL,"complete":true,
         "after":after,"items":items,"lists":[],"views":[],"tags":[],"settings":{},
         "removed":{"items":[],"lists":[],"views":[],"tags":[],"settings":[]}
     });
@@ -399,6 +399,7 @@ fn missing_list_keeps_new_phone_item_visible_until_destination_confirmed() {
     let mut incoming = feed(Some(40), 41, json!([]));
     incoming["removed"]["lists"] = json!([LIST]);
     incoming["lists"] = json!([{"id":OTHER,"name":"Replacement","revision":41,"order":0}]);
+    incoming["views"] = json!([server_view("Waiting for review")]);
     call(&mut s, "pull", incoming).unwrap();
     let snapshot = get(&mut s, "snapshot");
     assert_eq!(snapshot["items"][0]["id"], TASK);
@@ -888,7 +889,7 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
     ] {
         let mut bad = new.clone();
         match path {
-            "protocol" => bad["protocol"] = json!(2),
+            "protocol" => bad["protocol"] = json!(1),
             "unknown" => bad["new_index"] = json!([]),
             "item" => bad["items"][0]["new_field"] = json!("unrecognized"),
             "removed" => bad["removed"]["new_index"] = json!([]),
@@ -943,4 +944,85 @@ fn recovery_preview_distinguishes_server_only_edits_from_missing_records() {
     assert_eq!(rows[0]["title"], "Lost task");
     assert_ne!(rows[0]["id"], OTHER);
     assert_ne!(rows[0]["plans"][0]["id"], PLAN);
+}
+
+fn server_view(name: &str) -> View {
+    View {
+        id: Uuid::new_v4(),
+        name: name.into(),
+        revision: 41,
+        ..View::default()
+    }
+}
+
+#[test]
+fn pending_list_and_view_rebase_past_equal_names_of_the_other_type() {
+    let mut s = paired(json!([]));
+    let save = batch(json!([
+        step("create_list", json!({"id":PLAN,"name":"Straße"})),
+        step(
+            "create_view",
+            json!({"id":TASK,"name":"Work","lists":[PLAN]})
+        )
+    ]));
+    call(&mut s, "edit", save).unwrap();
+    let mut delta = feed(Some(40), 41, json!([]));
+    delta["views"] = json!([server_view("STRASSE")]);
+    delta["lists"] = json!([{"id":OTHER,"revision":41,"name":"WORK"}]);
+    call(&mut s, "pull", delta).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let sent = attempt(&mut s);
+    let steps = &sent["body"]["steps"];
+    assert_eq!(steps[0]["arguments"]["name"], "Straße");
+    assert_eq!(steps[1]["arguments"]["name"], "Work");
+    assert_eq!(steps[1]["arguments"]["lists"], json!([PLAN]));
+}
+
+#[test]
+fn conflict_review_and_copy_only_consider_matches_of_the_same_type() {
+    for list_collision in [true, false] {
+        let mut s = paired(json!([]));
+        let save = batch(json!([
+            step("create_list", json!({"id":PLAN,"name":"Straße"})),
+            step(
+                "create_view",
+                json!({"id":TASK,"name":"Straße","lists":[PLAN]})
+            )
+        ]));
+        call(&mut s, "edit", save).unwrap();
+        // The other type already occupies the first copy suggestion.
+        let (list, view) = if list_collision {
+            ("STRASSE", "STRASSE (phone)")
+        } else {
+            ("STRASSE (phone)", "STRASSE")
+        };
+        let mut delta = feed(Some(40), 41, json!([]));
+        delta["lists"] = json!([{"id":OTHER,"revision":41,"name":list}]);
+        delta["views"] = json!([server_view(view)]);
+        call(&mut s, "pull", delta).unwrap();
+        assert!(get(&mut s, "attempt").is_null());
+        let status = get(&mut s, "status");
+        let conflict = &status["conflicts"][0];
+        let (taken, free) = if list_collision {
+            ("lists", "views")
+        } else {
+            ("views", "lists")
+        };
+        assert_eq!(conflict["code"], "conflict");
+        assert_eq!(conflict["server"][taken][0]["name"], "STRASSE");
+        assert_eq!(conflict["server"][free], json!([]));
+        let mut request = json!({"id":conflict["id"],"review_seq":status["generation"],"choice":"copy","name":"FoCuS"});
+        assert_eq!(
+            call(&mut s, "resolve", request.clone()).unwrap_err().code,
+            "conflict"
+        );
+        request.as_object_mut().unwrap().remove("name");
+        call(&mut s, "resolve", request).unwrap();
+        let sent = attempt(&mut s);
+        let copy = &sent["body"];
+        assert_eq!(copy[taken][0]["name"], "Straße (phone)");
+        assert_eq!(copy[free][0]["name"], "Straße");
+        assert_ne!(copy["lists"][0]["id"], PLAN);
+        assert_eq!(copy["views"][0]["lists"][0], copy["lists"][0]["id"]);
+    }
 }

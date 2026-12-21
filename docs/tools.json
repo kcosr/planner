@@ -686,8 +686,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -1243,8 +1242,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -2146,8 +2144,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -2703,8 +2700,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -2921,7 +2917,7 @@
       }
     },
     {
-      "description": "Discover built-in views, saved filters and single-list contexts. View queries never change a screen.",
+      "description": "Discover built-in and saved views. Use list_lists to discover home lists.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -3606,8 +3602,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -3685,7 +3680,7 @@
       }
     },
     {
-      "description": "Read sources, grouping, ordering and date rules for a planning view.",
+      "description": "Read sources, grouping, ordering and date rules for a built-in or saved view. Use get_list for a home list.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -4163,8 +4158,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -4675,7 +4669,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -5338,8 +5332,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -5895,8 +5888,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -6407,7 +6399,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -7070,8 +7062,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -7627,8 +7618,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -8139,7 +8129,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -8802,8 +8792,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -9359,8 +9348,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -9871,7 +9859,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -10534,8 +10522,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -11091,8 +11078,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -11603,7 +11589,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -12266,8 +12252,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -12823,8 +12808,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -13335,7 +13319,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -13998,8 +13982,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -14077,7 +14060,7 @@
       }
     },
     {
-      "description": "Run a view with extra filters. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+      "description": "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
       "input_schema": {
         "$defs": {
           "Kind": {
@@ -14371,7 +14354,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -15034,8 +15017,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -15407,7 +15389,7 @@
             ]
           },
           "view": {
-            "description": "Saved view, built-in view, or list context, by UUID or unique exact name.",
+            "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
               "string",
               "null"
@@ -16070,8 +16052,7 @@
           "ViewSource": {
             "enum": [
               "built_in",
-              "saved",
-              "list"
+              "saved"
             ],
             "type": "string"
           }
@@ -16358,7 +16339,7 @@
       }
     },
     {
-      "description": "Create an empty persistent task list. Optionally supply a new UUID.",
+      "description": "Create a home list with a unique list name. A saved view can share the name. Optionally supply a new UUID.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -18897,7 +18878,7 @@
       }
     },
     {
-      "description": "Save a view with explicit lists or all_lists and optional exclude_lists. Combine tags_all, tags_any, tags_none and starred-only focus.",
+      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags_all, tags_any, tags_none and starred-only focus.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -29794,5 +29775,5 @@
       }
     }
   ],
-  "version": 5
+  "version": 6
 }

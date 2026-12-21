@@ -7,7 +7,7 @@ function data(after: number | null, seq: number): Pull {
   return {
     after,
     seq,
-    protocol: 1,
+    protocol: 2,
     device_id: 'abc',
     epoch: 'one',
     format: 6,
@@ -113,7 +113,7 @@ test('identity, format and completeness precede the equal-cursor fast path', () 
     { epoch: 'other' },
     { format: 7 },
     { complete: false },
-    { protocol: 2 },
+    { protocol: 1 },
     { after: 2 },
   ]) {
     assert.throws(() => applyPull(old, { ...data(3, 3), ...patch } as Pull))

@@ -36,7 +36,7 @@ impl Pull {
         }
         let incompatible =
             || Error::new("wrong_format", "Update Planner before syncing this plan.");
-        // Protocol 1 is the wire and command contract. The format number is
+        // The protocol versions the wire and command contract. The format number is
         // the SQL migration watermark. It may advance without changing the
         // protocol, but a changed watermark always requires a full pull.
         let pull: Pull = serde_json::from_value(arg).map_err(|_| incompatible())?;

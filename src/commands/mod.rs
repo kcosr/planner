@@ -259,7 +259,7 @@ macro_rules! commands {
 }
 
 commands! {
-    write catalog::create_list(catalog::CreateName) => "Create an empty persistent task list. Optionally supply a new UUID.";
+    write catalog::create_list(catalog::CreateName) => "Create a home list with a unique list name. A saved view can share the name. Optionally supply a new UUID.";
     write catalog::rename_list(catalog::Rename) => "Rename a list while preserving its tasks, events, saved views and placements.";
     write catalog::set_list_color(catalog::ListColor) => "Choose the list marker color across devices or restore the automatic theme color. Keeps the list name and order.";
     write catalog::reorder_list(catalog::Position) => "Move a list immediately before or after a neighbor, or to the end.";
@@ -269,7 +269,7 @@ commands! {
     write catalog::attach_tag(catalog::Label) => "Add a tag to one task or event. Does not change list membership.";
     write catalog::detach_tag(catalog::Label) => "Remove a tag from one task or event without deleting either record.";
     delete catalog::delete_tag(Edit) => "Remove a tag and detach it from all items. Update any saved view that filters by it first.";
-    write catalog::create_view(catalog::CreateView) => "Save a view with explicit lists or all_lists and optional exclude_lists. Combine tags_all, tags_any, tags_none and starred-only focus.";
+    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags_all, tags_any, tags_none and starred-only focus.";
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
     write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions and focus clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";

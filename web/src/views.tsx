@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Check, Plus, X } from 'lucide-react'
 import { Dialog } from './app/ui'
 import { matches, type View } from './calendar'
+import { nameIssue } from './catalogNames'
 import { ListDot } from './listMarker'
 import { useLibrary } from './store'
 import './views.css'
@@ -47,13 +48,11 @@ export function ChooseTag({ choices, choose, close }: TagChoiceProps & { close: 
 
 export function ViewEditor({
   current,
-  blocked,
   close,
   save,
   remove,
 }: {
   current: View | null
-  blocked: string[]
   close: () => void
   save: (v: View) => void
   remove?: () => void
@@ -70,7 +69,7 @@ export function ViewEditor({
   const [search, find] = useState('')
   const opener = useRef<HTMLButtonElement | null>(null)
   const name = v.name.trim()
-  const clash = blocked.some((n) => key(n) === key(name))
+  const issue = nameIssue('views', name, catalog, current?.id)
   const view = { ...v, name, lists: dynamic ? [] : v.lists, excludeLists: dynamic ? (v.excludeLists ?? []) : [] }
   const sources = dynamic ? view.excludeLists : v.lists
   const missingSource = !dynamic && !sources.length
@@ -95,7 +94,7 @@ export function ViewEditor({
     .map((t) => t.name)
     .filter((t) => !chosen.includes(t) && key(t).includes(key(needle)))
     .sort((a, b) => a.localeCompare(b))
-  const enabled = name && !clash && !stale && !missingSource && !pending && !busy
+  const enabled = name && !issue && !stale && !missingSource && !pending && !busy
   const results = missingSource || stale ? [] : items.filter((i) => matches(i, view))
   const events = results.filter((i) => i.event).length
   const tasks = results.length - events
@@ -130,7 +129,7 @@ export function ViewEditor({
             onChange={(e) => set({ ...v, name: e.target.value })}
           />
         </label>
-        {clash && <small className="danger">Choose another name.</small>}
+        {issue && <small className="danger">{issue}</small>}
         <fieldset className="stack compact">
           <legend>Lists</legend>
           <div className="segment">

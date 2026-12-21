@@ -13,6 +13,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
+import { nameKey } from './catalogNames'
 import { usePreferences } from './preferences'
 import { useAlarms } from './store'
 import {
@@ -36,8 +37,8 @@ import {
 import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './organizer'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
-function filterWeight(h: Hit, terms: string[]) {
-  const label = h.text.toLowerCase()
+function filterWeight(h: Hit, terms: string[], catalog: boolean) {
+  const label = (catalog ? nameKey(h.text) : h.text).toLowerCase()
   const words = [label, h.hint, h.kind, h.keywords].join(' ').toLowerCase()
   if (
     !terms.every((t) =>
@@ -310,12 +311,14 @@ export function Finder({
     },
   ]
   const terms = q.trim().toLowerCase().split(/\s+/)
+  const catalogTerms = nameKey(q).toLowerCase().split(/\s+/)
   const sections = ['Go to', 'Commands', 'Views', 'Lists', 'Tags', 'Tasks', 'Calendar', 'Reminders']
     .filter((k) => kind === 'All' || k === kind)
     .map((k) => {
+      const catalog = k === 'Lists' || k === 'Views'
       const matches = hits
         .filter((h) => h.kind === k)
-        .map((h) => ({ ...h, score: filterWeight(h, terms) }))
+        .map((h) => ({ ...h, score: filterWeight(h, catalog ? catalogTerms : terms, catalog) }))
         .filter((h) => h.score > 0)
         .sort((a, b) => b.score - a.score)
       return { k, matches, score: matches[0]?.score ?? 0 }

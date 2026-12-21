@@ -36,11 +36,11 @@ pub fn tools() -> Vec<Tool> {
         Tool::read::<Lookup, Row>("get_tag", "Look up a tag by UUID or unique name."),
         Tool::read::<Browse, Page<Row>>(
             "list_views",
-            "Discover built-in views, saved filters and single-list contexts. View queries never change a screen.",
+            "Discover built-in and saved views. Use list_lists to discover home lists.",
         ),
         Tool::read::<Lookup, Row>(
             "get_view",
-            "Read sources, grouping, ordering and date rules for a planning view.",
+            "Read sources, grouping, ordering and date rules for a built-in or saved view. Use get_list for a home list.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_tasks",
@@ -88,7 +88,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "query_view",
-            "Run a view with extra filters. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+            "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "search",

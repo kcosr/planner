@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 20 December 2026.** Planner exposes 66 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 21 December 2026.** Planner exposes 66 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -18,7 +18,8 @@
 
 | Agent question | Required behavior with proposed tool names |
 | --- | --- |
-| What views can I use? | `list_views` discovers built-in views, saved views and project contexts. Return IDs, display names and kinds. `get_view` describes the selected sources, filters, grouping, order and date settings. Include list and tag discovery. |
+| What views can I use? | `list_views` discovers built-in and saved views. `get_view` describes the selected sources, filters, grouping, order and date settings. |
+| Which lists can I use? | `list_lists` discovers home lists. `get_list` reads one by ID or name. A list and view can share a name. Use `list` and `view` independently or combine them to narrow the results. |
 | What would I see in Work? | `query_view` evaluates the view against current data. Preserve the UI’s membership, grouping and ordering, including manual order. Accept a date or range for time-based views. Additional filters narrow the saved definition for that call only. |
 | Where is something mentioned? | `search` accepts text alone or text with structured filters. Search titles, notes, URLs, labels and other user-facing text across lists, tasks, views, tags, events, Day list entries, sessions and reminders. Group typed hits and include enough context to distinguish matches. |
 | Which items meet these conditions? | Support structured filters with no text term. Use `list_tasks` for one row per task, `list_sessions` for individual work blocks and `get_calendar` for untimed entries, events and sessions together. Offer equivalent filtering on the other collection tools. |

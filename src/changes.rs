@@ -20,8 +20,8 @@ pub struct Edit {
 }
 
 mod rules;
-pub(crate) use rules::validate_view;
 pub use rules::{Preference, preference, setting_name, settings_for, stored_preference, validate};
+pub(crate) use rules::{RESERVED_NAMES, name_key, validate_view};
 use rules::{conflict, index_plans, stamp_plans, stamp_row};
 
 /// Read the latest planning change in the same snapshot as the query. The

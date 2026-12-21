@@ -214,7 +214,7 @@ test('a valid cookie bootstraps again on rollback and a protocol change asks for
     pulls,
     async (r) => {
       const res = await r.fetch()
-      await r.fulfill({ json: { ...(await res.json()), protocol: 2 } })
+      await r.fulfill({ json: { ...(await res.json()), protocol: 1 } })
     },
     { times: 1 },
   )

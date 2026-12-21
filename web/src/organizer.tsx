@@ -1,6 +1,7 @@
 import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
-import { useStore } from './store'
+import { useLibrary } from './store'
+import { nameIssue, nameKey, shortcuts } from './catalogNames'
 import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDown,
@@ -67,7 +68,6 @@ import { ChooseTag } from './views'
 import './organizer.css'
 
 export type Destination = 'Lists' | 'Day' | 'Calendar'
-export const shortcuts = ['All tasks', 'Unscheduled', 'Starred']
 export const todaysEntry = (i: Item) => i.plans.find((p) => p.day === today && p.start === null)
 export const tagNames = (items: Item[]) => [...new Set(items.flatMap((x) => x.tags))].sort()
 export const listMatch = (i: Item, list: string) =>
@@ -160,7 +160,8 @@ export function Browser({
       rows[0]
     rows.forEach((el) => (el.tabIndex = el === focus ? 0 : -1))
   })
-  const lists = o.lists.filter((l) => l.toLowerCase().includes(q.toLowerCase()))
+  const query = nameKey(q)
+  const lists = query ? o.lists.filter((l) => nameKey(l).includes(query)) : o.lists
   const tags = tagNames(o.items.filter((i) => !i.event))
   function row(l: string, icon: ReactNode, src = false) {
     const count = o.items.filter((x) => listMatch(x, l) && !x.done).length
@@ -262,7 +263,7 @@ export function Browser({
       </section>
       {device === 'desktop' && children}
       {main === 'Lists' && overview}
-      <div className="quick">
+      <section className="quick" aria-label="My lists">
         <div className="sectionLabel">
           <b>My lists</b>
           <IconButton label="New list" onClick={() => o.newList()}>
@@ -308,7 +309,7 @@ export function Browser({
           <Plus />
           Create list
         </button>
-      </div>
+      </section>
       {device === 'phone' && children}
       {main === 'Day' && overview}
       {main !== 'Calendar' && tags.length > 0 && (
@@ -1132,7 +1133,6 @@ export function ListDialog({
   atEnd,
   previous,
   stale,
-  blocked,
   save,
   close,
 }: {
@@ -1143,17 +1143,16 @@ export function ListDialog({
   order?: (offset: number) => void
   atStart: boolean
   atEnd: boolean
-  blocked: string[]
   save: (name: string, color: string) => void
   close: () => void
 }) {
-  const { busy } = useStore()
+  const { busy, catalog } = useLibrary()
   const [value, set] = useState(previous?.name ?? '')
   const [color, setColor] = useState(previous?.color ?? '')
   const name = value.trim()
-  const has = blocked.some((t) => t.toLowerCase() === name.toLowerCase() && t !== previous?.name)
+  const issue = nameIssue('lists', name, catalog, previous?.id)
   const dirty = !previous || name !== previous.name || color !== previous.color
-  const canSave = !stale && dirty && !!name && !has && (!color || validColor(color))
+  const canSave = !stale && dirty && !!name && !issue && (!color || validColor(color))
   return (
     <Dialog title={previous ? 'Edit list' : 'New list'} close={close}>
       <form
@@ -1169,7 +1168,7 @@ export function ListDialog({
           List name
           <input autoFocus placeholder="Ideas" value={value} onChange={(e) => set(e.target.value)} />
         </label>
-        {has && <small>Choose a different name.</small>}
+        {issue && <small className="danger">{issue}</small>}
         <ListColorPicker name={name} color={color} change={setColor} />
         {stale && <small role="alert">This list changed elsewhere. Reopen it to edit the latest version.</small>}
         {previous && (

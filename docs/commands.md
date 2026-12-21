@@ -37,7 +37,7 @@ A list owns tasks and events. A saved view selects items from one or more lists.
 | Saved view | `create_view` with `name`, a list selection and optional tag groups and star requirement | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
 | Tag | `create_tag` with `name`, without the leading # | `rename_tag` with `name`. Use `attach_tag` or `detach_tag` on the task or event ID with `tag_id`. | `delete_tag` detaches the label everywhere. Update any saved views using this tag first. |
 
-Supply `id` and `expected_revision` for edits and deletes. Use the record's current revision, including after a rename. A create can supply a new UUID as `id`. The list and view names share a namespace. Everything, Focus, All tasks, Unscheduled and Starred are reserved. Built-in views cannot be renamed or deleted.
+Supply `id` and `expected_revision` for edits and deletes. Use the record's current revision, including after a rename. A create can supply a new UUID as `id`. A list and a saved view can share a name. Two lists or two saved views must have different names after Unicode case folding and normalization. Everything, Focus, All tasks, Unscheduled and Starred are reserved for both types. Built-in views cannot be renamed or deleted.
 
 Catalog version 4 adds `set_list_color` as a separate write permission. Use `"color": "#267b92"` to set the list dot across devices or `"color": ""` for automatic theme colors. List rows in `get_list`, `list_lists` and search report the saved `color` in lowercase hex or the empty string. A rename preserves a custom color.
 
@@ -71,6 +71,7 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 
 ## Choose the target carefully
 
+- Catalog version 6 separates lists from views. Discover home lists with `list_lists` and use the `list` filter for them. Use `list_views` and the `view` filter for built-in and saved views. Restart pagination with the new catalog.
 - Catalog version 5 adds the optional boolean `at_top` to `create_task` and `add_to_day_list`. Set it to `true` to insert first in the home list or first on the requested date, respectively. Omit it to append. Adding an existing Day entry again keeps its position. The editor preference applies only to its paired device.
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.
 - `update_task` changes the title, full notes or URL. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task` and `set_starred` for separate actions.
