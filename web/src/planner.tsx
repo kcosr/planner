@@ -577,13 +577,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (i.revision !== before?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
     if (!before) return submit({ i, message, show: target, series: [], ...context })
-    const source = occurrence ?? (edit?.item.id === i.id ? edit.source : undefined)
+    // A shortcut moves one occurrence on the saved item. Only the editor
+    // draft projects its other series onto their next occurrence dates.
+    const editing = !once && edit?.item.id === i.id ? edit : undefined
+    const source = occurrence ?? editing?.source
     const roots = before.plans.filter((x) => x.repeat)
     const splits: SeriesChange[] = []
     function apply(next: Item, k: number, show?: Plan) {
       const root = roots[k]
       if (!root) return submit({ i: next, message, show, series: splits, ...context })
-      const editingDay = edit?.item.id === i.id ? edit.item.plans.find((p) => p.id === root.id)?.day : undefined
+      const editingDay = editing?.item.plans.find((p) => p.id === root.id)?.day
       const at = source?.series === root.id ? source.day : (editingDay ?? root.day)
       const change = next.plans.find((x) => x.id === root.id)
       const base = { ...root, day: at }
@@ -790,6 +793,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   const shortcutsForWork: Shortcuts = {
     busy,
+    defaults: settings.defaults,
     day(entry, day) {
       const { i } = entry
       const start = today
@@ -809,7 +813,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         accept,
       })
     },
-    more: (entry) => setRescheduling({ ...entry, day: today }),
+    more(entry) {
+      options(null)
+      setRescheduling({ ...entry, day: today })
+    },
   }
   function finish(i: Item, p: Plan) {
     const current = editingAt(i, p)

@@ -272,7 +272,7 @@ export function Details({
   // the draft, including its reminder and repeat rule, in this one form.
   const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
   const [quick, setQuick] = useState(!!newSession)
-  const [draft, setDraft] = useState(() => {
+  const [proposal] = useState(() => {
     if (!suggestTime) return initial
     const { start } = suggestSession(items, today)
     return {
@@ -282,6 +282,7 @@ export function Details({
       ),
     }
   })
+  const [draft, setDraft] = useState(proposal)
   const [discard, promptDiscard] = useState(false)
   const { busy } = useStore()
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
@@ -350,17 +351,20 @@ export function Details({
     !!picked ||
     (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) ||
     JSON.stringify(initial) !== JSON.stringify(draft)
+  // A suggested time is an unsaved change to the plan, but closing its
+  // editor should only warn after the user actually changes the proposal.
+  const dirty = touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft))
   useEffect(() => {
-    if (!touched) return
+    if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
       e.preventDefault()
       e.returnValue = true
     }
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
-  }, [touched])
+  }, [dirty])
   const dismiss = () => {
-    if (!touched) close()
+    if (!dirty) close()
     else promptDiscard(true)
   }
   function changeType(event: boolean) {
@@ -429,7 +433,7 @@ export function Details({
   }
   // Keep the date and time in view when customizing a specific Calendar block.
   // Creation, quick scheduling and untimed Day entries retain their full controls.
-  const compact = !fresh && !newSession && scheduled && !!previous
+  const compact = !fresh && !newSession && scheduled && previous?.start != null
   const fixed = !!i.event || quick || existingMode || (!!showPlan && (compact || extra.includes('schedule')))
   const shows = (field: ScheduleField) =>
     !compact || expanded || schedulePins.includes(field) || revealed.includes(field)
@@ -719,7 +723,7 @@ export function Details({
             saved &&
             (missed ? (
               <>
-                <small>{dayEffect(missed)}</small>
+                <small>{dayEffect({ i: saved, p: missed }, settings.defaults)}</small>
                 <DayShortcuts entry={{ i: saved, p: missed }} actions={shortcuts} />
               </>
             ) : (

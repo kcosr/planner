@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { AlarmClock, CalendarDays, CheckCheck, Clock3, Ellipsis, Flag, Pencil } from 'lucide-react'
 import { Dialog } from './app/ui'
 import {
+  alertTimes,
   clock,
   clockLabel,
   dateLabel,
@@ -24,6 +25,7 @@ import {
 
 export type DaySelection = { day: number; tasks: Entry[] }
 export type Shortcuts = {
+  defaults: string
   day: (entry: Entry, date: number) => void
   more: (entry: Entry) => void
   busy: boolean
@@ -60,23 +62,26 @@ function source(p: Plan) {
   return dateLabel(p.day) + ' · ' + (p.start === null ? 'Day list' : range(p.start, p.minutes))
 }
 
-export function dayEffect(p: Plan | undefined, day?: number) {
+export function dayEffect({ i, p }: Entry, defaults: string, day?: number) {
   if (!p) return 'Add to Day list'
   const reminder = p.start === null ? p.alert : p.carry
   const result =
     p.start === null
       ? 'Move Day entry'
-      : 'Move to Day list' + (p.alert === 'off' ? '' : ' · Remove session alerts')
+      : 'Move to Day list' + (alertTimes(p, i, defaults).length ? ' · Remove session alerts' : '')
   if (!reminder) return result
-  const passed = day === today && reminder < clock(now)
+  const passed = (day === undefined || day === today) && reminder < clock(now)
   return (
     result +
     ' · ' +
-    (passed ? clockLabel(reminder) + ' reminder already passed' : 'Keep ' + clockLabel(reminder) + ' reminder')
+    (passed
+      ? clockLabel(reminder) + ' reminder already passed today'
+      : 'Keep ' + clockLabel(reminder) + ' reminder')
   )
 }
 
 export function DayShortcuts({ entry, actions }: { entry: Entry; actions: Shortcuts }) {
+  const prefix = useId()
   return (
     <div className="dayShortcuts">
       {[today, today + 1].map((d) => {
@@ -88,12 +93,15 @@ export function DayShortcuts({ entry, actions }: { entry: Entry; actions: Shortc
             type="button"
             className="border"
             aria-label={label}
-            aria-description={name(d) + (taken ? ' · Already planned' : ' · ' + dayEffect(entry.p, d))}
+            aria-describedby={prefix + d}
             disabled={taken || actions.busy}
             onClick={() => actions.day(entry, d)}
           >
             {label}
             <small>{taken ? 'Already planned' : dateLabel(d)}</small>
+            <span hidden id={prefix + d}>
+              {name(d) + (taken ? ' · Already planned' : ' · ' + dayEffect(entry, actions.defaults, d))}
+            </span>
           </button>
         )
       })}
@@ -167,12 +175,14 @@ function validDay(value: string) {
 
 function Bulk({
   entries,
+  defaults,
   zone,
   busy,
   close,
   save,
 }: {
   entries: Group[]
+  defaults: string
   zone: string
   busy: boolean
   close: () => void
@@ -239,7 +249,7 @@ function Bulk({
                       ? 'Choose a date'
                       : !enabled
                         ? 'Already planned · No changes'
-                        : dayEffect(p, day)}
+                        : dayEffect({ i, p }, defaults, day)}
                     {enabled && older.length > 0 && ' · ' + older.length + ' older unchanged'}
                   </small>
                 </span>
@@ -341,13 +351,22 @@ export function Attention({
                 {p.repeat ? ' · Repeating' : ''}
               </small>
             )}
-            <small>{dayEffect(p)}</small>
+            <small>{dayEffect({ i, p }, actions.defaults)}</small>
             <DayShortcuts entry={{ i, p }} actions={actions} />
             {older.length > 0 && <OlderPlans i={i} older={older} actions={actions} />}
           </div>
         </div>
       ))}
-      {bulk && <Bulk entries={entries} zone={zone} busy={actions.busy} close={() => review(false)} save={save} />}
+      {bulk && (
+        <Bulk
+          entries={entries}
+          defaults={actions.defaults}
+          zone={zone}
+          busy={actions.busy}
+          close={() => review(false)}
+          save={save}
+        />
+      )}
     </div>
   )
 }
@@ -457,7 +476,7 @@ export function Reschedule({
               Day list
             </h3>
             <small>
-              {dayEffect(p)}
+              {dayEffect(entry, actions.defaults)}
               {p?.repeat && ' · Only this occurrence'}
             </small>
             <div className="dayOptions">
