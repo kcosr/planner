@@ -136,6 +136,8 @@ test.describe('Phone Calendar', () => {
         }),
       ).toBe(true)
     }
+    await block.locator('.handleGrip').dispatchEvent('contextmenu')
+    await expect(page.getByRole('menu')).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: info.outputPath('grid.png') })
     await actions.tap()
     await page.screenshot({ animations: 'disabled', path: info.outputPath('menu.png') })
@@ -204,8 +206,8 @@ test('a tiny appointment can be deferred from its header, then deleted with conf
   }
   await block.click({ button: 'right' })
   await menu(page, 'Delete appointment').click()
-  await expect(dialog(page)).toHaveAccessibleName('Remove appointment?')
-  await button(dialog(page), 'Remove').click()
+  await expect(dialog(page)).toHaveAccessibleName('Delete appointment?')
+  await button(dialog(page), 'Delete appointment').click()
   await expect(block).toHaveCount(0)
   expect((await planner.state()).items).toHaveLength(0)
 })

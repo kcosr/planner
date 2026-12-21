@@ -865,20 +865,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function detach(i: Item, p: Plan) {
     if (i.event && !p.repeat) {
       ask(
-        <Dialog title="Remove appointment?" close={() => ask(null)}>
+        <Dialog title="Delete appointment?" close={() => ask(null)}>
           <div className="stack">
             <p>
-              Remove {i.title} on {name(p.day)} and its reminders?
+              Delete {i.title} on {name(p.day)} and its reminders?
             </p>
             <div className="actions">
               <button onClick={() => ask(null)}>Cancel</button>
               <button
                 className="primary"
                 onClick={() =>
-                  save({ ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) }, 'Appointment removed')
+                  save({ ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) }, 'Appointment deleted')
                 }
               >
-                Remove
+                Delete appointment
               </button>
             </div>
           </div>

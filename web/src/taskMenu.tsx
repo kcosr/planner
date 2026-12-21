@@ -65,7 +65,7 @@ export function CalendarActions({
             <Sun /> Add to Today
           </button>
         )}
-        {!i.event && active && (
+        {!i.event && active && p.day <= today && (
           <button role="menuitem" onClick={() => o.defer(i, p, false)}>
             <Clock3 /> Later today
           </button>

@@ -836,6 +836,12 @@ async fn deferral_selects_free_time_and_untimed_defer_stays_untimed() {
     )
     .await;
     assert_eq!(h.plan(entry).day, date("2027-01-20"));
+    h.call(
+        "defer_plan",
+        json!({"id":entry,"expected_revision":h.plan(entry).revision,"when":"next_week"}),
+    )
+    .await;
+    assert_eq!(h.plan(entry).day, date("2027-01-27"));
     assert_eq!(h.plan(block).day, date("2027-01-13"));
 }
 

@@ -724,14 +724,14 @@ export function Details({
               >
                 <CalendarMinus />
                 {i.event
-                  ? 'Remove appointment'
+                  ? 'Delete appointment'
                   : daily
                     ? p.day === today
                       ? 'Remove from Today'
                       : 'Remove from Day list'
                     : 'Unschedule'}
               </button>
-              {i.event && touched && <small>Removing this appointment discards unsaved edits.</small>}
+              {i.event && touched && <small>Deleting this appointment discards unsaved edits.</small>}
               {!i.event && (
                 <small>
                   Keep the task in <b>{i.list}</b>

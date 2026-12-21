@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type MouseEvent as ReactMouseEvent,
   type CSSProperties,
 } from 'react'
 import {
@@ -118,6 +119,18 @@ type Interact = {
   add: (d: number, t: number | null) => void
 }
 type Block = { i: Item; p: Plan }
+
+function calendarContext(actions: Interact, i: Item, p?: Plan) {
+  return (e: ReactMouseEvent<HTMLElement>) => {
+    const target = e.target as Element
+    if (target.closest('.itemLink')) return
+    e.preventDefault()
+    // A long press on Android can dispatch contextmenu before a drag starts.
+    if (target.closest('.handleGrip') || document.body.classList.contains('moving')) return
+    actions.more(i, p, e.currentTarget)
+  }
+}
+
 // Crossing the boundary between panes must not move a slot under the pointer.
 // Start scrolling only after a short hold at the same edge of the same pane.
 function edgeScroller(axis: 'scrollTop' | 'scrollLeft') {
@@ -395,11 +408,7 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
   return (
     <div
       className={'task ' + (i.done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
-      onContextMenu={(e) => {
-        if ((e.target as Element).closest('.itemLink')) return
-        e.preventDefault()
-        actions.more(i, p, e.currentTarget)
-      }}
+      onContextMenu={calendarContext(actions, i, p)}
       data-before={p?.id}
       data-owner={i.id}
       data-placement={p?.id}
@@ -546,10 +555,7 @@ function TimeBlock({
         missed ? 'missed' : '',
         ended ? 'finished' : '',
       ].join(' ')}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        actions.more(i, p, e.currentTarget)
-      }}
+      onContextMenu={calendarContext(actions, i, p)}
       onPointerDown={(e) => drag(e, i, p, actions)}
       onClick={() => actions.edit(i, p)}
     >
@@ -605,10 +611,7 @@ function TimeBlock({
         aria-haspopup="menu"
         label={'Actions for ' + i.title + ' · ' + time(p.start!)}
         onClick={(e) => actions.more(i, p, e.currentTarget)}
-        onContextMenu={(e) => {
-          e.preventDefault()
-          actions.more(i, p, e.currentTarget)
-        }}
+        onContextMenu={calendarContext(actions, i, p)}
       >
         <Ellipsis />
       </IconButton>

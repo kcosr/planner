@@ -813,9 +813,10 @@ pub(super) fn defer_plan(a: Defer, data: &mut Data, ctx: &Context) -> Result<Cha
     let today = local.date_naive();
     match a.when {
         When::NextWeek => {
+            let base = today.max(p.day);
             let days =
-                7 + p.day.weekday().num_days_from_monday() - today.weekday().num_days_from_monday();
-            p.day = today
+                7 + p.day.weekday().num_days_from_monday() - base.weekday().num_days_from_monday();
+            p.day = base
                 .checked_add_days(Days::new(u64::from(days)))
                 .ok_or_else(|| Error::invalid("Date out of range."))?;
         }
