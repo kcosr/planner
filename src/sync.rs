@@ -69,6 +69,7 @@ struct Removed {
 
 pub struct Pull {
     info: Info,
+    native: bool,
     after: Option<i64>,
     removed: Removed,
     data: Arc<Data>,
@@ -111,6 +112,7 @@ pub async fn pull(
         .collect();
     Ok(Pull {
         info,
+        native,
         after,
         removed,
         data,
@@ -118,9 +120,13 @@ pub async fn pull(
 }
 
 impl Pull {
+    pub fn unchanged(&self) -> bool {
+        self.after == Some(self.info.seq)
+    }
+
     // Borrow the immutable snapshot after releasing SQLite's read transaction.
     // Full pulls don't clone the library or convert large notes into a JSON DOM.
-    pub fn payload(&self, native: bool) -> impl Serialize + '_ {
+    pub fn payload(&self) -> impl Serialize + '_ {
         #[derive(Serialize)]
         struct Payload<'a> {
             #[serde(flatten)]
@@ -140,7 +146,7 @@ impl Pull {
             .settings
             .iter()
             .filter_map(|(key, value)| {
-                changes::setting_name(&prefix, key, native).map(|name| (name, value))
+                changes::setting_name(&prefix, key, self.native).map(|name| (name, value))
             })
             .collect();
         Payload {

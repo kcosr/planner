@@ -53,25 +53,23 @@ pub fn settings_for(data: &Data, actor: Uuid) -> std::collections::BTreeMap<Stri
         .collect()
 }
 
+pub fn stored_preference(actor: Uuid, key: &str) -> Result<String> {
+    if local(key) {
+        return Ok(format!("device/{actor}/{key}"));
+    }
+    match key {
+        "enabled" | "defaults" | "zone" | "due_time" | "themes" | "shared" => Ok(key.to_owned()),
+        _ => Err(Error::invalid("Unknown preference")),
+    }
+}
+
 pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()> {
     let Preference {
         key,
         previous,
         value,
     } = patch;
-    if !local(&key)
-        && !matches!(
-            key.as_str(),
-            "enabled" | "defaults" | "zone" | "due_time" | "themes" | "shared"
-        )
-    {
-        return Err(Error::invalid("Unknown preference"));
-    }
-    let stored = if local(&key) {
-        format!("device/{actor}/{key}")
-    } else {
-        key.clone()
-    };
+    let stored = stored_preference(actor, &key)?;
     if data.settings.get(&stored).unwrap_or(&Value::Null) != &previous {
         return Err(conflict());
     }
@@ -117,13 +115,16 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
     time::validate_settings(data)
 }
 
+pub(crate) fn name_key(name: &str) -> String {
+    name.case_fold().nfc().collect()
+}
 fn unique(name: &str, names: &mut HashSet<String>) -> Result<()> {
     if name.trim().is_empty() || name != name.trim() {
         return Err(Error::invalid(
             "Enter a name without surrounding whitespace",
         ));
     }
-    if !names.insert(name.case_fold().nfc().collect()) {
+    if !names.insert(name_key(name)) {
         return Err(Error::new("conflict", "Choose a different name."));
     }
     Ok(())
@@ -239,15 +240,19 @@ pub(crate) fn stamp_plans(
     data: &mut Data,
     originals: &HashMap<Uuid, (Uuid, &Plan)>,
     seq: i64,
-) -> Result<()> {
+) -> Result<Vec<Uuid>> {
+    let mut added = Vec::new();
     for item in &mut data.items {
         for plan in &mut item.plans {
             let previous = originals.get(&plan.id).copied();
             if previous.is_some_and(|(parent, _)| parent != item.id) {
                 return Err(Error::invalid("Cannot transfer sessions between items"));
             }
+            if previous.is_none() {
+                added.push(plan.id);
+            }
             stamp_row!(plan, previous.map(|(_, p)| p), seq);
         }
     }
-    Ok(())
+    Ok(added)
 }

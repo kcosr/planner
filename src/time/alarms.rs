@@ -240,6 +240,48 @@ pub fn alarm(data: &Data, id: &str) -> Option<Alarm> {
     Some(alarm)
 }
 
+/// Move a phone's exceptions with newly imported items. Dismissals and
+/// snoozes refer to a civil occurrence and a particular timing rule, not just
+/// an instant. Rebuild keys in the receiving plan's zone, including DST gaps.
+pub fn imported_overrides(
+    source: &Data,
+    destination: &Data,
+    imported: &[Item],
+    ids: &HashMap<Uuid, Uuid>,
+) -> Map<String, Value> {
+    let Some(entries) = source.settings.get(OVERRIDES).and_then(Value::as_object) else {
+        return Map::new();
+    };
+    let originals: HashMap<_, _> = source.items.iter().map(|i| (i.id, i)).collect();
+    let copies: HashMap<_, _> = imported.iter().map(|i| (i.id, i)).collect();
+    entries
+        .iter()
+        .filter_map(|(id, value)| {
+            let key = AlarmKey::parse(id)?;
+            let (_, original) = key.source(source, originals.get(&key.item_id)?)?;
+            let item = copies.get(ids.get(&key.item_id)?)?;
+            let (plan, trigger) = if let Some(id) = key.plan_id {
+                let mapped = ids.get(&id)?;
+                let plan = item.plans.iter().find(|p| p.id == *mapped)?;
+                if !triggers(plan, item, destination.defaults()).contains(&original) {
+                    return None;
+                }
+                (Some(plan), original)
+            } else {
+                (None, due_trigger(destination, item)?)
+            };
+            let at = trigger
+                .instant(destination.zone(), key.day, plan.and_then(|p| p.start))?
+                .timestamp_millis();
+            if value["at"].as_i64().is_some_and(|ms| ms <= at) {
+                return None;
+            }
+            let new_id = build(item, plan, key.day, at, trigger).id;
+            Some((new_id, value.clone()))
+        })
+        .collect()
+}
+
 /// None dismisses one trigger. A snooze may cross calendar dates without
 /// shifting the session, its recurrence, other alerts or the deadline.
 pub fn set_override(

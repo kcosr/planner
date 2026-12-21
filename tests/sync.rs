@@ -1,0 +1,617 @@
+//! Native attempts against a real SQLite store. Each test starts a fresh plan.
+use axum::http::{HeaderMap, header};
+use planner::{
+    auth::{self, Key},
+    db::{Database, Snapshot},
+    model::Result,
+    operations::{self, sync},
+};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+struct Plan {
+    db: Database,
+    phone: Key,
+    device: Uuid,
+    epoch: Uuid,
+    inbox: Uuid,
+    format: i64,
+    _temp: TempDir,
+}
+
+fn bearer(raw: &Value) -> Key {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::AUTHORIZATION,
+        format!("Bearer {}", raw["token"].as_str().unwrap())
+            .parse()
+            .unwrap(),
+    );
+    Key::parse(&headers).unwrap()
+}
+
+async fn pair(db: &Database, native: bool) -> (Key, Uuid) {
+    let mut tx = db.write().await.unwrap();
+    let code = auth::issue(&mut tx).await.unwrap().code;
+    tx.commit().await.unwrap();
+    let (response, cookie) = auth::pair(
+        db,
+        auth::Pair {
+            code,
+            name: "Test".into(),
+            native,
+        },
+    )
+    .await
+    .unwrap();
+    let id = serde_json::from_value(response["id"].clone()).unwrap();
+    if native {
+        (bearer(&response), id)
+    } else {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("{}={}", auth::COOKIE, cookie.unwrap())
+                .parse()
+                .unwrap(),
+        );
+        (Key::parse(&headers).unwrap(), id)
+    }
+}
+
+impl Plan {
+    async fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let db = Database::open(&temp.path().join("local.sqlite"), chrono_tz::UTC)
+            .await
+            .unwrap();
+        let (phone, device) = pair(&db, true).await;
+        let mut tx = db.pool.begin().await.unwrap();
+        let s = db.snapshot(&mut tx).await.unwrap();
+        let format = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        Self {
+            db,
+            phone,
+            device,
+            epoch: s.epoch,
+            inbox: s.data.lists[0].id,
+            format,
+            _temp: temp,
+        }
+    }
+    fn attempt(&self, after: i64, action: &str, body: Value) -> Value {
+        json!({"epoch":self.epoch,"protocol":1,"format":self.format,"operation_id":Uuid::new_v4(),
+            "after":after,"action":action,"body":body})
+    }
+    fn batch(&self, after: i64, name: &str, arguments: Value) -> Value {
+        self.attempt(
+            after,
+            "batch",
+            json!({"steps":[{"name":name,"arguments":arguments}]}),
+        )
+    }
+    fn task(&self, after: i64, id: Uuid) -> Value {
+        self.batch(
+            after,
+            "create_task",
+            json!({"id":id, "list_id":self.inbox, "title":"From phone"}),
+        )
+    }
+    async fn push(&self, req: &Value) -> Result<Value> {
+        sync(&self.db, &self.phone, req.clone(), false).await
+    }
+    async fn settle(&self, req: &Value) -> Result<Value> {
+        sync(&self.db, &self.phone, req.clone(), true).await
+    }
+    async fn snapshot(&self) -> Snapshot {
+        self.db
+            .snapshot(&mut self.db.pool.acquire().await.unwrap())
+            .await
+            .unwrap()
+    }
+    async fn alarm_seq(&self) -> i64 {
+        sqlx::query_scalar("SELECT seq FROM alarm_clock")
+            .fetch_one(&self.db.pool)
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn lost_reply_replays_the_original_receipt_before_checking_the_head() {
+    let p = Plan::new().await;
+    let (desktop, _) = pair(&p.db, false).await;
+    let task = Uuid::new_v4();
+    let mut request = p.task(1, task);
+    let ack = p.push(&request).await.unwrap();
+    assert_eq!(ack, json!({"seq":2,"undoable":true}));
+    operations::edit(&p.db, &desktop, "batch", json!({"operation_id":Uuid::new_v4(),"steps":[
+        {"name":"update_task","arguments":{"id":task,"expected_revision":2,"title":"Updated on desktop"}}
+    ]})).await.unwrap();
+    assert_eq!(p.push(&request).await.unwrap(), ack);
+    assert_eq!(p.settle(&request).await.unwrap(), ack);
+    request["after"] = json!(3);
+    assert_eq!(
+        p.push(&request).await.unwrap_err().code,
+        "operation_mismatch"
+    );
+    assert_eq!(
+        p.settle(&request).await.unwrap_err().code,
+        "operation_mismatch"
+    );
+    let stale = p.task(2, Uuid::new_v4());
+    assert_eq!(p.push(&stale).await.unwrap_err().code, "stale_head");
+    assert_eq!(p.settle(&stale).await.unwrap_err().code, "stale_head");
+    let undo = p.attempt(3, "undo", json!({"undo_id":request["operation_id"]}));
+    assert_eq!(p.push(&undo).await.unwrap_err().code, "conflict");
+    let s = p.snapshot().await;
+    assert_eq!(s.seq, 3);
+    assert_eq!(s.data.items.len(), 1);
+    assert_eq!(s.data.items[0].title, "Updated on desktop");
+}
+
+#[tokio::test]
+async fn settle_fences_delayed_attempts_and_serializes_with_a_concurrent_push() {
+    let p = Plan::new().await;
+    let mut old = p.task(1, Uuid::new_v4());
+    old["protocol"] = json!(0);
+    old["legacy_field"] = json!(true);
+    assert_eq!(p.settle(&old).await.unwrap_err().code, "cancelled");
+    assert_eq!(p.push(&old).await.unwrap_err().code, "cancelled");
+    let request = p.task(1, Uuid::new_v4());
+    assert_eq!(p.settle(&request).await.unwrap_err().code, "cancelled");
+    assert_eq!(p.push(&request).await.unwrap_err().code, "cancelled");
+    assert_eq!(p.snapshot().await.seq, 1);
+    let race = p.task(1, Uuid::new_v4());
+    let (push, settle) = tokio::join!(p.push(&race), p.settle(&race));
+    assert_eq!(push, settle);
+    assert_eq!(push, p.push(&race).await);
+    let s = p.snapshot().await;
+    match push {
+        Ok(ack) => {
+            assert_eq!(ack["seq"], 2);
+            assert_eq!(s.data.items.len(), 1);
+        }
+        Err(e) => {
+            assert_eq!(e.code, "cancelled");
+            assert!(s.data.items.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn authentication_and_binding_are_checked_even_after_a_success() {
+    let p = Plan::new().await;
+    let (desktop, _) = pair(&p.db, false).await;
+    let minted = auth::administer(&p.db, &p.phone, "agents", json!({"name":"Test agent"}))
+        .await
+        .unwrap();
+    let agent = bearer(&minted);
+    auth::administer(
+        &p.db,
+        &p.phone,
+        "grants",
+        json!({"id":minted["id"],"preset":"write"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        auth::administer(&p.db, &agent, "codes", json!({}))
+            .await
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+    let req = p.task(1, Uuid::new_v4());
+    for key in [&desktop, &agent] {
+        for settle in [false, true] {
+            assert_eq!(
+                sync(&p.db, key, req.clone(), settle)
+                    .await
+                    .unwrap_err()
+                    .code,
+                "forbidden"
+            );
+        }
+    }
+    for (field, value, code) in [
+        ("format", p.format + 1, "wrong_format"),
+        ("protocol", 9, "wrong_format"),
+        ("after", 2, "rollback"),
+    ] {
+        let mut bad = p.task(1, Uuid::new_v4());
+        bad[field] = json!(value);
+        assert_eq!(p.push(&bad).await.unwrap_err().code, code);
+        assert_eq!(p.settle(&bad).await.unwrap_err().code, code);
+    }
+    p.push(&req).await.unwrap();
+    let mut wrong = req.clone();
+    wrong["epoch"] = json!(Uuid::new_v4());
+    assert_eq!(p.settle(&wrong).await.unwrap_err().code, "wrong_epoch");
+    auth::administer(&p.db, &p.phone, "revoke", json!({"id":minted["id"]}))
+        .await
+        .unwrap();
+    auth::administer(&p.db, &desktop, "revoke", json!({"id":p.device}))
+        .await
+        .unwrap();
+    assert_eq!(p.push(&req).await.unwrap_err().code, "unauthorized");
+    assert_eq!(p.settle(&req).await.unwrap_err().code, "unauthorized");
+}
+
+#[tokio::test]
+async fn preferences_guard_their_own_value_and_do_not_block_unrelated_planning() {
+    let p = Plan::new().await;
+    let (desktop, _) = pair(&p.db, false).await;
+    operations::edit(
+        &p.db,
+        &desktop,
+        "preference",
+        json!({"operation_id":Uuid::new_v4(),"key":"themes","previous":null,"value":[]}),
+    )
+    .await
+    .unwrap();
+    let review = p.attempt(
+        1,
+        "import",
+        json!({"lists":[],"tags":[],"views":[],"items":[],"settings":{"themes":[]}}),
+    );
+    assert_eq!(p.push(&review).await.unwrap_err().code, "stale_head");
+    let req = p.task(1, Uuid::new_v4());
+    assert_eq!(p.push(&req).await.unwrap()["seq"], 3);
+    let pref = |before: Value, after: Value| {
+        p.attempt(
+            1,
+            "preference",
+            json!({"key":"compact","previous":before,"value":after}),
+        )
+    };
+    let cancelled = pref(json!(false), json!(true));
+    assert_eq!(p.push(&cancelled).await.unwrap_err().code, "conflict");
+    let ok = pref(Value::Null, json!(false));
+    assert_eq!(p.push(&ok).await.unwrap()["seq"], 4);
+    // It would succeed against the new value without a durable rejection.
+    assert_eq!(p.push(&cancelled).await.unwrap_err().code, "conflict");
+    let noop = pref(json!(false), json!(false));
+    assert_eq!(
+        p.push(&noop).await.unwrap(),
+        json!({"seq":4,"undoable":false})
+    );
+    assert_eq!(
+        p.push(&pref(json!(false), json!(true))).await.unwrap()["seq"],
+        5
+    );
+    assert_eq!(p.settle(&noop).await.unwrap()["seq"], 4);
+    assert_eq!(p.alarm_seq().await, 3);
+}
+
+#[tokio::test]
+async fn warnings_replay_and_a_storage_failure_rolls_back_the_entire_attempt() {
+    let p = Plan::new().await;
+    let mut req = p.task(1, Uuid::new_v4());
+    let args = &mut req["body"]["steps"][0]["arguments"];
+    args["due"] = json!("2099-03-01");
+    args["session"] = json!({"day":"2099-03-02","start":"10:00"});
+    let warning = p.push(&req).await.unwrap_err();
+    assert_eq!(warning.code, "deadline_warning");
+    assert_eq!(p.settle(&req).await.unwrap_err(), warning);
+    let details = warning.details.unwrap();
+    assert_eq!(details["step"], 0);
+    req["operation_id"] = json!(Uuid::new_v4());
+    req["body"]["steps"][0]["arguments"]["confirm_past_due"] = details["confirm_past_due"].clone();
+    sqlx::query("CREATE TRIGGER fail_receipt BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT, 'simulated I/O error'); END")
+        .execute(&p.db.pool).await.unwrap();
+    let failure = p.push(&req).await.unwrap_err();
+    assert!(failure.retryable);
+    assert_eq!(p.snapshot().await.seq, 1);
+    assert_eq!(p.alarm_seq().await, 1);
+    sqlx::query("DROP TRIGGER fail_receipt")
+        .execute(&p.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(p.push(&req).await.unwrap()["seq"], 2);
+    assert_eq!(p.snapshot().await.data.items.len(), 1);
+}
+
+#[tokio::test]
+async fn import_preserves_series_exceptions_order_and_alerts_but_restamps_revisions() {
+    let p = Plan::new().await;
+    let list = Uuid::new_v4();
+    let tag = Uuid::new_v4();
+    let task = Uuid::new_v4();
+    let series = Uuid::new_v4();
+    let at = "2099-01-31T09:00:00Z"
+        .parse::<chrono::DateTime<chrono::Utc>>()
+        .unwrap()
+        .timestamp_millis();
+    let reminder = format!("{task}:{series}:2099-01-31:{at}");
+    let additions = json!({
+        "lists":[{"id":list,"name":"Personal","revision":500,"order":-8192}],
+        "tags":[{"id":tag,"name":"Bills","revision":600}],
+        "views":[{"id":Uuid::new_v4(),"revision":44,"name":"Payments","lists":[list],"exclude_lists":[],
+            "tags_all":[tag],"tags_any":[],"tags_none":[],"focus":false}],
+        "items":[{"id":task,"list":list,"title":"Monthly review","revision":99,"order":-4096,"tags":[tag],
+            "plans":[
+                {"id":series,"day":"2099-01-31","start":540,"minutes":25,"repeat":"monthly",
+                    "month_anchor":31,"skip":["2099-02-28"],"revision":111},
+                {"id":Uuid::new_v4(),"day":"2099-02-27","start":690,"minutes":35,"finished":true},
+                {"id":Uuid::new_v4(),"day":"2099-02-28","start":null,"minutes":0,"order":-1024}
+            ]}],
+        "settings":{"addToTop":true,"reminder_overrides":{(reminder.clone()):{"at":at+60000,"revision":234}}}
+    });
+    let mut bad = additions.clone();
+    bad["items"][0]["plans"][0]["skip"] = json!(["2099-02-01"]);
+    assert_eq!(
+        p.push(&p.attempt(1, "import", bad)).await.unwrap_err().code,
+        "invalid_input"
+    );
+    let mut private = additions.clone();
+    private["settings"][format!("device/{}/compact", Uuid::new_v4())] = json!(true);
+    assert_eq!(
+        p.push(&p.attempt(1, "import", private))
+            .await
+            .unwrap_err()
+            .code,
+        "invalid_input"
+    );
+    let mut orphan = additions.clone();
+    orphan["settings"]["reminder_overrides"] =
+        json!({(format!("{reminder}-expired")):{"at":null,"revision":4}});
+    assert!(p.push(&p.attempt(1, "import", orphan)).await.is_err());
+    assert_eq!(p.snapshot().await.seq, 1);
+    let req = p.attempt(1, "import", additions.clone());
+    let ack = p.push(&req).await.unwrap();
+    assert_eq!(ack, json!({"seq":2,"undoable":false}));
+    assert_eq!(p.settle(&req).await.unwrap(), ack);
+    let s = p.snapshot().await;
+    assert_eq!(s.data.lists[0].id, list);
+    assert_eq!(s.data.lists[0].revision, 2);
+    assert_eq!(s.data.tags[0].revision, 2);
+    assert_eq!(s.data.views[0].revision, 2);
+    let item = &s.data.items[0];
+    assert_eq!(item.revision, 2);
+    assert_eq!(item.order, -4096);
+    assert!(item.plans.iter().all(|plan| plan.revision == 2));
+    assert_eq!(item.plans[0].month_anchor, Some(31));
+    assert!(!planner::time::occurs(
+        &item.plans[0],
+        "2099-02-28".parse().unwrap()
+    ));
+    assert!(planner::time::occurs(
+        &item.plans[0],
+        "2099-03-31".parse().unwrap()
+    ));
+    assert!(item.plans[1].finished);
+    assert_eq!(item.plans[2].order, -1024);
+    assert_eq!(
+        s.data.settings[&format!("device/{}/addToTop", p.device)],
+        true
+    );
+    let alert = planner::time::alarm(&s.data, &reminder).unwrap();
+    assert_eq!(alert.at, at + 60000);
+    assert_eq!(alert.revision, 2);
+    let collision = p.attempt(2, "import", additions);
+    assert!(p.push(&collision).await.is_err());
+    let overwrite = p.attempt(
+        2,
+        "import",
+        json!({"lists":[],"items":[],"tags":[],"views":[],
+        "settings":{"reminder_overrides":{(reminder.clone()):{"at":null,"revision":1}}}}),
+    );
+    assert_eq!(p.push(&overwrite).await.unwrap_err().code, "invalid_input");
+    assert_eq!(p.snapshot().await.seq, 2);
+}
+
+#[tokio::test]
+async fn deleted_id_rejection_rolls_back_records_written_earlier_in_the_import() {
+    let p = Plan::new().await;
+    let task = Uuid::new_v4();
+    p.push(&p.task(1, task)).await.unwrap();
+    let delete = p.batch(2, "delete_task", json!({"id":task,"expected_revision":2}));
+    p.push(&delete).await.unwrap();
+    let list = Uuid::new_v4();
+    let req = p.attempt(3,"import",json!({"lists":[{"id":list,"name":"New list"}],
+        "items":[{"id":task,"list":list,"title":"Resurrected"}],"tags":[],"views":[],"settings":{}}));
+    assert_eq!(p.push(&req).await.unwrap_err().code, "conflict");
+    assert_eq!(p.settle(&req).await.unwrap_err().code, "conflict");
+    let rows: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT meta.seq, (SELECT count(*) FROM lists), (SELECT count(*) FROM changes),
+        (SELECT count(*) FROM change_records WHERE seq>3) FROM meta",
+    )
+    .fetch_one(&p.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(rows, (3, 1, 2, 0));
+    let undo = p.attempt(3, "undo", json!({"undo_id":delete["operation_id"]}));
+    assert_eq!(p.push(&undo).await.unwrap()["seq"], 4);
+    assert_eq!(p.snapshot().await.data.items[0].id, task);
+}
+
+#[tokio::test]
+async fn stale_undo_after_validation_failure_does_not_consume_the_receipt() {
+    let p = Plan::new().await;
+    let (desktop, _) = pair(&p.db, false).await;
+    let list = Uuid::new_v4();
+    let task = Uuid::new_v4();
+    let create = p.batch(1, "create_list", json!({"id":list,"name":"Work"}));
+    p.push(&create).await.unwrap();
+    operations::edit(
+        &p.db,
+        &desktop,
+        "batch",
+        json!({"operation_id":Uuid::new_v4(),
+        "steps":[{"name":"create_task","arguments":{"id":task,"list_id":list,"title":"Meeting"}}]}),
+    )
+    .await
+    .unwrap();
+    // The list itself is unchanged. The dangling reference is detected after
+    // applying the inverse and marking the receipt used inside the savepoint.
+    let undo = |after| p.attempt(after, "undo", json!({"undo_id":create["operation_id"]}));
+    let first = undo(3);
+    assert_eq!(p.push(&first).await.unwrap_err().code, "conflict");
+    operations::edit(
+        &p.db,
+        &desktop,
+        "batch",
+        json!({"operation_id":Uuid::new_v4(),
+        "steps":[{"name":"delete_task","arguments":{"id":task,"expected_revision":3}}]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(p.push(&first).await.unwrap_err().code, "conflict");
+    assert_eq!(p.push(&undo(4)).await.unwrap()["seq"], 5);
+    assert_eq!(p.snapshot().await.data.lists.len(), 1);
+}
+
+#[tokio::test]
+async fn cached_alarms_survive_presentation_edits_and_track_pruning_and_undo() {
+    let p = Plan::new().await;
+    let id = Uuid::new_v4();
+    let mut create = p.task(1, id);
+    create["body"]["steps"][0]["arguments"]["session"] =
+        json!({"day":"2099-01-31","start":"09:00"});
+    p.push(&create).await.unwrap();
+    let s = p.snapshot().await;
+    let from = "2099-01-31T09:00:00Z".parse().unwrap();
+    let alert = planner::time::alarms(&s.data, from, from).remove(0);
+    assert_eq!(p.alarm_seq().await, 2);
+    p.push(&p.batch(
+        2,
+        "set_starred",
+        json!({"id":id,"expected_revision":2,"starred":true}),
+    ))
+    .await
+    .unwrap();
+    p.push(&p.batch(
+        3,
+        "update_task",
+        json!({"id":id,"expected_revision":3,"notes":"Bring tea"}),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(p.alarm_seq().await, 2);
+    let snooze = p.attempt(
+        4,
+        "snooze_reminder",
+        json!({"id":alert.id,"expected_revision":4,"until":alert.at+60000}),
+    );
+    assert_eq!(
+        p.push(&snooze).await.unwrap(),
+        json!({"seq":5,"undoable":false})
+    );
+    assert_eq!(p.alarm_seq().await, 5);
+    let dismiss = p.attempt(
+        5,
+        "dismiss_reminder",
+        json!({"id":alert.id,"expected_revision":5}),
+    );
+    assert_eq!(p.push(&dismiss).await.unwrap()["seq"], 6);
+    assert_eq!(p.alarm_seq().await, 6);
+    let delete = p.batch(6, "delete_task", json!({"id":id,"expected_revision":4}));
+    p.push(&delete).await.unwrap();
+    assert_eq!(p.alarm_seq().await, 7);
+    assert!(
+        !p.snapshot()
+            .await
+            .data
+            .settings
+            .contains_key("reminder_overrides")
+    );
+    let undo = p.attempt(7, "undo", json!({"undo_id":delete["operation_id"]}));
+    p.push(&undo).await.unwrap();
+    assert_eq!(p.alarm_seq().await, 8);
+    let restored = p.snapshot().await;
+    assert_eq!(
+        restored.data.settings["reminder_overrides"][&alert.id],
+        json!({"revision":6,"at":null})
+    );
+    assert!(planner::time::alarms(&restored.data, from, from).is_empty());
+}
+
+#[tokio::test]
+async fn planning_cursor_ignores_other_devices_but_catches_a_changed_and_reset_zone() {
+    let p = Plan::new().await;
+    let (desktop, desktop_id) = pair(&p.db, false).await;
+    let import = p.attempt(
+        1,
+        "import",
+        json!({"lists":[],"tags":[],"views":[],"items":[],
+        "settings":{"addToTop":true}}),
+    );
+    operations::edit(
+        &p.db,
+        &desktop,
+        "preference",
+        json!({"operation_id":Uuid::new_v4(),
+        "key":"addToTop","previous":null,"value":false}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(p.push(&import).await.unwrap()["seq"], 3);
+    let s = p.snapshot().await;
+    assert_eq!(
+        s.data.settings[&format!("device/{desktop_id}/addToTop")],
+        false
+    );
+    assert_eq!(
+        s.data.settings[&format!("device/{}/addToTop", p.device)],
+        true
+    );
+    let task = p.task(1, Uuid::new_v4());
+    assert_eq!(p.push(&task).await.unwrap()["seq"], 4);
+    let id = Uuid::new_v4();
+    let delayed = p.task(4, id);
+    for (old, new) in [("UTC", "America/New_York"), ("America/New_York", "UTC")] {
+        operations::edit(
+            &p.db,
+            &desktop,
+            "preference",
+            json!({"operation_id":Uuid::new_v4(),
+            "key":"zone","previous":old,"value":new}),
+        )
+        .await
+        .unwrap();
+    }
+    assert_eq!(p.alarm_seq().await, 6);
+    assert_eq!(p.push(&delayed).await.unwrap_err().code, "stale_head");
+    let fresh = p.task(6, id);
+    assert_eq!(p.push(&fresh).await.unwrap()["seq"], 7);
+    assert_eq!(p.push(&delayed).await.unwrap_err().code, "stale_head");
+    assert_eq!(p.snapshot().await.data.items.len(), 2);
+}
+
+#[tokio::test]
+async fn a_rollback_attempt_stays_fenced_after_catch_up_and_restore_revokes_even_replays() {
+    let p = Plan::new().await;
+    let delayed = p.task(2, Uuid::new_v4());
+    assert_eq!(p.push(&delayed).await.unwrap_err().code, "rollback");
+    let req = p.task(1, Uuid::new_v4());
+    p.push(&req).await.unwrap();
+    assert_eq!(p.push(&delayed).await.unwrap_err().code, "rollback");
+    p.db.restored().await.unwrap();
+    let (new_phone, _) = pair(&p.db, true).await;
+    for settle in [false, true] {
+        assert_eq!(
+            sync(&p.db, &p.phone, req.clone(), settle)
+                .await
+                .unwrap_err()
+                .code,
+            "unauthorized"
+        );
+        assert_eq!(
+            sync(&p.db, &new_phone, req.clone(), settle)
+                .await
+                .unwrap_err()
+                .code,
+            "wrong_epoch"
+        );
+    }
+    let s = p.snapshot().await;
+    assert_ne!(s.epoch, p.epoch);
+    assert_eq!(s.seq, 2);
+    assert_eq!(s.data.items.len(), 1);
+}

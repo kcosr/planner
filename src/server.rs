@@ -3,7 +3,7 @@ use crate::{
     db::Database,
     mcp,
     model::{Error, Result},
-    operations, registry, sync, time,
+    operations, registry, sync, time, upload,
 };
 use axum::{
     Json, Router,
@@ -18,7 +18,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{convert::Infallible, net::SocketAddr, str::FromStr, time::Duration};
 use tokio::{io::AsyncReadExt, time::interval};
@@ -99,6 +99,8 @@ impl Service {
             .route("/api/sync/info", get(info))
             .route("/api/sync/pull", get(pull))
             .route("/api/sync/events", get(stream))
+            .route("/api/sync/push", post(submit::<false>))
+            .route("/api/sync/settle", post(submit::<true>))
             .route("/api/backup", post(backup))
             .route("/api/alarms", get(alarms))
             .route("/api/activity", get(activity))
@@ -107,7 +109,7 @@ impl Service {
             .route("/api/{action}", post(owner))
             .route("/mcp", post(rpc))
             .fallback(get(asset))
-            .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
+            .layer(DefaultBodyLimit::max(upload::LIMIT))
             .layer(middleware::from_fn_with_state(self.clone(), boundary))
             .with_state(self)
     }
@@ -119,6 +121,7 @@ impl IntoResponse for Error {
             "unauthorized" => 401,
             "forbidden" | "invalid_code" | "grants_changed" => 403,
             "not_found" => 404,
+            "request_too_large" => 413,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
             | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "wrong_protocol"
             | "rollback" | "stale_head" | "cancelled" => 409,
@@ -145,7 +148,12 @@ async fn boundary(State(s): State<Service>, req: Request, next: Next) -> Respons
         return auth::forbidden().into_response();
     }
     let mut res = next.run(req).await;
-    if res.status() == StatusCode::PAYLOAD_TOO_LARGE {
+    if res.status() == StatusCode::PAYLOAD_TOO_LARGE
+        && res
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .is_none_or(|v| v != "application/json")
+    {
         res=(StatusCode::PAYLOAD_TOO_LARGE,Json(json!({"error":Error::new("request_too_large","The request is too large. Send less than 16 MiB per change, or 8 KiB for pairing. Nothing was saved.")}))).into_response();
     }
     let h = res.headers_mut();
@@ -163,7 +171,7 @@ async fn health(State(s): State<Service>) -> Result<Json<Value>> {
         json!({"status":"ready","version":env!("CARGO_PKG_VERSION")}),
     ))
 }
-fn with_cookie(s: &Service, token: String, body: impl Serialize) -> Response {
+fn with_cookie(s: &Service, token: String, body: impl IntoResponse) -> Response {
     let secure = if s.origin.as_ref().is_some_and(|v| v.starts_with("https://")) {
         "; Secure"
     } else {
@@ -175,18 +183,18 @@ fn with_cookie(s: &Service, token: String, body: impl Serialize) -> Response {
         token,
         secure
     );
-    ([(header::SET_COOKIE, header)], Json(body)).into_response()
+    ([(header::SET_COOKIE, header)], body).into_response()
 }
 async fn pair(State(s): State<Service>, Json(p): Json<auth::Pair>) -> Result<Response> {
     let (body, token) = auth::pair(&s.db, p).await?;
     Ok(match token {
-        Some(t) => with_cookie(&s, t, body),
+        Some(t) => with_cookie(&s, t, Json(body)),
         None => Json(body).into_response(),
     })
 }
 async fn session(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
     let token = auth::session(&s.db, &Key::parse(&h)?).await?;
-    Ok(with_cookie(&s, token, json!({})))
+    Ok(with_cookie(&s, token, Json(json!({}))))
 }
 fn browser(h: &HeaderMap) -> Result<Key> {
     let k = Key::parse(h)?;
@@ -218,10 +226,10 @@ async fn snapshot(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
     Ok(with_cookie(
         &s,
         read_cookie(&h),
-        json!({
+        Json(json!({
            "device_id":device.id,"seq":snap.seq,"epoch":snap.epoch,"items":data.items,"lists":data.lists,
            "views":data.views,"tags":data.tags,"settings":crate::changes::settings_for(data,device.id)
-        }),
+        })),
     ))
 }
 fn read_cookie(h: &HeaderMap) -> String {
@@ -234,6 +242,16 @@ fn read_cookie(h: &HeaderMap) -> String {
         .unwrap_or("")
         .into()
 }
+async fn submit<const SETTLE: bool>(State(s): State<Service>, req: Request) -> Result<Json<Value>> {
+    let key = Key::parse(req.headers())?;
+    if key.channel != Channel::Native {
+        return Err(auth::forbidden());
+    }
+    key.verify(&mut *s.db.pool.acquire().await?).await?;
+    let params = upload::receive(req).await?;
+    Ok(Json(operations::sync(&s.db, &key, params, SETTLE).await?))
+}
+
 async fn info(State(s): State<Service>, h: HeaderMap) -> Result<Json<sync::Info>> {
     let key = device(&h)?;
     let mut tx = s.db.pool.begin().await?;
@@ -254,12 +272,59 @@ async fn pull(
     let native = key.channel == Channel::Native;
     let pull = sync::pull(&s.db, &mut tx, actor.id, native, cursor).await?;
     tx.commit().await?;
-    let payload = pull.payload(native);
-    Ok(if native {
-        Json(payload).into_response()
+    let response = if pull.unchanged() {
+        Json(pull.payload()).into_response()
     } else {
-        with_cookie(&s, read_cookie(&h), payload)
+        stream_pull(pull)
+    };
+    Ok(if native {
+        response
+    } else {
+        with_cookie(&s, read_cookie(&h), response)
     })
+}
+
+// Stream the frozen snapshot with backpressure instead of allocating another
+// library-sized JSON buffer. A dropped connection closes the channel, stopping
+// the writer without retaining a SQLite connection or transaction.
+fn stream_pull(pull: sync::Pull) -> Response {
+    use std::io::{self, Write};
+    use tokio::sync::mpsc;
+    const CHUNK: usize = 64 * 1024;
+    struct Chunks(mpsc::Sender<Bytes>);
+    impl Write for Chunks {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let n = CHUNK.min(buf.len());
+            self.0
+                .blocking_send(Bytes::copy_from_slice(&buf[..n]))
+                .map_err(|_| io::ErrorKind::BrokenPipe)?;
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let (sender, mut chunks) = mpsc::channel(2);
+    let writer = tokio::task::spawn_blocking(move || {
+        let mut output = io::BufWriter::with_capacity(CHUNK, Chunks(sender));
+        serde_json::to_writer(&mut output, &pull.payload())?;
+        output.flush()
+    });
+    let stream = async_stream::stream! {
+        while let Some(bytes) = chunks.recv().await {
+            yield Ok(bytes);
+        }
+        match writer.await {
+            Ok(Ok(())) => (),
+            Ok(Err(error)) => yield Err(error),
+            Err(error) => yield Err(io::Error::other(error)),
+        }
+    };
+    (
+        [(header::CONTENT_TYPE, "application/json")],
+        Body::from_stream(stream),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]

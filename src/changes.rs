@@ -20,7 +20,7 @@ pub struct Edit {
 }
 
 mod rules;
-pub use rules::{Preference, preference, setting_name, settings_for, validate};
+pub use rules::{Preference, preference, setting_name, settings_for, stored_preference, validate};
 use rules::{conflict, index_plans, stamp_plans, stamp_row};
 pub(crate) use rules::validate_view;
 
@@ -106,14 +106,9 @@ pub async fn persist(
     db::normalize(new);
     let mut inverse = vec![];
     let originals = index_plans(old);
-    stamp_plans(new, &originals, seq)?;
-    if !undoing {
-        for plan in new.items.iter().flat_map(|i| &i.plans) {
-            if !originals.contains_key(&plan.id)
-                && db::changed_after(tx, "plans", &plan.id.to_string(), 0).await?
-            {
-                return Err(conflict());
-            }
+    for id in stamp_plans(new, &originals, seq)? {
+        if !undoing && db::changed_after(tx, "plans", &id.to_string(), 0).await? {
+            return Err(conflict());
         }
     }
     let current = index_plans(new);

@@ -258,3 +258,83 @@ async fn export_is_explicit_browser_only_and_restorable() {
     db.pool.close().await;
     s.stop().await;
 }
+
+#[tokio::test]
+async fn staged_push_and_settle_share_a_receipt_and_never_apply_partial_transfers() {
+    use sha2::{Digest, Sha256};
+    let (s, desk, _) = Service::owners().await;
+    let p = phone(&s, &desk).await;
+    let token = p["token"].as_str().unwrap();
+    let info = ok(s.get("api/sync/info").bearer_auth(token)).await;
+    let request = op(json!({
+        "epoch":info["epoch"], "format":info["format"], "protocol":1, "after":info["seq"],
+        "action":"preference", "body":{"key":"addToTop","value":true,"previous":null}
+    }));
+    error(s.write(&desk, "sync/push", &request), 403, "forbidden").await;
+    let bytes = serde_json::to_vec(&request).unwrap();
+    let transmit = |bytes: Vec<u8>, operation: &Value, hash: String| {
+        s.http
+            .post(format!("{}/api/sync/push", s.url))
+            .bearer_auth(token)
+            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .header("x-planner-operation", operation.as_str().unwrap())
+            .header("x-planner-sha256", hash)
+            .body(bytes)
+    };
+    let digest = hex::encode(Sha256::digest(&bytes));
+    error(
+        transmit(bytes.clone(), &json!(Uuid::new_v4()), digest),
+        400,
+        "invalid_input",
+    )
+    .await;
+    error(
+        transmit(bytes.clone(), &request["operation_id"], "0".repeat(64)),
+        503,
+        "storage_error",
+    )
+    .await;
+    assert_eq!(ok(s.get("api/sync/info").bearer_auth(token)).await, info);
+
+    // Whitespace exercises the real upload boundary without creating a
+    // giant permanent record. A lost reply can be settled with compact JSON.
+    let mut padded = bytes;
+    padded.resize(16 * 1024 * 1024 + 1, b' ');
+    let digest = hex::encode(Sha256::digest(&padded));
+    let ack = ok(transmit(padded, &request["operation_id"], digest)).await;
+    assert_ne!(ack["seq"], info["seq"]);
+    assert_eq!(
+        ack,
+        ok(s.post("sync/settle", &request).bearer_auth(token)).await
+    );
+    let applied = ok(s.get(&format!("api/{}", since(&info))).bearer_auth(token)).await;
+    assert_eq!(applied["settings"], json!({"addToTop":true}));
+    let cancel = op(request);
+    for path in ["sync/settle", "sync/push"] {
+        error(s.post(path, &cancel).bearer_auth(token), 409, "cancelled").await;
+    }
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn an_in_progress_download_keeps_its_head_and_the_next_pull_gets_the_gap() {
+    let (s, desk, other) = Service::owners().await;
+    let initial = ok(s.read(&desk, "sync/pull")).await;
+    let mut create = task(&initial["lists"][0]["id"], "Before");
+    create["notes"] = json!("Notes with café and 📅\n".repeat(15000));
+    let created = ok(s.write(&desk, "ops/create_task", &create)).await;
+    let downloading = response(s.read(&other, "sync/pull"), 200).await;
+    let update = op(title_edit(&created, "After"));
+    let updated = ok(s.write(&desk, "ops/update_task", &update)).await;
+    let full: Value = downloading.json().await.unwrap();
+    assert_eq!(full["complete"], true);
+    assert_eq!(full["seq"], created["revision"]);
+    assert_eq!(full["items"][0]["title"], "Before");
+    assert_eq!(full["items"][0]["notes"], create["notes"]);
+    let gap = ok(s.read(&other, &since(&full))).await;
+    assert_eq!(gap["complete"], true);
+    assert_eq!(gap["seq"], updated["revision"]);
+    assert_eq!(gap["items"][0]["title"], "After");
+    assert_eq!(gap["items"][0]["notes"], create["notes"]);
+    s.stop().await;
+}

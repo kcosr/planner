@@ -1,15 +1,20 @@
 use crate::{
-    auth::{self, Channel, Key},
+    auth::{self, Actor, Channel, Key},
     changes, commands,
-    db::{self, Database, Snapshot},
+    db::{self, Database, Snapshot, Tx},
     model::*,
     queries,
     registry::{self, Context, Tool},
 };
 use chrono::Utc;
+use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::Row;
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+};
 use uuid::Uuid;
 
 pub async fn run(db: &Database, key: &Key, name: &str, args: Value) -> Result<Value> {
@@ -18,7 +23,7 @@ pub async fn run(db: &Database, key: &Key, name: &str, args: Value) -> Result<Va
         return Err(auth::forbidden());
     }
     if t.kind != "read" {
-        return mutate(db, key, Some(t), name, args).await;
+        return mutate(db, key, Route::Tool(t), args).await;
     }
     let mut tx = db.pool.begin().await?;
     let actor = key.verify(&mut tx).await?;
@@ -47,8 +52,77 @@ pub async fn edit(db: &Database, key: &Key, name: &str, args: Value) -> Result<V
     if key.channel != Channel::Browser {
         return Err(auth::forbidden());
     }
-    mutate(db, key, None, name, args).await
+    mutate(db, key, Route::Editor(name), args).await
 }
+
+pub async fn sync(db: &Database, key: &Key, params: Value, settle: bool) -> Result<Value> {
+    if key.channel != Channel::Native {
+        return Err(auth::forbidden());
+    }
+    mutate(db, key, Route::Sync { settle }, params).await
+}
+
+#[derive(Clone, Copy)]
+enum Route<'a> {
+    Tool(&'static Tool),
+    Editor(&'a str),
+    Sync { settle: bool },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Push {
+    protocol: i64,
+    format: i64,
+    after: i64,
+    action: String,
+    body: Value,
+}
+
+fn stale() -> Error {
+    Error::new(
+        "stale_head",
+        "The shared plan changed. Refresh before sending this change.",
+    )
+}
+
+impl Push {
+    async fn check(&self, tx: &mut Tx<'_>, head: i64, actor: Uuid) -> Result<()> {
+        if self.protocol != 1 || self.format != crate::sync::format(tx).await? {
+            return Err(Error::new(
+                "wrong_format",
+                "Update Planner and refresh the plan before syncing.",
+            ));
+        }
+        if self.after > head {
+            return Err(Error::new(
+                "rollback",
+                "The server is behind the phone’s saved position.",
+            ));
+        }
+        if self.after < 1 || !self.body.is_object() {
+            return Err(Error::invalid("Expected a valid position and action body."));
+        }
+        // A preference guards its own previous value. Other changes may depend
+        // on absence, order, or neighbors beyond the explicit revision guards.
+        if self.action != "preference" && changes::planning_sequence(tx).await? > self.after {
+            return Err(stale());
+        }
+        if self.action == "import"
+            && let Some(settings) = self.body["settings"].as_object()
+        {
+            // Reminder overrides are already covered by the planning head.
+            for key in settings.keys().filter(|k| *k != "reminder_overrides") {
+                let stored = changes::stored_preference(actor, key)?;
+                if db::changed_after(tx, "settings", &stored, self.after).await? {
+                    return Err(stale());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn uuid(v: &Value) -> Result<Uuid> {
     v.as_str()
         .and_then(|s| s.parse::<Uuid>().ok())
@@ -96,26 +170,50 @@ fn schedule_changed(old: &Data, new: &Data, seq: i64) -> bool {
     !changed.is_empty()
 }
 
-async fn mutate(
-    store: &Database,
-    key: &Key,
-    tool: Option<&'static Tool>,
-    name: &str,
-    mut args: Value,
-) -> Result<Value> {
+struct Applied {
+    result: Value,
+    required: BTreeSet<String>,
+    undo: Option<String>,
+    snapshot: Snapshot,
+}
+
+async fn mutate(store: &Database, key: &Key, route: Route<'_>, args: Value) -> Result<Value> {
+    // Stream the canonical request into the digest before taking the writer
+    // lock. A phone import can be much larger than ordinary editor traffic.
+    let name = match route {
+        Route::Tool(t) => t.name,
+        Route::Editor(name) => name,
+        // Settle and push address exactly the same immutable attempt.
+        Route::Sync { .. } => "sync",
+    };
+    let mut digest = Sha256::new();
+    serde_json::to_writer(&mut digest, &(name, &args))
+        .map_err(|_| Error::new("serialization_error", "Could not identify this operation"))?;
+    let input = digest.finalize().to_vec();
+
     let mut tx = store.write().await?;
     let actor = key.verify(&mut tx).await?;
-    let ctx_grants = actor.grants;
-    if ctx_grants.as_ref().is_some_and(|g| !g.contains(name)) {
-        return Err(auth::forbidden());
-    }
-    if let Some(t) = tool {
-        t.validate_input(&args)?
+    let owner = actor.id.to_string();
+    let s = store.snapshot(&mut tx).await?;
+    match route {
+        Route::Tool(t) => {
+            if actor.grants.as_ref().is_some_and(|g| !g.contains(t.name)) {
+                return Err(auth::forbidden());
+            }
+            t.validate_input(&args)?;
+        }
+        Route::Editor(_) => {}
+        Route::Sync { .. } => {
+            actor.owner()?;
+            if uuid(&args["epoch"])? != s.epoch {
+                return Err(Error::new(
+                    "wrong_epoch",
+                    "This phone is bound to a different plan.",
+                ));
+            }
+        }
     }
     let op = uuid(&args["operation_id"])?;
-    let mut required = std::collections::BTreeSet::<String>::new();
-    let input = auth::hash(&db::encode(&(name, &args))?);
-    let owner = actor.id.to_string();
     if let Some(row) =
         sqlx::query("SELECT input,authority,response FROM receipts WHERE actor=? AND op=?")
             .bind(&owner)
@@ -123,9 +221,10 @@ async fn mutate(
             .fetch_optional(&mut *tx)
             .await?
     {
-        let used: std::collections::BTreeSet<String> = serde_json::from_slice(row.get("authority"))
+        let used: BTreeSet<String> = serde_json::from_slice(row.get("authority"))
             .map_err(|_| Error::new("invalid_record", "Invalid grants record"))?;
-        if ctx_grants
+        if actor
+            .grants
             .as_ref()
             .is_some_and(|current| !used.is_subset(current))
         {
@@ -140,20 +239,110 @@ async fn mutate(
                 "Use a new operation_id for a different request",
             ));
         }
-        return db::decode(row.get("response"));
+        let response: Value = db::decode(row.get("response"))?;
+        if matches!(route, Route::Sync { .. })
+            && let Some(error) = response.get("error")
+        {
+            return Err(serde_json::from_value(error.clone())
+                .map_err(|_| Error::new("invalid_record", "Invalid sync receipt"))?);
+        }
+        return Ok(response);
     }
-    let s = store.snapshot(&mut tx).await?;
+
+    let native = matches!(route, Route::Sync { .. });
+    if native {
+        sqlx::query("SAVEPOINT attempt").execute(&mut *tx).await?;
+    }
+    let outcome = apply(&mut tx, &s, actor, op, route, args).await;
+    let (response, authority, undo, seq) = match &outcome {
+        Ok(done) => (
+            db::encode(&done.result)?,
+            db::encode(&done.required)?,
+            done.undo.as_deref(),
+            done.snapshot.seq,
+        ),
+        // A rejected attempt must stay rejected, even if a delayed copy arrives
+        // after the plan has changed. Roll back Undo, records and metadata, then
+        // commit only a receipt while retaining the same immediate write lock.
+        Err(e)
+            if native
+                && !e.retryable
+                && !matches!(
+                    e.code.as_str(),
+                    "internal"
+                        | "storage_error"
+                        | "invalid_record"
+                        | "serialization_error"
+                        | "contract_error"
+                ) =>
+        {
+            sqlx::query("ROLLBACK TO attempt").execute(&mut *tx).await?;
+            (db::encode(&json!({"error":e}))?, "[]".into(), None, s.seq)
+        }
+        Err(e) => return Err(e.clone()),
+    };
+    sqlx::query(
+        "INSERT INTO receipts(actor,op,input,authority,response,undo,seq) VALUES(?,?,?,?,?,?,?)",
+    )
+    .bind(owner)
+    .bind(op.to_string())
+    .bind(input)
+    .bind(authority.into_bytes())
+    .bind(response)
+    .bind(undo)
+    .bind(seq)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let done = outcome?;
+    if done.snapshot.seq != s.seq {
+        store.committed(done.snapshot).await;
+    }
+    Ok(done.result)
+}
+
+async fn apply(
+    tx: &mut Tx<'_>,
+    s: &Snapshot,
+    actor: Actor,
+    op: Uuid,
+    route: Route<'_>,
+    mut args: Value,
+) -> Result<Applied> {
+    let params = args
+        .as_object_mut()
+        .ok_or_else(|| Error::invalid("Expected operation arguments"))?;
+    params.remove("operation_id");
+    let push;
+    let (name, tool) = match route {
+        Route::Tool(t) => (t.name, Some(t)),
+        Route::Editor(name) => (name, None),
+        // Settlement only needs the authenticated binding, ID and input hash.
+        // Never require a previous protocol's body to pass today's schema.
+        Route::Sync { settle: true } => {
+            return Err(Error::new(
+                "cancelled",
+                "The attempt was cancelled before delivery.",
+            ));
+        }
+        Route::Sync { settle: false } => {
+            params.remove("epoch");
+            push = registry::input::<Push>(args)?;
+            push.check(tx, s.seq, actor.id).await?;
+            args = push.body;
+            (push.action.as_str(), None)
+        }
+    };
+    let owner = actor.id.to_string();
+    let mut required = BTreeSet::new();
     let ctx = Context {
         now: Utc::now(),
         seq: s.seq,
         epoch: s.epoch,
-        grants: ctx_grants,
+        grants: actor.grants,
     };
     let seq = s.seq + 1;
     let mut data = (*s.data).clone();
-    args.as_object_mut()
-        .ok_or_else(|| Error::invalid("Expected operation arguments"))?
-        .remove("operation_id");
     let mut action = name.to_owned();
     let mut presentation_only = false;
     let mut result = if let Some(t) = tool {
@@ -169,23 +358,34 @@ async fn mutate(
                 changes::preference(&mut data, actor.id, patch)?;
             }
             "batch" => action = crate::batch::run(&mut data, &ctx, args)?,
+            "snooze_reminder" | "dismiss_reminder" if matches!(route, Route::Sync { .. }) => {
+                commands::run(name, args, &mut data, &ctx)?;
+            }
+            "import" if matches!(route, Route::Sync { .. }) => {
+                crate::import::apply(&mut data, actor.id, registry::input(args)?, seq)?;
+            }
             "undo" => {
-                let undo = uuid(&args["undo_id"])?;
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Undo {
+                    undo_id: Uuid,
+                }
+                let Undo { undo_id: undo } = registry::input(args)?;
                 let (prior, at): (String, i64) = sqlx::query_as(
                     "SELECT undo,seq FROM receipts WHERE actor=? AND op=? AND undo IS NOT NULL",
                 )
                 .bind(&owner)
                 .bind(undo.to_string())
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await?
                 .ok_or_else(|| Error::new("conflict", "Nothing left to undo"))?;
                 let (edits, removed) = db::decode(&prior)?;
-                changes::undo(&mut tx, &mut data, edits, at).await?;
+                changes::undo(tx, &mut data, edits, at).await?;
                 crate::time::restore_overrides(&mut data, removed);
                 sqlx::query("UPDATE receipts SET undo=NULL WHERE actor=? AND op=?")
                     .bind(&owner)
                     .bind(undo.to_string())
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
             }
             _ => return Err(Error::new("not_found", "Unknown operation")),
@@ -210,7 +410,7 @@ async fn mutate(
     } else {
         sqlx::query("UPDATE meta SET seq=?")
             .bind(seq)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query("INSERT INTO changes VALUES(?,?,?,?,?)")
             .bind(seq)
@@ -218,45 +418,34 @@ async fn mutate(
             .bind(op.to_string())
             .bind(&action)
             .bind(ctx.now.to_rfc3339())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        let inverse = changes::persist(&mut tx, &s.data, &mut data, seq, name == "undo").await?;
+        let inverse = changes::persist(tx, &s.data, &mut data, seq, name == "undo").await?;
         if schedule_changed(&s.data, &data, seq) {
             sqlx::query("UPDATE alarm_clock SET seq=? WHERE singleton=1")
                 .bind(seq)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
         }
         if name == "batch" && !inverse.is_empty() {
             result["undoable"] = json!(true);
             sqlx::query("UPDATE receipts SET undo=NULL WHERE actor=? AND undo IS NOT NULL")
                 .bind(&owner)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             Some(db::encode(&(inverse, removed))?)
         } else {
             None
         }
     };
-    sqlx::query(
-        "INSERT INTO receipts(actor,op,input,authority,response,undo,seq) VALUES(?,?,?,?,?,?,?)",
-    )
-    .bind(owner)
-    .bind(op.to_string())
-    .bind(input)
-    .bind(db::encode(&required)?.into_bytes())
-    .bind(db::encode(&result)?)
-    .bind(undo)
-    .bind(seq)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    store
-        .committed(Snapshot {
+    Ok(Applied {
+        result,
+        required,
+        undo,
+        snapshot: Snapshot {
             seq,
             epoch: s.epoch,
             data: Arc::new(data),
-        })
-        .await;
-    Ok(result)
+        },
+    })
 }
