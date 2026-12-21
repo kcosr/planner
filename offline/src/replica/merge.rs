@@ -58,8 +58,10 @@ fn content<T: Serialize>(record: &T) -> Value {
 // delivery of the entire selection. Keep other command checks strict.
 fn decision_content(name: &str, item: &Item) -> Value {
     let mut value = content(item);
-    if matches!(name, "add_to_day_list" | "move_day_entry")
-        && let Some(fields) = value.as_object_mut()
+    if matches!(
+        name,
+        "add_to_day_list" | "move_day_entry" | "move_session_to_day_list"
+    ) && let Some(fields) = value.as_object_mut()
     {
         for key in ["notes", "url", "focus", "tags", "order"] {
             fields.remove(key);

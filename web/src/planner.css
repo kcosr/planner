@@ -1200,7 +1200,7 @@ button.fab {
 .statebar:empty {
   display: none;
 }
-dialog > .bringToday {
+dialog > .dayReview {
   max-height: calc(100dvh - 108px);
 }
 .bringChoices {
@@ -1218,14 +1218,14 @@ dialog > .bringToday {
   min-width: 0;
 }
 @media (max-height: 480px) {
-  dialog:has(> .bringToday) {
+  dialog:has(> .dayReview) {
     max-height: calc(100dvh - 16px);
     width: min(780px, calc(100% - 24px));
   }
-  dialog:has(> .bringToday) > header {
+  dialog:has(> .dayReview) > header {
     padding-block: 5px;
   }
-  dialog > .bringToday {
+  dialog > .dayReview {
     max-height: calc(100dvh - 66px);
     padding-block: 8px;
     gap: 4px;
@@ -1233,7 +1233,7 @@ dialog > .bringToday {
   .bringChoices label.check {
     padding-block: 6px;
   }
-  .bringToday .actions {
+  .dayReview .actions {
     padding-top: 0;
   }
 }
@@ -1693,5 +1693,116 @@ dialog > .bringToday {
   }
   .timeGrid .linkedBlock .eventTitle svg {
     display: none;
+  }
+}
+
+.attentionGroup h3 {
+  margin-bottom: 10px;
+}
+.reminderRow > small,
+.reschedule .grow small {
+  display: block;
+  margin: 3px 0;
+}
+.reminderRow > button b,
+.reschedule .grow {
+  overflow-wrap: anywhere;
+  text-align: left;
+  min-width: 0;
+}
+.reminderRow .sourceTime {
+  font-weight: 600;
+  color: var(--ink);
+}
+.reminderRow summary {
+  margin-top: 8px;
+  padding-block: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--accent);
+}
+.reminderRow details button {
+  justify-content: space-between;
+  width: 100%;
+}
+.dayShortcuts,
+.dayOptions,
+.dayDestination,
+.pickDay,
+.timeOptions {
+  display: grid;
+  gap: 6px;
+}
+.dayShortcuts {
+  grid-template-columns: 1fr 1fr auto;
+  margin-block: 8px 2px;
+}
+.dayShortcuts button,
+.dayOptions button {
+  padding: 6px 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+.dayShortcuts button:last-child {
+  gap: 3px;
+  padding-inline: 8px;
+}
+.dayShortcuts button:not(:last-child),
+.dayOptions button {
+  flex-direction: column;
+  gap: 2px;
+}
+.dayShortcuts button small,
+.dayOptions button small {
+  font-size: 11px;
+  font-weight: 400;
+}
+.dayOptions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dayOptions button:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.reschedule h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.dayDestination > *,
+.pickDay input,
+.pickDay label {
+  min-width: 0;
+  max-width: 100%;
+}
+.pickDay {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.pickDay button {
+  padding-inline: 9px;
+  font-size: 13px;
+}
+.timeOptions button {
+  justify-content: space-between;
+  text-align: left;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.timeOptions button small {
+  font-weight: 400;
+}
+@media (max-width: 370px) {
+  .dayShortcuts button:last-child svg {
+    display: none;
+  }
+  .dayShortcuts button {
+    font-size: 12px;
+  }
+}
+@media (max-height: 480px) {
+  .dayDestination:has(input) {
+    grid-template-columns: 1fr 1fr;
   }
 }

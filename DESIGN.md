@@ -139,13 +139,11 @@ Show overdue work prominently in Day and Calendar. Distinguish the following con
 
 - **Overdue** means an incomplete task is past its deadline. **Confirm venue** is overdue even though it appears on today’s list.
 - **Missed** means a planned session ended unfinished. **Check metrics** missed its 8–8:45 AM slot and has no overdue deadline. An untimed entry left on a past day is unfinished for that day.
-- **Bring to Today** in Needs attention reviews a selection of open tasks from the current list and view. Exclude tasks already on today’s agenda. Move the latest unfinished past Day entry with its clock or add an untimed entry. Show the affected deadlines and retain all timed sessions. Save the selection atomically, with one Undo.
-- Offer **Later today** and **Next week** on the relevant plan. Show the proposed date or time. If a change would put work beyond the deadline, warn before saving and let the user cancel or proceed with the deadline unchanged. Moving the deadline is a separate, explicit edit. The same distinction applies to agents.
-
-| Shortcut | Timed session in the mockup | Untimed task in the mockup |
-| --- | --- | --- |
-| Later today | Find the next free block of the same duration. If none fits, offer manual scheduling. | Place or keep it on today’s Day list and set a reminder two hours from the sample clock. No block is booked. |
-| Next week | Preserve the weekday, start and duration in the following week. | Move to the same weekday next week and keep it untimed. |
+- **Needs attention** groups missed work by task, showing the most recent unfinished plan with older occurrences available individually. Overdue tasks without a missed plan can gain a Day entry. Never choose a future plan as a substitute.
+- **Today** and **Tomorrow** put the selected work on the untimed Day list. Keep its existing Day clock, including a carried clock. Converting a missed session removes that occurrence's session alerts. Skip destinations where another plan already puts the task on the agenda. Leave both plans in place and offer editing.
+- **More** offers Next Monday, Pick a date and scheduling. For a missed time block show the next free slot today, tomorrow at the same time and the original weekday next week. Change only that occurrence. For untimed work offer an explicit reminder today. Show concrete dates and times, omitting duplicate choices.
+- **Plan multiple tasks** uses the same Day destinations and latest missed plan rule. Respect the list, saved view and Add to top setting. Review the exact changes and affected deadlines before saving as one atomic batch with one Undo. Recheck the selected records and calendar day.
+- Warn before planning beyond a deadline. Keep the deadline and due reminder independent. Moving the deadline requires an explicit edit. The same distinction applies to agents.
 
 Support independent reminders for work sessions and deadlines, plus recurring reminders such as a monthly bill. Rescheduling a session should carry its relative reminder with it and leave the due reminder alone. The mockup also previews appointment alerts, timed reminders on untimed entries and a reminder overview. In **Everything → Pay power bill**, completing the example advances its next monthly due date. Use in-app reminders in the browser and [native local notifications on Android](#android-reminders). No external push service is required.
 
@@ -217,7 +215,7 @@ Every MCP tool must publish **both input and output JSON Schemas** and return va
 | `N` | Create a task in the current list or choose a home list when needed. |
 | `T` | Add the focused task to Today. Repeating the action leaves one entry. Removal stays explicit. |
 | `S` | Open Schedule for a task or reschedule the selected session. |
-| `D` | Open the defer choices for a placement, including Later today and Next week. Keep the deadline separate. |
+| `D` | Open the placement editor for rescheduling. Keep the deadline separate. |
 | `M` | Open the destination picker to move a task to another list. Keep its existing plans. |
 | Alt+↑ / Alt+↓ | Move the focused task or Day list entry one position in a manually ordered list. Keep focus on it. |
 | Calendar arrows · Enter | In the time grid, move vertically through times and horizontally between days. Open a block or create at an empty slot. Make compressed hours reachable and expandable. |

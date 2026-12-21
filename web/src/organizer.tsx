@@ -102,6 +102,7 @@ export type Organize = {
   }
   deleteTask: (i: Item) => void
   openView: (v?: View) => void
+  reschedule: (entry: { i: Item; p: Plan }) => void
   defer: (i: Item, p: Plan | undefined, week: boolean) => void
   save: (i: Item, message: string, show?: Plan) => void
   today: (i: Item) => void

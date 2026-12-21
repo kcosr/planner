@@ -1,5 +1,5 @@
 import { builtInViews } from './catalogNames.ts'
-import { fromISO, iso, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
+import { fromISO, iso, seriesKey, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
@@ -56,7 +56,7 @@ export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type SaveOptions = {
   item?: { id: string; value: Item | null }
   addToTop?: 'task' | 'day_entry'
-  bringToToday?: { day: number; tasks: Entry[] }
+  dayList?: { day: number; tasks: Entry[] }
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
@@ -273,14 +273,14 @@ export function commandsFor(
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
 ) {
-  if (options.bringToToday) {
+  if (options.dayList) {
     // One reviewed batch gives the whole selection one Undo. Bind each
     // deadline decision to the exact task revision and day shown in review.
-    const day = iso(options.bringToToday.day)
+    const day = iso(options.dayList.day)
     const guard: { id: string; revision: number }[] = []
     const steps: Step[] = []
     const top = options.addToTop === 'day_entry'
-    const tasks = options.bringToToday.tasks
+    const tasks = options.dayList.tasks
     // A move appends, so place it before the first entry on this date, even
     // when that entry is hidden by the current view. Prepend in reverse order.
     let first =
@@ -296,11 +296,26 @@ export function commandsFor(
       guard.push({ id: task.id, revision: task.revision })
       const confirm_past_due =
         task.due && task.due < day ? { task_id: task.id, revision: task.revision, due: task.due, day } : undefined
-      const id = p?.id ?? uid()
+      // A series projection has a synthetic id. Convert only the selected
+      // occurrence, then order the newly detached entry in this same batch.
+      const id = !p || p.series ? uid() : p.id
       if (p) {
-        const target = { id, expected_revision: p.revision }
-        steps.push({ name: 'move_day_entry', arguments: { ...target, day, confirm_past_due } })
-        if (top && first) steps.push({ name: 'reorder_day_entry', arguments: { ...target, before: first } })
+        const target = { id: seriesKey(p), expected_revision: p.revision, day, confirm_past_due }
+        if (p.start === null) steps.push({ name: 'move_day_entry', arguments: target })
+        else
+          steps.push({
+            name: 'move_session_to_day_list',
+            arguments: {
+              ...target,
+              ...(p.series ? { occurrence: iso(p.day), exception_id: id } : {}),
+              clear_timed_alert: !!p.alert,
+            },
+          })
+        if (top && first)
+          steps.push({
+            name: 'reorder_day_entry',
+            arguments: { id, expected_revision: p.series ? 0 : p.revision, before: first },
+          })
       } else {
         steps.push({
           name: 'add_to_day_list',

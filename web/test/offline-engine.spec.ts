@@ -266,7 +266,7 @@ test('a disconnected title edit reconciles with a real desktop edit, preserving 
   expect(phone.network).toEqual([])
 })
 
-test('offline Bring to Today reviews two changed deadlines once each and retries as one save', async ({
+test('offline Day list review rechecks changed deadlines across additions, moves and converted sessions', async ({
   phone,
   planner,
 }, info) => {
@@ -274,25 +274,29 @@ test('offline Bring to Today reviews two changed deadlines once each and retries
   for (const [title, due] of [
     ['Check tickets', '2030-01-28'],
     ['Pack bags', '2030-01-29'],
+    ['Order taxi', '2030-01-30'],
   ]) {
-    await planner.op('create_task', { title, due, list_id })
+    const { id: task_id } = await planner.op('create_task', { title, due, list_id })
+    if (title === 'Pack bags') await planner.op('add_to_day_list', { task_id, day: '2030-01-28' })
+    if (title === 'Order taxi')
+      await planner.op('schedule_session', { task_id, day: '2030-01-29', start: '08:00', minutes: 30 })
   }
   const p = phone.page
   await p.setViewportSize({ width: 360, height: 720 })
   await phone.open(true)
   await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
   await p.locator('.attentionButton').click()
-  await button(p, 'Bring to Today').click()
+  await button(p, 'Plan multiple tasks').click()
   await expect(dialog(p)).toContainText('after its deadline')
   await p.screenshot({ path: info.outputPath('bring-offline.png'), animations: 'disabled' })
-  await button(p, 'Bring 2 to Today').click()
+  await button(p, 'Bring 3 to Today').click()
   await expect(dialog(p)).toHaveCount(0)
   await p.reload()
-  await expect(p.locator('.agendaTask .listTitle')).toHaveText(['Check tickets', 'Pack bags'])
+  await expect(p.locator('.agendaTask .listTitle')).toHaveText(['Check tickets', 'Pack bags', 'Order taxi'])
   expect(phone.status.pending).toBe(1)
   for (const i of (await planner.state()).items) {
-    expect(i.plans).toHaveLength(0)
-    await planner.op('set_due_date', { id: i.id, expected_revision: i.revision, due: '2030-01-30' })
+    expect(i.plans).toHaveLength(i.title === 'Check tickets' ? 0 : 1)
+    await planner.op('set_due_date', { id: i.id, expected_revision: i.revision, due: '2030-01-31' })
   }
   await phone.pull()
   expect(phone.status.conflicts).toHaveLength(1)
@@ -302,16 +306,16 @@ test('offline Bring to Today reviews two changed deadlines once each and retries
   await review.getByRole('radio', { name: /Use this phone/ }).check()
   await review.getByRole('button', { name: 'Apply choice' }).click()
   const warning = p.getByRole('dialog', { name: 'Work past the deadline' })
-  for (const title of ['Check tickets', 'Pack bags']) {
+  for (const title of ['Check tickets', 'Pack bags', 'Order taxi']) {
     await expect(warning).toContainText(title)
-    await expect(warning).toContainText('2030-01-30')
+    await expect(warning).toContainText('2030-01-31')
     await warning.getByRole('button', { name: 'Schedule anyway' }).click()
   }
   await expect(review).toHaveCount(0)
   await phone.settleLostReply()
   expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
   for (const i of (await planner.state()).items) {
-    expect(i.due).toBe('2030-01-30')
+    expect(i.due).toBe('2030-01-31')
     expect(i.plans).toMatchObject([{ day: '2030-02-01', start: null }])
   }
   expect(phone.network).toEqual([])

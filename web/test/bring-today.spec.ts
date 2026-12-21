@@ -9,11 +9,11 @@ const task = (picker: Locator, name: string) => picker.getByRole('checkbox', { n
 
 async function openPicker(page: Page) {
   await page.locator('.attentionButton').click()
-  await button(page.getByRole('dialog', { name: 'Needs attention' }), 'Bring to Today').click()
-  return page.getByRole('dialog', { name: 'Bring to Today', exact: true })
+  await button(page.getByRole('dialog', { name: 'Needs attention' }), 'Plan multiple tasks').click()
+  return page.getByRole('dialog', { name: 'Plan multiple tasks', exact: true })
 }
 
-test('Day brings each eligible task once, keeps deadlines and sessions, and undoes the whole group', async ({
+test('Day brings each eligible task once, converts missed sessions and keeps future plans, and undoes the whole group', async ({
   page,
   planner,
 }) => {
@@ -48,6 +48,9 @@ test('Day brings each eligible task once, keeps deadlines and sessions, and undo
   await planner.op('complete_task', { id: done.id, expected_revision: done.revision })
   await planner.op('create_event', { title: 'Meeting', list_id, day: day(-1), start: '11:00' })
   const before = (await planner.state()).items
+  // The two sessions at 09:00 still cover Today. After they end unfinished
+  // they become missed work and are eligible to move themselves.
+  await page.clock.setFixedTime(new Date(day() + 'T07:00:00Z'))
   await page.reload()
   await button(page, 'Settings').click()
   await page.getByRole('checkbox', { name: 'Add to top', exact: true }).check()
@@ -55,7 +58,9 @@ test('Day brings each eligible task once, keeps deadlines and sessions, and undo
   await tab(page, 'Day').click()
   await button(page, 'Next day').click()
   const picker = await openPicker(page)
-  await expect(picker.getByRole('checkbox')).toHaveCount(3)
+  await expect(picker.getByRole('checkbox', { disabled: false })).toHaveCount(3)
+  for (const title of ['Already listed', 'Already scheduled', 'Daily work'])
+    await expect(task(picker, title)).toBeDisabled()
   for (const name of ['Send report', 'Pay bill', 'Call Alex']) await expect(task(picker, name)).toBeChecked()
   await button(picker, 'Clear all').click()
   await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0)
@@ -85,7 +90,9 @@ test('Day brings each eligible task once, keeps deadlines and sessions, and undo
     alert: '08:15',
   })
   expect(item(bill.id)).toMatchObject({ due: day(-4), plans: [{ day: day(), start: null }] })
-  expect(item(call.id).plans.filter((p) => p.start !== null)).toEqual(original(call.id).plans)
+  expect(item(call.id).plans.filter((p) => p.start !== null)).toEqual(
+    original(call.id).plans.filter((p) => p.day === day(2)),
+  )
   expect(item(call.id).plans.filter((p) => p.start === null)).toMatchObject([{ day: day() }])
   for (const row of before) if (![report.id, bill.id, call.id].includes(row.id)) expect(item(row.id)).toEqual(row)
 

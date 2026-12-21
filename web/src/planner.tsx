@@ -22,10 +22,9 @@ import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
 import { Finder } from './finder'
-import { BringToToday } from './bringToToday'
+import { Attention, Reschedule, destination, type DaySelection, type Shortcuts } from './reschedule'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  AlarmClock,
   ArrowRight,
   Bell,
   BellOff,
@@ -56,9 +55,11 @@ import { Preferences, usePreferences, Notifications, FieldSettings } from './pre
 import './revision.css'
 import './workspace.css'
 import { ViewEditor } from './views'
-import { Details, Later, State, toClock } from './editor'
+import { Details, toClock } from './editor'
 import { Backlog, Month, Schedule } from './schedule'
 import {
+  type Entry,
+  readClock,
   alertTimes,
   plansFor,
   planOrder,
@@ -113,6 +114,7 @@ type Popup =
 type Editing = {
   shared?: boolean
   newSession?: Plan
+  suggestTime?: boolean
   showPlan?: boolean
   source?: Plan
   item: Item
@@ -130,7 +132,7 @@ type Update = {
   beforeId?: string
   addToTop?: SaveOptions['addToTop']
 }
-type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop'> & { occurrence?: Plan }
+type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop'> & { occurrence?: Plan; once?: boolean }
 
 const narrow = window.matchMedia('(max-width: 760px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
@@ -266,6 +268,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     setScreen(next)
   }
   const [edit, setEdit] = useState<Editing | null>(null)
+  const [rescheduling, setRescheduling] = useState<(Entry & { day: number }) | null>(null)
   const [warn, warning] = useState<Update | null>(null)
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
   const [builder, configure] = useState<View | null>(null)
@@ -304,6 +307,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     popup(null)
     confirm(null)
     warning(null)
+    setRescheduling(null)
     ask(null)
     setEdit(null)
     setListEditor(null)
@@ -473,7 +477,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function open(
     i: Item,
     p?: Plan,
-    { newSession, showPlan = !!p }: { newSession?: Plan; showPlan?: boolean } = {},
+    {
+      newSession,
+      suggestTime,
+      showPlan = !!p,
+    }: { newSession?: Plan; suggestTime?: boolean; showPlan?: boolean } = {},
   ) {
     close()
     const source = p?.repeat && !p.series ? upcoming(p) : p
@@ -492,6 +500,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       fresh: false,
       showPlan: showPlan || !!newSession,
       newSession,
+      suggestTime,
     })
   }
   function schedule(i: Item, p?: Plan) {
@@ -563,7 +572,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const conflict = target && target.start !== null && overlaps(items, i, target)[0]
     notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
   }
-  function save(i: Item, message: string, target?: Plan, { occurrence, ...context }: SaveContext = {}) {
+  function save(i: Item, message: string, target?: Plan, { occurrence, once, ...context }: SaveContext = {}) {
     const before = items.find((x) => x.id === i.id)
     if (i.revision !== before?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
@@ -596,6 +605,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         splits.push({ id: root.id, day: at, scope, change, exceptionId: plans.find((p) => p.id !== root.id)?.id })
         replace(plans)
       }
+      if (once && occurrence?.series === root.id) return accept('once')
       if (change && JSON.stringify({ ...base, finished: change.finished }) === JSON.stringify(change))
         return accept('once')
       const goingToDay = change?.start === null
@@ -681,10 +691,17 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function complete(i: Item) {
     save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
   }
-  function move(i: Item, p: Plan | undefined, d: number, t: number | null, before?: string, later = false) {
+  function move(
+    i: Item,
+    p: Plan | undefined,
+    d: number,
+    t: number | null,
+    before?: string,
+    { reminder, once }: { reminder?: number; once?: boolean } = {},
+  ) {
     if (i.event && t === null) return
     if (p?.finished && t === null) return notify('Reopen this session before moving it to the Day list.')
-    if (later && t === null && now + 1 >= 1440) return notify('No time left today. Choose another day.')
+    if (reminder != null && reminder <= now) return notify('No time left today. Choose another day.')
     const origin = p?.series ? p : undefined
     if (origin) {
       i = editingAt(i, origin)
@@ -708,8 +725,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const conversion = slot.start === null && t !== null
     const carry = t === null ? undefined : conversion ? slot.alert : slot.carry
     const alert =
-      later && t === null
-        ? clock(Math.min(1439, now + 120))
+      reminder != null
+        ? clock(reminder)
         : t === null && slot.start !== null
           ? slot.carry || toClock(slot.start, slot.alert || i.timing || settings.defaults)
           : conversion
@@ -726,8 +743,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     save(
       { ...i, plans: [...rest, dest] },
-      later && t === null
-        ? 'Still on the Day list · Reminder at ' + time(Math.min(1439, now + 120))
+      reminder != null
+        ? 'On today’s Day list · Reminder at ' + time(reminder)
         : 'Moved to ' +
             dateLabel(d) +
             (t === null ? ' · Day list' : ' · ' + time(t)) +
@@ -736,7 +753,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               : '') +
             (conversion && carry ? ' · Kept ' + clockLabel(carry) + ' reminder' : ''),
       dest,
-      { occurrence: origin, beforeId: before },
+      { occurrence: origin, beforeId: before, once },
     )
   }
   function defer(i: Item, p: Plan | undefined, week: boolean) {
@@ -750,7 +767,49 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       notify('No opening left today between 9 AM and 5 PM. Choose a time manually.')
       return
     }
-    move(i, p, d, t, undefined, !week)
+    move(i, p, d, t, undefined, { reminder: !week && !timed ? Math.min(1439, now + 120) : undefined })
+  }
+  async function saveDayList({ day, tasks }: DaySelection, started: number) {
+    if (readClock(zone).day !== started) return notify('The day changed. Review the dates again.')
+    const count = tasks.length
+    const message = (count === 1 ? '1 task' : count + ' tasks') + ' brought to ' + destination(day)
+    if (
+      !(await persist(library, message, {
+        dayList: { day, tasks },
+        addToTop: settings.addToTop ? 'day_entry' : undefined,
+      }))
+    )
+      return
+    close()
+    if (main === 'Calendar') show(day, null)
+    else if (main === 'Day') {
+      chooseDay(day)
+      setDayFilter(openTasks)
+    }
+    notify(message)
+  }
+  const shortcutsForWork: Shortcuts = {
+    busy,
+    day(entry, day) {
+      const { i } = entry
+      const start = today
+      const accept = () => void saveDayList({ day, tasks: [entry] }, start)
+      if (i.due === null || day <= i.due) return accept()
+      confirm({
+        title: 'Work falls after the deadline',
+        action: 'Keep deadline and continue',
+        body: (
+          <>
+            <p>
+              <b>{i.title}</b> is due {name(i.due)}. This puts it on the Day list for {name(day)}.
+            </p>
+            <p>The due date and its reminder will stay the same.</p>
+          </>
+        ),
+        accept,
+      })
+    },
+    more: (entry) => setRescheduling({ ...entry, day: today }),
   }
   function finish(i: Item, p: Plan) {
     const current = editingAt(i, p)
@@ -933,6 +992,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       },
     },
     deleteTask,
+    reschedule: shortcutsForWork.more,
     openView,
     defer,
     newList: (previous) => {
@@ -1086,80 +1146,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   if (screen === 'attention')
     modal = (
       <Dialog title="Needs attention" close={close} dismissOnBackdrop>
-        <div className="stack attention">
-          <BringToToday
-            zone={zone}
-            late={late}
-            missed={missed}
-            busy={busy}
-            save={async (review) => {
-              const count = review.tasks.length
-              const message = (count === 1 ? '1 task' : count + ' tasks') + ' brought to Today'
-              if (
-                !(await persist(library, message, {
-                  bringToToday: review,
-                  addToTop: settings.addToTop ? 'day_entry' : undefined,
-                }))
-              )
-                return
-              close()
-              if (main === 'Calendar') show(review.day, null)
-              else {
-                chooseDay(review.day)
-                setDayFilter(openTasks)
-              }
-              notify(message)
-            }}
-          />
-          {late.length > 0 && (
-            <div className="stack compact">
-              <h3>
-                <Flag />
-                Overdue deadlines
-              </h3>
-              <small>Only changing the due date moves a deadline.</small>
-              {late.map((i) => {
-                const unfinished = i.plans
-                  .filter((x) => !x.finished)
-                  .map(upcoming)
-                  .sort(planOrder)
-                const p = unfinished.find((x) => x.day >= today) ?? unfinished.at(-1)
-                return (
-                  <div key={i.id} className="reminderRow">
-                    <button onClick={() => open(i, p)}>
-                      <b>{i.title}</b>
-                      <State i={i} />
-                      <Pencil />
-                    </button>
-                    <Later later={(week) => defer(i, p, week)} timed={p?.start != null} />
-                  </div>
-                )
-              })}
-            </div>
-          )}
-          {missed.length > 0 && (
-            <div className="stack compact">
-              <h3>
-                <AlarmClock />
-                Missed work
-              </h3>
-              <small>Move a missed plan or mark it finished. Other sessions stay put.</small>
-              {missed.map(({ i, p }) => (
-                <div key={p.id} className="reminderRow">
-                  <button onClick={() => open(i, p)}>
-                    <b>{i.title}</b>
-                    <State i={i} p={p} />
-                    <Pencil />
-                  </button>
-                  <small>
-                    {dateLabel(p.day)} · {p.start === null ? 'Day list' : range(p.start, p.minutes)}
-                  </small>
-                  <Later later={(week) => defer(i, p, week)} timed={p.start != null} />
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <Attention
+          late={late}
+          missed={missed}
+          zone={zone}
+          actions={shortcutsForWork}
+          edit={open}
+          save={(review) => saveDayList(review, today)}
+        />
       </Dialog>
     )
   if (screen === 'search')
@@ -1292,7 +1286,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   if (edit)
     modal = (
       <Details
-        key={edit.item.id}
+        key={edit.item.id + (edit.suggestTime ? ':schedule' : '')}
         {...edit}
         items={items}
         candidates={tasks}
@@ -1319,6 +1313,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           })
         }
         defer={defer}
+        shortcuts={shortcutsForWork}
       />
     )
   const attention = (late.length > 0 || missed.length > 0) && (
@@ -1636,6 +1631,24 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       {notice}
       {mobile && destinations}
       {modal}
+      {rescheduling && (
+        <Reschedule
+          entry={rescheduling}
+          items={items}
+          zone={zone}
+          actions={shortcutsForWork}
+          close={() => setRescheduling(null)}
+          edit={() => open(rescheduling.i, rescheduling.p)}
+          schedule={() => {
+            const { i, p } = rescheduling
+            open(i, p, p ? { suggestTime: p.start === null } : { newSession: suggestSession(items, today) })
+          }}
+          move={(d, t, reminder) => {
+            if (readClock(zone).day !== rescheduling.day) return notify('The day changed. Review the dates again.')
+            move(rescheduling.i, rescheduling.p, d, t, undefined, { reminder, once: true })
+          }}
+        />
+      )}
       {question}
       {confirmation && (
         <Confirm

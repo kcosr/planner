@@ -50,7 +50,7 @@ const scheduleFields = {
   reminder: { label: 'Session or appointment reminder', Icon: Bell },
   freeTime: { label: 'Find free time', Icon: Clock3 },
   additional: { label: 'Additional sessions', Icon: Plus },
-  defer: { label: 'Later today and Next week', Icon: CalendarClock },
+  defer: { label: 'Rescheduling shortcuts', Icon: CalendarClock },
   finished: { label: 'Session finished', Icon: CheckCircle2 },
 }
 export type ScheduleField = keyof typeof scheduleFields

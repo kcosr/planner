@@ -15,7 +15,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { name, planOrder, time, today, upcoming, type Item, type Plan } from './calendar'
+import { isMissed, name, planOrder, time, today, upcoming, type Item, type Plan } from './calendar'
 import { todaysEntry, type Organize } from './organizer'
 import { usePreferences } from './preferences'
 
@@ -48,6 +48,7 @@ export function CalendarActions({
   showList: () => void
 }) {
   const active = !i.done && !p.finished
+  const missed = isMissed(i, p)
   return (
     <Dialog title={i.title} close={close} menu={{ anchor }}>
       <div className="taskActions" role="menu" aria-label={i.event ? 'Appointment actions' : 'Session actions'}>
@@ -65,12 +66,18 @@ export function CalendarActions({
             <Sun /> Add to Today
           </button>
         )}
-        {!i.event && active && p.day <= today && (
+        {missed && (
+          <button role="menuitem" onClick={() => o.reschedule({ i, p })}>
+            <CalendarClock />
+            Reschedule…
+          </button>
+        )}
+        {!i.event && active && !missed && p.day <= today && (
           <button role="menuitem" onClick={() => o.defer(i, p, false)}>
             <Clock3 /> Later today
           </button>
         )}
-        {active && (
+        {active && !missed && (
           <button role="menuitem" onClick={() => o.defer(i, p, true)}>
             <CalendarClock /> Next week
           </button>
@@ -181,6 +188,12 @@ export function TaskActions({
           <button role="menuitem" onClick={() => o.finish(i, placement)}>
             {placement.finished ? <Undo2 /> : <Check />}
             {placement.finished ? 'Reopen this session' : 'Finish this session'}
+          </button>
+        )}
+        {placement && isMissed(i, placement) && (
+          <button role="menuitem" onClick={() => o.reschedule({ i, p: placement })}>
+            <CalendarClock />
+            Reschedule…
           </button>
         )}
         {!i.done && !todaysEntry(i) && (

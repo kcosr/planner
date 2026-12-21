@@ -33,7 +33,7 @@ These prompts cover **×** on date and time chips in Lists, the **Remove** and *
 Tap a time block to edit it. Use **⋯** to act on it directly, or right-click the block. With the keyboard, focus the block and press **Shift+F10**. If the block is too small for the button, open it and use **⋯** in the editor header before changing any fields.
 
 - **Unschedule** removes that session and its reminders. **Delete task** asks before deleting the whole task, including all its sessions and Day entries. **Delete appointment** affects only the selected appointment. When removing repeating times, select the occurrence, this and future occurrences, or the entire series.
-- **Next week** keeps the weekday and time, moving future blocks forward a week. Missed blocks from earlier weeks move to next week. **Later today** finds an opening today for a work session.
+- **Next week** keeps the weekday and time, moving future blocks forward a week. For a missed session, choose **Reschedule** to see Day list and timed options. **Later today** finds an opening today for a work session.
 - **Show in** opens a task’s list. For an appointment, it filters Calendar to the appointment’s source list.
 
 Open **Customize → Scheduling fields** to choose which controls appear when editing a saved time block. **More options** reveals unpinned controls. Tap a summary to change just that setting, such as a weekly repeat or a reminder. Hiding a control keeps its value. Choose **Shared layout** or a device override. When creating a schedule, the full set of scheduling controls is available immediately.
@@ -49,13 +49,18 @@ Opening Calendar from Day carries over the selected date and list or saved view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
 - A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.
 
-## Bring to Today
+## Reschedule missed work
 
-In Day or Calendar, tap the overdue, unfinished or missed count to open **Needs attention**. Choose **Bring to Today**. The checklist follows the active saved view and list. Each open task appears once, even if it has both a missed session and an overdue deadline. Tasks with a Day entry or a scheduled session today are already on the agenda and stay out of the checklist.
+Tap the overdue, unfinished or missed count in Day or Calendar to open **Needs attention**. Each task appears once, with its latest missed session or unfinished Day entry. Expand **older plans** to choose a different occurrence. You can also choose **⋯ → Reschedule** on a missed session.
 
-Leave everything checked to bring the whole group, or tap **Clear all** and choose a few tasks. Review the dates, then confirm. The group follows the checklist order and goes to the end of the Day list, or to the beginning if **Add to top** is on. Planner moves each task’s most recent unfinished Day entry to today, keeping its reminder time. When there is no past Day entry, Planner adds an untimed entry. Earlier dates, timed sessions, appointments and future plans stay in place.
+- **Today** and **Tomorrow** move the selected plan to that Day list without reserving time. A missed session loses its session alerts. Planner keeps any original Day reminder. If the task has no missed plan, Planner adds an untimed entry and leaves future sessions alone.
+- **Already planned** means another entry or session puts the task on that date. Both plans stay in place. Tap the title to edit, finish or remove the old plan.
+- **More** offers **Next Monday** and **Pick a date**. For a missed session, choose **Later today** to use the next opening between 9 AM and 5 PM, or choose the original time tomorrow or on the same weekday next week. Check the suggested date and time first. These shortcuts keep the duration and change just that occurrence. **Schedule…** opens the editor for a custom time.
+- For untimed work, **Remind me today** puts it on today's Day list and sets the displayed reminder for two hours from now, up to 11:59 PM. The ordinary Day shortcuts never set a new reminder.
 
-The due date and its reminder stay the same. An overdue task remains flagged until you complete it or edit its deadline. One **Undo** reverses the group. On Android the group can be saved offline. If another device changed deadlines, review those decisions when you reconnect.
+For a group, choose **Plan multiple tasks**, select a Day list date and check the tasks you want. The checklist follows the active view and list. Check which plans and reminders will change. Tasks already planned for the chosen date are skipped. Planner keeps the checklist order and places the group first if **Add to top** is on. One **Undo** reverses the group.
+
+Deadlines and due reminders stay unchanged. An overdue task remains flagged until you complete it or change its deadline. On Android you can reschedule offline and review any conflicting deadlines after reconnecting.
 
 ## Changing a repeat
 

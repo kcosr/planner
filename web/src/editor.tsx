@@ -20,6 +20,7 @@ import { Confirm, Dialog, IconButton } from './app/ui'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { trimUrl, webLink } from './links'
 import { useStore } from './store'
+import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
 import { TagChoices } from './views'
 import {
@@ -45,6 +46,7 @@ import {
   name,
   nextMonth,
   now,
+  occurrences,
   overdue,
   plan,
   range,
@@ -73,7 +75,7 @@ export function State({ i, p }: { i: Item; p?: Plan }) {
     </>
   )
 }
-export function Later({ later, timed }: { later: (week: boolean) => void; timed: boolean }) {
+function Later({ later, timed }: { later: (week: boolean) => void; timed: boolean }) {
   return (
     <div className="quicktimes">
       <button
@@ -219,6 +221,8 @@ function Note({ value, change, editing }: { value: string; change: (text: string
 type Props = {
   shared?: boolean
   newSession?: Plan
+  suggestTime?: boolean
+  shortcuts: Shortcuts
   showPlan?: boolean
   addAt: (day: number, time: number) => void
   item: Item
@@ -246,6 +250,8 @@ export function Details({
   item,
   shared,
   newSession,
+  suggestTime,
+  shortcuts,
   showPlan,
   items,
   candidates,
@@ -266,7 +272,16 @@ export function Details({
   // the draft, including its reminder and repeat rule, in this one form.
   const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
   const [quick, setQuick] = useState(!!newSession)
-  const [draft, setDraft] = useState(initial)
+  const [draft, setDraft] = useState(() => {
+    if (!suggestTime) return initial
+    const { start } = suggestSession(items, today)
+    return {
+      ...initial,
+      plans: initial.plans.map((p) =>
+        p.id === selected ? { ...p, day: today, start, minutes: 30, carry: p.alert, alert: '' } : p,
+      ),
+    }
+  })
   const [discard, promptDiscard] = useState(false)
   const { busy } = useStore()
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
@@ -310,6 +325,9 @@ export function Details({
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
+  const saved = items.find((x) => x.id === i.id && x.revision === i.revision)
+  const original = saved?.plans.find((x) => x.id === p?.id)
+  const missed = original && p && isMissed(i, p) ? occurrences(original, p.day, p.day)[0] : undefined
   const daily = p?.start === null
   const dayEntries = i.plans.filter((x) => x.start === null)
   const occupied = new Set(dayEntries.map((x) => x.day))
@@ -691,18 +709,31 @@ export function Details({
                 : 'Check the end date and choose a time ending by midnight.'}
             </small>
           )}
-          {shows('defer') && !newSession && !i.event && !fresh && !i.done && !p.finished && !touched && (
-            <>
-              <Later timed={!daily} later={(week) => defer(i, p, week)} />
-              <small>
-                {daily
-                  ? 'Later today keeps this untimed and sets a reminder for ' +
-                    time(Math.min(1439, now + 120)) +
-                    '.'
-                  : 'Later today finds a free ' + p.minutes + '-minute slot. Other sessions stay put.'}
-              </small>
-            </>
-          )}
+          {shows('defer') &&
+            !newSession &&
+            !i.event &&
+            !fresh &&
+            !i.done &&
+            !p.finished &&
+            !touched &&
+            saved &&
+            (missed ? (
+              <>
+                <small>{dayEffect(missed)}</small>
+                <DayShortcuts entry={{ i: saved, p: missed }} actions={shortcuts} />
+              </>
+            ) : (
+              <>
+                <Later timed={!daily} later={(week) => defer(i, p, week)} />
+                <small>
+                  {daily
+                    ? 'Later today keeps this untimed and sets a reminder for ' +
+                      time(Math.min(1439, now + 120)) +
+                      '.'
+                    : 'Later today finds a free ' + p.minutes + '-minute slot. Other sessions stay put.'}
+                </small>
+              </>
+            ))}
           {shows('finished') && !i.event && previous?.start != null && scheduled && (
             <label className="check">
               <input
