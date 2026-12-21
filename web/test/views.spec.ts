@@ -364,6 +364,7 @@ test('a filtered list inherits the saved view, appointments use the same tags an
   await nav(page, 'Calendar')
   await expect(page.locator('.blockItem')).toHaveCount(1)
   await expect(page.locator('.blockItem')).toContainText('Planning meeting')
+  await button(page, 'Unscheduled 1').click()
   await expect(page.locator('aside .backlog .task')).toHaveCount(1)
   await button(page, 'Clear saved view · Projects').click()
   await expect(page.locator('.blockItem')).toHaveCount(4)

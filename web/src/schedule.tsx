@@ -3,6 +3,7 @@ import { ItemLink } from './itemLink'
 import { flushSync } from 'react-dom'
 import {
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -13,6 +14,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -289,7 +291,100 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
   window.addEventListener('keydown', stop)
   window.addEventListener('blur', cancel)
 }
-export function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Interact; full?: boolean }) {
+
+const batchSize = 10
+export function Backlog({
+  tasks,
+  actions,
+  open,
+  toggle,
+  add,
+}: {
+  tasks: Item[]
+  actions: Interact
+  open: boolean
+  toggle: () => void
+  add: () => void
+}) {
+  const items = useMemo(() => tasks.filter((i) => !i.event && !i.done && !i.plans.length), [tasks])
+  const [limit, setLimit] = useState(batchSize)
+  const rows = useRows('.task', '.taskName')
+  const heading = useRef<HTMLButtonElement>(null)
+  const previous = useRef<number | null>(null)
+  const recover = useRef<number | null>(null)
+  function removing(action: (item: Item) => void) {
+    return (item: Item) => {
+      if (rows.ref.current?.contains(document.activeElement)) recover.current = items.indexOf(item)
+      action(item)
+    }
+  }
+  const commands = { ...actions, complete: removing(actions.complete), today: removing(actions.today) }
+  useLayoutEffect(() => {
+    const index = recover.current
+    recover.current = null
+    if (index === null || document.activeElement !== document.body) return
+    const remaining = rows.ref.current!.querySelectorAll<HTMLButtonElement>('.taskName')
+    const next = remaining[Math.min(index, remaining.length - 1)] ?? heading.current
+    next?.focus()
+  }, [items, rows.ref])
+  useLayoutEffect(() => {
+    const list = rows.ref.current!
+    const pane = list.parentElement!
+    if (!open) {
+      if (previous.current !== null) pane.scrollTop = previous.current
+      previous.current = null
+      return
+    }
+    // A restored preference or a new filter should leave the browser in place.
+    if (limit === batchSize && previous.current === null) return
+    // Reveal the first new row even when the lists above it fill the sidebar.
+    const first = list.querySelectorAll<HTMLElement>('.task')[limit - batchSize] ?? list
+    if (limit > batchSize) first.querySelector<HTMLButtonElement>('.taskName')?.focus({ preventScroll: true })
+    pane.scrollTop = first.offsetTop - heading.current!.parentElement!.offsetHeight
+  }, [open, limit, rows.ref])
+  return (
+    <>
+      <div className="backlogHeader">
+        <button
+          ref={heading}
+          className="backlogToggle"
+          aria-expanded={open}
+          aria-controls="unscheduled"
+          onClick={() => {
+            if (!open) previous.current = rows.ref.current!.parentElement!.scrollTop
+            setLimit(batchSize)
+            toggle()
+          }}
+        >
+          {open ? <ChevronDown /> : <ChevronRight />}
+          <span className="clip">Unscheduled</span>
+          <span className="count">{items.length}</span>
+        </button>
+        <IconButton label="Add unscheduled task" onClick={add}>
+          <Plus />
+        </IconButton>
+      </div>
+      <div className="backlog" id="unscheduled" {...rows} hidden={!open}>
+        {open && items.slice(0, limit).map((i) => <Task key={i.id} i={i} actions={commands} />)}
+        {open && !items.length && <small>No unscheduled tasks</small>}
+        {open && items.length > batchSize && (
+          <div className="backlogMore">
+            {limit < items.length && (
+              <button onClick={() => setLimit(limit + batchSize)}>
+                Show more <ChevronDown />
+              </button>
+            )}
+            <span aria-live="polite">
+              {Math.min(limit, items.length)} of {items.length}
+            </span>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Interact; full?: boolean }) {
   const late = overdue(i)
   const { settings } = usePreferences()
   return (

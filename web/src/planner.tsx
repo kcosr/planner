@@ -55,7 +55,7 @@ import './revision.css'
 import './workspace.css'
 import { ViewEditor } from './views'
 import { Details, Later, State, toClock } from './editor'
-import { Month, Schedule, Task } from './schedule'
+import { Backlog, Month, Schedule } from './schedule'
 import {
   alertTimes,
   plansFor,
@@ -267,7 +267,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   )
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = plansFor(tasks, days[0]!, days.at(-1)!)
-  const unscheduled = tasks.filter((i) => !i.plans.length && !i.done)
   const late = tasks.filter(overdue).sort((a, b) => a.due! - b.due! || a.id.localeCompare(b.id))
   const missed = tasks
     .flatMap((i) =>
@@ -1373,40 +1372,37 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
                 </IconButton>
               </div>
             )}
-            <Browser
-              o={organizer}
-              main={main}
-              scheduleList={scheduleList}
-              selectScheduleList={selectScheduleList}
-              quickAdd={main === 'Calendar' ? (l) => add(day, null, false, l) : undefined}
-            >
+            <div className="sidebarScroll">
+              <Browser
+                o={organizer}
+                main={main}
+                scheduleList={scheduleList}
+                selectScheduleList={selectScheduleList}
+                quickAdd={main === 'Calendar' ? (l) => add(day, null, false, l) : undefined}
+              >
+                {main === 'Calendar' && (
+                  <Month
+                    selected={day}
+                    month={month}
+                    step={(delta) => setMonth(nextMonth(month - at(month).getUTCDate() + 1, delta))}
+                    go={(d) => {
+                      show(d)
+                      if (screen === 'sidebar') close()
+                    }}
+                  />
+                )}
+              </Browser>
               {main === 'Calendar' && (
-                <Month
-                  selected={day}
-                  month={month}
-                  step={(delta) => setMonth(nextMonth(month - at(month).getUTCDate() + 1, delta))}
-                  go={(d) => {
-                    show(d)
-                    if (screen === 'sidebar') close()
-                  }}
+                <Backlog
+                  key={activeId + ':' + currentPlanListId}
+                  tasks={tasks}
+                  actions={actions}
+                  open={sidebar.backlogOpen}
+                  toggle={sidebar.toggleBacklog}
+                  add={() => add(day, null, true)}
                 />
               )}
-            </Browser>
-            {main === 'Calendar' && (
-              <section className="quick backlog">
-                <div className="sectionLabel">
-                  <b>Unscheduled</b>
-                  <span>{unscheduled.length}</span>
-                  <IconButton label="Add unscheduled task" onClick={() => add(day, null, true)}>
-                    <Plus />
-                  </IconButton>
-                </div>
-                {unscheduled.map((i) => (
-                  <Task key={i.id} i={i} actions={actions} />
-                ))}
-                {unscheduled.length === 0 && <small>Nothing waiting to be planned.</small>}
-              </section>
-            )}
+            </div>
             <div className="foot">
               <IconButton label="Keyboard shortcuts" onClick={() => popup('shortcuts')}>
                 <Keyboard />
@@ -1420,6 +1416,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               </IconButton>
               <IconButton label="Settings" onClick={() => popup('settings')}>
                 <Settings />
+                <span>Settings</span>
               </IconButton>
             </div>
           </aside>

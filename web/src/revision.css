@@ -313,17 +313,6 @@ button.noteIcon svg.lucide {
 .helpKeys {
   gap: 8px;
 }
-.foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
-.foot button {
-  padding-inline: 4px;
-  font-size: 11.5px;
-  gap: 4px;
-}
 .combined .reorder {
   visibility: hidden;
   pointer-events: none;

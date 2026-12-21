@@ -7,6 +7,7 @@ Keep a personal backlog in **Lists**, plan one date at a time in **Day** and res
 ## Plan from your lists
 
 - **Sidebar.** On desktop, drag the right edge or focus it and press the left or right arrow. Double-click the edge to reset its width. Planner remembers your choice on this device. On a phone, tap outside the sidebar to close it.
+- **Unscheduled.** In Calendar, expand **Unscheduled** above the fixed sidebar controls to see the first 10 open tasks that have no plans. The count follows your saved view and list selection. **Show more** reveals 10 more at a time. Use **+** even when collapsed. Planner remembers whether you left the section open on this device.
 - **List colors.** In **Lists**, open a list and tap the pencil. Choose a color under **List color** and tap **Save**. Choose **Automatic** to follow the theme again.
 - **Quick entry.** Type a title in **Lists** or **Day** and press **Enter** or tap **Add**. Lists leaves the task unscheduled. Day also places it on the date you’re viewing, without a time. If several lists qualify, choose one in the bar. The field stays ready for the next task.
 - **Work on several days.** Open the task’s **Planned work**. After the first Day list entry, use **+ Another day**, choose the new date, tap **Add day**, then **Save**. **Move to date** changes the selected entry. Each date can have one untimed entry and several timed sessions. [Planning and reminders](docs/time.md) explains how completion works.

@@ -94,13 +94,36 @@
 }
 #library {
   gap: 0;
-  padding: 0 13px;
-  scrollbar-width: none;
+  padding: 0;
+  overflow: clip;
   background: var(--nav-bg);
+}
+.sidebarScroll {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+#library > .row,
+.sidebarScroll > * {
+  padding-inline: 13px;
+  flex: none;
+}
+.sidebarScroll:has(.backlogHeader) {
+  --backlog-header: 48px;
+  scroll-padding-block: var(--backlog-header);
 }
 #library.overlay {
   z-index: 15;
   max-width: calc(100vw - 36px);
+}
+/* Keep transient notices clear of the drawer's task and footer controls. */
+.app:has(#library.overlay) > .toast-region {
+  top: 6px;
+  bottom: auto;
 }
 .sidebarGrip {
   position: absolute;
@@ -270,28 +293,100 @@
 .sideItem .dot {
   margin: 0 4px 0 3px;
 }
+.backlogHeader {
+  position: sticky;
+  inset-block: 0;
+  z-index: 1;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  min-height: var(--backlog-header);
+  background: var(--nav-bg);
+  border-top: 1px solid var(--line);
+}
+.backlogToggle {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  padding-inline: 5px;
+  gap: 5px;
+  font-size: var(--nav-size);
+  font-weight: 610;
+}
+.backlogToggle svg,
+.backlogToggle .count,
+.backlogHeader .icon {
+  color: var(--sub);
+}
+.backlogToggle .count {
+  flex: none;
+  font-size: 12px;
+  font-weight: 540;
+  font-variant-numeric: tabular-nums;
+  background: var(--over);
+  padding: 2px 5px;
+  border-radius: var(--radius);
+}
 #library .backlog .task {
   margin-left: 5px;
   min-height: 32px;
 }
 #library .backlog .taskName {
   font-size: 13px;
+  padding-right: 20px;
 }
-#library .backlog small {
-  padding: 3px 9px;
+.backlog small,
+.backlogMore {
+  display: flex;
+  align-items: center;
+  color: var(--sub);
+  font-size: 12px;
+  padding: 3px 9px 10px;
+}
+.backlogMore button {
+  color: var(--accent);
+  padding-inline: 0;
+  font-size: var(--nav-size);
+  font-weight: 580;
+}
+.backlogMore span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 .foot {
-  margin-top: auto;
-  padding: 10px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  container-type: inline-size;
+  padding: 10px 7px 12px;
   border-top: 1px solid var(--line);
   color: var(--sub);
 }
 .foot button {
-  font-size: 12px;
+  padding-inline: 4px;
+  font-size: 11.5px;
+  gap: 4px;
+  white-space: nowrap;
 }
 .foot button svg.lucide {
   width: 14px;
   height: 14px;
+}
+@container (width < 224px) {
+  .foot button span {
+    display: none;
+  }
+}
+@container (224px <= width < 250px) {
+  .foot button.icon {
+    padding-inline: 2px;
+    min-width: 26px;
+  }
+  .foot button {
+    gap: 2px;
+    padding-inline: 2px;
+  }
 }
 .planner {
   display: flex;
@@ -1156,6 +1251,24 @@ button.fab {
 .noResults {
   padding: 18px 4px;
 }
+@media (hover: none), (max-width: 760px) {
+  .backlogHeader button,
+  .backlogMore button,
+  #library .backlog .task button {
+    min-height: 40px;
+  }
+  .backlogHeader .icon,
+  #library .backlog .checkTask {
+    min-width: 36px;
+  }
+  #library .backlog .taskName {
+    padding-right: 38px;
+  }
+  #library .backlog .handleGrip {
+    width: 36px;
+    min-height: 40px;
+  }
+}
 @media (hover: none) {
   .addDaily {
     opacity: 1;
@@ -1254,8 +1367,7 @@ button.fab {
     --gutter: 56px;
   }
   .task.full .handleGrip,
-  .blockItem .handleGrip,
-  .backlog .task .handleGrip {
+  .blockItem .handleGrip {
     opacity: 1;
     width: 27px;
     min-height: 26px;

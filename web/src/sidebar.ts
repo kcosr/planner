@@ -19,6 +19,12 @@ export function useSidebar(device: string, pinned: boolean, overlay: boolean, mo
     const value = Number(readStorage(key))
     return Number.isInteger(value) && value >= sidebar.min && value <= sidebar.max ? value : standard
   })
+  const backlogKey = 'planner-backlog-open:' + device
+  const [backlogOpen, setBacklogOpen] = useState(() => readStorage(backlogKey) === 'true')
+  function toggleBacklog() {
+    setBacklogOpen(!backlogOpen)
+    writeStorage(backlogKey, backlogOpen ? null : 'true')
+  }
   const [viewport, setViewport] = useState(window.innerWidth)
   useEffect(() => {
     const resize = () => setViewport(window.innerWidth)
@@ -43,5 +49,5 @@ export function useSidebar(device: string, pinned: boolean, overlay: boolean, mo
     save,
     reset: () => save(standard),
   })
-  return { frame, wide, visible, dragging, separator: enabled && separator }
+  return { frame, wide, visible, dragging, separator: enabled && separator, backlogOpen, toggleBacklog }
 }

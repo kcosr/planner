@@ -62,6 +62,7 @@ dialog:has(.planRemoval) .actions button {
   white-space: nowrap;
 }
 .sourceRow:focus-visible,
+.backlog .task:has(:focus-visible),
 .dayItems .task:has(:focus-visible) {
   background: var(--sel);
 }
