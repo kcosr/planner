@@ -1,0 +1,740 @@
+use super::*;
+
+const NOW: i64 = 1_798_761_600_000;
+const LIST: &str = "00000000-0000-4000-8000-000000000001";
+const DEVICE: &str = "00000000-0000-4000-8000-000000000002";
+const EPOCH: &str = "00000000-0000-4000-8000-000000000003";
+const TASK: &str = "00000000-0000-4000-8000-000000000004";
+const PLAN: &str = "00000000-0000-4000-8000-000000000005";
+const OTHER: &str = "00000000-0000-4000-8000-000000000006";
+
+fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
+    let mut v = json!({
+        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":1,"complete":true,
+        "after":after,"items":items,"lists":[],"views":[],"tags":[],"settings":{},
+        "removed":{"items":[],"lists":[],"views":[],"tags":[],"settings":[]}
+    });
+    if after.is_none() {
+        v["lists"] = json!([{"id":LIST,"name":"Inbox","revision":1,"order":0}]);
+        v["settings"]["zone"] = json!("UTC");
+    }
+    v
+}
+
+fn item(name: &str, notes: &str, revision: i64) -> Value {
+    json!({"id":TASK,"revision":revision,"title":name,"notes":notes,"list":LIST})
+}
+
+fn call(state: &mut Value, op: &str, arg: Value) -> Result<Value> {
+    // Every call crosses the persistence boundary like a process restart.
+    let response = run(json!({"state":state,"op":op,"arg":arg,"now":NOW}))?;
+    if let Some(next) = response.get("state") {
+        assert!(response["status"]["generation"].is_number());
+        *state = serde_json::from_str(&next.to_string()).unwrap();
+    }
+    Ok(response["result"].clone())
+}
+
+fn get(s: &mut Value, op: &str) -> Value {
+    call(s, op, json!({})).unwrap()
+}
+
+fn paired(items: Value) -> Value {
+    let mut s = Value::Null;
+    call(&mut s, "pull", feed(None, 40, items)).unwrap();
+    s
+}
+
+fn step(name: &str, args: Value) -> Value {
+    json!({"name":name,"arguments":args})
+}
+
+fn batch(steps: Value) -> Value {
+    json!({"operation_id":Uuid::new_v4(),"action":"batch","body":{"guard":[],"steps":steps}})
+}
+
+fn edit(s: &mut Value, name: &str, args: Value) -> Value {
+    let action = batch(json!([step(name, args)]));
+    call(s, "edit", action.clone()).unwrap();
+    action["operation_id"].clone()
+}
+
+fn update(s: &mut Value, title: &str, notes: &str) -> Value {
+    edit(
+        s,
+        "update_task",
+        json!({"id":TASK,"expected_revision":s["working"]["items"][0]["revision"],"title":title,"notes":notes,"url":""}),
+    )
+}
+
+fn attempt(s: &mut Value) -> Value {
+    serde_json::from_str(get(s, "attempt").as_str().unwrap()).unwrap()
+}
+
+fn ack(s: &mut Value, msg: &Value, seq: i64, undoable: bool) {
+    call(
+        s,
+        "receipt",
+        json!({"operation_id":msg["operation_id"],"receipt":{"seq":seq,"undoable":undoable}}),
+    )
+    .unwrap();
+}
+
+fn undo(s: &mut Value, id: Value) -> Result<Value> {
+    call(
+        s,
+        "edit",
+        json!({"operation_id":Uuid::new_v4(),"action":"undo","body":{"undo_id":id}}),
+    )
+}
+
+#[test]
+fn private_first_launch_atomic_batches_and_duplicate_submissions() {
+    let mut s = Value::Null;
+    call(&mut s, "init", json!({"zone":"America/New_York"})).unwrap();
+    let list = s["working"]["lists"][0]["id"].clone();
+    let create = json!([
+        step(
+            "create_task",
+            json!({"id":TASK,"title":"Test","list_id":list})
+        ),
+        step(
+            "add_to_day_list",
+            json!({"task_id":TASK,"day":"2027-01-14","id":PLAN})
+        )
+    ]);
+    let mut save = batch(create);
+    let result = call(&mut s, "edit", save.clone()).unwrap();
+    assert_eq!(call(&mut s, "edit", save.clone()).unwrap(), result);
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["plans"][0]["id"], PLAN);
+    save["body"]["steps"][0]["arguments"]["title"] = json!("Changed");
+    assert_eq!(
+        call(&mut s, "edit", save.clone()).unwrap_err().code,
+        "operation_mismatch"
+    );
+    undo(&mut s, save["operation_id"].clone()).unwrap();
+    assert_eq!(get(&mut s, "snapshot")["items"], json!([]));
+    save["operation_id"] = json!(Uuid::new_v4());
+    save["body"]["steps"][1]["arguments"]["task_id"] = json!(OTHER);
+    assert!(call(&mut s, "edit", save).is_err());
+    assert_eq!(get(&mut s, "snapshot")["items"], json!([]));
+}
+
+#[test]
+fn lost_reply_and_later_remote_change_do_not_overwrite_an_unrelated_field() {
+    let mut s = paired(json!([]));
+    let save = batch(json!([
+        step(
+            "create_task",
+            json!({"id":TASK,"title":"First","list_id":LIST})
+        ),
+        step(
+            "add_to_day_list",
+            json!({"task_id":TASK,"day":"2027-01-14","id":PLAN})
+        )
+    ]));
+    call(&mut s, "edit", save).unwrap();
+    let first = get(&mut s, "attempt");
+    let msg: Value = serde_json::from_str(first.as_str().unwrap()).unwrap();
+    update(&mut s, "First", "Typed on phone");
+    assert_eq!(get(&mut s, "attempt"), first);
+    assert!(call(&mut s, "pull", feed(Some(40), 41, json!([]))).is_err());
+    ack(&mut s, &msg, 41, true);
+    assert!(get(&mut s, "attempt").is_null());
+    assert_eq!(get(&mut s, "status")["after"], 40);
+    let mut accepted = s["queue"][0]["proposed"]["items"][0].clone();
+    accepted["title"] = json!("From desktop");
+    accepted["revision"] = json!(42);
+    call(&mut s, "pull", feed(Some(40), 42, json!([accepted]))).unwrap();
+    let snapshot = get(&mut s, "snapshot");
+    assert_eq!(snapshot["items"][0]["title"], "From desktop");
+    assert_eq!(snapshot["items"][0]["notes"], "Typed on phone");
+    let msg = attempt(&mut s);
+    assert_eq!(msg["after"], 42);
+    assert_eq!(
+        msg["body"]["steps"][0]["arguments"],
+        json!({"id":TASK,"expected_revision":42,"notes":"Typed on phone"})
+    );
+}
+
+#[test]
+fn conflicting_note_blocks_dependent_edit_but_allows_a_star() {
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    let id = update(&mut s, "A", "Phone");
+    update(&mut s, "A", "Phone version two");
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([item("A", "Desktop", 41)])),
+    )
+    .unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["blocked"], 1);
+    assert_eq!(status["conflicts"][0]["id"], id);
+    assert_eq!(
+        status["conflicts"][0]["phone"]["items"][0]["notes"],
+        "Phone"
+    );
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+    let rev = s["working"]["items"][0]["revision"].clone();
+    edit(
+        &mut s,
+        "set_starred",
+        json!({"id":TASK,"expected_revision":rev,"starred":true}),
+    );
+    let stale = json!({"id":id,"review_seq":status["generation"],"choice":"phone"});
+    assert_eq!(call(&mut s, "resolve", stale).unwrap_err().code, "conflict");
+    let msg = attempt(&mut s);
+    assert_eq!(msg["body"]["steps"][0]["name"], "set_starred");
+    ack(&mut s, &msg, 42, true);
+    let mut server = item("A", "Desktop", 42);
+    server["focus"] = json!(true);
+    call(&mut s, "pull", feed(Some(41), 42, json!([server]))).unwrap();
+    let seq = get(&mut s, "status")["generation"].clone();
+    call(
+        &mut s,
+        "resolve",
+        json!({"id":id,"review_seq":seq,"choice":"phone"}),
+    )
+    .unwrap();
+    let snapshot = get(&mut s, "snapshot");
+    assert_eq!(snapshot["items"][0]["notes"], "Phone version two");
+    assert_eq!(snapshot["items"][0]["focus"], true);
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"][0]["arguments"]["notes"],
+        "Phone"
+    );
+}
+
+#[test]
+fn undo_unsent_preserves_desktop_notes() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    let id = update(&mut s, "Phone", "");
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([item("A", "Desktop", 41)])),
+    )
+    .unwrap();
+    undo(&mut s, id).unwrap();
+    let row = &get(&mut s, "snapshot")["items"][0];
+    assert_eq!(row["notes"], "Desktop");
+    assert_eq!(row["title"], "A");
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+}
+
+#[test]
+fn undo_while_in_flight_handles_acceptance_and_rejection() {
+    for accepted in [false, true] {
+        let mut s = paired(json!([item("A", "", 40)]));
+        let id = update(&mut s, "Phone", "");
+        let msg = attempt(&mut s);
+        undo(&mut s, id).unwrap();
+        assert_eq!(get(&mut s, "snapshot")["items"][0]["title"], "A");
+        if accepted {
+            ack(&mut s, &msg, 41, true);
+            call(
+                &mut s,
+                "pull",
+                feed(Some(40), 41, json!([item("Phone", "", 41)])),
+            )
+            .unwrap();
+            assert_eq!(get(&mut s, "snapshot")["items"][0]["title"], "A");
+            let undo = attempt(&mut s);
+            assert_eq!(undo["action"], "undo");
+            assert_eq!(undo["body"]["undo_id"], msg["operation_id"]);
+        } else {
+            call(
+                &mut s,
+                "receipt",
+                json!({"operation_id":msg["operation_id"],"error":conflict("Rejected")}),
+            )
+            .unwrap();
+            assert_eq!(get(&mut s, "status")["pending"], 0);
+            assert!(get(&mut s, "attempt").is_null());
+        }
+    }
+}
+
+#[test]
+fn two_placements_merge_but_two_moves_of_same_session_require_review() {
+    for same in [false, true] {
+        let mut base = item("A", "", 40);
+        base["plans"] = json!([
+            {"id":PLAN,"day":"2027-01-01","start":600,"minutes":30,"revision":40},
+            {"id":OTHER,"day":"2027-01-02","start":600,"minutes":30,"revision":40}
+        ]);
+        let mut s = paired(json!([base]));
+        edit(
+            &mut s,
+            "reschedule_session",
+            json!({"id":PLAN,"expected_revision":40,"day":"2027-01-01","start":"11:00"}),
+        );
+        let index = if same { 0 } else { 1 };
+        base["revision"] = json!(41);
+        base["plans"][index]["revision"] = json!(41);
+        base["plans"][index]["start"] = json!(720);
+        call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+        if same {
+            assert_eq!(
+                get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+                1
+            );
+            assert!(get(&mut s, "attempt").is_null());
+        } else {
+            assert_eq!(
+                get(&mut s, "snapshot")["items"][0]["plans"][0]["start"],
+                660
+            );
+            assert_eq!(
+                attempt(&mut s)["body"]["steps"][0]["arguments"]["expected_revision"],
+                40
+            );
+        }
+    }
+}
+
+#[test]
+fn matching_new_tags_rebind_by_normalized_name_without_touching_user_text() {
+    let mut s = paired(json!([]));
+    let save = batch(json!([
+        step("create_tag", json!({"id":PLAN,"name":"Straße"})),
+        step(
+            "create_task",
+            json!({"id":TASK,"list_id":LIST,"title":"A","tags":[PLAN],"notes":PLAN})
+        ),
+    ]));
+    call(&mut s, "edit", save).unwrap();
+    let mut incoming = feed(Some(40), 41, json!([]));
+    incoming["tags"] = json!([{"id":OTHER,"name":"STRASSE","revision":41}]);
+    call(&mut s, "pull", incoming).unwrap();
+    let sent = attempt(&mut s);
+    assert_eq!(sent["body"]["steps"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        sent["body"]["steps"][0]["arguments"]["tags"],
+        json!([OTHER])
+    );
+    assert_eq!(sent["body"]["steps"][0]["arguments"]["notes"], PLAN);
+}
+
+#[test]
+fn simultaneous_day_capture_relinks_later_schedule_to_the_existing_id() {
+    let mut base = item("A", "", 40);
+    let mut s = paired(json!([base]));
+    edit(
+        &mut s,
+        "add_to_day_list",
+        json!({"task_id":TASK,"id":PLAN,"day":"2027-01-14"}),
+    );
+    edit(
+        &mut s,
+        "schedule_day_entry",
+        json!({"id":PLAN,"expected_revision":41,"day":"2027-01-14","start":"11:00","minutes":45}),
+    );
+    base["revision"] = json!(41);
+    base["plans"] = json!([{"id":OTHER,"revision":41,"day":"2027-01-14","start":null,"order":1024,"minutes":60}]);
+    call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 1);
+    let action = attempt(&mut s);
+    assert_eq!(action["body"]["steps"][0]["arguments"]["id"], OTHER);
+    assert_eq!(action["body"]["steps"][0]["name"], "schedule_day_entry");
+}
+
+#[test]
+fn monthly_completion_converges_once_even_when_mixed_with_a_title_edit() {
+    let mut base = item("Pay", "", 40);
+    base["due"] = json!("2027-01-31");
+    base["monthly"] = json!(true);
+    let mut s = paired(json!([base]));
+    let save = batch(json!([
+        step(
+            "update_task",
+            json!({"id":TASK,"title":"Pay now","expected_revision":40})
+        ),
+        step("complete_task", json!({"id":TASK,"expected_revision":40}))
+    ]));
+    call(&mut s, "edit", save).unwrap();
+    base["revision"] = json!(41);
+    base["due"] = json!("2027-02-28");
+    base["month_anchor"] = json!(31);
+    call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["due"], "2027-02-28");
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"].as_array().unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn remote_removal_never_resurrects_a_task_copy_uses_new_ids() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    let id = update(&mut s, "Phone", "");
+    let mut incoming = feed(Some(40), 41, json!([]));
+    incoming["removed"]["items"] = json!([TASK]);
+    call(&mut s, "pull", incoming).unwrap();
+    assert_eq!(get(&mut s, "snapshot")["items"], json!([]));
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["id"], id);
+    call(
+        &mut s,
+        "resolve",
+        json!({"choice":"copy","id":id,"review_seq":status["generation"],"list_id":LIST}),
+    )
+    .unwrap();
+    let msg = attempt(&mut s);
+    assert_eq!(msg["action"], "import");
+    assert_eq!(msg["body"]["items"][0]["title"], "Phone");
+    assert_ne!(msg["body"]["items"][0]["id"], TASK);
+}
+
+#[test]
+fn missing_list_keeps_new_phone_item_visible_until_destination_confirmed() {
+    let mut s = paired(json!([]));
+    let id = edit(
+        &mut s,
+        "create_task",
+        json!({"id":TASK,"list_id":LIST,"title":"Lost list"}),
+    );
+    let mut incoming = feed(Some(40), 41, json!([]));
+    incoming["removed"]["lists"] = json!([LIST]);
+    incoming["lists"] = json!([{"id":OTHER,"name":"Replacement","revision":41,"order":0}]);
+    call(&mut s, "pull", incoming).unwrap();
+    let snapshot = get(&mut s, "snapshot");
+    assert_eq!(snapshot["items"][0]["id"], TASK);
+    assert_eq!(snapshot["lists"][1]["name"], "Waiting for review");
+    let change = json!({"choice":"edit","review_seq":snapshot["seq"],"id":id,"list_id":OTHER});
+    call(&mut s, "resolve", change).unwrap();
+    let snapshot = get(&mut s, "snapshot");
+    assert_eq!(snapshot["lists"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"][0]["arguments"]["list_id"],
+        OTHER
+    );
+}
+
+#[test]
+fn import_requires_exact_preview_and_retains_edits_through_restart() {
+    let mut s = Value::Null;
+    call(&mut s, "init", json!({"zone":"UTC"})).unwrap();
+    let list = s["working"]["lists"][0]["id"].clone();
+    let remote = feed(None, 40, json!([]));
+    let mut arg = json!({"remote":remote});
+    let first = call(&mut s, "preview", arg.clone()).unwrap();
+    edit(
+        &mut s,
+        "create_task",
+        json!({"id":TASK,"list_id":list,"title":"From phone"}),
+    );
+    arg["stamp"] = first["stamp"].clone();
+    arg["choices"] = json!({list.as_str().unwrap():{"target":LIST}});
+    assert_eq!(
+        call(&mut s, "import", arg.clone()).unwrap_err().code,
+        "conflict"
+    );
+    arg["stamp"] = call(&mut s, "preview", arg.clone()).unwrap()["stamp"].clone();
+    call(&mut s, "import", arg).unwrap();
+    let msg = attempt(&mut s);
+    assert_eq!(msg["action"], "import");
+    assert_eq!(msg["body"]["items"][0]["list"], LIST);
+    update(&mut s, "After join", "");
+    ack(&mut s, &msg, 41, false);
+    let mut imported = msg["body"]["items"][0].clone();
+    imported["revision"] = json!(41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([imported]))).unwrap();
+    let edit = attempt(&mut s);
+    assert_eq!(
+        edit["body"]["steps"][0]["arguments"]["expected_revision"],
+        41
+    );
+    assert_eq!(edit["body"]["steps"][0]["arguments"]["title"], "After join");
+}
+
+#[test]
+fn invalid_feeds_and_late_receipts_cannot_replace_the_last_complete_generation() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    for (key, value) in [
+        ("device_id", json!(OTHER)),
+        ("epoch", json!(OTHER)),
+        ("after", json!(39)),
+        ("complete", json!(false)),
+        ("format", json!(7)),
+        ("seq", json!(39)),
+    ] {
+        let mut feed = feed(Some(40), 41, json!([]));
+        feed[key] = value;
+        assert!(call(&mut s, "pull", feed).is_err());
+        assert_eq!(get(&mut s, "status")["after"], 40);
+    }
+    update(&mut s, "Test", "");
+    let old = attempt(&mut s);
+    call(
+        &mut s,
+        "receipt",
+        json!({"operation_id":old["operation_id"],"error":Error::new("stale_head","Retry")}),
+    )
+    .unwrap();
+    call(&mut s, "pull", feed(Some(40), 41, json!([]))).unwrap();
+    let new = attempt(&mut s);
+    assert_ne!(old["operation_id"], new["operation_id"]);
+    assert!(
+        call(
+            &mut s,
+            "receipt",
+            json!({"operation_id":old["operation_id"],"receipt":{"seq":41,"undoable":true}})
+        )
+        .is_err()
+    );
+    assert_eq!(attempt(&mut s), new);
+    get(&mut s, "detach");
+    let status = get(&mut s, "status");
+    assert_eq!(status["mode"], "local");
+    assert_eq!(status["in_flight"], false);
+    assert!(get(&mut s, "attempt").is_null());
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["title"], "Test");
+    assert_eq!(s["recovery"]["items"][0]["title"], "A");
+}
+
+#[test]
+fn changed_deadline_needs_a_fresh_decision_before_sync() {
+    let mut base = item("A", "", 40);
+    let mut s = paired(json!([base]));
+    let id = edit(
+        &mut s,
+        "schedule_session",
+        json!({"task_id":TASK,"id":PLAN,"day":"2027-02-10","start":"10:00"}),
+    );
+    base["due"] = json!("2027-02-09");
+    base["revision"] = json!(41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+    let status = get(&mut s, "status");
+    let mut request = json!({"choice":"phone","review_seq":status["generation"],"id":id});
+    let warning = call(&mut s, "resolve", request.clone()).unwrap_err();
+    assert_eq!(warning.code, "deadline_warning");
+    request["confirm_past_due"] = warning.details.unwrap()["confirm_past_due"].clone();
+    call(&mut s, "resolve", request).unwrap();
+    let msg = attempt(&mut s);
+    assert_eq!(
+        msg["body"]["steps"][0]["arguments"]["confirm_past_due"]["revision"],
+        41
+    );
+}
+
+#[test]
+fn only_alarm_actions_see_overrides_and_a_dismissal_supersedes_a_snooze() {
+    let mut base = item("A", "", 40);
+    let instant = DateTime::from_timestamp_millis(NOW).unwrap() + Duration::days(1);
+    base["due"] = json!(instant.date_naive());
+    base["due_alert"] = json!("on");
+    let mut s = paired(json!([base]));
+    let alarm = &get(&mut s, "alarms")["alarms"][0];
+    let when = alarm["at"].as_i64().unwrap() + 600000;
+    call(
+        &mut s,
+        "edit",
+        json!({"operation_id":Uuid::new_v4(),"action":"snooze_reminder",
+        "body":{"id":alarm["id"],"expected_revision":40,"until":when}}),
+    )
+    .unwrap();
+    assert_eq!(get(&mut s, "alarms")["alarms"][0]["at"], when);
+    assert!(get(&mut s, "snapshot")["settings"].get(OVERRIDES).is_none());
+    let mut remote = feed(Some(40), 41, json!([]));
+    remote["settings"][OVERRIDES] =
+        json!({alarm["id"].as_str().unwrap():{"at":null,"revision":41}});
+    call(&mut s, "pull", remote).unwrap();
+    assert_eq!(get(&mut s, "alarms")["alarms"], json!([]));
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+}
+
+#[test]
+fn merge_applies_notes_and_destination_when_editing_a_move() {
+    let mut full = feed(None, 40, json!([item("A", "", 40)]));
+    for (id, name) in [(PLAN, "Work"), (OTHER, "Chores")] {
+        full["lists"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":id,"name":name,"revision":1}));
+    }
+    let mut s = Value::Null;
+    call(&mut s, "pull", full).unwrap();
+    let id = edit(
+        &mut s,
+        "move_task_to_list",
+        json!({"id":TASK,"expected_revision":40,"list_id":PLAN}),
+    );
+    let mut remote = item("A", "Desktop", 41);
+    remote["list"] = json!(OTHER);
+    call(&mut s, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["action"], "batch");
+    call(
+        &mut s,
+        "resolve",
+        json!({"id":id,"choice":"edit","review_seq":status["generation"],
+        "list_id":LIST,"notes":"Combined"}),
+    )
+    .unwrap();
+    let msg = attempt(&mut s);
+    assert_eq!(msg["body"]["steps"][0]["arguments"]["list_id"], LIST);
+    assert_eq!(msg["body"]["steps"][1]["arguments"]["notes"], "Combined");
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Combined");
+}
+
+#[test]
+fn deadline_confirmation_on_combined_edit_finds_warning_after_a_non_warning_conflict() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    let save = batch(json!([
+        step(
+            "set_starred",
+            json!({"id":TASK,"expected_revision":40,"starred":true})
+        ),
+        step(
+            "schedule_session",
+            json!({"task_id":TASK,"id":PLAN,"day":"2027-02-10","start":"10:00"})
+        )
+    ]));
+    call(&mut s, "edit", save.clone()).unwrap();
+    let mut remote = item("A", "Desktop", 41);
+    remote["due"] = json!("2027-02-09");
+    let mut delta = feed(Some(40), 41, json!([remote]));
+    delta["settings"]["zone"] = json!("America/New_York");
+    call(&mut s, "pull", delta).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["code"], "conflict");
+    let mut request = json!({"id":save["operation_id"],"choice":"edit","review_seq":status["generation"],"notes":"Combined"});
+    let warning = call(&mut s, "resolve", request.clone()).unwrap_err();
+    assert_eq!(warning.code, "deadline_warning");
+    request["confirm_past_due"] = warning.details.unwrap()["confirm_past_due"].clone();
+    call(&mut s, "resolve", request).unwrap();
+    let msg = attempt(&mut s);
+    let steps = &msg["body"]["steps"];
+    assert!(steps[0]["arguments"].get("confirm_past_due").is_none());
+    assert_eq!(steps[1]["arguments"]["confirm_past_due"]["revision"], 41);
+    assert_eq!(steps[2]["arguments"]["notes"], "Combined");
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Combined");
+}
+
+fn staged_import() -> Value {
+    let mut s = Value::Null;
+    call(&mut s, "init", json!({"zone":"UTC"})).unwrap();
+    let list = s["working"]["lists"][0]["id"].clone();
+    edit(
+        &mut s,
+        "create_task",
+        json!({"id":TASK,"list_id":list,"title":"Phone"}),
+    );
+    let mut arg = json!({"remote":feed(None,40,json!([]))});
+    arg["stamp"] = call(&mut s, "preview", arg.clone()).unwrap()["stamp"].clone();
+    arg["choices"] = json!({list.as_str().unwrap():{"target":LIST}});
+    call(&mut s, "import", arg).unwrap();
+    s
+}
+
+#[test]
+fn stale_import_rechecks_mapped_destinations_and_timing_before_upload() {
+    for change in ["list", "zone", "defaults", "unrelated"] {
+        let mut s = staged_import();
+        let first = attempt(&mut s);
+        call(
+            &mut s,
+            "receipt",
+            json!({"operation_id":first["operation_id"],"error":Error::new("stale_head","Retry")}),
+        )
+        .unwrap();
+        let mut delta = feed(Some(40), 41, json!([]));
+        match change {
+            "list" => delta["lists"] = json!([{"id":LIST,"name":"Renamed","revision":41}]),
+            "zone" => delta["settings"]["zone"] = json!("America/New_York"),
+            "defaults" => delta["settings"]["defaults"] = json!("15,0"),
+            _ => delta["tags"] = json!([{"id":OTHER,"name":"Unrelated","revision":41}]),
+        }
+        call(&mut s, "pull", delta).unwrap();
+        if change != "unrelated" {
+            assert!(get(&mut s, "attempt").is_null());
+            let status = get(&mut s, "status");
+            let problem = &status["conflicts"][0];
+            assert_eq!(problem["action"], "import");
+            assert_eq!(problem["original"]["lists"][0]["name"], "Inbox");
+            if change == "list" {
+                assert_eq!(problem["server"]["lists"][0]["name"], "Renamed");
+            }
+            call(
+                &mut s,
+                "resolve",
+                json!({"id":problem["id"],"choice":"phone","review_seq":problem["review_seq"]}),
+            )
+            .unwrap();
+        }
+        let sent = attempt(&mut s);
+        assert_eq!(sent["after"], 41);
+        assert_eq!(sent["action"], "import");
+        assert_eq!(sent["body"]["lists"], json!([]));
+        assert_eq!(sent["body"]["items"][0]["list"], LIST);
+    }
+}
+
+#[test]
+fn detach_keeps_conflicts_and_blocked_edits_without_transmission() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    update(&mut s, "A", "Phone");
+    update(&mut s, "A", "Later");
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([item("A", "Desktop", 41)])),
+    )
+    .unwrap();
+    get(&mut s, "detach");
+    let status = get(&mut s, "status");
+    assert_eq!(status["mode"], "local");
+    assert_eq!(
+        status["conflicts"][0]["phone"]["items"][0]["notes"],
+        "Phone"
+    );
+    assert_eq!(
+        status["conflicts"][1]["phone"]["items"][0]["notes"],
+        "Later"
+    );
+    assert_eq!(s["recovery"]["items"][0]["notes"], "Desktop");
+    assert!(get(&mut s, "attempt").is_null());
+}
+
+#[test]
+fn explicit_phone_choice_for_a_duplicate_day_applies_order_and_clock_to_server_entry() {
+    let mut base = item("A", "", 40);
+    let mut s = paired(json!([base]));
+    let save = batch(json!([
+        step(
+            "add_to_day_list",
+            json!({"task_id":TASK,"id":PLAN,"day":"2027-01-14","at_top":true})
+        ),
+        step(
+            "set_reminder",
+            json!({"id":PLAN,"expected_revision":0,"source":"plan","clock":"09:00"})
+        )
+    ]));
+    call(&mut s, "edit", save.clone()).unwrap();
+    base["revision"] = json!(41);
+    base["plans"] = json!([{"id":OTHER,"revision":41,"day":"2027-01-14","order":2048,"minutes":60,"alert":"11:00"}]);
+    let mut first = item("Other", "", 41);
+    first["id"] = json!(Uuid::new_v4());
+    let neighbor = Uuid::new_v4();
+    first["plans"] =
+        json!([{"id":neighbor,"revision":41,"day":"2027-01-14","order":1024,"minutes":60}]);
+    call(&mut s, "pull", feed(Some(40), 41, json!([first, base]))).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["id"], save["operation_id"]);
+    call(
+        &mut s,
+        "resolve",
+        json!({"id":save["operation_id"],"review_seq":status["generation"],"choice":"phone"}),
+    )
+    .unwrap();
+    let msg = attempt(&mut s);
+    let steps = &msg["body"]["steps"];
+    assert_eq!(steps[0]["name"], "set_reminder");
+    assert_eq!(steps[0]["arguments"]["id"], OTHER);
+    assert_eq!(steps[0]["arguments"]["clock"], "09:00");
+    assert_eq!(steps[1]["name"], "reorder_day_entry");
+    assert_eq!(steps[1]["arguments"]["before"], json!(neighbor));
+}

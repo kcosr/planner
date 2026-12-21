@@ -1,0 +1,388 @@
+use super::*;
+use merge::Aliases;
+
+#[derive(Deserialize)]
+struct Removed {
+    items: Vec<Uuid>,
+    lists: Vec<Uuid>,
+    views: Vec<Uuid>,
+    tags: Vec<Uuid>,
+    settings: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Pull {
+    protocol: i64,
+    format: i64,
+    device_id: Uuid,
+    epoch: Uuid,
+    after: Option<i64>,
+    seq: i64,
+    alarm_seq: i64,
+    complete: bool,
+    removed: Removed,
+    #[serde(flatten)]
+    data: Data,
+}
+
+impl Pull {
+    fn read(arg: Value) -> Result<Self> {
+        if arg.get("after").is_none() {
+            return Err(Error::invalid("Missing snapshot cursor."));
+        }
+        let pull: Pull = parse(arg)?;
+        if pull.protocol != PROTOCOL || pull.format != 6 {
+            return Err(Error::new(
+                "wrong_format",
+                "Update Planner before syncing this plan.",
+            ));
+        }
+        if !pull.complete
+            || pull.seq < 1
+            || pull.alarm_seq > pull.seq
+            || pull.device_id.is_nil()
+            || pull.epoch.is_nil()
+            || pull
+                .data
+                .settings
+                .keys()
+                .chain(&pull.removed.settings)
+                .any(|k| k.starts_with("device/"))
+        {
+            return Err(Error::invalid("Incomplete or invalid download."));
+        }
+        Ok(pull)
+    }
+
+    fn apply(self, mut data: Data) -> Result<Data> {
+        let full = self.after.is_none();
+        if full {
+            data = Data::default();
+        }
+        macro_rules! merge {
+            ($rows:ident) => {{
+                let mut ids = BTreeSet::new();
+                for id in self.removed.$rows {
+                    if full || !ids.insert(id) {
+                        return Err(Error::invalid("Unexpected deletion."));
+                    }
+                }
+                for record in &self.data.$rows {
+                    if !(1..=self.seq).contains(&record.revision) || !ids.insert(record.id) {
+                        return Err(Error::invalid("Invalid or repeated record."));
+                    }
+                }
+                data.$rows.retain(|r| !ids.contains(&r.id));
+                data.$rows.extend(self.data.$rows);
+            }};
+        }
+        if self
+            .data
+            .items
+            .iter()
+            .flat_map(|i| &i.plans)
+            .any(|p| !(1..=self.seq).contains(&p.revision))
+        {
+            return Err(Error::invalid("Invalid plan revision."));
+        }
+        merge!(lists);
+        merge!(tags);
+        merge!(views);
+        merge!(items);
+        for key in self.removed.settings {
+            if full || self.data.settings.contains_key(&key) {
+                return Err(Error::invalid("Unexpected settings deletion."));
+            }
+            data.settings.remove(&key);
+        }
+        data.settings.extend(self.data.settings);
+        if !data.settings.contains_key("zone") {
+            return Err(Error::invalid("Missing calendar zone."));
+        }
+        db::normalize(&mut data);
+        changes::validate(&data)?;
+        Ok(data)
+    }
+}
+
+impl State {
+    pub(super) fn bootstrap(arg: Value) -> Result<Self> {
+        let pull = Pull::read(arg)?;
+        if pull.after.is_some() {
+            return Err(Error::invalid(
+                "Download a complete plan before opening it.",
+            ));
+        }
+        let (device_id, epoch, format, seq) = (pull.device_id, pull.epoch, pull.format, pull.seq);
+        let data = pull.apply(Data::default())?;
+        Ok(Self {
+            device_id,
+            epoch,
+            format: Some(format),
+            after: Some(seq),
+            base: Some(data.clone()),
+            ..Self::new(data, seq)?
+        })
+    }
+
+    pub(super) fn pull(&mut self, arg: Value, now: DateTime<Utc>) -> Result<()> {
+        let pull = Pull::read(arg)?;
+        if self.base.is_none() || self.device_id != pull.device_id || self.epoch != pull.epoch {
+            return Err(Error::new(
+                "wrong_epoch",
+                "This download belongs to another plan or pairing.",
+            ));
+        }
+        if self.after.is_some_and(|seq| seq > pull.seq)
+            || self.format.is_some_and(|format| format > pull.format)
+        {
+            return Err(Error::new(
+                "rollback",
+                "The server is behind the phone's last sync.",
+            ));
+        }
+        if pull.after.is_some() && (self.after != pull.after || self.format != Some(pull.format)) {
+            return Err(Error::new(
+                "stale_cursor",
+                "Fetch from this phone's last complete cursor.",
+            ));
+        }
+        if let Some(attempt) = self.flight.take() {
+            let Some(receipt) = attempt.accepted else {
+                return Err(conflict(
+                    "Check the outstanding save before downloading changes.",
+                ));
+            };
+            if pull.seq < receipt.seq {
+                return Err(Error::new(
+                    "rollback",
+                    "The server has not included a confirmed edit.",
+                ));
+            }
+            self.queue.retain(|a| a.id != attempt.action_id);
+            if !receipt.undoable {
+                self.queue.retain(|a| {
+                    a.action != "undo" || a.body["undo_id"] != json!(attempt.operation_id)
+                });
+                if self
+                    .undo
+                    .as_ref()
+                    .is_some_and(|u| u.action.id == attempt.action_id)
+                {
+                    self.undo = None;
+                }
+            }
+        } else if pull.after == Some(pull.seq) && self.queue.is_empty() {
+            return Ok(());
+        }
+        self.generation = self.next()?.max(pull.seq);
+        self.after = Some(pull.seq);
+        self.format = Some(pull.format);
+        self.base = Some(pull.apply(self.base.take().unwrap())?);
+        self.replay(now)
+    }
+
+    /// Replay in save order. Block only the intents that depend on an
+    /// unresolved edit. An edit to a different placement can still be sent.
+    pub(super) fn replay(&mut self, now: DateTime<Utc>) -> Result<()> {
+        let mut data = self
+            .base
+            .as_ref()
+            .ok_or_else(|| Error::invalid("Not paired."))?
+            .clone();
+        let mut aliases = Aliases::new();
+        let mut blocked = Vec::<usize>::new();
+        for mut a in std::mem::take(&mut self.queue) {
+            a.remap(&aliases);
+            a.blocked_by = blocked
+                .iter()
+                .map(|i| &self.queue[*i])
+                .find(|prior| a.depends_on(prior))
+                .map(|prior| prior.id);
+            if a.blocked_by.is_none() && a.conflict.is_none() {
+                let result = (|| {
+                    a.aliases(&data, &mut aliases, false)?;
+                    let Some(body) = a.body_for(&data, now, false)? else {
+                        return Ok(None);
+                    };
+                    let next = a.apply_to(&data, self.device_id, self.generation, now, body)?;
+                    Ok(Some(next))
+                })();
+                match result {
+                    Ok(None) => {
+                        if self.undo.as_ref().is_some_and(|u| u.action.id == a.id) {
+                            self.undo = None;
+                        }
+                        continue;
+                    }
+                    Ok(Some(next)) => {
+                        if let Some(undo) = self.undo.as_mut().filter(|u| u.action.id == a.id) {
+                            undo.action =
+                                Action::new(a.id, a.action.clone(), a.body.clone(), &data, &next);
+                        }
+                        data = next;
+                    }
+                    Err(problem) => a.conflict = Some(problem),
+                }
+            }
+            if a.conflict.is_some() || a.blocked_by.is_some() {
+                blocked.push(self.queue.len());
+            }
+            self.queue.push(a);
+        }
+        // A display-only group must never influence validation or order
+        // calculations for commands which can be sent independently.
+        for i in blocked {
+            self.queue[i].waiting(&mut data, self.epoch, self.generation);
+        }
+        // Preserve the edit version of unchanged rows across a pull. Even
+        // when server revisions coincide with earlier phone generations, a
+        // changed record always receives a new local version.
+        rules::stamp(&self.working, &mut data, self.generation)?;
+        self.working = data;
+        Ok(())
+    }
+
+    pub(super) fn attempt(&mut self, now: DateTime<Utc>) -> Result<Value> {
+        let Some(base) = self.base.as_ref() else {
+            return Ok(Value::Null);
+        };
+        let mut index = 0;
+        while index < self.queue.len() {
+            let a = &self.queue[index];
+            if a.conflict.is_some() || a.blocked_by.is_some() {
+                index += 1;
+                continue;
+            }
+            let Some(body) = a.body_for(base, now, false)? else {
+                if self
+                    .undo
+                    .as_ref()
+                    .is_some_and(|undo| undo.action.id == a.id)
+                {
+                    self.undo = None;
+                }
+                self.queue.remove(index);
+                self.generation = self.next()?;
+                self.replay(now)?;
+                return self.attempt(now);
+            };
+            let operation_id = Uuid::new_v4();
+            let bytes = json!({
+                "protocol":PROTOCOL,"epoch":self.epoch,"after":self.after,"format":self.format,
+                "operation_id":operation_id,"action":a.action,"body":body,
+            })
+            .to_string();
+            if let Some(undo) = self.undo.as_mut().filter(|u| u.action.id == a.id) {
+                undo.operation_id = Some(operation_id);
+            }
+            self.flight = Some(Attempt {
+                action_id: a.id,
+                operation_id,
+                bytes: bytes.clone(),
+                accepted: None,
+            });
+            return Ok(Value::String(bytes));
+        }
+        Ok(Value::Null)
+    }
+
+    pub(super) fn receipt(&mut self, arg: Value, now: DateTime<Utc>) -> Result<()> {
+        let Some(mut attempt) = self.flight.take() else {
+            return Err(conflict("No outstanding save."));
+        };
+        if uuid(&arg["operation_id"])? != attempt.operation_id || attempt.accepted.is_some() {
+            return Err(conflict("This reply belongs to an earlier save."));
+        }
+        if !arg["error"].is_null() {
+            let problem: Error = parse(arg["error"].clone())?;
+            if problem.retryable
+                || matches!(
+                    problem.code.as_str(),
+                    "wrong_epoch"
+                        | "rollback"
+                        | "unauthorized"
+                        | "operation_mismatch"
+                        | "internal"
+                        | "storage_error"
+                        | "invalid_record"
+                )
+            {
+                return Err(problem);
+            }
+            let undo_id = json!(attempt.operation_id);
+            if self
+                .queue
+                .iter()
+                .any(|a| a.action == "undo" && a.body["undo_id"] == undo_id)
+            {
+                // Undo raced with a transmission that provably did not commit.
+                self.queue.retain(|a| {
+                    a.id != attempt.action_id
+                        && !(a.action == "undo" && a.body["undo_id"] == undo_id)
+                });
+            } else {
+                if let Some(undo) = self
+                    .undo
+                    .as_mut()
+                    .filter(|u| u.action.id == attempt.action_id)
+                {
+                    undo.operation_id = None;
+                }
+                if !matches!(
+                    problem.code.as_str(),
+                    "stale_head" | "cancelled" | "wrong_format"
+                ) {
+                    let action = self
+                        .queue
+                        .iter_mut()
+                        .find(|a| a.id == attempt.action_id)
+                        .ok_or_else(|| conflict("Missing action."))?;
+                    action.conflict = Some(problem);
+                }
+            }
+            self.generation = self.next()?;
+            self.replay(now)?;
+        } else {
+            let receipt: Receipt = parse(arg["receipt"].clone())?;
+            if Some(receipt.seq) < self.after {
+                return Err(Error::new("rollback", "Invalid save sequence."));
+            }
+            attempt.accepted = Some(receipt);
+            self.flight = Some(attempt);
+        }
+        Ok(())
+    }
+
+    pub(super) fn join(&mut self, mut remote: Self, arg: &Value) -> Result<()> {
+        if self
+            .queue
+            .iter()
+            .any(|a| a.conflict.is_some() || a.blocked_by.is_some())
+        {
+            return Err(conflict(
+                "Resolve the phone's outstanding differences before importing.",
+            ));
+        }
+        let additions = import::build(&self.working, &remote.working, arg)?;
+        remote.generation = remote.generation.max(self.generation) + 1;
+        let next = import::merge(
+            &remote.working,
+            &additions,
+            remote.device_id,
+            remote.generation,
+        )?;
+        if next != remote.working {
+            remote.queue.push(Action::new(
+                Uuid::new_v4(),
+                "import".into(),
+                json!(additions),
+                &remote.working,
+                &next,
+            ));
+        }
+        remote.working = next;
+        *self = remote;
+        Ok(())
+    }
+}

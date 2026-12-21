@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Produce the same JNI library for host JVM tests and each packaged Android ABI.
+set -euo pipefail
+if (($# < 2)); then
+    echo "Usage: scripts/build-offline output-directory host|arm64-v8a|armeabi-v7a|x86|x86_64 [...]" >&2
+    exit 2
+fi
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+shift
+cd "$(dirname "$0")/.."
+flags=(--lib --locked --release --manifest-path offline/Cargo.toml --target-dir offline/target)
+for abi in "$@"; do
+    case "$abi" in
+        host) target= ;;
+        arm64-v8a) target=aarch64-linux-android ;;
+        armeabi-v7a) target=armv7-linux-androideabi ;;
+        x86) target=i686-linux-android ;;
+        x86_64) target=x86_64-linux-android ;;
+        *) echo "Unknown ABI: $abi" >&2; exit 2 ;;
+    esac
+    library=libplanner_offline.so
+    if [[ -n $target ]]; then
+        sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+        ndk=${ANDROID_NDK_HOME:-$sdk/ndk/29.0.14206865}
+        case $(uname -s) in
+            Linux) platform=linux-x86_64 ;;
+            Darwin) platform=darwin-x86_64 ;;
+            *) echo "Unsupported build host" >&2; exit 1 ;;
+        esac
+        clang="$ndk/toolchains/llvm/prebuilt/$platform/bin/${target/armv7-/armv7a-}29-clang"
+        [[ -x $clang ]] || { echo "Missing NDK compiler: $clang" >&2; exit 1; }
+        var=$(printf '%s' "$target" | tr 'a-z-' 'A-Z_')
+        env "CARGO_TARGET_${var}_LINKER=$clang" cargo rustc "${flags[@]}" --target "$target" -- \
+            -C link-arg=-Wl,-z,max-page-size=16384
+        source_dir="offline/target/$target/release"
+    else
+        cargo build "${flags[@]}"
+        source_dir=offline/target/release
+        if [[ $(uname -s) = Darwin ]]; then library=libplanner_offline.dylib; fi
+    fi
+    mkdir -p "$out/$abi"
+    cp "$source_dir/$library" "$out/$abi/$library"
+done

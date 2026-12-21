@@ -1,0 +1,959 @@
+//! Reconcile user intent, never a replacement task. A parent item revision also
+//! advances when any of its placements changes, so compare placements by UUID.
+use super::*;
+use crate::changes::name_key;
+
+const SCHEDULE_SETTINGS: [&str; 4] = ["zone", "defaults", "due_time", "enabled"];
+pub(super) type Fields = BTreeMap<String, Value>;
+pub(super) type Aliases = BTreeMap<Uuid, Uuid>;
+
+/// Retain only rows needed to compare or reverse a single phone action.
+pub(super) fn difference(a: &Data, b: &Data) -> Data {
+    macro_rules! changed {
+        ($rows:ident) => {{
+            let by_id: BTreeMap<_, _> = b.$rows.iter().map(|v| (v.id, v)).collect();
+            a.$rows
+                .iter()
+                .filter(|v| by_id.get(&v.id) != Some(v))
+                .cloned()
+                .collect()
+        }};
+    }
+    Data {
+        lists: changed!(lists),
+        tags: changed!(tags),
+        items: changed!(items),
+        views: changed!(views),
+        settings: a
+            .settings
+            .iter()
+            .filter(|(k, v)| b.settings.get(*k) != Some(v))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    }
+}
+
+pub(super) fn steps(body: &Value) -> &[Value] {
+    body["steps"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+fn content<T: Serialize>(record: &T) -> Value {
+    let mut v = json!(record);
+    if let Some(o) = v.as_object_mut() {
+        o.remove("revision");
+    }
+    if let Some(plans) = v.get_mut("plans").and_then(Value::as_array_mut) {
+        for p in plans {
+            p.as_object_mut().unwrap().remove("revision");
+        }
+    }
+    v
+}
+
+// Atomic semantic fields. In particular a monthly completion changes the due
+// date, never 'done', and tag membership is independent for each tag.
+fn item_fields(i: &Item) -> Fields {
+    let mut fields = BTreeMap::from([
+        ("title".into(), json!(i.title)),
+        ("notes".into(), json!(i.notes)),
+        ("url".into(), json!(i.url)),
+        ("focus".into(), json!(i.focus)),
+        ("timing".into(), json!(i.timing)),
+        ("list".into(), json!(i.list)),
+        ("order".into(), json!(i.order)),
+        ("event".into(), json!(i.event)),
+        (
+            "deadline".into(),
+            json!([i.done, i.due, i.monthly, i.month_anchor, i.due_alert]),
+        ),
+    ]);
+    for tag in &i.tags {
+        fields.insert(format!("tag/{tag}"), json!(true));
+    }
+    for plan in &i.plans {
+        let mut p = content(plan);
+        p.as_object_mut().unwrap().remove("order");
+        fields.insert(format!("plan/{}", plan.id), p);
+        fields.insert(format!("plan/{}/order", plan.id), json!(plan.order));
+    }
+    fields
+}
+
+fn delta(a: &Data, b: &Data) -> Fields {
+    let mut out = Fields::new();
+    macro_rules! compare {
+        ($rows:ident,$fields:expr) => {{
+            let mut prior: BTreeMap<_, _> = a.$rows.iter().map(|r| (r.id, r)).collect();
+            for row in &b.$rows {
+                let Some(old) = prior.remove(&row.id) else {
+                    out.insert(row.id.to_string(), content(row));
+                    continue;
+                };
+                if old == row {
+                    continue;
+                }
+                let mut left: Fields = $fields(old);
+                let right: Fields = $fields(row);
+                for (k, v) in right {
+                    if left.remove(&k).as_ref() != Some(&v) {
+                        out.insert(format!("{}/{}", row.id, k), v);
+                    }
+                }
+                for k in left.keys() {
+                    out.insert(format!("{}/{}", row.id, k), Value::Null);
+                }
+            }
+            for id in prior.keys() {
+                out.insert(id.to_string(), Value::Null);
+            }
+        }};
+    }
+    compare!(items, item_fields);
+    compare!(lists, |l: &List| BTreeMap::from([
+        ("name".into(), json!(l.name)),
+        ("color".into(), json!(l.color)),
+        ("order".into(), json!(l.order))
+    ]));
+    compare!(tags, |t: &Tag| BTreeMap::from([(
+        "name".into(),
+        json!(t.name)
+    )]));
+    compare!(views, |v: &View| BTreeMap::from([
+        ("name".into(), json!(v.name)),
+        (
+            "filter".into(),
+            json!([
+                v.lists,
+                v.exclude_lists,
+                v.tags_all,
+                v.tags_any,
+                v.tags_none,
+                v.focus
+            ])
+        )
+    ]));
+    for key in a.settings.keys().chain(b.settings.keys()) {
+        if a.settings.get(key) == b.settings.get(key) {
+            continue;
+        }
+        if key == OVERRIDES {
+            for id in [&a.settings, &b.settings]
+                .into_iter()
+                .filter_map(|settings| settings.get(key)?.as_object())
+                .flat_map(|o| o.keys())
+            {
+                let at = |data: &Data| data.settings.get(key)?.get(id)?.get("at").cloned();
+                if at(a) != at(b) {
+                    out.insert(format!("alarm/{id}"), json!([at(b).is_some(), at(b)]));
+                }
+            }
+        } else {
+            out.insert(format!("settings/{key}"), json!(b.settings.get(key)));
+        }
+    }
+    out
+}
+
+fn overlap(a: &str, b: &str) -> bool {
+    a == b
+        || a.strip_prefix(b).is_some_and(|s| s.starts_with('/'))
+        || b.strip_prefix(a).is_some_and(|s| s.starts_with('/'))
+}
+
+fn revision(data: &Data, id: &Value) -> Option<i64> {
+    let id = uuid(id).ok()?;
+    data.items
+        .iter()
+        .find(|t| t.id == id)
+        .map(|t| t.revision)
+        .or_else(|| {
+            data.items
+                .iter()
+                .flat_map(|t| &t.plans)
+                .find(|p| p.id == id)
+                .map(|p| p.revision)
+        })
+        .or_else(|| data.lists.iter().find(|l| l.id == id).map(|l| l.revision))
+        .or_else(|| data.tags.iter().find(|l| l.id == id).map(|l| l.revision))
+        .or_else(|| data.views.iter().find(|l| l.id == id).map(|l| l.revision))
+}
+
+/// Capture every implicit identifier and relative date once. These travel with
+/// the command group through restarts and later edits may refer to them.
+pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Result<()> {
+    let steps = body["steps"]
+        .as_array_mut()
+        .ok_or_else(|| Error::invalid("Missing batch steps."))?;
+    for step in steps {
+        let name = step["name"].as_str().unwrap_or("").to_owned();
+        let args = &mut step["arguments"];
+        if !args.is_object() {
+            return Err(Error::invalid("Missing command arguments."));
+        }
+        if (name.starts_with("create_")
+            || matches!(name.as_str(), "schedule_session" | "add_to_day_list"))
+            && args["id"].is_null()
+        {
+            args["id"] = json!(Uuid::new_v4());
+        }
+        if name == "create_event" && args["plan_id"].is_null() {
+            args["plan_id"] = json!(Uuid::new_v4());
+        }
+        if name == "create_task" && args["session"].is_object() && args["session"]["id"].is_null() {
+            args["session"]["id"] = json!(Uuid::new_v4());
+        }
+        if name == "add_to_day_list" && args["day"].is_null() {
+            args["day"] = json!(data.today(now));
+        }
+        if name == "defer_plan" {
+            return Err(Error::invalid(
+                "Choose a concrete date and time before saving.",
+            ));
+        }
+        if !args["occurrence"].is_null()
+            && args["scope"] != "all"
+            && args["exception_id"].is_null()
+            && !matches!(name.as_str(), "delete_event" | "unschedule_session")
+            && data
+                .items
+                .iter()
+                .flat_map(|i| &i.plans)
+                .any(|p| p.repeat.is_some() && args["id"] == json!(p.id))
+        {
+            args["exception_id"] = json!(Uuid::new_v4());
+        }
+    }
+    Ok(())
+}
+
+impl Action {
+    pub(super) fn new(id: Uuid, action: String, body: Value, before: &Data, after: &Data) -> Self {
+        let mut save = Self {
+            id,
+            action,
+            body,
+            before: difference(before, after),
+            proposed: difference(after, before),
+            conflict: None,
+            blocked_by: None,
+        };
+        if save.action == "import" {
+            // These rows were mapped in the preview. Keep the same originals
+            // on both sides so they are visible for review but never written.
+            let lists: BTreeSet<_> = save
+                .proposed
+                .items
+                .iter()
+                .map(|i| i.list)
+                .chain(
+                    save.proposed
+                        .views
+                        .iter()
+                        .flat_map(|v| v.list_ids().copied()),
+                )
+                .collect();
+            let tags: BTreeSet<_> = save
+                .proposed
+                .items
+                .iter()
+                .flat_map(|i| i.tags.iter().copied())
+                .chain(
+                    save.proposed
+                        .views
+                        .iter()
+                        .flat_map(|v| v.tag_ids().copied()),
+                )
+                .collect();
+            for side in [&mut save.before, &mut save.proposed] {
+                side.lists.extend(
+                    before
+                        .lists
+                        .iter()
+                        .filter(|l| lists.contains(&l.id))
+                        .cloned(),
+                );
+                side.tags
+                    .extend(before.tags.iter().filter(|t| tags.contains(&t.id)).cloned());
+            }
+        }
+        if save.action == "import"
+            || save.action == "batch"
+                && save.proposed.items.iter().any(|i| {
+                    let prior = save.before.items.iter().find(|old| old.id == i.id);
+                    i.plans
+                        .iter()
+                        .any(|p| !prior.is_some_and(|old| old.plans.contains(p)))
+                        || i.due.is_some()
+                            && !prior
+                                .is_some_and(|old| old.due == i.due && old.due_alert == i.due_alert)
+                })
+        {
+            for key in SCHEDULE_SETTINGS {
+                if let Some(value) = before.settings.get(key) {
+                    save.before.settings.insert(key.into(), value.clone());
+                    save.proposed
+                        .settings
+                        .entry(key.into())
+                        .or_insert_with(|| value.clone());
+                }
+            }
+        }
+        save
+    }
+
+    pub(super) fn project(&self, data: &Data) -> Data {
+        macro_rules! select {
+            ($table:ident) => {{
+                let ids: BTreeSet<_> = self
+                    .before
+                    .$table
+                    .iter()
+                    .chain(&self.proposed.$table)
+                    .map(|r| r.id)
+                    .collect();
+                data.$table
+                    .iter()
+                    .filter(|r| ids.contains(&r.id))
+                    .cloned()
+                    .collect()
+            }};
+        }
+        Data {
+            lists: select!(lists),
+            tags: select!(tags),
+            items: select!(items),
+            views: select!(views),
+            settings: self
+                .before
+                .settings
+                .keys()
+                .chain(self.proposed.settings.keys())
+                .map(String::as_str)
+                .chain(
+                    SCHEDULE_SETTINGS
+                        .into_iter()
+                        .filter(|_| self.before.settings.contains_key("zone")),
+                )
+                .filter_map(|k| data.settings.get(k).map(|v| (k.to_string(), v.clone())))
+                .collect(),
+        }
+    }
+
+    pub(super) fn title(&self) -> String {
+        for data in [&self.proposed, &self.before] {
+            if let Some(item) = data.items.first() {
+                return item.title.clone();
+            }
+            if let Some(list) = data.lists.first() {
+                return list.name.clone();
+            }
+            if let Some(tag) = data.tags.first() {
+                return format!("#{}", tag.name);
+            }
+            if let Some(view) = data.views.first() {
+                return view.name.clone();
+            }
+        }
+        self.body["key"].as_str().unwrap_or("Reminder").to_owned()
+    }
+
+    fn writes(&self) -> Fields {
+        let mut fields = delta(&self.before, &self.proposed);
+        if self.action == "batch" {
+            // A server-side renumbering may touch an entire list. Only the
+            // explicit target is being moved. Regenerate all other positions.
+            let targets: BTreeSet<_> = steps(&self.body)
+                .iter()
+                .filter_map(|s| {
+                    if !s["name"].as_str()?.starts_with("reorder_") {
+                        return None;
+                    }
+                    s["arguments"]["id"].as_str()
+                })
+                .collect();
+            fields.retain(|key, _| {
+                if key.starts_with("alarm/") {
+                    return false;
+                } // derived pruning
+                if let Some(path) = key.strip_suffix("/order") {
+                    return targets.contains(path.rsplit('/').next().unwrap_or(""));
+                }
+                true
+            });
+        }
+        fields
+    }
+
+    pub(super) fn fields(&self) -> Vec<String> {
+        self.writes().into_keys().collect()
+    }
+
+    pub(super) fn depends_on(&self, predecessor: &Action) -> bool {
+        let fields = predecessor.fields();
+        let writes = self.fields();
+        if writes.iter().any(|a| fields.iter().any(|b| overlap(a, b))) {
+            return true;
+        }
+        let schedule = writes
+            .iter()
+            .any(|k| k.contains("/plan/") || k.ends_with("/deadline") || k.starts_with("alarm/"))
+            || self
+                .proposed
+                .items
+                .iter()
+                .any(|i| !i.plans.is_empty() && !self.before.items.iter().any(|p| p.id == i.id));
+        if schedule
+            && fields.iter().any(|k| {
+                matches!(
+                    k.as_str(),
+                    "settings/zone" | "settings/due_time" | "settings/defaults"
+                )
+            })
+        {
+            return true;
+        }
+        // References include a changed list/tag, the neighbor of a reorder,
+        // the root of a split and a parent that's only being scheduled.
+        let mut ids = BTreeSet::new();
+        for s in steps(&self.body) {
+            let a = &s["arguments"];
+            for k in [
+                "id", "task_id", "list_id", "tag_id", "before", "after", "plan_id",
+            ] {
+                if let Some(id) = a[k].as_str() {
+                    ids.insert(id);
+                }
+            }
+            for k in [
+                "lists",
+                "exclude_lists",
+                "tags",
+                "tags_all",
+                "tags_any",
+                "tags_none",
+            ] {
+                if let Some(arr) = a[k].as_array() {
+                    ids.extend(arr.iter().filter_map(Value::as_str));
+                }
+            }
+        }
+        if let Some(id) = self.body["id"].as_str() {
+            ids.extend(id.split(':').take(2));
+        }
+        fields.iter().any(|k| {
+            let id = k.rsplit('/').next().unwrap_or("");
+            (!k.contains('/') || k.contains("/plan/")) && ids.contains(id)
+        })
+    }
+
+    // Compare the fields this action changes, including changes made to a
+    // record since deleted. Unrelated placements can pass independently.
+    pub(super) fn compare(&self, current: &Data) -> Result<bool> {
+        if self.action == "import"
+            && (self.before.lists.iter().any(|old| {
+                !current
+                    .lists
+                    .iter()
+                    .any(|l| l.id == old.id && l.name == old.name)
+            }) || self.before.tags.iter().any(|old| {
+                !current
+                    .tags
+                    .iter()
+                    .any(|t| t.id == old.id && t.name == old.name)
+            }))
+        {
+            return Err(conflict(
+                "A list or tag selected for import changed. Check the current destination.",
+            ));
+        }
+        if matches!(self.action.as_str(), "import" | "batch")
+            && self.before.settings.contains_key("zone")
+            && SCHEDULE_SETTINGS
+                .iter()
+                .any(|&k| self.before.settings.get(k) != current.settings.get(k))
+        {
+            return Err(conflict(
+                "Calendar or reminder settings changed. Check the time zone and alert choices before applying.",
+            ));
+        }
+        let local = self.writes();
+        let remote = delta(&self.before, &self.project(current));
+        if local.iter().all(|(k, v)| remote.get(k) == Some(v)) {
+            return Ok(true);
+        }
+        for (key, value) in &local {
+            if remote.get(key) == Some(value) {
+                continue;
+            }
+            if remote.keys().any(|k| overlap(key, k)) {
+                return Err(conflict(
+                    "This value also changed on the server. Compare both versions.",
+                ));
+            }
+        }
+        Ok(false)
+    }
+
+    pub(super) fn alarm_body(
+        &self,
+        data: &Data,
+        now: DateTime<Utc>,
+        force: bool,
+    ) -> Result<Option<Value>> {
+        let id = self.body["id"]
+            .as_str()
+            .ok_or_else(|| Error::invalid("Missing reminder."))?;
+        let Some(alarm) = time::alarm(data, id) else {
+            return Ok(None);
+        };
+        if self.action == "snooze_reminder" {
+            let until = self.body["until"]
+                .as_i64()
+                .ok_or_else(|| Error::invalid("Missing snooze time."))?;
+            if until <= now.timestamp_millis() || until == alarm.at {
+                return Ok(None);
+            }
+            if !force
+                && self
+                    .before
+                    .settings
+                    .get(OVERRIDES)
+                    .and_then(|v| v.get(id))
+                    .map(|v| &v["at"])
+                    != data
+                        .settings
+                        .get(OVERRIDES)
+                        .and_then(|v| v.get(id))
+                        .map(|v| &v["at"])
+            {
+                return Err(conflict("The reminder was snoozed to a different time."));
+            }
+        }
+        let mut body = self.body.clone();
+        body["expected_revision"] = json!(alarm.revision);
+        Ok(Some(body))
+    }
+
+    pub(super) fn body_for(
+        &self,
+        data: &Data,
+        now: DateTime<Utc>,
+        force: bool,
+    ) -> Result<Option<Value>> {
+        if matches!(self.action.as_str(), "snooze_reminder" | "dismiss_reminder") {
+            return self.alarm_body(data, now, force);
+        }
+        if !force && self.compare(data)? {
+            return Ok(None);
+        }
+        let mut body = self.body.clone();
+        if self.action == "preference" {
+            body["previous"] = json!(data.settings.get(body["key"].as_str().unwrap_or("")));
+        }
+        if self.action != "batch" {
+            return Ok(Some(body));
+        }
+        if let Some(guards) = body.get_mut("guard").and_then(Value::as_array_mut) {
+            for guard in guards {
+                if let Some(r) = revision(data, &guard["id"]) {
+                    guard["revision"] = json!(r);
+                }
+            }
+        }
+        let steps = body["steps"]
+            .as_array_mut()
+            .ok_or_else(|| Error::invalid("Missing steps."))?;
+        steps.retain_mut(|s| {
+            let name = s["name"].as_str().unwrap_or("").to_owned();
+            let args = &mut s["arguments"];
+            let id = uuid(&args["id"]).ok();
+            if args.get("expected_revision").is_some()
+                && let Some(r) = revision(data, &args["id"])
+            {
+                args["expected_revision"] = json!(r);
+            }
+            if let Some(old) = self.before.items.iter().find(|i| Some(i.id) == id) {
+                if name == "update_task" || name == "update_event" {
+                    let fields = args.as_object_mut().unwrap();
+                    for (key, val) in [
+                        ("title", json!(old.title)),
+                        ("notes", json!(old.notes)),
+                        ("url", json!(old.url)),
+                        ("list_id", json!(old.list)),
+                    ] {
+                        if fields.get(key) == Some(&val) {
+                            fields.remove(key);
+                        }
+                    }
+                    if fields.len() == 2 {
+                        return false;
+                    }
+                }
+                if name == "complete_task"
+                    && old.monthly
+                    && let Some(p) = self.proposed.items.iter().find(|i| Some(i.id) == id)
+                    && data
+                        .items
+                        .iter()
+                        .any(|i| Some(i.id) == id && p.due == i.due && p.monthly == i.monthly)
+                {
+                    return false;
+                }
+            }
+            // A local revision can be translated to its server revision only
+            // when all content behind that decision is still identical.
+            if let Ok(task) = uuid(&args["confirm_past_due"]["task_id"])
+                && let Some(old) = self.before.items.iter().find(|i| i.id == task)
+                && let Some(current) = data.items.iter().find(|i| i.id == task)
+                && content(old) == content(current)
+            {
+                args["confirm_past_due"]["revision"] = json!(current.revision);
+            }
+            true
+        });
+        Ok((force || !steps.is_empty()).then_some(body))
+    }
+}
+
+fn remap(id: &mut Uuid, map: &Aliases) {
+    if let Some(new) = map.get(id) {
+        *id = *new;
+    }
+}
+
+fn remap_alarm(key: &str, map: &Aliases) -> String {
+    key.split(':')
+        .map(|s| {
+            Uuid::parse_str(s)
+                .ok()
+                .and_then(|id| map.get(&id))
+                .map(ToString::to_string)
+                .unwrap_or_else(|| s.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn remap_data(data: &mut Data, map: &Aliases) {
+    for l in &mut data.lists {
+        remap(&mut l.id, map);
+    }
+    for tag in &mut data.tags {
+        remap(&mut tag.id, map);
+    }
+    for view in &mut data.views {
+        remap(&mut view.id, map);
+        for id in view
+            .lists
+            .iter_mut()
+            .chain(&mut view.exclude_lists)
+            .chain(&mut view.tags_all)
+            .chain(&mut view.tags_any)
+            .chain(&mut view.tags_none)
+        {
+            remap(id, map);
+        }
+    }
+    for i in &mut data.items {
+        remap(&mut i.id, map);
+        remap(&mut i.list, map);
+        for t in &mut i.tags {
+            remap(t, map);
+        }
+        for p in &mut i.plans {
+            remap(&mut p.id, map);
+        }
+    }
+    if let Some(entries) = data
+        .settings
+        .get_mut(OVERRIDES)
+        .and_then(Value::as_object_mut)
+    {
+        *entries = std::mem::take(entries)
+            .into_iter()
+            .map(|(id, v)| (remap_alarm(&id, map), v))
+            .collect();
+    }
+}
+
+fn remap_args(value: &mut Value, map: &Aliases) {
+    if let Some(obj) = value.as_object_mut() {
+        for (key, v) in obj.iter_mut() {
+            match key.as_str() {
+                "id" | "task_id" | "plan_id" | "tag_id" | "list_id" | "exception_id" | "before"
+                | "after" => {
+                    if let Some(s) = v.as_str() {
+                        *v = json!(remap_alarm(s, map));
+                    }
+                }
+                "tags" | "lists" | "exclude_lists" | "tags_all" | "tags_none" | "tags_any" => {
+                    if let Some(values) = v.as_array_mut() {
+                        for id in values {
+                            if let Ok(old) = uuid(id)
+                                && let Some(mapped) = map.get(&old)
+                            {
+                                *id = json!(mapped);
+                            }
+                        }
+                    }
+                }
+                "arguments" | "confirm_past_due" | "session" => remap_args(v, map),
+                "guard" | "steps" => {
+                    if let Some(values) = v.as_array_mut() {
+                        for item in values {
+                            remap_args(item, map);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Action {
+    pub(super) fn remap(&mut self, map: &Aliases) {
+        if map.is_empty() {
+            return;
+        }
+        remap_args(&mut self.body, map);
+        remap_data(&mut self.before, map);
+        remap_data(&mut self.proposed, map);
+    }
+
+    // Coalesce the two domain identities that are unique independent of their
+    // UUID. Never rewrite arbitrary text, e.g. notes containing a UUID.
+    pub(super) fn aliases(
+        &mut self,
+        current: &Data,
+        map: &mut Aliases,
+        reviewed: bool,
+    ) -> Result<()> {
+        if self.action != "batch" {
+            return Ok(());
+        }
+        let mut adopted = Aliases::new();
+        let mut days = Vec::new();
+        let mut replacements = Vec::new();
+        for step in steps(&self.body) {
+            let a = &step["arguments"];
+            if step["name"] == "create_tag" {
+                let key = name_key(a["name"].as_str().unwrap_or("").trim());
+                if let Some(tag) = current.tags.iter().find(|t| name_key(&t.name) == key) {
+                    adopted.insert(uuid(&a["id"])?, tag.id);
+                }
+            }
+            if step["name"] != "add_to_day_list" {
+                continue;
+            }
+            let task = uuid(&a["task_id"])?;
+            let Some(item) = current.items.iter().find(|i| i.id == task) else {
+                continue;
+            };
+            let Some(canonical) = item
+                .plans
+                .iter()
+                .find(|p| p.start.is_none() && json!(p.day) == a["day"])
+            else {
+                continue;
+            };
+            let id = uuid(&a["id"])?;
+            let Some(proposed) = self
+                .proposed
+                .items
+                .iter()
+                .find(|i| i.id == task)
+                .and_then(|i| i.plans.iter().find(|p| p.id == id))
+            else {
+                continue;
+            };
+            let mut p = proposed.clone();
+            p.id = canonical.id;
+            p.revision = canonical.revision;
+            p.order = canonical.order;
+            let first = a["at_top"] == true;
+            let edge = current
+                .items
+                .iter()
+                .flat_map(|i| &i.plans)
+                .filter(|other| other.start.is_none() && other.day == p.day)
+                .map(|other| (other.order, other.id));
+            let neighbor = if first { edge.min() } else { edge.max() }
+                .map(|(_, id)| id)
+                .filter(|id| *id != p.id);
+            if !reviewed && (p != *canonical || neighbor.is_some()) {
+                return Err(conflict(
+                    "This day already has a different order or reminder for the task.",
+                ));
+            }
+            // add_to_day_list is idempotent. When the user keeps the
+            // phone version, explicitly edit the canonical server entry.
+            if p.alert != canonical.alert {
+                let mut args = json!({"id":p.id,"expected_revision":p.revision,"source":"plan"});
+                let name = if p.alert.is_empty() {
+                    "delete_reminder"
+                } else {
+                    args["clock"] = json!(p.alert);
+                    "set_reminder"
+                };
+                replacements.push(json!({"name":name,"arguments":args}));
+            }
+            if let Some(neighbor) = neighbor {
+                let mut args = json!({"id":p.id,"expected_revision":p.revision});
+                args[if first { "before" } else { "after" }] = json!(neighbor);
+                replacements.push(json!({"name":"reorder_day_entry","arguments":args}));
+            }
+            adopted.insert(id, p.id);
+            days.push((task, p));
+        }
+        if adopted.is_empty() {
+            return Ok(());
+        }
+        self.proposed.tags.retain(|t| !adopted.contains_key(&t.id));
+        if let Some(steps) = self.body.get_mut("steps").and_then(Value::as_array_mut) {
+            steps
+                .retain(|s| !uuid(&s["arguments"]["id"]).is_ok_and(|id| adopted.contains_key(&id)));
+            steps.extend(replacements);
+        }
+        self.remap(&adopted);
+        for (task, p) in days {
+            if let Some(item) = self.before.items.iter_mut().find(|i| i.id == task) {
+                item.plans.push(p.clone());
+            }
+            if let Some(plan) = self
+                .proposed
+                .items
+                .iter_mut()
+                .find(|i| i.id == task)
+                .and_then(|i| i.plans.iter_mut().find(|x| x.id == p.id))
+            {
+                *plan = p;
+            }
+        }
+        map.extend(adopted);
+        Ok(())
+    }
+
+    pub(super) fn apply_to(
+        &self,
+        current: &Data,
+        device: Uuid,
+        seq: i64,
+        now: DateTime<Utc>,
+        body: Value,
+    ) -> Result<Data> {
+        match self.action.as_str() {
+            "undo" => self.inverse(current, seq, now),
+            "import" => import::merge(current, &parse(body)?, device, seq),
+            action => rules::apply(current, device, seq, now, action, body),
+        }
+    }
+
+    // The inverse is stored as before=post-edit, proposed=pre-edit. Refuse
+    // to replace any subsequently changed parent, matching the server guard.
+    pub(super) fn inverse(&self, current: &Data, seq: i64, now: DateTime<Utc>) -> Result<Data> {
+        let mut next = current.clone();
+        macro_rules! restore {
+            ($rows:ident) => {{
+                let ids: BTreeSet<_> = self
+                    .before
+                    .$rows
+                    .iter()
+                    .chain(&self.proposed.$rows)
+                    .map(|r| r.id)
+                    .collect();
+                for id in &ids {
+                    let old = self.before.$rows.iter().find(|r| r.id == *id);
+                    let live = current.$rows.iter().find(|r| r.id == *id);
+                    if old.map(content) != live.map(content) {
+                        return Err(conflict("Changes since the original save prevent Undo."));
+                    }
+                }
+                next.$rows.retain(|r| !ids.contains(&r.id));
+                next.$rows.extend(self.proposed.$rows.iter().cloned());
+            }};
+        }
+        restore!(items);
+        restore!(lists);
+        restore!(tags);
+        restore!(views);
+        if let Some(entries) = self
+            .proposed
+            .settings
+            .get(OVERRIDES)
+            .and_then(Value::as_object)
+        {
+            let restore = entries
+                .iter()
+                .filter(|(k, _)| {
+                    self.before
+                        .settings
+                        .get(OVERRIDES)
+                        .is_none_or(|v| v.get(*k).is_none())
+                })
+                .map(|(id, v)| (id.clone(), v.clone()))
+                .collect();
+            time::restore_overrides(&mut next, restore);
+        }
+        time::prune_overrides(&mut next, now);
+        changes::validate(&next)?;
+        rules::stamp(current, &mut next, seq)?;
+        Ok(next)
+    }
+
+    /// A new item awaiting a destination stays in the calendar and can
+    /// still ring. Never put the synthetic group in the outgoing command.
+    pub(super) fn waiting(&self, data: &mut Data, plan: Uuid, seq: i64) {
+        if self.action == "preference"
+            && self.body["key"] == "enabled"
+            && self.body["value"] == false
+        {
+            data.settings.insert("enabled".into(), json!(false));
+        }
+        for item in &self.proposed.items {
+            if self.before.items.iter().any(|i| i.id == item.id)
+                || data.items.iter().any(|i| i.id == item.id)
+            {
+                continue;
+            }
+            let mut candidate = data.clone();
+            let mut item = item.clone();
+            if !candidate.lists.iter().any(|l| l.id == item.list) {
+                let id = Uuid::new_v5(&plan, b"waiting-for-review");
+                if !candidate.lists.iter().any(|l| l.id == id) {
+                    let mut name = "Waiting for review".to_string();
+                    while candidate
+                        .lists
+                        .iter()
+                        .any(|l| name_key(&l.name) == name_key(&name))
+                        || candidate
+                            .views
+                            .iter()
+                            .any(|v| name_key(&v.name) == name_key(&name))
+                    {
+                        name.push('*');
+                    }
+                    candidate.lists.push(List {
+                        id,
+                        name,
+                        order: i64::MAX,
+                        revision: seq,
+                        ..List::default()
+                    });
+                }
+                item.list = id;
+            }
+            item.tags
+                .retain(|id| candidate.tags.iter().any(|t| t.id == *id));
+            candidate.items.push(item);
+            if changes::validate(&candidate).is_ok()
+                && rules::stamp(data, &mut candidate, seq).is_ok()
+            {
+                *data = candidate;
+            }
+        }
+    }
+}

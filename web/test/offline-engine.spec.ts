@@ -1,0 +1,267 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
+import type { Page } from '@playwright/test'
+import type { Alarm, Snapshot } from '../src/store'
+import { test as base, expect, scheduleTask, type Planner } from './fixture'
+
+const executable =
+  process.env.PLANNER_BRIDGE ??
+  fileURLToPath(new URL('../../offline/target/debug/examples/bridge', import.meta.url))
+const now = Date.parse('2030-02-01T08:00:00Z')
+type Cursor = { epoch: string; after: number; format: number; pending: number; conflicts: unknown[] }
+
+// One process per operation. The only state shared between calls is the
+// opaque SQLite row. Keep server authentication entirely outside the page.
+class Phone {
+  private db = new DatabaseSync(':memory:')
+  private token = ''
+  readonly network: string[] = []
+  readonly page: Page
+  private readonly planner: Planner
+
+  constructor(page: Page, planner: Planner) {
+    this.page = page
+    this.planner = planner
+    this.db.exec('CREATE TABLE plan(id INTEGER PRIMARY KEY, state TEXT)')
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname.startsWith('/api/')) this.network.push(r.url())
+    })
+  }
+
+  async close() {
+    await this.page.close()
+    this.db.close()
+  }
+
+  private frame(op: string, arg: unknown = {}) {
+    const saved = this.db.prepare('SELECT state FROM plan WHERE id=1').get()
+    const state = saved ? JSON.parse(String(saved.state)) : null
+    const frames = execFileSync(executable, {
+      input: JSON.stringify({ state, now, op, arg }),
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    }).split('\n')
+    const header = JSON.parse(frames[0])
+    if (frames.length === 2) this.db.prepare('INSERT OR REPLACE INTO plan VALUES(1,?)').run(frames[1])
+    return header
+  }
+
+  private run<T>(op: string, arg?: unknown): T {
+    const { result, error } = this.frame(op, arg)
+    if (error) throw Error(error.message)
+    return result
+  }
+
+  get snapshot() {
+    return this.run<Snapshot>('snapshot')
+  }
+  get status() {
+    return this.run<Cursor>('status')
+  }
+  get alarms() {
+    return this.run<{ alarms: Alarm[] }>('alarms').alarms
+  }
+
+  private async notify() {
+    await this.page.evaluate(() => {
+      const port = window.PlannerAndroid as unknown as { onmessage: (e: { data: string }) => void }
+      port.onmessage({ data: JSON.stringify({ event: 'changed' }) })
+    })
+  }
+
+  private async sync(path: string, body?: string) {
+    const headers: Record<string, string> = { Authorization: 'Bearer ' + this.token }
+    if (body) {
+      headers['Content-Type'] = 'application/json'
+      headers['X-Planner-Operation'] = JSON.parse(body).operation_id
+      headers['X-Planner-SHA256'] = createHash('sha256').update(body).digest('hex')
+    }
+    const result = await fetch(this.planner.origin + '/api/sync/' + path, {
+      headers,
+      body,
+      method: body ? 'POST' : 'GET',
+    })
+    if (!result.ok) throw Error(path + ' returned ' + result.status + ': ' + (await result.text()))
+    return result.json()
+  }
+
+  async pull() {
+    const { after, format, epoch } = this.status
+    this.run(
+      'pull',
+      await this.sync('pull?' + new URLSearchParams({ after: String(after), format: String(format), epoch })),
+    )
+    await this.notify()
+  }
+
+  async settleLostReply() {
+    const body = this.run<string>('attempt')
+    const accepted = await this.sync('push', body)
+    const retry = this.run<string>('attempt')
+    expect(retry).toBe(body)
+    const receipt = await this.sync('settle', retry)
+    expect(receipt).toEqual(accepted)
+    this.run('receipt', { operation_id: JSON.parse(body).operation_id, receipt })
+    await this.pull()
+  }
+
+  async open(paired = false) {
+    if (paired) {
+      const registration = await fetch(this.planner.origin + '/api/pair', {
+        method: 'POST',
+        headers: { 'X-Planner': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Phone', native: true, code: await this.planner.code() }),
+      })
+      expect(registration.ok).toBe(true)
+      this.token = (await registration.json()).token
+      this.run('pull', await this.sync('pull'))
+    } else this.run('init', { zone: 'UTC' })
+    await this.page.clock.setFixedTime(now)
+    await this.page.exposeFunction('phoneRequest', (method: string, arg: unknown) => {
+      if (method === 'requestShare') return { result: true }
+      if (!['status', 'snapshot', 'alarms', 'edit', 'resolve'].includes(method))
+        throw Error('Unexpected method ' + method)
+      const { result, error } = this.frame(method, arg)
+      if (error) return { status: error.code === 'conflict' ? 409 : 400, error }
+      if (method === 'status')
+        return {
+          result: {
+            ...result,
+            lastSync: paired ? now : 0,
+            problem: '',
+            syncing: false,
+            enabled: true,
+            through: now + 30 * 86400000,
+          },
+        }
+      return { result }
+    })
+    await this.page.addInitScript(() => {
+      const port = {
+        onmessage(_: { data: string }) {},
+        async postMessage(message: string) {
+          const { id, method, body } = JSON.parse(message)
+          const { phoneRequest } = window as unknown as {
+            phoneRequest: (method: string, arg: unknown) => Promise<{ result?: unknown; error?: unknown }>
+          }
+          const response = await phoneRequest(method, body)
+          port.onmessage({ data: JSON.stringify({ id, ...response }) })
+          if (!response.error && (method === 'edit' || method === 'resolve'))
+            port.onmessage({ data: JSON.stringify({ event: 'changed' }) })
+        },
+      }
+      Object.assign(window, { PlannerAndroid: port })
+    })
+    await this.page.goto(this.planner.origin)
+    await this.page.locator('main').first().waitFor()
+  }
+}
+
+const test = base.extend<{ phone: Phone }>({
+  phone: async ({ planner, browser }, use) => {
+    const phone = new Phone(await browser.newPage({ timezoneId: 'UTC' }), planner)
+    try {
+      await use(phone)
+    } finally {
+      await phone.close()
+    }
+  },
+})
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+const dialog = (p: Page) => p.getByRole('dialog').last()
+
+async function capture(p: Page, title: string) {
+  const entry = p.getByRole('textbox', { name: 'New task', exact: true })
+  await entry.fill(title)
+  await entry.press('Enter')
+  await expect(entry).toHaveValue('')
+}
+
+async function rename(p: Page, title: string) {
+  await p.locator('.listTitle').click()
+  await dialog(p).getByLabel('Title', { exact: true }).fill(title)
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(p)).toHaveCount(0)
+  await expect(p.locator('.listTitle')).toHaveText(title)
+}
+
+test('phone-only editor, Day placement, scheduling, preferences and Undo survive Rust engine restarts', async ({
+  phone,
+  planner,
+}) => {
+  await phone.open()
+  const p = phone.page
+  await capture(p, 'Call')
+  await p.locator('.listTitle').click()
+  await dialog(p).getByLabel('Title', { exact: true }).fill('Call the studio')
+  await dialog(p).getByLabel('Notes', { exact: true }).fill('First line\n東京 📎')
+  await dialog(p).getByLabel('Due date').fill('2030-02-07')
+  await dialog(p).getByLabel('Due reminder').selectOption('before')
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(p.locator('.listTitle')).toHaveText('Call the studio')
+  await button(p, 'Appearance').click()
+  await button(p, 'Paper').click()
+  await expect.poll(() => phone.snapshot.settings.themes).toEqual({ selected: 'paper', custom: [] })
+  await p.keyboard.press('Escape')
+  await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  await button(p, 'Next day').click()
+  await capture(p, 'Collect print')
+  await expect(p.locator('.agendaTask .listTitle')).toHaveText('Collect print')
+  await scheduleTask(p, 'Collect print')
+  await expect(dialog(p).getByLabel('Date', { exact: true })).toHaveValue('2030-02-02')
+  await dialog(p).getByLabel('Start time').fill('10:00')
+  await dialog(p).getByLabel('Session reminder').selectOption('15')
+  await button(p, 'Add to Calendar').click()
+  await expect(p.locator('.blockItem')).toContainText('Collect print')
+  const [call, print] = phone.snapshot.items
+  expect(call).toMatchObject({ notes: 'First line\n東京 📎', due: '2030-02-07', due_alert: 'before' })
+  expect(print.plans.map((x) => x.start)).toEqual([null, 600])
+  expect(phone.alarms).toContainEqual(
+    expect.objectContaining({ item_id: print.id, at: Date.parse('2030-02-02T09:45:00Z') }),
+  )
+  await p.reload()
+  await button(p, 'Undo last change').click()
+  await expect(p.locator('.blockItem')).toHaveCount(0)
+  expect(phone.snapshot.items[1].plans).toEqual([expect.objectContaining({ start: null, day: '2030-02-02' })])
+  expect(phone.alarms.map((a) => a.item_id)).toEqual([call.id])
+  expect(phone.status.pending).toBe(0)
+  expect(phone.network).toEqual([])
+  expect((await planner.state()).items).toEqual([])
+})
+
+test('a disconnected title edit reconciles with a real desktop edit, preserving the desktop star across a lost receipt', async ({
+  page,
+  phone,
+  planner,
+}) => {
+  await capture(page, 'Original')
+  await phone.open(true)
+  const p = phone.page
+  await rename(p, 'Phone title')
+  expect(phone.status.pending).toBe(1)
+  await rename(page, 'Desktop title')
+  await button(page, 'Actions for Desktop title').click()
+  await page.getByRole('menuitem', { name: 'Star task' }).click()
+  await expect(page.locator('.listTitle .star')).toBeVisible()
+  await phone.pull()
+  expect(phone.status.conflicts).toHaveLength(1)
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  for (const label of ['Original', 'Phone title', 'Desktop title'])
+    await expect(review.locator('.syncVersions')).toContainText(label)
+  await review.getByRole('radio', { name: /Edit a combined version/ }).check()
+  await review.getByLabel('Title', { exact: true }).fill('Combined title')
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  await p.keyboard.press('Escape')
+  await expect(p.locator('.listTitle')).toHaveText('Combined title')
+  await phone.settleLostReply()
+  await expect(page.locator('.listTitle')).toHaveText('Combined title')
+  await expect(page.locator('.listTitle .star')).toBeVisible()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [], in_flight: false, awaiting_pull: false })
+  expect(phone.snapshot.items).toEqual((await planner.state()).items)
+  expect(phone.network).toEqual([])
+})

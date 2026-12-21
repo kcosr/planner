@@ -1,0 +1,337 @@
+//! A transition takes the last committed phone state and returns its replacement.
+//! Java writes that replacement in one SQLite transaction before exposing the
+//! result, issuing network I/O or scheduling alarms. Failed transitions publish
+//! nothing. Server cursors, local generations and delivery IDs are independent.
+use crate::{changes, db, import, model::*, rules, time};
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
+
+mod actions;
+mod merge;
+mod sync;
+#[cfg(test)]
+mod tests;
+
+const VERSION: i64 = 1;
+const PROTOCOL: i64 = 1;
+const OVERRIDES: &str = "reminder_overrides";
+
+#[derive(Serialize, Deserialize)]
+struct State {
+    version: i64,
+    device_id: Uuid,
+    epoch: Uuid,
+    format: Option<i64>,
+    after: Option<i64>,
+    generation: i64,
+    base: Option<Data>,
+    recovery: Option<Data>,
+    working: Data,
+    queue: Vec<Action>,
+    flight: Option<Attempt>,
+    undo: Option<Undo>,
+    receipts: BTreeMap<Uuid, LocalReceipt>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Attempt {
+    action_id: Uuid,
+    operation_id: Uuid,
+    // Send these bytes on every retry, even after upgrading the app.
+    bytes: String,
+    accepted: Option<Receipt>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Receipt {
+    seq: i64,
+    undoable: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct LocalReceipt {
+    input: String,
+    result: Receipt,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Undo {
+    action: Action,
+    operation_id: Option<Uuid>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Action {
+    id: Uuid,
+    action: String,
+    body: Value,
+    // Only affected records, including full parent records for changed plans.
+    before: Data,
+    proposed: Data,
+    conflict: Option<Error>,
+    blocked_by: Option<Uuid>,
+}
+
+fn parse<T: DeserializeOwned>(v: Value) -> Result<T> {
+    serde_json::from_value(v).map_err(|_| Error::invalid("Invalid data for this operation."))
+}
+
+fn uuid(v: &Value) -> Result<Uuid> {
+    let id: Uuid = parse(v.clone())?;
+    if id.is_nil() {
+        return Err(Error::invalid("Missing identifier."));
+    }
+    Ok(id)
+}
+
+fn conflict(reason: &str) -> Error {
+    Error::new("conflict", reason)
+}
+
+fn instant(v: &Value) -> Result<DateTime<Utc>> {
+    v.as_i64()
+        .and_then(DateTime::from_timestamp_millis)
+        .ok_or_else(|| Error::invalid("Invalid time."))
+}
+
+impl State {
+    fn new(mut data: Data, generation: i64) -> Result<Self> {
+        db::normalize(&mut data);
+        changes::validate(&data)?;
+        Ok(Self {
+            version: VERSION,
+            device_id: Uuid::new_v4(),
+            epoch: Uuid::new_v4(),
+            format: None,
+            after: None,
+            generation,
+            base: None,
+            recovery: None,
+            working: data,
+            queue: Vec::new(),
+            flight: None,
+            undo: None,
+            receipts: BTreeMap::new(),
+        })
+    }
+
+    fn init(zone: &Value) -> Result<Self> {
+        let data = Data {
+            lists: vec![List {
+                id: Uuid::new_v4(),
+                name: "Inbox".into(),
+                revision: 1,
+                ..List::default()
+            }],
+            settings: BTreeMap::from([("zone".into(), zone.clone())]),
+            ..Data::default()
+        };
+        Self::new(data, 1)
+    }
+
+    fn next(&self) -> Result<i64> {
+        self.generation
+            .checked_add(1)
+            .ok_or_else(|| Error::invalid("Local revision overflow."))
+    }
+
+    fn status(&self) -> Value {
+        let conflicts: Vec<_> = self
+            .queue
+            .iter()
+            .filter_map(|a| {
+                let problem = a.conflict.as_ref()?;
+                let current = a.project(self.base.as_ref().unwrap_or(&self.working));
+                let fields = a.fields();
+                Some(json!({
+                    "id":a.id,"action":a.action,"title":a.title(),"reason":problem.message,"code":problem.code,
+                    "original":a.before,"phone":a.proposed,"server":current,
+                    "fields":fields,"review_seq":self.generation,
+                }))
+            })
+            .collect();
+        json!({
+            "mode":if self.base.is_some() {"paired"} else {"local"},
+            "device_id":self.device_id, "seq":self.generation,"generation":self.generation,
+            "after":self.after,"epoch":self.epoch,"format":self.format,
+            "pending":self.queue.len(),
+            "blocked":self.queue.iter().filter(|a| a.blocked_by.is_some()).count(),
+            "conflicts":conflicts,
+            "in_flight":self.flight.as_ref().is_some_and(|f|f.accepted.is_none()),
+            "awaiting_pull":self.flight.as_ref().is_some_and(|f|f.accepted.is_some()),
+            "undo_id":self.undo.as_ref().map(|u| u.action.id),
+        })
+    }
+
+    fn alarms(&self, now: DateTime<Utc>, arg: &Value) -> Result<Value> {
+        let from = arg.get("from").map(instant).transpose()?.unwrap_or(now);
+        let active: Vec<String> = arg
+            .get("active")
+            .cloned()
+            .map(parse)
+            .transpose()?
+            .unwrap_or_default();
+        let through = now
+            .checked_add_signed(Duration::days(30))
+            .ok_or_else(|| Error::invalid("Invalid time."))?;
+        Ok(json!({
+            "alarm_seq":self.generation,"enabled":self.working.enabled(),"through":through.timestamp_millis(),
+            "alarms":time::alarms_with_active(&self.working,from,through,&active)
+        }))
+    }
+}
+
+#[derive(Deserialize)]
+struct Request {
+    now: i64,
+    state: Option<State>,
+    op: String,
+    arg: Value,
+}
+
+#[derive(Serialize)]
+struct Header<T> {
+    result: T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<Value>,
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    device_id: Uuid,
+    epoch: Uuid,
+    seq: i64,
+    alarm_seq: i64,
+    undo_id: Option<Uuid>,
+    #[serde(flatten)]
+    data: Data,
+}
+
+fn frame<T: Serialize>(result: T, state: Option<State>) -> Result<Vec<u8>> {
+    let fail = |_| Error::new("serialization_error", "Could not store the plan.");
+    let header = Header {
+        result,
+        status: state.as_ref().map(State::status),
+    };
+    let mut bytes = serde_json::to_vec(&header).map_err(fail)?;
+    if let Some(state) = state {
+        bytes.push(b'\n');
+        serde_json::to_writer(&mut bytes, &state).map_err(fail)?;
+    }
+    Ok(bytes)
+}
+
+/// The caller writes the second frame into SQLite. Encode and decode the
+/// large private state directly, without a JSON value tree for each record.
+pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
+    let Request {
+        state,
+        op,
+        now,
+        mut arg,
+    } = serde_json::from_slice(bytes).map_err(|_| {
+        Error::new(
+            "invalid_record",
+            "Cannot read this plan. Keep the original and check the app version.",
+        )
+    })?;
+    let now =
+        DateTime::from_timestamp_millis(now).ok_or_else(|| Error::invalid("Invalid time."))?;
+    if !arg.is_object() {
+        return Err(Error::invalid("Expected an object."));
+    }
+    let Some(mut state) = state else {
+        let state = match op.as_str() {
+            "init" => State::init(&arg["zone"])?,
+            "pull" => State::bootstrap(arg)?,
+            _ => return Err(Error::invalid("No plan is open.")),
+        };
+        return frame(Value::Null, Some(state));
+    };
+    if state.version != VERSION {
+        return Err(Error::new(
+            "wrong_format",
+            "Update Planner to read this plan.",
+        ));
+    }
+    let result = match op.as_str() {
+        "status" => return frame(state.status(), None),
+        "snapshot" => {
+            state.working.settings.remove(OVERRIDES);
+            return frame(
+                Snapshot {
+                    device_id: state.device_id,
+                    epoch: state.epoch,
+                    seq: state.generation,
+                    alarm_seq: state.generation,
+                    undo_id: state.undo.map(|u| u.action.id),
+                    data: state.working,
+                },
+                None,
+            );
+        }
+        "alarms" => return frame(state.alarms(now, &arg)?, None),
+        "edit" => state.edit(arg, now)?,
+        "pull" => {
+            state.pull(arg, now)?;
+            Value::Null
+        }
+        "attempt" => {
+            if let Some(f) = &state.flight {
+                return frame(f.accepted.is_none().then_some(&f.bytes), None);
+            }
+            let prior = state.generation;
+            let result = state.attempt(now)?;
+            if result.is_null() && state.generation == prior {
+                return frame(result, None);
+            }
+            result
+        }
+        "receipt" => {
+            state.receipt(arg, now)?;
+            Value::Null
+        }
+        "resolve" => {
+            state.resolve(&arg, now)?;
+            Value::Null
+        }
+        "detach" => {
+            state.detach()?;
+            Value::Null
+        }
+        "preview" | "import" => {
+            if state.base.is_some() {
+                return Err(Error::invalid("Only a phone-only copy can be imported."));
+            }
+            arg["local_seq"] = json!(state.generation);
+            arg["now"] = json!(now.timestamp_millis());
+            let remote = State::bootstrap(arg["remote"].clone())?;
+            if op == "preview" {
+                return frame(
+                    import::preview(&state.working, &remote.working, &arg)?,
+                    None,
+                );
+            }
+            state.join(remote, &arg)?;
+            Value::Null
+        }
+        _ => return Err(Error::invalid("Unknown offline operation.")),
+    };
+    frame(result, Some(state))
+}
+
+// The JNI adapter calls run_bytes directly.
+#[cfg(test)]
+pub fn run(request: Value) -> Result<Value> {
+    let bytes = run_bytes(request.to_string().as_bytes())?;
+    let mut frames = bytes.split(|b| *b == b'\n');
+    let mut response: Value = serde_json::from_slice(frames.next().unwrap()).unwrap();
+    if let Some(state) = frames.next() {
+        response["state"] = serde_json::from_slice(state).unwrap();
+    }
+    Ok(response)
+}

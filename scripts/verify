@@ -20,6 +20,12 @@ scripts/build "--$profile"
 target_dir=$(cargo metadata --format-version=1 --locked --no-deps | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")
 export PLANNER_BINARY="$target_dir/$profile/planner"
 cargo fmt --all --check
+cargo fmt --manifest-path offline/Cargo.toml --check
+cargo clippy --locked --manifest-path offline/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path offline/Cargo.toml
+cargo build --locked --manifest-path offline/Cargo.toml --example bridge
+offline_target=$(cargo metadata --manifest-path offline/Cargo.toml --format-version=1 --locked --no-deps | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")
+export PLANNER_BRIDGE="$offline_target/debug/examples/bridge"
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked "${flags[@]}"
 npm run format:check --prefix web
