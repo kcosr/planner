@@ -193,7 +193,6 @@ async function readBrowser(full: boolean, previous?: Feed): Promise<Feed | undef
         return
       }
       if (e.problem.code === 'wrong_epoch') window.dispatchEvent(new Event('planner:unpaired'))
-      if (e.problem.code === 'wrong_protocol') throw new PlannerUpdated()
     }
     throw e
   }

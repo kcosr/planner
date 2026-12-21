@@ -10,7 +10,7 @@ const OTHER: &str = "00000000-0000-4000-8000-000000000006";
 
 fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     let mut v = json!({
-        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":PROTOCOL,"complete":true,
+        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":SYNC_PROTOCOL,"complete":true,
         "after":after,"items":items,"lists":[],"views":[],"tags":[],"settings":{},
         "removed":{"items":[],"lists":[],"views":[],"tags":[],"settings":[]}
     });
@@ -884,12 +884,18 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
     let mut delta = feed(Some(40), 41, json!([]));
     delta["format"] = json!(7);
     assert!(call(&mut s, "pull", delta).is_err());
-    for path in [
-        "protocol", "unknown", "item", "removed", "setting", "layout",
-    ] {
+    for (version, target) in [(1, "server"), (SYNC_PROTOCOL + 1, "phone")] {
+        let mut bad = new.clone();
+        bad["protocol"] = json!(version);
+        let problem = call(&mut s, "pull", bad).unwrap_err();
+        assert_eq!(problem.code, "wrong_format");
+        assert!(problem.message.contains(target));
+        assert_eq!(get(&mut s, "status")["protocol"], SYNC_PROTOCOL);
+        assert_eq!(get(&mut s, "status")["pending"], 1);
+    }
+    for path in ["unknown", "item", "removed", "setting", "layout"] {
         let mut bad = new.clone();
         match path {
-            "protocol" => bad["protocol"] = json!(1),
             "unknown" => bad["new_index"] = json!([]),
             "item" => bad["items"][0]["new_field"] = json!("unrecognized"),
             "removed" => bad["removed"]["new_index"] = json!([]),

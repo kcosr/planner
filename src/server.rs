@@ -122,8 +122,8 @@ impl IntoResponse for Error {
             "not_found" => 404,
             "request_too_large" => 413,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
-            | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "wrong_protocol"
-            | "rollback" | "stale_head" | "cancelled" => 409,
+            | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "rollback" | "stale_head"
+            | "cancelled" => 409,
             "contract_error" | "internal" | "invalid_record" | "backup_error" => 500,
             "storage_error" => 503,
             _ => 400,

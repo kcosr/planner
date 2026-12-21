@@ -174,7 +174,8 @@ test('a list and a saved view with the same name stay independent in search, sel
   async function search(kind: 'Lists' | 'Views') {
     await button(page, 'Search').click()
     await editor.getByRole('combobox').fill('STRASSE')
-    const group = (name: string) => editor.getByRole('group', { name, exact: true }).getByRole('option')
+    const group = (name: string) =>
+      editor.getByRole('group', { name, exact: true }).getByRole('option', { name: /^Straße / })
     await expect(group('Views')).toContainText('Straße')
     await expect(group('Lists')).toContainText('Straße')
     await group(kind).click()
@@ -204,6 +205,19 @@ test('a list and a saved view with the same name stay independent in search, sel
   expect(state.views[0]).toMatchObject({ id: saved.id, name: 'STRASSE', lists: [street] })
   expect(state.lists.find((l) => l.id === street)?.name).toBe('STRASSE')
   expect(state.items.find((i) => i.title === 'Deliver')?.list).toBe(street)
+})
+
+test('search finds a view by a source list in its description', async ({ page, planner }) => {
+  const street = await label(planner, 'list', 'Straße')
+  await planner.op('create_view', { name: 'Deliveries', lists: [street] })
+  await expect(button(page, 'Edit Deliveries view')).toBeVisible()
+  await button(page, 'Search').click()
+  const search = dialog(page)
+  for (const query of ['Straße', 'STRASSE']) {
+    await search.getByRole('combobox').fill(query)
+    const views = search.getByRole('group', { name: 'Views', exact: true })
+    await expect(views.getByRole('option')).toContainText('Deliveries')
+  }
 })
 
 test('both editors reserve built-ins and reject duplicates only within the same kind', async ({

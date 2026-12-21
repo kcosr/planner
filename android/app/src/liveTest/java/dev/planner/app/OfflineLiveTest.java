@@ -161,6 +161,7 @@ public final class OfflineLiveTest {
         var older = PlannerApi.pull(origin, phone.identity, phone.status).put("protocol", 1);
         var failure = assertThrows(Engine.Failure.class, () -> phone.apply("pull", older));
         assertEquals("wrong_format", failure.error.getString("code"));
+        assertTrue(failure.getMessage().contains("server"));
         assertEquals(1, phone.status.getInt("pending"));
 
         String list = UUID.randomUUID().toString();

@@ -40,7 +40,8 @@ impl Pull {
         // the SQL migration watermark. It may advance without changing the
         // protocol, but a changed watermark always requires a full pull.
         let pull: Pull = serde_json::from_value(arg).map_err(|_| incompatible())?;
-        if pull.protocol != PROTOCOL || pull.format < FIRST_SYNC_FORMAT {
+        check_sync_protocol(pull.protocol, SYNC_PROTOCOL)?;
+        if pull.format < FIRST_SYNC_FORMAT {
             return Err(incompatible());
         }
         if pull.format > FIRST_SYNC_FORMAT {
@@ -309,7 +310,7 @@ impl State {
             };
             let operation_id = Uuid::new_v4();
             let bytes = json!({
-                "protocol":PROTOCOL,"epoch":self.epoch,"after":self.after,"format":self.format,
+                "protocol":SYNC_PROTOCOL,"epoch":self.epoch,"after":self.after,"format":self.format,
                 "operation_id":operation_id,"action":a.action,"body":body,
             })
             .to_string();

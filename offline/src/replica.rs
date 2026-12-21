@@ -17,7 +17,6 @@ mod sync;
 mod tests;
 
 const VERSION: i64 = 1;
-const PROTOCOL: i64 = SYNC_PROTOCOL;
 const OVERRIDES: &str = "reminder_overrides";
 
 #[derive(Serialize, Deserialize)]
@@ -157,7 +156,7 @@ impl State {
         json!({
             "mode":if self.base.is_some() {"paired"} else {"local"},
             "device_id":self.device_id, "seq":self.generation,"generation":self.generation,
-            "after":self.after,"epoch":self.epoch,"format":self.format,
+            "after":self.after,"epoch":self.epoch,"format":self.format,"protocol":SYNC_PROTOCOL,
             "pending":self.queue.len(),
             "blocked":self.queue.iter().filter(|a| a.blocked_by.is_some()).count(),
             "conflicts":conflicts,

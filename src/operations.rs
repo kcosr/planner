@@ -88,9 +88,8 @@ fn stale() -> Error {
 
 impl Push {
     async fn check(&self, tx: &mut Tx<'_>, head: i64, actor: Uuid) -> Result<()> {
-        if self.protocol != crate::model::SYNC_PROTOCOL
-            || self.format != crate::sync::format(tx).await?
-        {
+        check_sync_protocol(SYNC_PROTOCOL, self.protocol)?;
+        if self.format != crate::sync::format(tx).await? {
             return Err(Error::new(
                 "wrong_format",
                 "Update Planner and refresh the plan before syncing.",

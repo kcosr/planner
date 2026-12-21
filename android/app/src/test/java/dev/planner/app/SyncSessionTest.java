@@ -59,7 +59,7 @@ public final class SyncSessionTest {
 
         @Override public JSONObject status() throws JSONException {
             return new JSONObject().put("epoch", EPOCH).put("format", format)
-                    .put("after", cursor).put("pending", pending)
+                    .put("protocol", 2).put("after", cursor).put("pending", pending)
                     .put("in_flight", attempt != null).put("awaiting_pull", accepted != null);
         }
 
@@ -172,10 +172,22 @@ public final class SyncSessionTest {
         assertEquals(0, journal.pending);
     }
 
-    @Test public void unsupportedProtocolOrUnavailableSettlementLeavesTheAttemptIntact() throws Exception {
+    @Test public void evenAnUnchangedPullGoesToTheEngineWhenProtocolsDiffer() throws Exception {
+        journal.pending = 0;
+        var older = snapshot(4, 4, 6).put("protocol", 1);
+        try (var server = serve(pull(4, 4, 6), TestServer.Reply.json(older.toString()))) {
+            assertTrue(worker(server).drain());
+            assertEquals(0, journal.pulls);
+            assertTrue(worker(server).drain());
+            assertEquals(1, journal.pulls);
+        }
+        expect(since(4, 6), since(4, 6));
+    }
+
+    @Test public void mismatchedDeliveryOrUnavailableSettlementLeavesTheAttemptIntact() throws Exception {
         var mismatch = error(409, "wrong_format");
         String original = (String) journal.apply("attempt", new JSONObject());
-        try (var server = serve(error(409, "wrong_protocol"), mismatch, error(404, "not_found"), mismatch, mismatch)) {
+        try (var server = serve(error(409, "operation_mismatch"), mismatch, error(404, "not_found"), mismatch, mismatch)) {
             for (int i = 0; i < 3; i++) {
                 assertThrows(PlannerApi.Rejected.class, () -> worker(server).drain());
                 assertEquals(original, journal.attempt);

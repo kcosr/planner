@@ -39,7 +39,8 @@ import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
 function filterWeight(h: Hit, terms: string[], catalog: boolean) {
   const label = (catalog ? nameKey(h.text) : h.text).toLowerCase()
-  const words = [label, h.hint, h.kind, h.keywords].join(' ').toLowerCase()
+  const hint = catalog ? nameKey(h.hint) : h.hint
+  const words = [label, hint, h.kind, h.keywords].join(' ').toLowerCase()
   if (
     !terms.every((t) =>
       t === 'scheduled' || t === 'unscheduled' ? words.split(/\s+/).includes(t) : words.includes(t),

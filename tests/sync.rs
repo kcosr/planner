@@ -222,6 +222,7 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
     for (field, value, code) in [
         ("format", p.format + 1, "wrong_format"),
         ("protocol", 1, "wrong_format"),
+        ("protocol", 3, "wrong_format"),
         ("after", 2, "rollback"),
     ] {
         let mut bad = p.task(1, Uuid::new_v4());
@@ -229,6 +230,13 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
         assert_eq!(p.push(&bad).await.unwrap_err().code, code);
         let rejection = p.settle(&bad).await.unwrap_err();
         assert_eq!(rejection.code, code);
+        if field == "protocol" {
+            assert!(
+                rejection
+                    .message
+                    .contains(if value == 1 { "phone" } else { "server" })
+            );
+        }
         if code == "wrong_format" {
             assert_eq!(rejection.details, Some(json!({"settled": true})));
         }

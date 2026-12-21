@@ -223,7 +223,7 @@ final class PhoneSync {
             }
             String code = failure instanceof PlannerApi.Rejected f ? f.code()
                     : failure instanceof Engine.Failure f ? f.error.optString("code") : "";
-            boolean upgrade = code.equals("wrong_format") || code.equals("wrong_protocol")
+            boolean upgrade = code.equals("wrong_format")
                     || code.equals("operation_mismatch")
                     || failure instanceof PlannerApi.Rejected rejected && rejected.status == 404;
             Phone.MAIN.post(() -> finish(false, false, upgrade));

@@ -40,7 +40,8 @@ final class SyncSession {
                         && !data.isNull("after") && data.getLong("after") == cursor.getLong("after")
                         && data.getLong("seq") == cursor.getLong("after")
                         && data.getString("epoch").equals(cursor.getString("epoch"))
-                        && data.getLong("format") == cursor.getLong("format") && data.getInt("protocol") == 2;
+                        && data.getLong("format") == cursor.getLong("format")
+                        && data.getLong("protocol") == cursor.getLong("protocol");
                 if (unchanged && previous.equals("conflict")) {
                     if (!writer.online()) return false;
                     data = PlannerApi.pull(origin, credentials, null);
@@ -79,7 +80,7 @@ final class SyncSession {
                         || problem.code().equals("wrong_format") && !settled
                         || problem.status < 400 || problem.status >= 500 || problem.status == 401
                         || problem.error == null || problem.error.optBoolean("retryable")
-                        || Set.of("", "wrong_epoch", "rollback", "unauthorized", "operation_mismatch", "wrong_protocol",
+                        || Set.of("", "wrong_epoch", "rollback", "unauthorized", "operation_mismatch",
                                 "forbidden", "storage_error", "internal").contains(problem.code())) {
                     throw problem;
                 }

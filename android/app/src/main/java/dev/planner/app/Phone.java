@@ -176,8 +176,7 @@ final class Phone {
         if (e instanceof Engine.Failure problem) return problem.getMessage();
         if (e instanceof PlannerApi.Rejected rejected) {
             if (rejected.code().equals("operation_mismatch")) return "The server has a different save with this ID. Keep this copy for recovery.";
-            if (rejected.code().equals("wrong_format") || rejected.code().equals("wrong_protocol")
-                    || rejected.status == 404) return "Update Planner on this phone and the server before syncing.";
+            if (rejected.code().equals("wrong_format") || rejected.status == 404) return "Update Planner on this phone and the server before syncing.";
             if (rejected.error != null) return rejected.error.optString("message", rejected.getMessage());
             return rejected.getMessage();
         }

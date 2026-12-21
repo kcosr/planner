@@ -9,6 +9,20 @@ use uuid::Uuid;
 // Earlier replicas reject plans with a list and a saved view of the same name.
 pub(crate) const SYNC_PROTOCOL: i64 = 2;
 
+// A version mismatch uses the same settlement path as a format change.
+// Either side can have an outstanding delivery from before the upgrade.
+pub(crate) fn check_sync_protocol(server: i64, phone: i64) -> Result<()> {
+    if server == phone {
+        return Ok(());
+    }
+    let message = if server < phone {
+        "Update Planner on the server before syncing."
+    } else {
+        "Update Planner on this phone before syncing."
+    };
+    Err(Error::new("wrong_format", message))
+}
+
 macro_rules! record{
     ($name:ident {$($body:tt)*})=>{
         #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,JsonSchema,Default)]
