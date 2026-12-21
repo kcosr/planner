@@ -570,7 +570,7 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
 
 type Choice = 'phone' | 'server' | 'copy' | 'edit'
 type Overrides = Partial<Record<'title' | 'notes' | 'url' | 'name' | 'list_id', string>>
-type Deadline = { due: string; day: string; start?: string }
+type Deadline = { task_id?: string; due: string; day: string; start?: string }
 function deadlineWarning(e: unknown) {
   if (!(e instanceof ApiError) || e.problem.code !== 'deadline_warning' || !object(e.problem.details)) return
   const value = e.problem.details.confirm_past_due
@@ -600,7 +600,9 @@ function Review({
   const [error, setError] = useState('')
   const [choice, choose] = useState<Choice>()
   const [draft, edit] = useState<Overrides>({})
-  const [warning, warn] = useState<Deadline>()
+  const [decisions, warn] = useState<Deadline[]>()
+  const warning = decisions?.at(-1)
+  const warningTask = c.server.items.find((i) => i.id === warning?.task_id)
   const [discard, askDiscard] = useState(false)
   const stale = latest?.review_seq !== c.review_seq
   // Import review includes mapped server records. Let the engine copy the
@@ -657,7 +659,9 @@ function Review({
       'Save a copy',
       isImport
         ? 'Copy the entire import with new IDs and update its references. Planner adds “(phone)” and a number if needed when two lists, two tags or two saved views share a name.'
-        : 'Keep the server version and copy the phone records with new identifiers.',
+        : c.phone.items.length > 1
+          ? 'Keep the server versions and create a separate copy of every task in this group.'
+          : 'Keep the server version and copy the phone records with new identifiers.',
     ])
   const needList = !!item && ((choice === 'edit' && mayMove) || choice === 'copy')
   const overrides = item
@@ -673,7 +677,7 @@ function Review({
     (needList && !validList) ||
     (choice === 'edit' && !edited)
 
-  async function apply(confirmed?: Deadline) {
+  async function apply(confirmed: Deadline[] = []) {
     if (disabled) return
     setBusy(true)
     setError('')
@@ -688,13 +692,13 @@ function Review({
           : choice === 'copy' && !isImport
             ? { list_id: item && target, name: name && draft.name?.trim() }
             : {}),
-        ...(confirmed && { confirm_past_due: confirmed }),
+        ...(confirmed.length && { confirm_past_due: confirmed }),
       })
       close()
       void reload()
     } catch (e) {
       const deadline = deadlineWarning(e)
-      if (deadline) warn(deadline)
+      if (deadline) warn([...confirmed, deadline])
       else {
         setError(message(e))
         void reload()
@@ -710,6 +714,9 @@ function Review({
         <div>
           <h3>{c.title}</h3>
           <p>{c.reason}</p>
+          {!isImport && c.phone.items.length > 1 && (
+            <p>Your choice applies to all {c.phone.items.length} tasks in this group.</p>
+          )}
           {!!c.fields.length && <small>Phone changes · {[...new Set(c.fields.map(fieldName))].join(', ')}</small>}
           <small>Calendar times · {typeof settings.zone === 'string' ? settings.zone : 'UTC'}</small>
         </div>
@@ -853,16 +860,18 @@ function Review({
       </div>
       {warning && !stale && (
         <Confirm
+          key={decisions?.length}
           title="Work past the deadline"
           body={
             <>
+              {warningTask && <b>{warningTask.title} · </b>}
               This schedule starts on {warning.day}
               {warning.start && ' at ' + warning.start} and includes work after {warning.due}. Keep the deadline
               and schedule anyway?
             </>
           }
           action="Schedule anyway"
-          onAccept={() => void apply(warning)}
+          onAccept={() => void apply(decisions)}
           close={() => warn(undefined)}
         />
       )}

@@ -160,6 +160,16 @@ impl State {
         let choice = arg["choice"]
             .as_str()
             .ok_or_else(|| Error::invalid("Choose a resolution."))?;
+        let confirmations = match arg.get("confirm_past_due") {
+            None => &[][..],
+            Some(Value::Array(values)) => values.as_slice(),
+            Some(_) => return Err(Error::invalid("Expected a list of deadline confirmations.")),
+        };
+        if !confirmations.is_empty() && !matches!(choice, "phone" | "edit") {
+            return Err(Error::invalid(
+                "This choice does not need deadline confirmations.",
+            ));
+        }
         if choice != "server" {
             let (kind, body) = match choice {
                 "phone" | "edit" => {
@@ -172,10 +182,10 @@ impl State {
                     if choice == "edit" {
                         amend(&mut body, &a, arg, &self.working)?;
                     }
-                    if let Some(confirmation) = arg.get("confirm_past_due") {
-                        // A merge may have removed steps, or the initial
-                        // conflict may have hidden a later deadline warning.
-                        // Ask the same rules for the current decision point.
+                    // A merge may remove steps or expose more than one
+                    // warning. Match decisions in order against the current
+                    // proposal. Partial retries publish no state.
+                    for confirmation in confirmations {
                         let error = a
                             .apply_to(
                                 &self.working,
@@ -188,16 +198,18 @@ impl State {
                             .ok_or_else(|| {
                                 conflict("This schedule no longer needs confirmation.")
                             })?;
+                        if error.code != "deadline_warning" {
+                            return Err(error);
+                        }
                         let Some(index) = error
                             .details
                             .as_ref()
-                            .filter(|details| {
-                                error.code == "deadline_warning"
-                                    && details.get("confirm_past_due") == Some(confirmation)
-                            })
+                            .filter(|details| details.get("confirm_past_due") == Some(confirmation))
                             .and_then(|details| details["step"].as_u64())
                         else {
-                            return Err(error);
+                            return Err(conflict(
+                                "The schedule changed. Review the deadlines again.",
+                            ));
                         };
                         body["steps"][index as usize]["arguments"]["confirm_past_due"] =
                             confirmation.clone();

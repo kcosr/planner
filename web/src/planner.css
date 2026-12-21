@@ -1199,6 +1199,27 @@ button.fab {
 .statebar:empty {
   display: none;
 }
+dialog > .bringToday {
+  max-height: calc(100dvh - 108px);
+}
+.bringChoices {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 72px;
+  border-block: 1px solid var(--line);
+}
+.bringChoices label.check {
+  padding: 11px 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.bringChoices label + label {
+  border-top: 1px solid var(--line);
+}
+.bringChoices small {
+  display: block;
+  margin-top: 3px;
+}
 .reminderRow {
   border-block-start: 1px solid var(--line);
   padding: 8px 0;

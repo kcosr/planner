@@ -39,6 +39,14 @@ Opening Calendar from Day carries over the selected date and list or saved view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
 - A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.
 
+## Bring to Today
+
+In Day or Calendar, tap the overdue, unfinished or missed count to open **Needs attention**. Choose **Bring to Today**. The checklist follows the active saved view and list. Each open task appears once, even if it has both a missed session and an overdue deadline. Tasks with a Day entry or a scheduled session today are already on the agenda and stay out of the checklist.
+
+Leave everything checked to bring the whole group, or tap **Clear all** and choose a few tasks. Review the dates, then confirm. Planner moves each task’s most recent unfinished Day entry to today, keeping its reminder time. When there is no past Day entry, Planner adds an untimed entry. Earlier dates, timed sessions, appointments and future plans stay in place.
+
+The due date and its reminder stay the same. An overdue task remains flagged until you complete it or edit its deadline. One **Undo** reverses the group. On Android the group can be saved offline. If another device changed deadlines, review those decisions when you reconnect.
+
 ## Changing a repeat
 
 A task can have several independent schedules. Each schedule can repeat daily, weekly or monthly. An end date includes that day. Identify one occurrence by the plan ID and its calendar date.

@@ -1,5 +1,5 @@
 import { builtInViews } from './catalogNames.ts'
-import { fromISO, iso, uid, type View, type Item, type Plan } from './calendar.ts'
+import { fromISO, iso, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
@@ -56,6 +56,7 @@ export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type SaveOptions = {
   item?: { id: string; value: Item | null }
   addToTop?: 'task' | 'day_entry'
+  bringToToday?: { day: number; tasks: Entry[] }
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
@@ -272,6 +273,24 @@ export function commandsFor(
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
 ) {
+  if (options.bringToToday) {
+    // One reviewed batch gives the whole selection one Undo. Bind each
+    // deadline decision to the exact task revision and day shown in review.
+    const day = iso(options.bringToToday.day)
+    const guard: { id: string; revision: number }[] = []
+    const steps: Step[] = options.bringToToday.tasks.map(({ i, p }) => {
+      const task = index ? index.get(i.id) : state.items.find((x) => x.id === i.id)
+      if (!task || task.revision !== i.revision || task.done || task.event)
+        throw Error('These tasks changed. Go back and review the latest list.')
+      guard.push({ id: task.id, revision: task.revision })
+      const confirm_past_due =
+        task.due && task.due < day ? { task_id: task.id, revision: task.revision, due: task.due, day } : undefined
+      return p
+        ? { name: 'move_day_entry', arguments: { id: p.id, expected_revision: p.revision, day, confirm_past_due } }
+        : { name: 'add_to_day_list', arguments: { task_id: task.id, id: uid(), day, confirm_past_due } }
+    })
+    return { steps, guard }
+  }
   // Send the selected row and its visible neighbor. Only the database can
   // decide if a rebalance is needed, including hidden rows and tied keys.
   if (options.reorder) {

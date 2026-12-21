@@ -22,6 +22,7 @@ import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
 import { Finder } from './finder'
+import { BringToToday } from './bringToToday'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlarmClock,
@@ -1081,6 +1082,23 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <Dialog title="Needs attention" close={close} dismissOnBackdrop>
         <div className="stack attention">
+          <BringToToday
+            late={late}
+            missed={missed}
+            busy={busy}
+            save={async (review) => {
+              const count = review.tasks.length
+              const message = (count === 1 ? '1 task' : count + ' tasks') + ' brought to Today'
+              if (!(await persist(library, message, { bringToToday: review }))) return
+              close()
+              if (main === 'Calendar') show(review.day, null)
+              else {
+                chooseDay(review.day)
+                setDayFilter(openTasks)
+              }
+              notify(message)
+            }}
+          />
           {late.length > 0 && (
             <div className="stack compact">
               <h3>

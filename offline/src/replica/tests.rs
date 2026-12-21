@@ -512,7 +512,7 @@ fn changed_deadline_needs_a_fresh_decision_before_sync() {
     let mut request = json!({"choice":"phone","review_seq":status["generation"],"id":id});
     let warning = call(&mut s, "resolve", request.clone()).unwrap_err();
     assert_eq!(warning.code, "deadline_warning");
-    request["confirm_past_due"] = warning.details.unwrap()["confirm_past_due"].clone();
+    request["confirm_past_due"] = json!([warning.details.unwrap()["confirm_past_due"]]);
     call(&mut s, "resolve", request).unwrap();
     let msg = attempt(&mut s);
     assert_eq!(
@@ -605,7 +605,7 @@ fn deadline_confirmation_on_combined_edit_finds_warning_after_a_non_warning_conf
     let mut request = json!({"id":save["operation_id"],"choice":"edit","review_seq":status["generation"],"notes":"Combined"});
     let warning = call(&mut s, "resolve", request.clone()).unwrap_err();
     assert_eq!(warning.code, "deadline_warning");
-    request["confirm_past_due"] = warning.details.unwrap()["confirm_past_due"].clone();
+    request["confirm_past_due"] = json!([warning.details.unwrap()["confirm_past_due"]]);
     call(&mut s, "resolve", request).unwrap();
     let msg = attempt(&mut s);
     let steps = &msg["body"]["steps"];
@@ -1030,5 +1030,97 @@ fn conflict_review_and_copy_only_consider_matches_of_the_same_type() {
         assert_eq!(copy[free][0]["name"], "Straße");
         assert_ne!(copy["lists"][0]["id"], PLAN);
         assert_eq!(copy["views"][0]["lists"][0], copy["lists"][0]["id"]);
+    }
+}
+
+#[test]
+fn overdue_batch_rechecks_all_deadline_confirmations_in_order_and_commits_once() {
+    let today = "2027-01-01";
+    let due = "2026-12-25";
+    let mut moved = item("Move", "", 40);
+    moved["due"] = json!(due);
+    moved["plans"] =
+        json!([{"id":PLAN,"revision":39,"day":"2026-12-28","minutes":60,"alert":"09:00"}]);
+    let mut added = item("Add", "", 40);
+    added["id"] = json!(OTHER);
+    added["due"] = json!(due);
+    let mut s = paired(json!([moved, added]));
+    let approval = |id| json!({"task_id":id,"revision":40,"due":due,"day":today});
+    let mut save = batch(json!([
+        step(
+            "move_day_entry",
+            json!({"id":PLAN,"expected_revision":39,"day":today,"confirm_past_due":approval(TASK)})
+        ),
+        step(
+            "add_to_day_list",
+            json!({"id":Uuid::new_v4(),"task_id":OTHER,"day":today,"confirm_past_due":approval(OTHER)})
+        )
+    ]));
+    save["body"]["guard"] = json!([{"id":TASK,"revision":40},{"id":OTHER,"revision":40}]);
+    let mut original = s["working"].clone();
+    let result = call(&mut s, "edit", save.clone()).unwrap();
+    assert_eq!(result["undoable"], true);
+    let mut undone = s.clone();
+    let restored = undo(&mut undone, save["operation_id"].clone()).unwrap();
+    // Undo restores the content under a new local revision.
+    original["items"][0]["revision"] = restored["seq"].clone();
+    original["items"][1]["revision"] = restored["seq"].clone();
+    original["items"][0]["plans"][0]["revision"] = restored["seq"].clone();
+    assert_eq!(undone["working"], original);
+    assert_eq!(undone["queue"], json!([]));
+
+    // Both original decisions are stale when the remote task revisions change.
+    moved["revision"] = json!(41);
+    moved["title"] = json!("Moved on desktop");
+    added["revision"] = json!(41);
+    added["due"] = json!("2026-12-30");
+    call(&mut s, "pull", feed(Some(40), 41, json!([moved, added]))).unwrap();
+    let status = get(&mut s, "status");
+    let mut request =
+        json!({"choice":"phone","review_seq":status["generation"],"id":save["operation_id"]});
+    let before = s.clone();
+    let mut warnings = Vec::new();
+    for (step, task) in [TASK, OTHER].into_iter().enumerate() {
+        let error = call(&mut s, "resolve", request.clone()).unwrap_err();
+        assert_eq!(error.code, "deadline_warning");
+        let details = error.details.unwrap();
+        assert_eq!(details["step"], step);
+        assert_eq!(details["confirm_past_due"]["task_id"], task);
+        assert_eq!(
+            details["confirm_past_due"]["revision"],
+            status["generation"]
+        );
+        warnings.push(details["confirm_past_due"].clone());
+        request["confirm_past_due"] = json!(warnings);
+        assert_eq!(s, before);
+    }
+    for bad in [
+        warnings[0].clone(),
+        json!([approval(TASK)]),
+        json!([warnings[1], warnings[0]]),
+        json!([warnings[0], warnings[0]]),
+        json!([warnings[0], warnings[1], warnings[1]]),
+    ] {
+        let mut stale = request.clone();
+        stale["confirm_past_due"] = bad;
+        let error = call(&mut s, "resolve", stale).unwrap_err();
+        assert!(matches!(error.code.as_str(), "conflict" | "invalid_input"));
+        assert_eq!(s, before);
+    }
+    call(&mut s, "resolve", request).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 1);
+    let rows = &s["working"]["items"];
+    assert_eq!(rows[0]["plans"][0]["id"], PLAN);
+    assert_eq!(rows[0]["plans"][0]["alert"], "09:00");
+    assert_eq!(rows[0]["plans"][0]["day"], today);
+    assert_eq!(rows[1]["plans"][0]["day"], today);
+    let sent = attempt(&mut s);
+    for (step, mut warning) in warnings.into_iter().enumerate() {
+        // Only the outgoing command uses the confirmed server revision.
+        warning["revision"] = json!(41);
+        assert_eq!(
+            sent["body"]["steps"][step]["arguments"]["confirm_past_due"],
+            warning
+        );
     }
 }
