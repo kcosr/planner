@@ -30,8 +30,10 @@ In **Review import**, check the server address, counts and reminder examples. Fo
 
 When recovering a previous copy, Planner skips identical items. The preview counts include optional copies. Both groups below start unchecked.
 
-- **Different versions** shows items that differ on the phone and server. Select a phone version to import it as a separate copy. The server version stays unchanged.
+- **Different versions** shows phone edits to tasks, appointments, lists, tags and saved views. Check the proposed copy names and any changes to names, colors or filters. Select the versions you want to import as separate copies. Existing server records stay unchanged.
 - **Missing from the server** shows previously synced tasks, appointments, lists, tags and saved views that the server no longer has. Someone may have deleted them intentionally. Select only the records you want to restore as new copies. Planner also includes any lists and tags needed by imported items and saved views.
+
+For example, if you changed the Inbox color on the phone, you can import **Inbox (phone)** with your color. Newly imported tasks from that list go into the copy. Leave it unchecked to place them in the server’s Inbox. Existing server tasks stay in their current lists. Imported items and saved views use your selected list and tag copies wherever they referred to the originals.
 
 Check any snoozes or dismissals that cannot carry over. Local start times stay the same in the server's calendar zone, so the actual time on your phone may change.
 

@@ -393,3 +393,106 @@ fn recovery_coalesces_membership_when_a_server_rename_matches_a_new_phone_tag() 
     assert_eq!(addition.views[0].tags_all, vec![remote.tags[0].id]);
     merge(&remote, &addition, Uuid::new_v4(), 3).unwrap();
 }
+
+#[test]
+fn catalog_recovery_only_copies_reviewed_edits_and_relinks_new_phone_rows() {
+    let confirmed = with_catalog();
+    let list = confirmed.lists[0].id;
+    let tag = confirmed.tags[0].id;
+    let view = confirmed.views[0].id;
+    let mut phone = confirmed.clone();
+    phone.lists[0].color = "#203040".into();
+    phone.tags[0].name = "Hotels".into();
+    phone.views[0].focus = true;
+    let mut fresh = task(&phone);
+    fresh.title = "Book a hotel".into();
+    phone.items.push(fresh);
+
+    let mut remote = confirmed.clone();
+    remote.tags.push(Tag {
+        id: Uuid::new_v4(),
+        name: "HOTELS".into(),
+        revision: 6,
+    });
+    remote.lists.push(List {
+        id: Uuid::new_v4(),
+        name: "Inbox (phone)".into(),
+        ..List::default()
+    });
+    let summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(summary["collisions"], json!([]));
+    assert_eq!(
+        summary["differing"],
+        json!([
+            {"id":list,"kind":"list","title":"Inbox (phone 2)","server_title":"Inbox","changes":["color"]},
+            {"id":tag,"kind":"tag","title":"Hotels (phone)","server_title":"Trips","changes":["name"]},
+            {"id":view,"kind":"view","title":"Trip planning (phone)","server_title":"Trip planning","changes":["filters"]}
+        ])
+    );
+    let mut args = json!({"stamp":summary["stamp"]});
+    let declined = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
+    assert!(declined.lists.is_empty() && declined.views.is_empty() && declined.tags.is_empty());
+    assert_eq!(declined.items[0].list, list);
+    assert_eq!(declined.items[0].tags, vec![tag]);
+    args["ignore"] = json!([list, tag]);
+    let only_view = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
+    assert_eq!(only_view.views[0].lists, vec![list]);
+    assert_eq!(only_view.views[0].tags_all, vec![tag]);
+    assert!(only_view.views[0].focus);
+
+    args["ignore"] = json!([]);
+    let copies = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
+    let (new_list, new_tag) = (copies.lists[0].id, copies.tags[0].id);
+    assert_ne!(list, new_list);
+    assert_ne!(tag, new_tag);
+    assert_ne!(view, copies.views[0].id);
+    assert_eq!(copies.lists[0].name, "Inbox (phone 2)");
+    assert_eq!(copies.lists[0].color, "#203040");
+    assert_eq!(copies.tags[0].name, "Hotels (phone)");
+    assert_eq!(copies.views[0].lists, vec![new_list]);
+    assert_eq!(copies.views[0].tags_all, vec![new_tag]);
+    assert_eq!(copies.items[0].list, new_list);
+    assert_eq!(copies.items[0].tags, vec![new_tag]);
+    let joined = merge(&remote, &copies, Uuid::new_v4(), 10).unwrap();
+    assert!(joined.lists.contains(&remote.lists[0]));
+    assert!(joined.tags.contains(&remote.tags[0]));
+    assert!(joined.views.contains(&remote.views[0]));
+    assert!(joined.items.contains(&remote.items[0]));
+}
+
+#[test]
+fn catalog_review_ignores_revisions_reordering_and_already_synced_edits() {
+    let mut confirmed = with_catalog();
+    let extra = Uuid::new_v4();
+    confirmed.tags.push(Tag {
+        id: extra,
+        name: "Rail".into(),
+        revision: 3,
+    });
+    confirmed.views[0].tags_all.push(extra);
+    let mut phone = confirmed.clone();
+    phone.lists[0].order = 8192;
+    phone.lists[0].revision += 1;
+    phone.views[0].tags_all.reverse();
+    assert_eq!(
+        preview(&phone, &confirmed, &json!({}), Some(&confirmed)).unwrap()["differing"],
+        json!([])
+    );
+    phone.lists[0].name = "Offline inbox".into();
+    phone.views[0].name = "Offline trips".into();
+    phone.views[0].tags_all.clear();
+    let summary = preview(&phone, &confirmed, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(summary["differing"][0]["changes"], json!(["name"]));
+    assert_eq!(
+        summary["differing"][1]["changes"],
+        json!(["name", "filters"])
+    );
+    assert_eq!(
+        preview(&phone, &confirmed, &json!({}), None).unwrap()["differing"],
+        json!([])
+    );
+    assert_eq!(
+        preview(&phone, &phone, &json!({}), Some(&confirmed)).unwrap()["differing"],
+        json!([])
+    );
+}

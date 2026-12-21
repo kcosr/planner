@@ -23,6 +23,20 @@ public class PhoneDialogsTest {
         assertEquals("changed", body.getJSONArray("ignore").getString(0));
     }
 
+    @Test public void changedListsTagsAndViewsRequireIndividualSelections() throws Exception {
+        var differing = records("list", "tag", "view");
+        var empty = new JSONObject();
+        var missing = new JSONArray();
+        var none = PhoneDialogs.importBody("plan", empty, differing, missing, Set.of());
+        assertEquals(3, none.getJSONArray("ignore").length());
+        var some = PhoneDialogs.importBody("plan", empty, differing, missing, Set.of("list", "view"));
+        assertEquals(1, some.getJSONArray("ignore").length());
+        assertEquals("tag", some.getJSONArray("ignore").getString(0));
+        assertEquals(0, some.getJSONArray("restore").length());
+        var all = PhoneDialogs.importBody("plan", empty, differing, missing, Set.of("list", "tag", "view"));
+        assertEquals(0, all.getJSONArray("ignore").length());
+    }
+
     @Test public void onlyExplicitlySelectedMissingIdsAreRestored() throws Exception {
         var choices = new JSONObject().put("list", new JSONObject().put("target", "inbox"));
         var body = PhoneDialogs.importBody("plan", choices, records("changed", "other"),

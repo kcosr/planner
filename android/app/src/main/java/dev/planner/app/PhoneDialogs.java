@@ -166,6 +166,32 @@ final class PhoneDialogs {
         box.addView(copy);
     }
 
+    private String recordLabel(JSONObject record) throws JSONException {
+        int format = switch (record.getString("kind")) {
+            case "task" -> R.string.import_task;
+            case "event" -> R.string.import_appointment;
+            case "list" -> R.string.import_list;
+            case "tag" -> R.string.import_tag;
+            case "view" -> R.string.import_view;
+            default -> throw new JSONException("Unknown import record");
+        };
+        return host.getString(format, record.getString("title"));
+    }
+
+    private String changes(JSONArray fields) throws JSONException {
+        var names = new ArrayList<String>();
+        for (int i = 0; i < fields.length(); i++) {
+            int label = switch (fields.getString(i)) {
+                case "name" -> R.string.import_changed_name;
+                case "color" -> R.string.import_changed_color;
+                case "filters" -> R.string.import_changed_filters;
+                default -> throw new JSONException("Unknown changed field");
+            };
+            names.add(host.getString(label));
+        }
+        return host.getString(R.string.import_changes, String.join(", ", names));
+    }
+
     // The two groups are both opt-in. Differing versions are excluded by ID,
     // whereas missing records require an explicit request to restore them.
     static JSONObject importBody(String stamp, JSONObject choices, JSONArray differing,
@@ -232,24 +258,24 @@ final class PhoneDialogs {
         var selected = new HashSet<String>();
         JSONArray differing = preview.getJSONArray("differing");
         if (differing.length() > 0) paragraph(box, R.string.import_different);
+        boolean explainedCopies = false;
         for (int i = 0; i < differing.length(); i++) {
             var record = differing.getJSONObject(i);
-            optional(box, record.getString("id"), host.getString(R.string.import_optional,
-                    record.getString("title"), record.getString("server_title")), selected);
+            String label = host.getString(R.string.import_optional, recordLabel(record), record.getString("server_title"));
+            if (record.has("changes")) {
+                if (!explainedCopies) {
+                    paragraph(box, R.string.import_copies);
+                    explainedCopies = true;
+                }
+                label += "\n" + changes(record.getJSONArray("changes"));
+            }
+            optional(box, record.getString("id"), label, selected);
         }
         JSONArray missing = preview.getJSONArray("missing");
         if (missing.length() > 0) paragraph(box, R.string.import_missing);
         for (int i = 0; i < missing.length(); i++) {
             var record = missing.getJSONObject(i);
-            int format = switch (record.getString("kind")) {
-                case "task" -> R.string.import_task;
-                case "event" -> R.string.import_appointment;
-                case "list" -> R.string.import_list;
-                case "tag" -> R.string.import_tag;
-                case "view" -> R.string.import_view;
-                default -> throw new JSONException("Unknown import record");
-            };
-            optional(box, record.getString("id"), host.getString(format, record.getString("title")), selected);
+            optional(box, record.getString("id"), recordLabel(record), selected);
         }
         show(dialog(R.string.review_import, box, R.string.import_plan));
         submit(() -> {

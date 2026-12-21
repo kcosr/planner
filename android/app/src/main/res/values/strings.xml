@@ -88,7 +88,12 @@
     <string name="import_list">List · %1$s</string>
     <string name="import_tag">Tag · %1$s</string>
     <string name="import_view">Saved view · %1$s</string>
-    <string name="import_optional">Phone · %1$s\nServer · %2$s</string>
+    <string name="import_optional">New copy · %1$s\nServer · %2$s</string>
+    <string name="import_copies">Imported items and saved views use the list and tag copies you select. Otherwise they use the matching server lists and tags. Existing items stay in place.</string>
+    <string name="import_changes">Changed on this phone · %1$s</string>
+    <string name="import_changed_name">name</string>
+    <string name="import_changed_color">color</string>
+    <string name="import_changed_filters">filters</string>
     <string name="import_name">Rename %1$s</string>
     <string name="import_map">Use existing list “%1$s”</string>
     <string name="cancel_join">Cancel connection</string>

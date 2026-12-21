@@ -3,7 +3,7 @@
 use crate::{
     additions,
     changes::{self, name_key},
-    model::{Data, Error, Item, Result, normalize},
+    model::{Data, Error, Item, List, Result, Tag, View, normalize},
     registry::input,
     rules, time,
 };
@@ -47,6 +47,16 @@ fn stamp(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) -> R
 enum Choice {
     Target(Uuid),
     Rename(String),
+}
+
+fn unique_copy(name: &str, reserved: &mut HashSet<String>) -> String {
+    let mut copy = format!("{name} (phone)");
+    let mut n = 2;
+    while !reserved.insert(name_key(&copy)) {
+        copy = format!("{name} (phone {n})");
+        n += 1;
+    }
+    copy
 }
 
 struct Mapping {
@@ -154,12 +164,7 @@ impl Mapping {
                 )),
             };
         }
-        let mut rename = format!("{name} (phone)");
-        let mut n = 2;
-        while !self.reserved.insert(name_key(&rename)) {
-            rename = format!("{name} (phone {n})");
-            n += 1;
-        }
+        let rename = unique_copy(name, &mut self.reserved);
         let mut collision = json!({"id":id,"kind":kind,"name":name,"rename":rename});
         if let Some(target) = target {
             collision["target"] = json!(target);
@@ -168,6 +173,115 @@ impl Mapping {
         *name = rename;
         Ok(true)
     }
+}
+
+#[derive(Default)]
+struct Catalog<'a> {
+    lists: HashMap<Uuid, &'a List>,
+    tags: HashMap<Uuid, &'a Tag>,
+    views: HashMap<Uuid, &'a View>,
+}
+
+impl<'a> Catalog<'a> {
+    fn new(data: &'a Data) -> Self {
+        Self {
+            lists: data.lists.iter().map(|l| (l.id, l)).collect(),
+            tags: data.tags.iter().map(|t| (t.id, t)).collect(),
+            views: data.views.iter().map(|v| (v.id, v)).collect(),
+        }
+    }
+
+    fn contains(&self, id: Uuid) -> bool {
+        self.lists.contains_key(&id) || self.tags.contains_key(&id) || self.views.contains_key(&id)
+    }
+}
+
+fn same_filters(a: &View, b: &View) -> bool {
+    a.focus == b.focus
+        && [
+            (&a.lists, &b.lists),
+            (&a.exclude_lists, &b.exclude_lists),
+            (&a.tags_all, &b.tags_all),
+            (&a.tags_any, &b.tags_any),
+            (&a.tags_none, &b.tags_none),
+        ]
+        .into_iter()
+        .all(|(x, y)| x == y || x.iter().collect::<HashSet<_>>() == y.iter().collect())
+}
+
+// Only propose phone edits that have not already reached the server. List
+// positions can change during rebalancing and carry no edit intent here.
+fn catalog_copies(
+    phone: &Data,
+    original: &Catalog,
+    server: &Catalog,
+    map: &mut Mapping,
+    differing: &mut Vec<Value>,
+    ignore: &mut HashSet<Uuid>,
+) -> HashMap<Uuid, String> {
+    let mut copies = HashMap::new();
+    let server_tags: HashSet<_> = server.tags.values().map(|t| name_key(&t.name)).collect();
+    let mut reserved_tags = server_tags.clone();
+    reserved_tags.extend(phone.tags.iter().map(|t| name_key(&t.name)));
+    let mut offer =
+        |id: Uuid, kind: &str, name: &str, before: &str, current: &str, extra: Option<&str>| {
+            let mut changes = vec![];
+            if name != before && name != current {
+                changes.push("name");
+            }
+            changes.extend(extra);
+            if changes.is_empty() {
+                return;
+            }
+            let title = if kind == "tag" && server_tags.contains(&name_key(name)) {
+                unique_copy(name, &mut reserved_tags)
+            } else if kind != "tag" && map.names.contains(&name_key(name)) {
+                unique_copy(name, &mut map.reserved)
+            } else {
+                name.to_owned()
+            };
+            differing.push(
+                json!({"id":id,"kind":kind,"title":title,"server_title":current,"changes":changes}),
+            );
+            if !ignore.remove(&id) {
+                copies.insert(id, title);
+            }
+        };
+    for list in &phone.lists {
+        if let (Some(old), Some(live)) = (original.lists.get(&list.id), server.lists.get(&list.id))
+        {
+            let color = !list.color.eq_ignore_ascii_case(&old.color)
+                && !list.color.eq_ignore_ascii_case(&live.color);
+            offer(
+                list.id,
+                "list",
+                &list.name,
+                &old.name,
+                &live.name,
+                color.then_some("color"),
+            );
+        }
+    }
+    for tag in &phone.tags {
+        if let (Some(old), Some(live)) = (original.tags.get(&tag.id), server.tags.get(&tag.id)) {
+            offer(tag.id, "tag", &tag.name, &old.name, &live.name, None);
+        }
+    }
+    for view in &phone.views {
+        if let (Some(old), Some(live)) = (original.views.get(&view.id), server.views.get(&view.id))
+        {
+            let filters = !same_filters(view, old) && !same_filters(view, live);
+            offer(
+                view.id,
+                "view",
+                &view.name,
+                &old.name,
+                &live.name,
+                filters.then_some("filters"),
+            );
+        }
+    }
+    copies
 }
 
 fn same_item(phone: &Item, server: &Item) -> bool {
@@ -249,14 +363,7 @@ fn examples(phone: &Data, remote: &Data, mut added: Data, now: &Value) -> Vec<St
 }
 
 pub fn preview(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) -> Result<Value> {
-    let (added, mut summary) = plan(
-        phone,
-        remote,
-        recovery,
-        None,
-        HashSet::new(),
-        HashSet::new(),
-    )?;
+    let (added, mut summary) = plan(phone, remote, recovery, None, None, HashSet::new())?;
     summary["examples"] = json!(examples(phone, remote, added, &arg["now"]));
     summary["stamp"] = json!(stamp(phone, remote, arg, recovery)?);
     Ok(summary)
@@ -275,12 +382,7 @@ pub fn build(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) 
         .map(input)
         .transpose()?
         .unwrap_or_default();
-    let ignore = arg
-        .get("ignore")
-        .cloned()
-        .map(input)
-        .transpose()?
-        .unwrap_or_default();
+    let ignore = arg.get("ignore").cloned().map(input).transpose()?;
     let restore = arg
         .get("restore")
         .cloned()
@@ -296,7 +398,7 @@ fn plan(
     remote: &Data,
     recovery: Option<&Data>,
     choices: Option<HashMap<Uuid, Choice>>,
-    mut ignore: HashSet<Uuid>,
+    ignore: Option<HashSet<Uuid>>,
     mut restore: HashSet<Uuid>,
 ) -> Result<(Data, Value)> {
     let preview = choices.is_none();
@@ -313,9 +415,7 @@ fn plan(
         .map(|l| (name_key(&l.name), l))
         .collect();
     let tags: HashMap<_, _> = remote.tags.iter().map(|t| (name_key(&t.name), t)).collect();
-    let list_ids: HashSet<_> = remote.lists.iter().map(|l| l.id).collect();
-    let tag_ids: HashSet<_> = remote.tags.iter().map(|t| t.id).collect();
-    let view_ids: HashSet<_> = remote.views.iter().map(|v| v.id).collect();
+    let server = Catalog::new(remote);
     let items: HashMap<_, _> = remote.items.iter().map(|i| (i.id, i)).collect();
     let titles: HashSet<_> = remote.items.iter().map(|i| name_key(&i.title)).collect();
 
@@ -324,20 +424,28 @@ fn plan(
         .flat_map(|d| &d.items)
         .map(|i| (i.id, i))
         .collect();
-    let catalog: HashSet<_> = recovery
-        .into_iter()
-        .flat_map(|d| {
-            d.lists
-                .iter()
-                .map(|l| l.id)
-                .chain(d.tags.iter().map(|t| t.id))
-                .chain(d.views.iter().map(|v| v.id))
-        })
-        .collect();
+    let catalog = recovery.map(Catalog::new).unwrap_or_default();
+    // The native review sends an explicit ignore list, including an
+    // empty array when the owner selected every copy. An absent choice
+    // must never implicitly duplicate an existing list, tag or view.
+    let reviewed = preview || ignore.is_some();
+    let mut ignore = ignore.unwrap_or_default();
+    let copies = if reviewed && recovery.is_some() {
+        catalog_copies(
+            phone,
+            &catalog,
+            &server,
+            &mut map,
+            &mut differing,
+            &mut ignore,
+        )
+    } else {
+        HashMap::new()
+    };
     // A missing confirmed record may be a deliberate deletion or omitted
     // from a restored server backup. Only the owner can choose to recover it.
     let mut selected = |id: Uuid, kind: &str, title: &str| {
-        if !known.contains_key(&id) && !catalog.contains(&id) {
+        if !known.contains_key(&id) && !catalog.contains(id) {
             return true;
         }
         missing.push(json!({"id":id,"kind":kind,"title":title}));
@@ -361,7 +469,7 @@ fn plan(
                 continue;
             }
             differing.push(
-                json!({"id":original.id,"title":original.title,"server_title":existing.title}),
+                json!({"id":original.id,"kind":if original.event {"event"} else {"task"},"title":original.title,"server_title":existing.title}),
             );
         } else {
             if !selected(
@@ -380,13 +488,14 @@ fn plan(
         added.items.push(original.clone());
     }
 
-    // A matching catalog ID wins over its old name, color or position.
-    // Stale selections for skipped collisions from the preview are harmless.
+    // Retain existing identities for unselected edits. Only incoming rows
+    // should follow a newly copied list or tag, never the server's own rows.
     for view in &phone.views {
-        if view_ids.contains(&view.id) {
-            continue;
-        }
-        if !selected(view.id, "view", &view.name) {
+        if server.views.contains_key(&view.id) {
+            if !copies.contains_key(&view.id) {
+                continue;
+            }
+        } else if !selected(view.id, "view", &view.name) {
             map.skip_choice(view.id, &view.name);
             continue;
         }
@@ -395,33 +504,44 @@ fn plan(
         added.views.push(view.clone());
     }
     for mut list in phone.lists.iter().cloned() {
-        if list_ids.contains(&list.id) {
+        if let Some(copy) = copies.get(&list.id) {
+            list.name.clone_from(copy);
+        } else if server.lists.contains_key(&list.id) {
             continue;
+        } else {
+            if !selected(list.id, "list", &list.name) && !required.contains(&list.id) {
+                map.skip_choice(list.id, &list.name);
+                continue;
+            }
+            let existing = lists.get(&name_key(&list.name));
+            if !map.resolve_name("list", list.id, &mut list.name, existing.map(|l| l.id))? {
+                continue;
+            }
         }
-        if !selected(list.id, "list", &list.name) && !required.contains(&list.id) {
-            map.skip_choice(list.id, &list.name);
-            continue;
-        }
-        let existing = lists.get(&name_key(&list.name));
-        if map.resolve_name("list", list.id, &mut list.name, existing.map(|l| l.id))? {
-            map.copy_id(&mut list.id);
-            added.lists.push(list);
-        }
+        map.copy_id(&mut list.id);
+        added.lists.push(list);
     }
     for mut tag in phone.tags.iter().cloned() {
-        if tag_ids.contains(&tag.id) {
+        if let Some(copy) = copies.get(&tag.id) {
+            tag.name.clone_from(copy);
+        } else if server.tags.contains_key(&tag.id) {
             continue;
-        }
-        if let Some(existing) = tags.get(&name_key(&tag.name)) {
+        } else if let Some(existing) = tags.get(&name_key(&tag.name)) {
             map.ids.insert(tag.id, existing.id);
             matched_tags.push(&existing.name);
-        } else if selected(tag.id, "tag", &tag.name) || required.contains(&tag.id) {
-            map.copy_id(&mut tag.id);
-            added.tags.push(tag);
+            continue;
+        } else if !selected(tag.id, "tag", &tag.name) && !required.contains(&tag.id) {
+            continue;
         }
+        map.copy_id(&mut tag.id);
+        added.tags.push(tag);
     }
     for view in &mut added.views {
-        map.resolve_name("view", view.id, &mut view.name, None)?;
+        if let Some(copy) = copies.get(&view.id) {
+            view.name.clone_from(copy);
+        } else {
+            map.resolve_name("view", view.id, &mut view.name, None)?;
+        }
         map.copy_id(&mut view.id);
         for group in [
             &mut view.lists,
