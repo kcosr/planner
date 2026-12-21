@@ -17,7 +17,8 @@ Install the updated Android app and run the matching Planner server. Pair the ph
 
 - Planner uses the supplied title, the first useful line or the website name. It fills **URL** with the first HTTP or HTTPS link and keeps extra text in **Notes**. You can edit these before saving. Planner never fetches the page to make the draft.
 - **List** defaults to Inbox, or the first list in your list order if Inbox was renamed or removed. You can choose any list. Sharing starts outside your current view, so it doesn't apply the last screen's date, star or tags. Use **More options** for tags, dates or reminders. Your view and filters stay in place when you finish.
-- A share waits if another dialog is open. Finish or cancel that dialog to see the next draft. Pending shares stay in memory only. If the server is unreachable when opening Planner, use **Retry connection**. Closing the app completely or unpairing can discard unsaved shares. Saving requires a connection.
+- A share waits if another dialog is open. Finish or cancel that dialog to see the next draft. If the server is unreachable when opening Planner, use **Retry connection**. Saving requires a connection.
+- Until you tap **Add**, drafts and waiting shares live only in memory. They can be lost if you close Planner completely, unpair, or Android restarts the screen after a system change such as switching dark mode, language or font size. If that happens, share the text again.
 - This handles a single plain-text share, including links, up to 131,072 UTF-16 code units including the title. Photos, attachments and files are outside this flow.
 
 ## Back and notifications
