@@ -227,7 +227,11 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
         let mut bad = p.task(1, Uuid::new_v4());
         bad[field] = json!(value);
         assert_eq!(p.push(&bad).await.unwrap_err().code, code);
-        assert_eq!(p.settle(&bad).await.unwrap_err().code, code);
+        let rejection = p.settle(&bad).await.unwrap_err();
+        assert_eq!(rejection.code, code);
+        if code == "wrong_format" {
+            assert_eq!(rejection.details, Some(json!({"settled": true})));
+        }
     }
     p.push(&req).await.unwrap();
     let mut wrong = req.clone();

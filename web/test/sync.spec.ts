@@ -249,3 +249,22 @@ test('a revision conflict with an empty delta repairs once in full and keeps the
   await expect(field).toHaveValue('Draft')
   expect(seen).toEqual([true, false])
 })
+
+test('a tag filter follows a renamed tag by ID across live pulls and reload', async ({ page, planner }) => {
+  const tag = await planner.op('create_tag', { name: 'Followup' })
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Tagged item', tags: [tag.id] })
+  await planner.op('create_task', { list_id, title: 'Other item' })
+  await page.locator('.tagLink').click()
+  await expect(page.locator('.listTitle')).toHaveText('Tagged item')
+  await planner.op('rename_tag', {
+    id: tag.id,
+    name: 'Important',
+    expected_revision: (await planner.state()).tags[0].revision,
+  })
+  await expect(page.getByRole('heading', { name: 'Important', exact: true })).toBeVisible()
+  await expect(page.locator('.listTitle')).toHaveText('Tagged item')
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Important', exact: true })).toBeVisible()
+  await expect(page.locator('.listTitle')).toHaveText('Tagged item')
+})

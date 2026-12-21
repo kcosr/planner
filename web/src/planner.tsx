@@ -201,7 +201,10 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const [start] = useState(() => initialNavigation(catalog))
   const [main, selectMain] = useState(start.route.main)
   const [listId, selectList] = useState(start.route.selected)
-  const [tagFilter, setTag] = useState(start.route.tag)
+  const tagId = (name: string) => catalog.tags.find((t) => t.name === name)?.id
+  const [filterId, selectTag] = useState(() => tagId(start.route.tag))
+  const tagFilter = catalog.tags.find((t) => t.id === filterId)?.name ?? ''
+  const setTag = (name: string) => selectTag(tagId(name))
   const listState = useRef(start.list)
   const [highlight, reveal] = useState('')
   const [listEditor, setListEditor] = useState<{ original?: List } | null>(null)
@@ -225,11 +228,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const planList = currentPlanListId ? listName(catalog, currentPlanListId) : undefined
   const scheduleList = main !== 'Lists' ? planList : undefined
   useEffect(() => {
-    if (tag !== tagFilter) setTag(tag)
+    if (!tag && filterId) selectTag(undefined)
     if (activeId !== viewId) setViewId(activeId)
     if (selectedId !== listId) selectList(selectedId)
     if (currentPlanListId !== planListId) setPlanListId(currentPlanListId)
-  }, [tag, tagFilter, activeId, viewId, selectedId, listId, currentPlanListId, planListId])
+  }, [tag, filterId, activeId, viewId, selectedId, listId, currentPlanListId, planListId])
   const [dayFilter, setDayFilter] = useState(start.route.dayFilter)
   // A null date follows midnight and zone changes. Browsing Calendar has its own cursor.
   const [agendaDate, setAgendaDate] = useState(start.route.agendaDate)

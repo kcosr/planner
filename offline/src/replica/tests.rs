@@ -738,3 +738,36 @@ fn explicit_phone_choice_for_a_duplicate_day_applies_order_and_clock_to_server_e
     assert_eq!(steps[1]["name"], "reorder_day_entry");
     assert_eq!(steps[1]["arguments"]["before"], json!(neighbor));
 }
+
+#[test]
+fn copy_import_recreates_a_removed_mapping_and_rebinds_its_dependents() {
+    let mut s = staged_import();
+    update(&mut s, "After import", "");
+    let mut delta = feed(Some(40), 41, json!([]));
+    delta["removed"]["lists"] = json!([LIST]);
+    delta["lists"] = json!([{"id":OTHER,"name":"Inbox","revision":41}]);
+    call(&mut s, "pull", delta).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["blocked"], 1);
+    let group = get(&mut s, "snapshot")["lists"][1]["id"].clone();
+    let invalid = batch(json!([step(
+        "create_task",
+        json!({"id":PLAN,"list_id":group,"title":"X"})
+    )]));
+    assert!(call(&mut s, "edit", invalid).is_err());
+    let conflict = &status["conflicts"][0];
+    call(
+        &mut s,
+        "resolve",
+        json!({"id":conflict["id"],"review_seq":status["generation"],"choice":"copy"}),
+    )
+    .unwrap();
+    let sent = attempt(&mut s);
+    let copied = &sent["body"]["lists"][0];
+    assert_eq!(copied["name"], "Inbox (phone)");
+    assert_ne!(copied["id"], LIST);
+    assert_eq!(sent["body"]["items"][0]["list"], copied["id"]);
+    let snapshot = get(&mut s, "snapshot");
+    assert_eq!(snapshot["items"][0]["title"], "After import");
+    assert_eq!(snapshot["items"][0]["id"], sent["body"]["items"][0]["id"]);
+}

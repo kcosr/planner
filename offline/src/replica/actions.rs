@@ -42,6 +42,12 @@ impl State {
             if next != self.working {
                 undoable = kind == "batch";
                 let a = Action::new(id, kind, body, &self.working, &next);
+                if self.base.is_some() {
+                    let group = Uuid::new_v5(&self.epoch, b"waiting-for-review");
+                    if a.uses_list(group) {
+                        return Err(conflict("Choose a real destination list before saving."));
+                    }
+                }
                 for prior in &self.queue {
                     if (prior.conflict.is_some() || prior.blocked_by.is_some())
                         && a.depends_on(prior)
@@ -141,6 +147,14 @@ impl State {
         }
         if self.base.is_some() {
             self.replay(now)?;
+        } else if let Some(recovery) = &self.recovery {
+            // Detach retained visible placeholders for unpublished creations.
+            // Remove just these projections before resolving the same action.
+            self.working.items.retain(|i| {
+                !a.proposed.items.iter().any(|p| p.id == i.id)
+                    || a.before.items.iter().any(|old| old.id == i.id)
+                    || recovery.items.iter().any(|old| old.id == i.id)
+            });
         }
         let mut aliases = Aliases::new();
         let choice = arg["choice"]
@@ -213,13 +227,11 @@ impl State {
                 )?
             };
             if self.base.is_some() && changed != self.working {
-                self.queue.push(Action::new(
-                    Uuid::new_v4(),
-                    kind,
-                    body,
-                    &self.working,
-                    &changed,
-                ));
+                let replacement = Action::new(Uuid::new_v4(), kind, body, &self.working, &changed);
+                if replacement.uses_list(Uuid::new_v5(&self.epoch, b"waiting-for-review")) {
+                    return Err(conflict("Choose a real destination list before saving."));
+                }
+                self.queue.push(replacement);
             }
             self.working = changed;
         }
@@ -365,6 +377,14 @@ fn unique(name: &mut String, taken: &mut BTreeSet<String>) {
 }
 
 impl Action {
+    fn uses_list(&self, id: Uuid) -> bool {
+        [&self.before, &self.proposed].into_iter().any(|side| {
+            side.lists.iter().any(|l| l.id == id)
+                || side.items.iter().any(|i| i.list == id)
+                || side.views.iter().any(|v| v.list_ids().any(|l| *l == id))
+        })
+    }
+
     fn copy_body(&self, live: &Data, arg: &Value, map: &mut Aliases) -> Result<Value> {
         let mut copy = self.clone();
         let original = if self.action == "import" {
@@ -381,7 +401,24 @@ impl Action {
             return Err(Error::invalid("No records to copy."));
         }
         copy.proposed = original;
-        if self.action != "import" {
+        if self.action == "import" {
+            // A previously mapped destination might have been deleted. Save
+            // a copy can recreate the reviewed row under a new identifier.
+            copy.proposed.lists.extend(
+                self.before
+                    .lists
+                    .iter()
+                    .filter(|l| !live.lists.iter().any(|x| x.id == l.id))
+                    .cloned(),
+            );
+            copy.proposed.tags.extend(
+                self.before
+                    .tags
+                    .iter()
+                    .filter(|t| !live.tags.iter().any(|x| x.id == t.id))
+                    .cloned(),
+            );
+        } else {
             copy.proposed.settings.clear();
             if !copy.proposed.items.is_empty() {
                 copy.proposed

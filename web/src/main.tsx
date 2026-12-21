@@ -42,7 +42,9 @@ function firstDelivery(a: Alarm, now: number) {
 function Alerts() {
   const { alarms, alarmPending, settings } = useStore()
   const paused = useRef(false)
-  const earliest = useRef(0)
+  // The grace window is for delayed timers on this visit. A fresh tab must
+  // not replay reminders that expired while notifications were paused.
+  const earliest = useRef(Date.now())
   const [visible, show] = useState<Alarm[]>([])
   useLayoutEffect(() => trackAlerts(visible), [visible])
   useEffect(() => {
@@ -60,12 +62,12 @@ function Alerts() {
       })
   }, [settings.enabled])
   useEffect(() => {
-    if (!alarms || alarmPending) return
-    if (!alarms.enabled || settings.enabled === false) {
+    if (settings.enabled === false || alarms?.enabled === false) {
       paused.current = true
       show([])
       return
     }
+    if (!alarms || alarmPending) return
     // A remote Snooze keeps its trigger ID but moves the effective instant.
     show((active) => active.flatMap((a) => alarms.alarms.find((b) => a.id === b.id && a.at === b.at) ?? []))
     // On a bundled phone the native queue alone decides when to deliver.

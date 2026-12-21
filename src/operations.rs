@@ -264,8 +264,14 @@ async fn mutate(store: &Database, key: &Key, route: Route<'_>, args: Value) -> R
         if matches!(route, Route::Sync { .. })
             && let Some(error) = response.get("error")
         {
-            return Err(serde_json::from_value(error.clone())
-                .map_err(|_| Error::new("invalid_record", "Invalid sync receipt"))?);
+            let mut rejection: Error = serde_json::from_value(error.clone())
+                .map_err(|_| Error::new("invalid_record", "Invalid sync receipt"))?;
+            // Distinguish the durable outcome of this attempt from an older
+            // endpoint rejecting the settlement request itself.
+            if matches!(route, Route::Sync { settle: true }) && rejection.code == "wrong_format" {
+                rejection.details = Some(json!({"settled": true}));
+            }
+            return Err(rejection);
         }
         return Ok(response);
     }

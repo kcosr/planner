@@ -186,3 +186,26 @@ test('a failed schedule refresh keeps visible cards, blocks stale writes and off
   await expect(report).toHaveCount(0)
   await expect(page.locator('.plannerFault')).toHaveCount(0)
 })
+
+test('reloading after notifications resume does not replay a lead from the pause window', async ({
+  page,
+  planner,
+}) => {
+  const cards = await prepare(page, planner)
+  await page.getByRole('button', { name: 'Reminders', exact: true }).click()
+  const paused = schedule(page)
+  await page.getByRole('button', { name: 'Pause all', exact: true }).click()
+  expect((await (await paused).json()).enabled).toBe(false)
+  await page.clock.fastForward(17000)
+  const enabled = schedule(page)
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  expect((await (await enabled).json()).enabled).toBe(true)
+  const reopened = schedule(page)
+  await page.reload()
+  await reopened
+  await expect(page.locator('.withBell i')).toBeAttached()
+  await page.clock.fastForward(1000)
+  await expect(cards).toHaveCount(0)
+  await page.clock.fastForward(285000)
+  await expect(cards).toHaveCount(2)
+})

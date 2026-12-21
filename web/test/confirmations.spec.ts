@@ -169,6 +169,8 @@ test.describe('Touch removal', () => {
     await page.emulateMedia({ colorScheme: 'dark' })
     const id = await plans(planner)
     const original = (await planner.state()).items[0]
+    // The Day chip can arrive in an earlier delta than the second placement.
+    await expect(timeRemove(page)).toBeVisible()
     await dayRemove(page).tap()
     const removal = dialog(page, 'Remove from Day list?')
     await expect(removal).toContainText('Send notes')
