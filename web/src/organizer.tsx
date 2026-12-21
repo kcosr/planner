@@ -51,13 +51,14 @@ import {
   name,
   overdue,
   range,
-  sourceColor,
   time,
   today,
   type Item,
   type Plan,
 } from './calendar'
-import { Origin } from './editor'
+import { ListColorPicker, ListDot, Origin } from './listMarker'
+import type { List } from './records'
+import { validColor } from './themes/presets'
 import { Month } from './schedule'
 import { usePreferences } from './preferences'
 import { markInsertion, useTaskDrag } from './taskDrag'
@@ -294,7 +295,7 @@ export function Browser({
         )}
         {lists.map((l) => (
           <div key={l} className="sideItem">
-            {row(l, <i className={'dot ' + sourceColor(l)} />, true)}
+            {row(l, <ListDot list={l} />, true)}
             {quickAdd && (
               <IconButton label={'Quick add to ' + l} onClick={() => quickAdd(l)}>
                 <Plus />
@@ -703,7 +704,7 @@ export function TaskLists({ o }: { o: Organize }) {
                 </>
               ) : named ? (
                 <>
-                  <i className={'dot ' + sourceColor(o.selected)} />
+                  <ListDot list={o.selected} />
                   {o.selected}
                 </>
               ) : (
@@ -721,7 +722,7 @@ export function TaskLists({ o }: { o: Organize }) {
               Clear tag
             </button>
           ) : named ? (
-            <IconButton label="Rename list" onClick={() => o.newList(o.selected)}>
+            <IconButton label="Edit list" onClick={() => o.newList(o.selected)}>
               <Pencil />
             </IconButton>
           ) : null}
@@ -1126,32 +1127,38 @@ export function ListDialog({
   atStart,
   atEnd,
   previous,
+  stale,
   blocked,
   save,
   close,
 }: {
-  previous?: string
+  previous?: List
+  stale: boolean
   usedIn: string[]
   remove?: () => void
   order?: (offset: number) => void
   atStart: boolean
   atEnd: boolean
   blocked: string[]
-  save: (v: string) => void
+  save: (name: string, color: string) => void
   close: () => void
 }) {
   const { busy } = useStore()
-  const [value, set] = useState(previous ?? '')
-  const has = blocked.some((t) => t.toLowerCase() === value.trim().toLowerCase() && t !== previous)
+  const [value, set] = useState(previous?.name ?? '')
+  const [color, setColor] = useState(previous?.color ?? '')
+  const name = value.trim()
+  const has = blocked.some((t) => t.toLowerCase() === name.toLowerCase() && t !== previous?.name)
+  const dirty = !previous || name !== previous.name || color !== previous.color
+  const canSave = !stale && dirty && !!name && !has && (!color || validColor(color))
   return (
-    <Dialog title={previous ? 'Rename list' : 'New list'} close={close}>
+    <Dialog title={previous ? 'Edit list' : 'New list'} close={close}>
       <form
         inert={busy}
         aria-busy={busy}
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!has && value.trim()) save(value.trim())
+          if (canSave) save(name, color)
         }}
       >
         <label>
@@ -1159,6 +1166,8 @@ export function ListDialog({
           <input autoFocus placeholder="Ideas" value={value} onChange={(e) => set(e.target.value)} />
         </label>
         {has && <small>Choose a different name.</small>}
+        <ListColorPicker name={name} color={color} change={setColor} />
+        {stale && <small role="alert">This list changed elsewhere. Reopen it to edit the latest version.</small>}
         {previous && (
           <>
             {order && (
@@ -1166,7 +1175,7 @@ export function ListDialog({
                 <button
                   className="border"
                   type="button"
-                  disabled={atStart || value !== previous}
+                  disabled={atStart || dirty || stale}
                   onClick={() => order(-1)}
                 >
                   <ArrowUp />
@@ -1175,7 +1184,7 @@ export function ListDialog({
                 <button
                   className="border"
                   type="button"
-                  disabled={atEnd || value !== previous}
+                  disabled={atEnd || dirty || stale}
                   onClick={() => order(1)}
                 >
                   <ArrowDown />
@@ -1184,7 +1193,7 @@ export function ListDialog({
               </div>
             )}
             {remove ? (
-              <button type="button" className="danger" onClick={remove}>
+              <button type="button" className="danger" disabled={stale} onClick={remove}>
                 Delete list
               </button>
             ) : (
@@ -1200,8 +1209,8 @@ export function ListDialog({
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button className="primary" disabled={!value.trim() || has}>
-            {previous ? 'Rename' : 'Create list'}
+          <button className="primary" disabled={!canSave}>
+            {previous ? 'Save' : 'Create list'}
           </button>
         </div>
       </form>

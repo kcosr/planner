@@ -328,7 +328,7 @@ macro_rules! row {
     }
 }
 row!(
-    order:i64, view:ViewInfo, excluded:Vec<Kind>, zone:String,
+    order:i64, color:String, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
     starred:bool, done:bool, due:NaiveDate, monthly:bool, month_anchor:u32, overdue:bool,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,

@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 20 December 2026.** Planner exposes 65 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 20 December 2026.** Planner exposes 66 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -90,7 +90,7 @@ The read/write preset includes the read column. **Custom** can select a subset o
 | Area | Read-only tools | Additional read/write tools |
 | --- | --- | --- |
 | Discovery and attention | `search`, `query_view` using `agenda`, `overdue` or `missed` | Use the specific action for the result below. |
-| Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `reorder_list`, `move_task_to_list`, `reorder_task` |
+| Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `set_list_color`, `reorder_list`, `move_task_to_list`, `reorder_task` |
 | Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements | `create_task`, `update_task`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date` |
 | Untimed Day lists | `get_day_list` for any date including today, `get_day_entry` | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list`, `defer_plan` |
 | Calendar and work sessions | `get_calendar` for a day, week or range, `find_free_time`, `list_sessions`, `get_session` | `schedule_session`, `reschedule_session`, `schedule_day_entry`, `move_session_to_day_list`, `finish_session`, `reopen_session`, `unschedule_session` |

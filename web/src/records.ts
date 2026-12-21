@@ -2,7 +2,7 @@ import { fromISO, iso, uid, type View, type Item, type Plan } from './calendar.t
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
-type List = Label & { order: number }
+export type List = Label & { order: number; color: string }
 type RawView = Label & {
   lists: string[]
   exclude_lists: string[]
@@ -56,8 +56,7 @@ export type SaveOptions = {
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
-  createList?: { name: string; id: string }
-  renameList?: { from: string; to: string }
+  editList?: Pick<List, 'id' | 'name' | 'color'>
   allowLate?: boolean
 }
 type Kind = 'items' | 'lists' | 'tags' | 'views'
@@ -169,12 +168,13 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
     }
     for (const prev of byId.values()) changes.push({ kind, id: prev.id, revision: prev.revision, value: null })
   }
-  const rename = options.renameList
   const lists = lib.lists.map((name) => {
-    const prior = state.lists.find((v) => v.name === (rename?.to === name ? rename.from : name))
+    const edit = options.editList?.name === name ? options.editList : undefined
+    const prior = state.lists.find((v) => (edit ? v.id === edit.id : v.name === name))
     return {
       name,
-      id: prior?.id ?? (options.createList?.name === name ? options.createList.id : uid()),
+      id: prior?.id ?? edit?.id ?? uid(),
+      color: edit?.color ?? prior?.color ?? '',
       revision: prior?.revision ?? 0,
       order: prior?.order ?? 0,
     }
@@ -329,9 +329,8 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
       if (!after) add('delete_list', ref)
       else {
         if (!before) add('create_list', { id, name: after.name })
-        else {
-          if (before.name !== after.name) add('rename_list', { ...ref, name: after.name })
-        }
+        else if (before.name !== after.name) add('rename_list', { ...ref, name: after.name })
+        if ((before?.color ?? '') !== after.color) add('set_list_color', { ...ref, color: after.color })
       }
       continue
     }

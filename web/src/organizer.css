@@ -1,15 +1,3 @@
-.source-3 {
-  background: var(--marker-3);
-}
-.source-4 {
-  background: var(--marker-4);
-}
-.source-5 {
-  background: var(--marker-5);
-}
-.source-6 {
-  background: var(--marker-6);
-}
 .destinations,
 .globalFind,
 .sourceRow,
@@ -198,6 +186,32 @@ button.globalFind svg.lucide {
 .catalogHead h1 i.dot {
   width: 13px;
   height: 13px;
+}
+.listColor {
+  gap: 8px;
+}
+.listColor > * {
+  min-height: 40px;
+}
+.listColor input[type='color'] {
+  cursor: pointer;
+  flex: none;
+  width: 44px;
+  padding: 3px;
+}
+.listColor input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.listColor input[type='color']::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--radius) * 0.65);
+}
+.listColor input.grow {
+  font-family: monospace;
+  padding-inline: 7px;
+}
+.listColor button[aria-pressed='true'] {
+  background: var(--sel);
 }
 .catalogHead small {
   margin-top: 6px;

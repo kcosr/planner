@@ -163,6 +163,8 @@ Offer a single preference for timed sessions and events so the owner can get an 
 
 ### Context, tags and search
 
+**List colors.** In **New list** and **Edit list**, offer a color picker, a hex field and **Automatic**. Automatic uses the list name to choose a marker from the current theme. A chosen color belongs to the list across renames, themes and devices. Apply it to list dots wherever they appear, keeping task, appointment and status styles independent. Save the name and color together with one Undo.
+
 Switch quickly between a broad context such as **Work** and one project such as **Atlas**. Changing views changes what is visible. It must never copy or relocate anything. Optional tags are additional labels for cross-list filtering. Adding or removing `#design` must preserve the home list and every placement.
 
 **Saved views.** Choose one or more fixed lists, or **Everything except** to include current and future lists with explicit exclusions. Combine optional **All of**, **Any of**, **None of** tag groups and **Starred only**. Each nonempty group must match. A tag goes in at most one group. Keep references by ID across renames. Show the number of matches before saving. Lists shows the matching tasks, Day and Calendar show the matching placements and events. Adding through the view selects an eligible home list, preselects required tags and asks which alternative to use when there are several. With no eligible list, offer to change the view or add a list first.

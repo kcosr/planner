@@ -22,6 +22,15 @@ pub(super) struct Rename {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ListColor {
+    id: Uuid,
+    expected_revision: i64,
+    /// Six hexadecimal digits with a leading #, e.g. #267b92. Send an empty string to use the theme again.
+    color: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Position {
     id: Uuid,
     expected_revision: i64,
@@ -159,6 +168,20 @@ macro_rules! rename {
 rename!(rename_list, lists, List, false);
 rename!(rename_tag, tags, Tag, true);
 rename!(rename_view, views, View, false);
+
+pub(super) fn set_list_color(a: ListColor, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let list = data
+        .lists
+        .iter_mut()
+        .find(|l| l.id == a.id)
+        .ok_or_else(not_found)?;
+    check_revision(list.revision, a.expected_revision)?;
+    List::validate_color(&a.color)?;
+    let color = a.color.to_ascii_lowercase();
+    let revision = changed(list.revision, list.color != color, ctx);
+    list.color = color;
+    Ok(Change::row(a.id, Kind::List, revision))
+}
 
 pub(super) fn delete_list(a: Edit, data: &mut Data, _: &Context) -> Result<Change> {
     let l = data

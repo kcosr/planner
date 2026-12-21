@@ -37,7 +37,6 @@ import {
   fromISO,
   iso,
   isMissed,
-  sourceColor,
   name,
   nextMonth,
   now,
@@ -51,14 +50,6 @@ import {
   type Plan,
 } from './calendar'
 
-export function Origin({ list }: { list: string }) {
-  return (
-    <span className="source">
-      <i className={'dot ' + sourceColor(list)} />
-      {list}
-    </span>
-  )
-}
 export function State({ i, p }: { i: Item; p?: Plan }) {
   return (
     <>

@@ -304,18 +304,10 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent);
 }
 .sideItem .dot {
   margin: 0 4px 0 3px;
-}
-.source-0 {
-  background: var(--marker-0);
-}
-.source-1 {
-  background: var(--marker-1);
-}
-.source-2 {
-  background: var(--marker-2);
 }
 #library .backlog .task {
   margin-left: 5px;

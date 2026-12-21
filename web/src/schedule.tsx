@@ -34,7 +34,6 @@ import {
   firstDate,
   isMissed,
   lastDate,
-  sourceColor,
   monday,
   name,
   now,
@@ -48,7 +47,7 @@ import {
   type Item,
   type Plan,
 } from './calendar'
-import { Origin } from './editor'
+import { Origin } from './listMarker'
 
 export function Month({
   selected,
@@ -431,7 +430,6 @@ function TimeBlock({
         small ? 'tiny' : '',
         missed ? 'missed' : '',
         ended ? 'finished' : '',
-        sourceColor(i.list),
       ].join(' ')}
       style={i.url ? undefined : bounds}
       onPointerDown={(e) => drag(e, i, p, actions)}

@@ -333,9 +333,6 @@ export function alertTimes(p: Plan, i: Item, defaults: string) {
     ? []
     : [...new Set(value.split(',').map(Number))].filter(Number.isFinite).sort((a, b) => b - a)
 }
-export const sourceColor = (list: string) =>
-  'source-' + Array.from(list).reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 7, 0)
-
 export let today = 0,
   now = 0
 export function updateClock(zone: string, instant = new Date()) {

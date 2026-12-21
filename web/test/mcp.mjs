@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 3)
+assert.equal(catalog.version, 4)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')
@@ -143,7 +143,8 @@ async function sampleWeek({ write, call, unavailable }) {
   assert.deepEqual(source, receipt)
   assert.deepEqual(await call('create_list', createArgs), receipt)
   assert.deepEqual(await write('create_list', { name: createArgs.name }, 'conflict'), failure.error)
-  const atlas = await write('rename_list', { ...edit(source), name: 'Atlas' })
+  const renamed = await write('rename_list', { ...edit(source), name: 'Atlas' })
+  const atlas = await write('set_list_color', { ...edit(renamed), color: '#318A57' })
   assert.equal(atlas.id, source.id)
   await write('rename_list', { ...edit(source), name: 'Stale edit' }, 'conflict')
   const operations = await create('Operations')
@@ -195,6 +196,7 @@ async function sampleWeek({ write, call, unavailable }) {
 
 async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
   const { call } = reader
+  assert.equal((await compare(reader, 'get_list', { id: atlas.id })).color, '#318a57')
   const before = await call('get_view', { id: work.id })
   assert.equal(before.title, 'Work')
   assert.ok(before.view.layouts.some((l) => l.layout === 'agenda' && l.date_rule === 'today'))

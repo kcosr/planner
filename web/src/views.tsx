@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { Check, Plus, X } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { matches, sourceColor, type View } from './calendar'
+import { matches, type View } from './calendar'
+import { ListDot } from './listMarker'
 import { useLibrary } from './store'
 import './views.css'
 
@@ -157,7 +158,7 @@ export function ViewEditor({
                   aria-pressed={active}
                   onClick={() => set(dynamic ? { ...v, excludeLists: next } : { ...v, lists: next })}
                 >
-                  {active ? dynamic ? <X /> : <Check /> : <i className={'dot ' + sourceColor(l)} />}
+                  {active ? dynamic ? <X /> : <Check /> : <ListDot list={l} />}
                   {l}
                 </button>
               )

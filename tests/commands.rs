@@ -197,6 +197,50 @@ async fn web_links_belong_to_the_task_or_appointment_and_can_be_cleared() {
 }
 
 #[tokio::test]
+async fn list_color_is_independent_of_name_and_validated_on_write_and_restore() {
+    let mut h = Harness::new().await;
+    let list = h.inbox;
+    let edit =
+        |rev: i64, color: &str| json!({"id": list, "expected_revision": rev, "color": color});
+    let first = h.data.lists[0].revision;
+    h.allow(&["rename_list"]);
+    h.reject("set_list_color", edit(first, "#0cADf1"), "forbidden");
+    h.allow(&["set_list_color"]);
+    for bad in [
+        "red",
+        " #aabbcc",
+        "#ff00",
+        "#cc000000",
+        "#xyz000",
+        "url(x)",
+        "#00000é",
+    ] {
+        h.reject("set_list_color", edit(first, bad), "invalid_input");
+        let mut corrupted = h.data.clone();
+        corrupted.lists[0].color = bad.into();
+        assert_eq!(
+            changes::validate(&corrupted).unwrap_err().code,
+            "invalid_input"
+        );
+    }
+    h.call("set_list_color", edit(first, "#0cADf1")).await;
+    assert_eq!(h.data.lists[0].color, "#0cadf1");
+    let rev = h.data.lists[0].revision;
+    h.reject("set_list_color", edit(first, ""), "conflict");
+    h.call("set_list_color", edit(rev, "#0CADF1")).await;
+    assert_eq!(h.data.lists[0].revision, rev);
+    let rename = json!({"id":list,"expected_revision":rev,"name":"Home"});
+    h.reject("rename_list", rename.clone(), "forbidden");
+    h.allow(&["rename_list", "set_list_color"]);
+    h.call("rename_list", rename).await;
+    assert_eq!(h.data.lists[0].color, "#0cadf1");
+    h.call("set_list_color", edit(h.data.lists[0].revision, ""))
+        .await;
+    assert_eq!(h.data.lists[0].color, "");
+    assert_eq!(h.data.lists[0].name, "Home");
+}
+
+#[tokio::test]
 async fn agents_create_rename_edit_delete_lists_and_views_with_independent_grants() {
     let mut h = Harness::new().await;
     h.allow(&[

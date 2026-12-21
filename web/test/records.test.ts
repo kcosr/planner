@@ -9,8 +9,8 @@ function data(): Snapshot {
     epoch: 'one',
     settings: {},
     lists: [
-      { id: 'a', name: 'Work', order: 0, revision: 2 },
-      { id: 'b', name: 'Home', order: 1024, revision: 3 },
+      { id: 'a', name: 'Work', order: 0, revision: 2, color: '#af30fc' },
+      { id: 'b', name: 'Home', order: 1024, revision: 3, color: '' },
     ],
     tags: [],
     views: [
@@ -68,7 +68,7 @@ test('renaming a list never rewrites tasks or views linked by ID', () => {
   ui.lists[0] = 'Studio'
   for (const task of ui.items) task.list = 'Studio'
   for (const view of ui.views) view.lists = view.lists.map((x) => (x === 'Work' ? 'Studio' : x))
-  assert.deepEqual(commandsFor(raw, ui, { renameList: { from: 'Work', to: 'Studio' } }).steps, [
+  assert.deepEqual(commandsFor(raw, ui, { editList: { id: 'a', name: 'Studio', color: '#af30fc' } }).steps, [
     { name: 'rename_list', arguments: { id: 'a', expected_revision: 2, name: 'Studio' } },
   ])
 })
@@ -90,7 +90,7 @@ test('a dynamic view retains its exclusions and tag groups when a list is rename
   ui.lists[1] = 'Personal'
   view.excludeLists = ['Personal']
   ui.lists.push('Studio')
-  const { steps } = commandsFor(raw, ui, { renameList: { from: 'Home', to: 'Personal' } })
+  const { steps } = commandsFor(raw, ui, { editList: { id: 'b', name: 'Personal', color: '' } })
   assert.deepEqual(
     steps.map((s) => s.name),
     ['rename_list', 'create_list'],

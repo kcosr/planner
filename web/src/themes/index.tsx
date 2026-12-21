@@ -58,6 +58,11 @@ function useScheme(mode: Mode): Scheme {
   return mode === 'Dark' || (mode === 'System' && dark) ? 'dark' : 'light'
 }
 
+export function useThemeColors() {
+  const { selected, mode } = useSelection()
+  return selected.colors[useScheme(mode)]
+}
+
 function Preview({ theme, scheme }: { theme: Theme; scheme: Scheme }) {
   return (
     <div

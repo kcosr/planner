@@ -8,6 +8,12 @@ Choose **Classic**, **Cedar**, **Twilight** or **Paper**. The page changes immed
 
 Your selected theme and saved themes follow you across devices. **System**, **Light** and **Dark** apply only to the device you're using. System follows the device’s current preference, including changes while Planner is open.
 
+## Choose a list color
+
+In **Lists**, open a list and tap the pencil beside its name. Under **List color**, tap the swatch to open the color picker or type a hex value like `#267b92`. Tap **Save**. You can also choose a color when creating a list.
+
+**Automatic** picks one of the theme’s seven list markers based on the list name. A custom color stays the same across devices, renames and light or dark themes. It changes the list dot everywhere it appears. Meeting and session backgrounds still follow the theme.
+
 ## Make it your own
 
 1. Start from a preset. The first change to a color, type style or layout setting automatically creates and selects a personal copy. You can also use **Make a copy** to start from an existing custom theme.

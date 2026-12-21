@@ -13,6 +13,8 @@ import {
 import { TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
+import { ListColors } from './listMarker'
+import type { List } from './records'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
@@ -132,6 +134,7 @@ type Theme = keyof typeof themes
 export default function App() {
   const [mobile, setMobile] = useState(narrow.matches)
   const { catalog } = useLibrary()
+  const colors = useMemo(() => new Map(catalog.lists.map((l) => [l.name, l.color])), [catalog.lists])
   const prefs = useSettingsData()
   const zone = typeof prefs.zone === 'string' ? prefs.zone : 'UTC'
   const [, tick] = useState(0)
@@ -160,7 +163,9 @@ export default function App() {
   }, [zone])
   return (
     <Preferences mobile={mobile}>
-      <Workspace key={catalog.device_id} mobile={mobile} zone={zone} />
+      <ListColors value={colors}>
+        <Workspace key={catalog.device_id} mobile={mobile} zone={zone} />
+      </ListColors>
     </Preferences>
   )
 }
@@ -196,7 +201,10 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   const [tagFilter, setTag] = useState(start.route.tag)
   const listState = useRef(start.list)
   const [highlight, reveal] = useState('')
-  const [listEditor, setListEditor] = useState<{ previous?: string } | null>(null)
+  const [listEditor, setListEditor] = useState<{ original?: List } | null>(null)
+  const original = listEditor?.original
+  const staleList =
+    !!original && !catalog.lists.some((l) => l.id === original.id && l.revision === original.revision)
   const [selection, selectCommand] = useState<{ id: string; placement?: string } | null>(null)
   const [menu, options] = useState<({ i: Item } & MenuContext) | null>(null)
   // The active saved view is independent of the Lists destination. Resolve
@@ -328,12 +336,12 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     if (i && planList && planList !== i.list) setPlanListId('')
     if (p || main !== 'Day') show(p?.day ?? today, p?.start)
   }
-  async function listChange(value: string) {
-    const was = listEditor?.previous
+  async function listChange(value: string, color: string) {
+    if (staleList) return
+    const was = original?.name
     const next = was ? lists.map((l) => (l === was ? value : l)) : [...lists, value]
-    if (was && !lists.includes(was)) return notify('That list changed elsewhere. Reopen the list to rename it.')
-    const id = was ? catalog.lists.find((l) => l.name === was)!.id : uid()
-    const message = was ? 'List renamed' : 'List created'
+    const id = original?.id ?? uid()
+    const message = was ? 'List updated' : 'List created'
     if (
       !(await persist(
         {
@@ -346,11 +354,16 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
           items: was ? items.map((x) => (x.list === was ? { ...x, list: value } : x)) : items,
         },
         message,
-        was ? { renameList: { from: was, to: value } } : { createList: { name: value, id } },
+        { editList: { id, name: value, color } },
       ))
     )
       return
-    if (!was && scope.lists.length) {
+    if (was) {
+      close()
+      notify(message)
+      return
+    }
+    if (scope.lists.length) {
       close()
       notify(message + ' · Hidden by ' + scope.name)
       return
@@ -378,11 +391,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     }
   }
   const dependentViews = views.filter(
-    (g) => g.id && [...g.lists, ...(g.excludeLists ?? [])].includes(listEditor?.previous ?? ''),
+    (g) => g.id && [...g.lists, ...(g.excludeLists ?? [])].includes(original?.name ?? ''),
   )
   function deleteList() {
-    const name = listEditor?.previous
-    if (!name || !lists.includes(name) || dependentViews.length) return
+    const name = original?.name
+    if (!name || staleList || dependentViews.length) return
     confirm({
       title: 'Delete list?',
       action: 'Delete list',
@@ -904,7 +917,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     defer,
     newList: (previous) => {
       close()
-      setListEditor({ previous })
+      setListEditor({ original: catalog.lists.find((l) => l.name === previous) })
     },
     more,
     finish,
@@ -1134,11 +1147,12 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
   if (listEditor)
     modal = (
       <ListDialog
-        previous={listEditor.previous}
-        atStart={lists[0] === listEditor.previous}
-        atEnd={lists.at(-1) === listEditor.previous}
+        previous={original}
+        stale={staleList}
+        atStart={lists[0] === original?.name}
+        atEnd={lists.at(-1) === original?.name}
         order={async (direction) => {
-          const name = listEditor.previous!
+          const name = original!.name
           const from = lists.indexOf(name)
           const neighbor = lists[from + direction]
           if (from < 0 || !neighbor) return
@@ -1156,10 +1170,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         close={close}
         save={listChange}
         remove={
-          listEditor.previous &&
-          lists.length > 1 &&
-          !items.some((i) => i.list === listEditor.previous) &&
-          !dependentViews.length
+          original && lists.length > 1 && !items.some((i) => i.list === original.name) && !dependentViews.length
             ? deleteList
             : undefined
         }

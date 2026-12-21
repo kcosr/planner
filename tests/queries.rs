@@ -47,6 +47,7 @@ fn fixture() -> (Data, Context) {
                 revision: 1,
                 name: s.into(),
                 order: j as i64,
+                ..Default::default()
             })
             .collect(),
         tags: ["design", "launch", "alt"]
@@ -1248,6 +1249,7 @@ fn saved_groups_filter_tasks_events_and_future_lists_without_broadening_grants()
         revision: 1,
         name: "Future".into(),
         order: 200,
+        ..Default::default()
     });
     d.items.push(future);
     assert_eq!(

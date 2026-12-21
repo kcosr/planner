@@ -128,7 +128,7 @@ impl Database {
                 id: Uuid::new_v4(),
                 name: "Inbox".to_string(),
                 revision: 1,
-                order: 0,
+                ..Default::default()
             };
             sqlx::query("INSERT INTO lists VALUES(?,?)")
                 .bind(inbox.id.to_string())

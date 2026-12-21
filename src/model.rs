@@ -13,7 +13,26 @@ macro_rules! record{
         pub struct $name { $($body)* }
     }
 }
-record!(List {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,#[serde(default)]pub order:i64,});
+record!(List {
+    pub id:Uuid, #[serde(default)]pub revision:i64, pub name:String, #[serde(default)]pub order:i64,
+    /// An empty marker follows the current theme. A custom marker uses #RRGGBB.
+    #[serde(default)]pub color:String,
+});
+impl List {
+    pub(crate) fn validate_color(color: &str) -> Result<()> {
+        if color.is_empty()
+            || (color.len() == 7
+                && color.starts_with('#')
+                && color[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            Ok(())
+        } else {
+            Err(Error::invalid(
+                "Use #RRGGBB for a list color or an empty string for automatic.",
+            ))
+        }
+    }
+}
 record!(Tag {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,});
 record!(View {
     pub id:Uuid, pub revision:i64, pub name:String,

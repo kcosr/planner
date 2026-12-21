@@ -252,6 +252,7 @@ pub fn validate(data: &Data) -> Result<()> {
     for l in &data.lists {
         identity(l.id)?;
         unique(&l.name, &mut names)?;
+        List::validate_color(&l.color)?;
         lists.insert(l.id);
     }
     if lists.is_empty() {

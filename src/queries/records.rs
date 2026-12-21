@@ -190,6 +190,7 @@ impl<'a> Catalog<'a> {
     fn list(&self, l: &List) -> Row {
         let mut row = Row::new(Kind::List, l.id, &l.name, l.revision);
         row.order = Some(l.order);
+        row.color = Some(l.color.clone());
         row
     }
     fn tag(&self, t: &Tag) -> Row {

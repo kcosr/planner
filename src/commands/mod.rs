@@ -263,6 +263,7 @@ macro_rules! commands {
 commands! {
     write catalog::create_list(catalog::CreateName) => "Create an empty persistent task list. Optionally supply a new UUID.";
     write catalog::rename_list(catalog::Rename) => "Rename a list while preserving its tasks, events, saved views and placements.";
+    write catalog::set_list_color(catalog::ListColor) => "Choose the list marker color across devices or restore the automatic theme color. Keeps the list name and order.";
     write catalog::reorder_list(catalog::Position) => "Move a list immediately before or after a neighbor, or to the end.";
     delete catalog::delete_list(Edit) => "Delete an empty list. Move its tasks and events out first and remove it from saved views. Keeps at least one list.";
     write catalog::create_tag(catalog::CreateName) => "Create a reusable cross-list label. Leave out the leading #.";

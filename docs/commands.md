@@ -33,11 +33,13 @@ A list owns tasks and events. A saved view selects items from one or more lists.
 
 | Object | Create | Change | Delete |
 | --- | --- | --- | --- |
-| List | `create_list` with `name` | `rename_list` with `name`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
+| List | `create_list` with `name` | `rename_list` with `name`, `set_list_color` with `color`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
 | Saved view | `create_view` with `name`, a list selection and optional tag groups and star requirement | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
 | Tag | `create_tag` with `name`, without the leading # | `rename_tag` with `name`. Use `attach_tag` or `detach_tag` on the task or event ID with `tag_id`. | `delete_tag` detaches the label everywhere. Update any saved views using this tag first. |
 
 Supply `id` and `expected_revision` for edits and deletes. Use the record's current revision, including after a rename. A create can supply a new UUID as `id`. The list and view names share a namespace. Everything, Focus, All tasks, Unscheduled and Starred are reserved. Built-in views cannot be renamed or deleted.
+
+Catalog version 4 adds `set_list_color` as a separate write permission. Use `"color": "#267b92"` to set the list dot across devices or `"color": ""` for automatic theme colors. List rows in `get_list`, `list_lists` and search report the saved `color` in lowercase hex or the empty string. A rename preserves a custom color.
 
 `create_view` and `update_view` accept two ways to choose lists. Supply a nonempty `lists` array for fixed sources, or set `all_lists: true` for all current and future lists and optionally supply `exclude_lists`. Excluding every current list gives an empty view until an eligible list exists. Remove references from both fixed selections and exclusions before deleting a list.
 
