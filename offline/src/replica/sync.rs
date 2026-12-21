@@ -1,7 +1,10 @@
 use super::*;
 use merge::Aliases;
 
+const FIRST_SYNC_FORMAT: i64 = 6;
+
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Removed {
     items: Vec<Uuid>,
     lists: Vec<Uuid>,
@@ -11,6 +14,7 @@ struct Removed {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Pull {
     protocol: i64,
     format: i64,
@@ -30,12 +34,39 @@ impl Pull {
         if arg.get("after").is_none() {
             return Err(Error::invalid("Missing snapshot cursor."));
         }
-        let pull: Pull = parse(arg)?;
-        if pull.protocol != PROTOCOL || pull.format != 6 {
-            return Err(Error::new(
-                "wrong_format",
-                "Update Planner before syncing this plan.",
-            ));
+        let incompatible =
+            || Error::new("wrong_format", "Update Planner before syncing this plan.");
+        // Protocol 1 is the wire and command contract. The format number is
+        // the SQL migration watermark. It may advance without changing the
+        // protocol, but a changed watermark always requires a full pull.
+        let pull: Pull = serde_json::from_value(arg).map_err(|_| incompatible())?;
+        if pull.protocol != PROTOCOL || pull.format < FIRST_SYNC_FORMAT {
+            return Err(incompatible());
+        }
+        if pull.format > FIRST_SYNC_FORMAT {
+            // Reject unknown settings even while no user edits are queued.
+            // All record types and the envelope reject unknown fields, so
+            // upgrading storage cannot silently strip planning data.
+            let mut settings = Data::default();
+            for (k, value) in &pull.data.settings {
+                if k != OVERRIDES {
+                    changes::preference(
+                        &mut settings,
+                        pull.device_id,
+                        changes::Preference {
+                            key: k.clone(),
+                            previous: Value::Null,
+                            value: value.clone(),
+                        },
+                    )
+                    .map_err(|_| incompatible())?;
+                }
+            }
+            for key in &pull.removed.settings {
+                if key != OVERRIDES {
+                    changes::stored_preference(pull.device_id, key).map_err(|_| incompatible())?;
+                }
+            }
         }
         if !pull.complete
             || pull.seq < 1
@@ -244,28 +275,37 @@ impl State {
     }
 
     pub(super) fn attempt(&mut self, now: DateTime<Utc>) -> Result<Value> {
-        let Some(base) = self.base.as_ref() else {
-            return Ok(Value::Null);
-        };
-        let mut index = 0;
-        while index < self.queue.len() {
+        while let Some(base) = &self.base {
+            let Some(index) = self
+                .queue
+                .iter()
+                .position(|a| a.conflict.is_none() && a.blocked_by.is_none())
+            else {
+                break;
+            };
             let a = &self.queue[index];
-            if a.conflict.is_some() || a.blocked_by.is_some() {
-                index += 1;
-                continue;
-            }
-            let Some(body) = a.body_for(base, now, false)? else {
-                if self
-                    .undo
-                    .as_ref()
-                    .is_some_and(|undo| undo.action.id == a.id)
-                {
-                    self.undo = None;
+            let body = match a.body_for(base, now, false) {
+                Ok(Some(body)) => body,
+                result => {
+                    // A fresh attempt is against confirmed state alone. If
+                    // that invalidates an intent, quarantine it durably and
+                    // re-evaluate dependents before choosing another action.
+                    if let Err(problem) = result {
+                        self.queue[index].conflict = Some(problem);
+                    } else {
+                        if self
+                            .undo
+                            .as_ref()
+                            .is_some_and(|undo| undo.action.id == a.id)
+                        {
+                            self.undo = None;
+                        }
+                        self.queue.remove(index);
+                    }
+                    self.generation = self.next()?;
+                    self.replay(now)?;
+                    continue;
                 }
-                self.queue.remove(index);
-                self.generation = self.next()?;
-                self.replay(now)?;
-                return self.attempt(now);
             };
             let operation_id = Uuid::new_v4();
             let bytes = json!({
@@ -305,6 +345,7 @@ impl State {
                         | "operation_mismatch"
                         | "internal"
                         | "storage_error"
+                        | "serialization_error"
                         | "invalid_record"
                 )
             {
@@ -364,7 +405,7 @@ impl State {
                 "Resolve the phone's outstanding differences before importing.",
             ));
         }
-        let additions = import::build(&self.working, &remote.working, arg)?;
+        let additions = import::build(&self.working, &remote.working, arg, self.recovery.as_ref())?;
         remote.generation = remote.generation.max(self.generation) + 1;
         let next = import::merge(
             &remote.working,

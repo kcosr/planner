@@ -312,7 +312,12 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
             let remote = State::bootstrap(arg["remote"].clone())?;
             if op == "preview" {
                 return frame(
-                    import::preview(&state.working, &remote.working, &arg)?,
+                    import::preview(
+                        &state.working,
+                        &remote.working,
+                        &arg,
+                        state.recovery.as_ref(),
+                    )?,
                     None,
                 );
             }

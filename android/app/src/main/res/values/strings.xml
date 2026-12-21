@@ -76,14 +76,19 @@
     <string name="review_import">Review import</string>
     <string name="import_plan">Import into Planner</string>
     <string name="import_hint">Import into %1$s. Your existing server settings stay in place. Your current phone plan stays on this device as a recovery copy.</string>
-    <string name="import_counts">Before mapping\nTasks and events %1$d · Lists %2$d · Tags %3$d · Views %4$d</string>
+    <string name="import_counts">Available to import, including optional copies\nTasks and appointments %1$d · Lists %2$d · Tags %3$d · Views %4$d</string>
     <string name="import_zone">Calendar zone %1$s → %2$s. Local start times stay the same in the new zone, so reminder instants may change.</string>
     <string name="import_alerts">Snoozes or dismissals that cannot carry over · %1$d / %2$d</string>
     <string name="import_duplicates">Unchanged records skipped · %1$d\nOther matching titles · %2$d\nTitles alone never merge tasks.</string>
     <string name="import_matching">Use existing tags for %1$s.</string>
-    <string name="import_different">Select items to import as new copies. The server versions stay unchanged.</string>
-    <string name="import_optional">%1$s
-Server · %2$s</string>
+    <string name="import_different">Different versions\nSelect phone versions to import as new copies. The server versions stay unchanged.</string>
+    <string name="import_missing">Missing from the server\nThese records may have been deleted on purpose. Select only the ones you want to restore as new copies. Planner also includes any lists and tags needed by imported items and saved views.</string>
+    <string name="import_task">Task · %1$s</string>
+    <string name="import_appointment">Appointment · %1$s</string>
+    <string name="import_list">List · %1$s</string>
+    <string name="import_tag">Tag · %1$s</string>
+    <string name="import_view">Saved view · %1$s</string>
+    <string name="import_optional">Phone · %1$s\nServer · %2$s</string>
     <string name="import_name">Rename %1$s</string>
     <string name="import_map">Use existing list “%1$s”</string>
     <string name="cancel_join">Cancel connection</string>

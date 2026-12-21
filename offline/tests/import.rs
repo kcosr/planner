@@ -72,16 +72,16 @@ fn collision_review_guards_the_preview_and_preserves_phone_controls() {
     phone.items.push(task(&phone));
     remote.items.push(task(&remote));
     let mut args = json!({"remote":{"seq":6},"local_seq":8});
-    let summary = preview(&phone, &remote, &args).unwrap();
+    let summary = preview(&phone, &remote, &args, None).unwrap();
     assert_eq!(summary["matched_tags"], json!(["STRASSE"]));
     assert_eq!(summary["collisions"][0]["target"], json!(dest));
     assert!(summary["collisions"][1].get("target").is_none());
     assert_eq!(summary["duplicates"], 1);
     args["stamp"] = summary["stamp"].clone();
-    assert!(build(&phone, &remote, &args).is_err());
+    assert!(build(&phone, &remote, &args, None).is_err());
     args["choices"] =
         json!({home.to_string():{"target":dest},view.to_string():{"rename":"Our day trips"}});
-    let additions = build(&phone, &remote, &args).unwrap();
+    let additions = build(&phone, &remote, &args, None).unwrap();
     assert!(additions.lists.is_empty() && additions.tags.is_empty());
     assert_eq!(additions.views[0].lists, vec![dest]);
     assert_eq!(additions.views[0].tags_all, vec![tag]);
@@ -96,10 +96,16 @@ fn collision_review_guards_the_preview_and_preserves_phone_controls() {
     assert_eq!(merged.settings["zone"], "America/New_York");
     assert_eq!(merged.settings["addToTop"], true);
     args["local_seq"] = json!(9);
-    assert_eq!(build(&phone, &remote, &args).unwrap_err().code, "conflict");
+    assert_eq!(
+        build(&phone, &remote, &args, None).unwrap_err().code,
+        "conflict"
+    );
     args["local_seq"] = json!(8);
     args["remote"]["seq"] = json!(7);
-    assert_eq!(build(&phone, &remote, &args).unwrap_err().code, "conflict");
+    assert_eq!(
+        build(&phone, &remote, &args, None).unwrap_err().code,
+        "conflict"
+    );
 }
 
 #[test]
@@ -119,16 +125,21 @@ fn recovery_skips_identical_rows_and_translates_alarm_and_plan_ids() {
     let before = time::alarms(&phone, from, through).pop().unwrap();
     time::set_override(&mut phone, &before.id, None, 5).unwrap();
 
-    let summary = preview(&phone, &remote, &json!({})).unwrap();
+    let summary = preview(&phone, &remote, &json!({}), None).unwrap();
     assert_eq!(summary["unchanged"], 1);
     assert_eq!(summary["untransferred"], 0);
     let id = phone.items[0].id;
     assert_eq!(summary["differing"][0]["id"], json!(id));
     let mut args = json!({"stamp":summary["stamp"],"ignore":[id]});
-    assert!(build(&phone, &remote, &args).unwrap().items.is_empty());
+    assert!(
+        build(&phone, &remote, &args, None)
+            .unwrap()
+            .items
+            .is_empty()
+    );
 
     args["ignore"] = json!([]);
-    let additions = build(&phone, &remote, &args).unwrap();
+    let additions = build(&phone, &remote, &args, None).unwrap();
     assert_ne!(additions.items[0].id, id);
     assert_ne!(additions.items[0].plans[0].id, before.plan_id.unwrap());
     let merged = merge(&remote, &additions, Uuid::new_v4(), 100).unwrap();
@@ -144,7 +155,7 @@ fn recovery_skips_identical_rows_and_translates_alarm_and_plan_ids() {
     assert_eq!(alarms[0].title, "Desktop edit");
     remote.settings.insert("defaults".into(), json!("off"));
     assert_eq!(
-        preview(&phone, &remote, &json!({})).unwrap()["untransferred"],
+        preview(&phone, &remote, &json!({}), None).unwrap()["untransferred"],
         1
     );
 }
@@ -166,13 +177,13 @@ fn preview_uses_elapsed_leads_across_dst_and_omits_dismissals() {
     phone.items.push(item);
     let from = Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap();
     let args = json!({"now":from.timestamp_millis()});
-    let summary = preview(&phone, &remote, &args).unwrap();
+    let summary = preview(&phone, &remote, &args, None).unwrap();
     let example = summary["examples"][0].as_str().unwrap();
     assert!(example.contains("01:45 America/New_York"));
     assert!(example.contains("06:45 UTC"));
     let trigger = time::alarms(&phone, from, from + chrono::Duration::days(30)).remove(0);
     time::set_override(&mut phone, &trigger.id, None, 5).unwrap();
-    let summary = preview(&phone, &remote, &args).unwrap();
+    let summary = preview(&phone, &remote, &args, None).unwrap();
     assert_eq!(summary["examples"], json!([]));
     assert_eq!(summary["untransferred"], 0);
 }
@@ -186,10 +197,170 @@ fn matching_dismissal_needs_no_new_import_or_loss_warning() {
     let mut remote = phone.clone();
     time::set_override(&mut phone, &alarm.id, None, 5).unwrap();
     time::set_override(&mut remote, &alarm.id, None, 55).unwrap();
-    let summary = preview(&phone, &remote, &json!({})).unwrap();
+    let summary = preview(&phone, &remote, &json!({}), None).unwrap();
     assert_eq!(summary["untransferred"], 0);
     assert_eq!(summary["unchanged"], 1);
-    let additions = build(&phone, &remote, &summary).unwrap();
+    let additions = build(&phone, &remote, &summary, None).unwrap();
     assert!(additions.items.is_empty());
     assert!(additions.settings.is_empty());
+}
+
+fn with_catalog() -> Data {
+    let mut data = plan("UTC", "Trips");
+    data.views.push(View {
+        id: Uuid::new_v4(),
+        name: "Trip planning".into(),
+        lists: vec![data.lists[0].id],
+        tags_all: vec![data.tags[0].id],
+        ..View::default()
+    });
+    data.items.push(task(&data));
+    data
+}
+
+#[test]
+fn re_pair_ignores_server_only_changes_and_preserves_live_catalog_identity() {
+    let confirmed = with_catalog();
+    let mut phone = confirmed.clone();
+    phone.items[0].revision += 2;
+    phone.items[0].plans[0].revision += 1;
+    let mut remote = confirmed.clone();
+    remote.items[0].notes = "Changed while phone was away".into();
+    remote.lists[0].name = "Travel".into();
+    remote.lists[0].color = "#158067".into();
+    remote.lists[0].order = 600;
+    remote.tags[0].name = "Holiday".into();
+    remote.views[0].name = "My vacations".into();
+    let summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(summary["unchanged"], 1);
+    assert_eq!(summary["differing"], json!([]));
+    assert_eq!(summary["missing"], json!([]));
+    assert_eq!(summary["collisions"], json!([]));
+    let empty = build(&phone, &remote, &summary, Some(&confirmed)).unwrap();
+    assert_eq!(empty, Data::default());
+    assert_eq!(
+        build(&phone, &remote, &summary, None).unwrap_err().code,
+        "conflict"
+    );
+
+    phone.items[0].notes = "Offline edit".into();
+    let mut summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(summary["differing"][0]["id"], json!(phone.items[0].id));
+    summary["ignore"] = json!([phone.items[0].id]);
+    assert_eq!(
+        build(&phone, &remote, &summary, Some(&confirmed)).unwrap(),
+        Data::default()
+    );
+    summary["ignore"] = json!([]);
+    let addition = build(&phone, &remote, &summary, Some(&confirmed)).unwrap();
+    assert!(addition.lists.is_empty() && addition.tags.is_empty() && addition.views.is_empty());
+    assert_eq!(addition.items[0].list, remote.lists[0].id);
+    assert_eq!(addition.items[0].tags, vec![remote.tags[0].id]);
+    assert_ne!(addition.items[0].id, phone.items[0].id);
+    assert_ne!(addition.items[0].plans[0].id, phone.items[0].plans[0].id);
+    assert_eq!(
+        merge(&remote, &addition, Uuid::new_v4(), 42)
+            .unwrap()
+            .items
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn re_pair_restores_only_selected_missing_rows_and_their_dependencies_under_fresh_ids() {
+    let mut phone = with_catalog();
+    let from = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
+    let at = from + chrono::Duration::days(32);
+    let before = time::alarms(&phone, from, at).pop().unwrap();
+    time::set_override(&mut phone, &before.id, None, 8).unwrap();
+    let mut remote = plan("UTC", "Archive");
+    remote.lists[0].name = "Archive".into();
+    let mut summary = preview(&phone, &remote, &json!({}), Some(&phone)).unwrap();
+    for (kind, id) in [
+        ("list", phone.lists[0].id),
+        ("task", phone.items[0].id),
+        ("tag", phone.tags[0].id),
+        ("view", phone.views[0].id),
+    ] {
+        assert!(
+            summary["missing"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["kind"] == kind && v["id"] == json!(id))
+        );
+    }
+    assert_eq!(
+        build(&phone, &remote, &summary, Some(&phone)).unwrap(),
+        Data::default()
+    );
+    summary["restore"] = json!([Uuid::new_v4()]);
+    assert!(build(&phone, &remote, &summary, Some(&phone)).is_err());
+    summary["restore"] = json!([phone.items[0].id]);
+    let addition = build(&phone, &remote, &summary, Some(&phone)).unwrap();
+    let item = &addition.items[0];
+    assert!(addition.views.is_empty());
+    assert_ne!(addition.lists[0].id, phone.lists[0].id);
+    assert_ne!(addition.tags[0].id, phone.tags[0].id);
+    assert_ne!(item.id, phone.items[0].id);
+    assert_ne!(item.plans[0].id, phone.items[0].plans[0].id);
+    assert_eq!(item.list, addition.lists[0].id);
+    assert_eq!(item.tags, vec![addition.tags[0].id]);
+    assert_eq!(item.plans[0].skip, phone.items[0].plans[0].skip);
+    let merged = merge(&remote, &addition, Uuid::new_v4(), 11).unwrap();
+    assert!(time::alarms(&merged, from, at).is_empty());
+    let key = merged.settings["reminder_overrides"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap();
+    assert!(key.starts_with(&format!("{}:{}:", item.id, item.plans[0].id)));
+
+    summary["restore"] = json!([phone.views[0].id]);
+    let addition = build(&phone, &remote, &summary, Some(&phone)).unwrap();
+    assert!(addition.items.is_empty());
+    assert_ne!(addition.views[0].id, phone.views[0].id);
+    assert_eq!(addition.views[0].lists, vec![addition.lists[0].id]);
+    assert_eq!(addition.views[0].tags_all, vec![addition.tags[0].id]);
+    merge(&remote, &addition, Uuid::new_v4(), 12).unwrap();
+}
+
+#[test]
+fn restored_inbox_can_map_to_a_new_server_inbox_or_be_skipped() {
+    let confirmed = with_catalog();
+    let remote = plan("UTC", "Trips");
+    let mut phone = confirmed.clone();
+    let old = phone.lists[0].id;
+    let dest = remote.lists[0].id;
+    let mut args = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(args["collisions"][0]["target"], json!(dest));
+    args["choices"] = json!({old.to_string():{"target":dest}});
+    assert_eq!(
+        build(&phone, &remote, &args, Some(&confirmed)).unwrap(),
+        Data::default()
+    );
+    args["restore"] = json!([phone.items[0].id]);
+    let addition = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
+    assert!(addition.lists.is_empty() && addition.tags.is_empty());
+    assert_eq!(addition.items[0].list, dest);
+    assert_eq!(addition.items[0].tags, vec![remote.tags[0].id]);
+
+    let mut fresh = task(&phone);
+    fresh.title = "New after detach".into();
+    phone.items.push(fresh);
+    args["stamp"] =
+        preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap()["stamp"].clone();
+    args["restore"] = json!([]);
+    args["choices"] = json!({old.to_string():{"rename":"Restored Inbox"}});
+    let addition = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
+    assert_eq!(addition.items.len(), 1);
+    assert_eq!(addition.items[0].title, "New after detach");
+    assert_ne!(addition.items[0].id, phone.items[1].id);
+    assert_ne!(addition.items[0].plans[0].id, phone.items[1].plans[0].id);
+    assert_eq!(addition.lists[0].name, "Restored Inbox");
+    assert_eq!(addition.items[0].list, addition.lists[0].id);
+    assert!(addition.views.is_empty());
+    merge(&remote, &addition, Uuid::new_v4(), 34).unwrap();
 }

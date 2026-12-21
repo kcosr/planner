@@ -771,3 +771,176 @@ fn copy_import_recreates_a_removed_mapping_and_rebinds_its_dependents() {
     assert_eq!(snapshot["items"][0]["title"], "After import");
     assert_eq!(snapshot["items"][0]["id"], sent["body"]["items"][0]["id"]);
 }
+
+#[test]
+fn prepare_failure_is_durable_and_independent_edits_still_upload() {
+    for with_independent in [false, true] {
+        let mut s = paired(json!([item("A", "Original", 40)]));
+        let id = update(&mut s, "A", "Phone");
+        update(&mut s, "A", "Later");
+        if with_independent {
+            edit(
+                &mut s,
+                "set_starred",
+                json!({"id":TASK,"expected_revision":42,"starred":true}),
+            );
+        }
+        // A stored projection was valid at edit time, but rechecking its
+        // command against the confirmed row no longer succeeds.
+        s["base"]["items"][0]["notes"] = json!("Desktop");
+        let result = get(&mut s, "attempt");
+        if with_independent {
+            let sent: Value = serde_json::from_str(result.as_str().unwrap()).unwrap();
+            assert_eq!(sent["body"]["steps"][0]["name"], "set_starred");
+        } else {
+            assert!(result.is_null());
+        }
+        let status = get(&mut s, "status");
+        assert_eq!(status["blocked"], 1);
+        assert_eq!(status["conflicts"][0]["id"], id);
+        assert_eq!(
+            status["conflicts"][0]["phone"]["items"][0]["notes"],
+            "Phone"
+        );
+        assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+        assert_eq!(get(&mut s, "attempt"), result);
+    }
+}
+
+#[test]
+fn desktop_pause_silences_alerts_without_blocking_a_new_session() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    edit(
+        &mut s,
+        "schedule_session",
+        json!({"id":PLAN,"task_id":TASK,"day":"2027-01-01","start":"11:00"}),
+    );
+    let mut change = feed(Some(40), 41, json!([]));
+    change["settings"]["enabled"] = json!(false);
+    call(&mut s, "pull", change).unwrap();
+    assert_eq!(get(&mut s, "alarms")["enabled"], false);
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"][0]["name"],
+        "schedule_session"
+    );
+}
+
+#[test]
+fn deleting_a_record_ignores_order_only_rebalances_but_checks_content() {
+    for changed in [false, true] {
+        let mut base = item("A", "", 40);
+        base["plans"] =
+            json!([{"id":PLAN,"revision":40,"day":"2027-01-14","order":1,"minutes":60}]);
+        let mut s = paired(json!([base]));
+        edit(
+            &mut s,
+            "delete_task",
+            json!({"id":TASK,"expected_revision":40}),
+        );
+        base["order"] = json!(1024);
+        base["revision"] = json!(41);
+        base["plans"][0]["order"] = json!(1024);
+        base["plans"][0]["revision"] = json!(41);
+        if changed {
+            base["plans"][0]["alert"] = json!("11:00");
+        }
+        call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+        if changed {
+            assert!(get(&mut s, "attempt").is_null());
+            assert_eq!(get(&mut s, "status")["conflicts"][0]["code"], "conflict");
+        } else {
+            assert_eq!(get(&mut s, "snapshot")["items"], json!([]));
+            assert_eq!(
+                attempt(&mut s)["body"]["steps"][0]["arguments"]["expected_revision"],
+                41
+            );
+        }
+    }
+}
+
+#[test]
+fn serialization_error_retains_identical_attempt_across_restart() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    update(&mut s, "A", "Phone");
+    let bytes = get(&mut s, "attempt");
+    let msg: Value = serde_json::from_str(bytes.as_str().unwrap()).unwrap();
+    let failure = json!({"operation_id":msg["operation_id"],"error":Error::new("serialization_error","No response")});
+    assert_eq!(
+        call(&mut s, "receipt", failure).unwrap_err().code,
+        "serialization_error"
+    );
+    assert_eq!(get(&mut s, "status")["in_flight"], true);
+    assert_eq!(get(&mut s, "attempt"), bytes);
+}
+
+#[test]
+fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work() {
+    let mut s = paired(json!([item("A", "", 40)]));
+    update(&mut s, "A", "Phone");
+    let mut new = feed(None, 41, json!([item("Desktop", "", 41)]));
+    new["format"] = json!(7);
+    let mut delta = feed(Some(40), 41, json!([]));
+    delta["format"] = json!(7);
+    assert!(call(&mut s, "pull", delta).is_err());
+    for path in [
+        "protocol", "unknown", "item", "removed", "setting", "layout",
+    ] {
+        let mut bad = new.clone();
+        match path {
+            "protocol" => bad["protocol"] = json!(2),
+            "unknown" => bad["new_index"] = json!([]),
+            "item" => bad["items"][0]["new_field"] = json!("unrecognized"),
+            "removed" => bad["removed"]["new_index"] = json!([]),
+            "setting" => bad["settings"]["new_rule"] = json!(false),
+            _ => bad["settings"]["phone"] = json!({"order":["new_field"],"pinned":[]}),
+        }
+        assert_eq!(
+            call(&mut s, "pull", bad).unwrap_err().code,
+            "wrong_format",
+            "{path}"
+        );
+        assert_eq!(get(&mut s, "status")["format"], 6);
+        assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Phone");
+    }
+    call(&mut s, "pull", new).unwrap();
+    assert_eq!(get(&mut s, "status")["format"], 7);
+    let mut delta = feed(Some(41), 42, json!([]));
+    delta["format"] = json!(7);
+    call(&mut s, "pull", delta).unwrap();
+    let sent = attempt(&mut s);
+    assert_eq!(sent["format"], 7);
+    assert_eq!(sent["after"], 42);
+    assert_eq!(sent["body"]["steps"][0]["arguments"]["notes"], "Phone");
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["title"], "Desktop");
+}
+
+#[test]
+fn recovery_preview_distinguishes_server_only_edits_from_missing_records() {
+    let mut missing = item("Lost task", "", 40);
+    missing["id"] = json!(OTHER);
+    missing["plans"] = json!([{"id":PLAN,"revision":40,"day":"2027-01-14","order":1,"minutes":60}]);
+    let mut s = paired(json!([item("Unchanged phone", "", 40), missing]));
+    get(&mut s, "detach");
+    let mut remote = feed(None, 41, json!([item("Server update", "", 41)]));
+    remote["device_id"] = json!(Uuid::new_v4());
+    remote["epoch"] = json!(Uuid::new_v4());
+    let mut request = json!({"remote":remote});
+    let preview = call(&mut s, "preview", request.clone()).unwrap();
+    assert_eq!(preview["unchanged"], 1);
+    assert_eq!(preview["differing"], json!([]));
+    assert_eq!(
+        preview["missing"],
+        json!([{"id":OTHER,"title":"Lost task","kind":"task"}])
+    );
+    request["stamp"] = preview["stamp"].clone();
+    request["restore"] = json!([OTHER]);
+    call(&mut s, "import", request).unwrap();
+    let sent = attempt(&mut s);
+    assert_eq!(sent["action"], "import");
+    let rows = sent["body"]["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["title"], "Lost task");
+    assert_ne!(rows[0]["id"], OTHER);
+    assert_ne!(rows[0]["plans"][0]["id"], PLAN);
+}

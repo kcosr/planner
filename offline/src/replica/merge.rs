@@ -3,7 +3,7 @@
 use super::*;
 use crate::changes::name_key;
 
-const SCHEDULE_SETTINGS: [&str; 4] = ["zone", "defaults", "due_time", "enabled"];
+const SCHEDULE_SETTINGS: [&str; 3] = ["zone", "defaults", "due_time"];
 pub(super) type Fields = BTreeMap<String, Value>;
 pub(super) type Aliases = BTreeMap<Uuid, Uuid>;
 
@@ -488,7 +488,12 @@ impl Action {
             if remote.get(key) == Some(value) {
                 continue;
             }
-            if remote.keys().any(|k| overlap(key, k)) {
+            // Numeric order can change as a side effect of a neighbor
+            // rebalance. It never alters what the user chose to delete.
+            if remote
+                .keys()
+                .any(|k| overlap(key, k) && !(value.is_null() && k.ends_with("/order")))
+            {
                 return Err(conflict(
                     "This value also changed on the server. Compare both versions.",
                 ));

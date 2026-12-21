@@ -22,7 +22,7 @@ pub fn merge(base: &Data, import: &Data, device: Uuid, seq: i64) -> Result<Data>
     Ok(data)
 }
 
-fn stamp(phone: &Data, remote: &Data, arg: &Value) -> Result<String> {
+fn stamp(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) -> Result<String> {
     let mut digest = Sha256::new();
     let snapshot = &arg["remote"];
     serde_json::to_writer(
@@ -30,6 +30,7 @@ fn stamp(phone: &Data, remote: &Data, arg: &Value) -> Result<String> {
         &(
             &arg["local_seq"],
             phone,
+            recovery,
             &snapshot["device_id"],
             &snapshot["epoch"],
             &snapshot["seq"],
@@ -58,7 +59,12 @@ struct Mapping {
 }
 
 impl Mapping {
-    fn new(phone: &Data, remote: &Data, choices: Option<HashMap<Uuid, Choice>>) -> Self {
+    fn new(
+        phone: &Data,
+        remote: &Data,
+        choices: Option<HashMap<Uuid, Choice>>,
+        recovering: bool,
+    ) -> Self {
         let names = |data: &Data| -> HashSet<String> {
             data.lists
                 .iter()
@@ -67,20 +73,22 @@ impl Mapping {
                 .collect()
         };
         let names_on_server = names(remote);
-        let occupied = remote
-            .lists
-            .iter()
-            .map(|l| l.id)
-            .chain(remote.tags.iter().map(|t| t.id))
-            .chain(remote.views.iter().map(|v| v.id))
-            .chain(remote.items.iter().map(|i| i.id))
-            .chain(
-                remote
-                    .items
-                    .iter()
-                    .flat_map(|i| i.plans.iter().map(|p| p.id)),
-            )
-            .collect();
+        // A previous sync may have left deletion history for any record
+        // in a detached copy. Always allocate new IDs for recovered additions.
+        let all_ids = |data: &Data| -> HashSet<Uuid> {
+            data.lists
+                .iter()
+                .map(|l| l.id)
+                .chain(data.tags.iter().map(|t| t.id))
+                .chain(data.views.iter().map(|v| v.id))
+                .chain(data.items.iter().map(|i| i.id))
+                .chain(data.items.iter().flat_map(|i| i.plans.iter().map(|p| p.id)))
+                .collect()
+        };
+        let mut occupied = all_ids(remote);
+        if recovering {
+            occupied.extend(all_ids(phone));
+        }
         Self {
             ids: HashMap::new(),
             occupied,
@@ -104,6 +112,14 @@ impl Mapping {
             if let Some(mapped) = self.ids.get(id) {
                 *id = *mapped;
             }
+        }
+    }
+
+    fn skip_choice(&mut self, id: Uuid, name: &str) {
+        if self.names.contains(&name_key(name))
+            && let Some(choices) = &mut self.choices
+        {
+            choices.remove(&id);
         }
     }
 
@@ -228,15 +244,22 @@ fn examples(phone: &Data, remote: &Data, mut added: Data, now: &Value) -> Vec<St
     examples
 }
 
-pub fn preview(phone: &Data, remote: &Data, arg: &Value) -> Result<Value> {
-    let (added, mut summary) = plan(phone, remote, None, HashSet::new())?;
+pub fn preview(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) -> Result<Value> {
+    let (added, mut summary) = plan(
+        phone,
+        remote,
+        recovery,
+        None,
+        HashSet::new(),
+        HashSet::new(),
+    )?;
     summary["examples"] = json!(examples(phone, remote, added, &arg["now"]));
-    summary["stamp"] = json!(stamp(phone, remote, arg)?);
+    summary["stamp"] = json!(stamp(phone, remote, arg, recovery)?);
     Ok(summary)
 }
 
-pub fn build(phone: &Data, remote: &Data, arg: &Value) -> Result<Data> {
-    if arg["stamp"] != stamp(phone, remote, arg)? {
+pub fn build(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) -> Result<Data> {
+    if arg["stamp"] != stamp(phone, remote, arg, recovery)? {
         return Err(Error::new(
             "conflict",
             "The plan changed. Review the latest import before continuing.",
@@ -254,20 +277,30 @@ pub fn build(phone: &Data, remote: &Data, arg: &Value) -> Result<Data> {
         .map(input)
         .transpose()?
         .unwrap_or_default();
-    let (data, _) = plan(phone, remote, Some(choices), ignore)?;
+    let restore = arg
+        .get("restore")
+        .cloned()
+        .map(input)
+        .transpose()?
+        .unwrap_or_default();
+    let (data, _) = plan(phone, remote, recovery, Some(choices), ignore, restore)?;
     Ok(data)
 }
 
 fn plan(
     phone: &Data,
     remote: &Data,
+    recovery: Option<&Data>,
     choices: Option<HashMap<Uuid, Choice>>,
     mut ignore: HashSet<Uuid>,
+    mut restore: HashSet<Uuid>,
 ) -> Result<(Data, Value)> {
-    let mut map = Mapping::new(phone, remote, choices);
+    let preview = choices.is_none();
+    let mut map = Mapping::new(phone, remote, choices, recovery.is_some());
     let mut added = Data::default();
     let mut matched_tags = vec![];
     let mut differing = vec![];
+    let mut missing = vec![];
     let mut unchanged = HashSet::new();
     let mut duplicates = 0;
     let lists: HashMap<_, _> = remote
@@ -276,39 +309,114 @@ fn plan(
         .map(|l| (name_key(&l.name), l))
         .collect();
     let tags: HashMap<_, _> = remote.tags.iter().map(|t| (name_key(&t.name), t)).collect();
-    let views: HashMap<_, _> = remote.views.iter().map(|v| (v.id, v)).collect();
+    let list_ids: HashSet<_> = remote.lists.iter().map(|l| l.id).collect();
+    let tag_ids: HashSet<_> = remote.tags.iter().map(|t| t.id).collect();
+    let view_ids: HashSet<_> = remote.views.iter().map(|v| v.id).collect();
     let items: HashMap<_, _> = remote.items.iter().map(|i| (i.id, i)).collect();
     let titles: HashSet<_> = remote.items.iter().map(|i| name_key(&i.title)).collect();
 
-    for mut list in phone.lists.iter().cloned() {
-        let existing = lists.get(&name_key(&list.name));
-        if let Some(old) = existing {
-            list.revision = old.revision;
-            if &list == *old {
+    let known: HashMap<_, _> = recovery
+        .into_iter()
+        .flat_map(|d| &d.items)
+        .map(|i| (i.id, i))
+        .collect();
+    let catalog: HashSet<_> = recovery
+        .into_iter()
+        .flat_map(|d| {
+            d.lists
+                .iter()
+                .map(|l| l.id)
+                .chain(d.tags.iter().map(|t| t.id))
+                .chain(d.views.iter().map(|v| v.id))
+        })
+        .collect();
+    // A missing confirmed record may be a deliberate deletion or omitted
+    // from a restored server backup. Only the owner can choose to recover it.
+    let mut selected = |id: Uuid, kind: &str, title: &str| {
+        if !known.contains_key(&id) && !catalog.contains(&id) {
+            return true;
+        }
+        missing.push(json!({"id":id,"kind":kind,"title":title}));
+        preview || restore.remove(&id)
+    };
+
+    // Select additions before resolving their list and tag references. A
+    // selected task or saved view can require a missing parent as well.
+    let mut required = HashSet::new();
+    for original in &phone.items {
+        if let Some(existing) = items.get(&original.id) {
+            if same_item(original, existing)
+                || known
+                    .get(&original.id)
+                    .is_some_and(|prior| same_item(original, prior))
+            {
+                unchanged.insert(original.id);
                 continue;
             }
+            if ignore.remove(&original.id) {
+                continue;
+            }
+            differing.push(
+                json!({"id":original.id,"title":original.title,"server_title":existing.title}),
+            );
+        } else {
+            if !selected(
+                original.id,
+                if original.event { "event" } else { "task" },
+                &original.title,
+            ) {
+                continue;
+            }
+            if titles.contains(&name_key(&original.title)) {
+                duplicates += 1;
+            }
         }
+        required.insert(original.list);
+        required.extend(&original.tags);
+        added.items.push(original.clone());
+    }
+
+    // A matching catalog ID wins over its old name, color or position.
+    // Stale selections for skipped collisions from the preview are harmless.
+    for view in &phone.views {
+        if view_ids.contains(&view.id) {
+            continue;
+        }
+        if !selected(view.id, "view", &view.name) {
+            map.skip_choice(view.id, &view.name);
+            continue;
+        }
+        required.extend(view.list_ids());
+        required.extend(view.tag_ids());
+        added.views.push(view.clone());
+    }
+    for mut list in phone.lists.iter().cloned() {
+        if list_ids.contains(&list.id) {
+            continue;
+        }
+        if !selected(list.id, "list", &list.name) && !required.contains(&list.id) {
+            map.skip_choice(list.id, &list.name);
+            continue;
+        }
+        let existing = lists.get(&name_key(&list.name));
         if map.resolve_name("list", list.id, &mut list.name, existing.map(|l| l.id))? {
             map.copy_id(&mut list.id);
             added.lists.push(list);
         }
     }
     for mut tag in phone.tags.iter().cloned() {
+        if tag_ids.contains(&tag.id) {
+            continue;
+        }
         if let Some(existing) = tags.get(&name_key(&tag.name)) {
             map.ids.insert(tag.id, existing.id);
             matched_tags.push(&existing.name);
-        } else {
+        } else if selected(tag.id, "tag", &tag.name) || required.contains(&tag.id) {
             map.copy_id(&mut tag.id);
             added.tags.push(tag);
         }
     }
-    for mut view in phone.views.iter().cloned() {
-        if let Some(old) = views.get(&view.id) {
-            view.revision = old.revision;
-            if &view == *old {
-                continue;
-            }
-        }
+    for view in &mut added.views {
         map.resolve_name("view", view.id, &mut view.name, None)?;
         map.copy_id(&mut view.id);
         for group in [
@@ -320,33 +428,16 @@ fn plan(
         ] {
             map.translate(group);
         }
-        added.views.push(view);
     }
-    for original in &phone.items {
-        if let Some(existing) = items.get(&original.id) {
-            if same_item(original, existing) {
-                unchanged.insert(original.id);
-                continue;
-            }
-            if ignore.remove(&original.id) {
-                continue;
-            }
-            differing.push(
-                json!({"id":original.id,"title":original.title,"server_title":existing.title}),
-            );
-        } else if titles.contains(&name_key(&original.title)) {
-            duplicates += 1;
-        }
-        let mut item = original.clone();
+    for item in &mut added.items {
         map.copy_id(&mut item.id);
         map.translate(std::slice::from_mut(&mut item.list));
         map.translate(&mut item.tags);
         for p in &mut item.plans {
             map.copy_id(&mut p.id);
         }
-        added.items.push(item);
     }
-    if !ignore.is_empty() || map.choices.is_some_and(|v| !v.is_empty()) {
+    if !ignore.is_empty() || !restore.is_empty() || map.choices.is_some_and(|v| !v.is_empty()) {
         return Err(Error::invalid(
             "Review the current differences before continuing.",
         ));
@@ -390,7 +481,7 @@ fn plan(
     let summary = json!({
         "lists":added.lists.len(), "views":added.views.len(), "tags":added.tags.len(), "items":added.items.len(),
         "matched_tags":matched_tags, "collisions":map.collisions, "unchanged":unchanged.len(),
-        "differing":differing, "duplicates":duplicates,
+        "differing":differing, "missing":missing, "duplicates":duplicates,
         "from_zone":phone.zone().name(), "to_zone":remote.zone().name(),
         "reminders":reminders, "untransferred":untransferred
     });

@@ -28,7 +28,12 @@ From **This phone**, tap **Connect to Planner** and pair. You can keep working l
 
 In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename any saved view that conflicts with a list or view. Matching tag names share a tag. A matching task title alone never combines tasks.
 
-Planner skips identical items when recovering a previous copy. If an item with the same ID differs, select it to import the phone version as a separate copy. Check any snoozes or dismissals that cannot carry over. Local start times stay the same in the server's calendar zone, so the actual time on your phone may change.
+When recovering a previous copy, Planner skips identical items. The preview counts include optional copies. Both groups below start unchecked.
+
+- **Different versions** shows items that differ on the phone and server. Select a phone version to import it as a separate copy. The server version stays unchanged.
+- **Missing from the server** shows previously synced tasks, appointments, lists, tags and saved views that the server no longer has. Someone may have deleted them intentionally. Select only the records you want to restore as new copies. Planner also includes any lists and tags needed by imported items and saved views.
+
+Check any snoozes or dismissals that cannot carry over. Local start times stay the same in the server's calendar zone, so the actual time on your phone may change.
 
 Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
 

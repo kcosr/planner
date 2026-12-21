@@ -22,6 +22,8 @@ import org.json.JSONObject;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.Consumer;
 
 final class PhoneDialogs {
@@ -154,6 +156,34 @@ final class PhoneDialogs {
 
     private record Mapping(String id, String target, CheckBox existing, EditText rename) {}
 
+    private void optional(LinearLayout box, String id, String text, Set<String> selected) {
+        var copy = new CheckBox(host);
+        copy.setText(text);
+        copy.setOnCheckedChangeListener((button, checked) -> {
+            if (checked) selected.add(id);
+            else selected.remove(id);
+        });
+        box.addView(copy);
+    }
+
+    // The two groups are both opt-in. Differing versions are excluded by ID,
+    // whereas missing records require an explicit request to restore them.
+    static JSONObject importBody(String stamp, JSONObject choices, JSONArray differing,
+                                 JSONArray missing, Set<String> selected) throws JSONException {
+        var ignore = new JSONArray();
+        for (int i = 0; i < differing.length(); i++) {
+            String id = differing.getJSONObject(i).getString("id");
+            if (!selected.contains(id)) ignore.put(id);
+        }
+        var restore = new JSONArray();
+        for (int i = 0; i < missing.length(); i++) {
+            String id = missing.getJSONObject(i).getString("id");
+            if (selected.contains(id)) restore.put(id);
+        }
+        return new JSONObject().put("stamp", stamp).put("choices", choices)
+                .put("ignore", ignore).put("restore", restore);
+    }
+
     void review(JSONObject preview, String address, Consumer<JSONObject> submit) throws JSONException {
         var box = fields();
         String stamp = preview.getString("stamp");
@@ -199,22 +229,31 @@ final class PhoneDialogs {
             mappings.add(new Mapping(record.getString("id"), target, existing, rename));
         }
 
-        var copies = new ArrayList<CheckBox>();
+        var selected = new HashSet<String>();
         JSONArray differing = preview.getJSONArray("differing");
         if (differing.length() > 0) paragraph(box, R.string.import_different);
         for (int i = 0; i < differing.length(); i++) {
             var record = differing.getJSONObject(i);
-            var copy = new CheckBox(host);
-            copy.setText(host.getString(R.string.import_optional, record.getString("title"),
-                    record.getString("server_title")));
-            copy.setTag(record.getString("id"));
-            box.addView(copy);
-            copies.add(copy);
+            optional(box, record.getString("id"), host.getString(R.string.import_optional,
+                    record.getString("title"), record.getString("server_title")), selected);
+        }
+        JSONArray missing = preview.getJSONArray("missing");
+        if (missing.length() > 0) paragraph(box, R.string.import_missing);
+        for (int i = 0; i < missing.length(); i++) {
+            var record = missing.getJSONObject(i);
+            int format = switch (record.getString("kind")) {
+                case "task" -> R.string.import_task;
+                case "event" -> R.string.import_appointment;
+                case "list" -> R.string.import_list;
+                case "tag" -> R.string.import_tag;
+                case "view" -> R.string.import_view;
+                default -> throw new JSONException("Unknown import record");
+            };
+            optional(box, record.getString("id"), host.getString(format, record.getString("title")), selected);
         }
         show(dialog(R.string.review_import, box, R.string.import_plan));
         submit(() -> {
             var choices = new JSONObject();
-            var ignore = new JSONArray();
             try {
                 for (var map : mappings) {
                     boolean use = map.existing.isChecked();
@@ -226,8 +265,7 @@ final class PhoneDialogs {
                     }
                     choices.put(map.id, new JSONObject().put(use ? "target" : "rename", use ? map.target : name));
                 }
-                for (var copy : copies) if (!copy.isChecked()) ignore.put(copy.getTag());
-                var body = new JSONObject().put("stamp", stamp).put("choices", choices).put("ignore", ignore);
+                var body = importBody(stamp, choices, differing, missing, selected);
                 close();
                 submit.accept(body);
             } catch (JSONException invalid) {
