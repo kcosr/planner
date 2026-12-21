@@ -4,7 +4,9 @@ Open **Appearance** in the top bar. The desktop panel sits beside your work. On 
 
 ## Choose a theme
 
-Choose **Classic**, **Cedar**, **Twilight** or **Paper**. The page changes immediately. Try several presets and switch back as often as you like. Simply selecting a preset creates no copies.
+Under **Themes**, browse 34 built-in themes. Swipe or scroll sideways, or use the arrows beside **Built-in themes** to move four at a time. With the keyboard, use the arrow keys to move between previews, **Home** or **End** to jump to either end, and **Enter** or **Space** to apply a theme.
+
+Each preview shows the page, sidebar, text, accent, work session and appointment colors in that order. Switch between **Light** and **Dark** to compare palettes. Selecting a theme applies it immediately and creates no copies. Reopening the picker brings your current theme or its original preset into view.
 
 Your selected theme and saved themes follow you across devices. **System**, **Light** and **Dark** apply only to the device you're using. System follows the device’s current preference, including changes while Planner is open.
 

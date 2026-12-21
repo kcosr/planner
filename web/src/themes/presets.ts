@@ -1,13 +1,14 @@
+import { colorsFor, palettes } from './palettes.ts'
 import { classic, fonts, layout, palette, roles, type Colors, type Role, type Theme } from './tokens.ts'
 
 function preset(
   name: string,
   light: Partial<Colors>,
   dark: Partial<Colors>,
-  text: Partial<Theme['text']>,
-  spacing: Partial<Theme['layout']>,
+  text: Partial<Theme['text']> = {},
+  spacing: Partial<Theme['layout']> = {},
 ): Theme {
-  const id = name.toLowerCase()
+  const id = name.toLowerCase().replace(/[ &]+/g, '-')
   return {
     id,
     name,
@@ -156,6 +157,7 @@ export const presets = [
     },
     { spacing: 6, radius: 3, 'row-padding': 6 },
   ),
+  ...palettes.map(([name, light, dark]) => preset(name, colorsFor(light, 'light'), colorsFor(dark, 'dark'))),
 ]
 export type Shelf = { selected: string; custom: Theme[] }
 export const sizes: Record<Role, [number, number]> = {

@@ -1,6 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check,
   ChevronDown,
   ChevronUp,
   CopyPlus,
@@ -15,17 +14,9 @@ import {
 import { Dialog, IconButton } from '../app/ui'
 import { uid } from '../calendar'
 import { setPreference, useSettingsData } from '../store'
+import { PresetPicker } from './picker'
 import { Fonts, Layout, Palette, TextSetting } from './controls'
-import {
-  baseTheme,
-  copyTheme,
-  currentTheme,
-  nameInUse,
-  presets,
-  readShelf,
-  updateTheme,
-  type Shelf,
-} from './presets'
+import { baseTheme, copyTheme, currentTheme, nameInUse, readShelf, updateTheme, type Shelf } from './presets'
 import { classic, modeFor, renderTheme, variables, type Mode, type Scheme, type Theme } from './tokens'
 import './builder.css'
 
@@ -216,28 +207,11 @@ export function Appearance({ close }: { close: () => void }) {
           </div>
           {page === 'Themes' ? (
             <>
-              <section className="stack compact">
-                <h3>Built-in themes</h3>
-                <div className="presetCards">
-                  {presets.map((t) => (
-                    <button
-                      key={t.id}
-                      aria-pressed={selected.id === t.id}
-                      onClick={() => save({ ...shelf, selected: t.id })}
-                    >
-                      <span className="themePreview" aria-hidden style={{ ...variables(t) } as CSSProperties}>
-                        <i />
-                        <i />
-                        <i />
-                      </span>
-                      <span className="themeName">
-                        {t.name}
-                        {selected.id === t.id && <Check />}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
+              <PresetPicker
+                selected={selected}
+                scheme={appliedScheme}
+                choose={(id) => save({ ...shelf, selected: id })}
+              />
               <section className="stack compact">
                 <div className="row wrap">
                   <h3 className="grow">My themes</h3>
