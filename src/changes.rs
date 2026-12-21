@@ -37,7 +37,7 @@ fn conflict() -> Error {
 fn local_toggle(key: &str) -> bool {
     matches!(
         key,
-        "singleKeys" | "compact" | "confirmDayRemoval" | "confirmUnschedule"
+        "singleKeys" | "compact" | "confirmDayRemoval" | "confirmUnschedule" | "addToTop"
     )
 }
 fn local(key: &str) -> bool {
@@ -127,7 +127,7 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
                 .as_array()
                 .ok_or_else(|| Error::invalid("Expected an ordered field list"))?;
             let fields = [
-                "list", "deadline", "notes", "tags", "schedule", "timing", "url",
+                "list", "deadline", "notes", "tags", "schedule", "timing", "url", "addToTop",
             ];
             if order.len() != fields.len()
                 || !fields.iter().all(|s| order.iter().any(|v| v == s))

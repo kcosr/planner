@@ -100,6 +100,8 @@ The read/write preset includes the read column. **Custom** can select a subset o
 
 **Explicit deletion only.** The seven deletion permissions are `delete_task`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_tag` and `delete_view`. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Kevin requested independent creation, renaming and deletion of lists and saved views. Refuse deletion of the last list, a nonempty list or one still used by a saved view. Deleting a task permanently removes its placements. There is no agent Undo. See [recovery policy](../DESIGN.md#implementation-decisions).
 
+Use `at_top: true` with `create_task` or `add_to_day_list` to insert a new record first in that list or date. The default is to append. Adding an existing Day entry leaves its order unchanged. Moving existing records still requires the corresponding reorder grant.
+
 ### How the permissions should work
 
 **Example.** A planning assistant can use `list_lists`, `list_tasks`, `get_task`, `get_calendar`, `find_free_time`, `create_task`, `add_to_day_list` and `schedule_session`. It can add **Draft FAQ** to Today and book time. It cannot change a deadline, mark the task complete, cancel a meeting or remove a session. A separate agenda reader can remain read-only.

@@ -410,6 +410,38 @@ async fn no_implicit_writes_or_bypassing_deletion_grants() {
 }
 
 #[tokio::test]
+async fn add_to_top_is_scoped_to_the_destination_and_does_not_move_existing_entries() {
+    let mut h = Harness::new().await;
+    let first = h.task("First").await;
+    let mut last_top = first;
+    for title in ["Urgent", "Most urgent"] {
+        let task = id(&h
+            .call(
+                "create_task",
+                json!({"title":title, "list_id":h.inbox, "at_top":true}),
+            )
+            .await);
+        assert!(h.item(task).order < h.item(last_top).order);
+        last_top = task;
+    }
+    let last = h.task("Last").await;
+    assert!(h.item(last).order > h.item(first).order);
+    let prior = id(&h.call("add_to_day_list", json!({"task_id":first})).await);
+    let top = id(&h
+        .call("add_to_day_list", json!({"task_id":last, "at_top":true}))
+        .await);
+    assert!(h.plan(top).order < h.plan(prior).order);
+    assert_eq!(
+        id(&h
+            .call("add_to_day_list", json!({"task_id":first, "at_top":true}))
+            .await),
+        prior
+    );
+    assert!(h.plan(top).order < h.plan(prior).order);
+    assert!(h.item(last).order > h.item(first).order);
+}
+
+#[tokio::test]
 async fn tagging_order_and_focus_do_not_move_originals() {
     let mut h = Harness::new().await;
     let b = id(&h.call("create_list", json!({"name":"Second"})).await);

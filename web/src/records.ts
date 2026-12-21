@@ -53,6 +53,7 @@ export type Snapshot = {
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type SaveOptions = {
+  addToTop?: 'task' | 'day_entry'
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
@@ -360,7 +361,7 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
     if (!old) {
       const create = { id, title: i.title, list_id: i.list, notes: i.notes, url: i.url, tags: i.tags }
       if (i.event) add('create_event', { ...create, plan_id: i.plans[0].id, ...slot(i.plans[0]) })
-      else add('create_task', create)
+      else add('create_task', { ...create, at_top: options.addToTop === 'task' })
     } else {
       if (
         old.title !== i.title ||
@@ -498,7 +499,8 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
     for (const p of i.plans) {
       if (handled.has(p.id)) continue
       if (!i.event) {
-        if (p.start === null) add('add_to_day_list', { task_id: id, id: p.id, day: p.day })
+        if (p.start === null)
+          add('add_to_day_list', { task_id: id, id: p.id, day: p.day, at_top: options.addToTop === 'day_entry' })
         else add('schedule_session', { task_id: id, id: p.id, ...slot(p) })
       } else if (old || p !== i.plans[0]) {
         throw Error('Add additional appointments separately.')

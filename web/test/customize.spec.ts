@@ -3,8 +3,9 @@ import { test, expect, type Planner } from './fixture'
 import { dateLabel, iso } from '../src/calendar'
 
 const task = 'Draft FAQ'
-const order = ['list', 'deadline', 'notes', 'tags', 'schedule', 'timing', 'url']
-const defaults = { order, pinned: ['list', 'deadline', 'notes'] }
+const order = ['list', 'deadline', 'notes', 'tags', 'schedule', 'timing', 'url', 'addToTop']
+const editing = ['list', 'deadline', 'notes']
+const defaults = { order, pinned: [...editing, 'addToTop'] }
 const dialog = (page: Page) => page.getByRole('dialog').last()
 const control = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true })
 const fields = (page: Page) =>
@@ -23,6 +24,42 @@ async function customize(page: Page) {
   await control(page, 'Customize').click()
   await expect(dialog(page)).toHaveAccessibleName('Customize task fields')
 }
+
+test('Add to top can be hidden under More options and pinned without changing the saved choice', async ({
+  page,
+  planner,
+}) => {
+  await page.setViewportSize({ width: 360, height: 720 })
+  await seed(planner)
+  await page.locator('.fab').click()
+  const top = page.getByRole('checkbox', { name: 'Add to top' })
+  await top.check()
+  await customize(page)
+  await control(page, 'This phone only').click()
+  await control(page, 'Unpin Add to top').click()
+  await control(page, 'Done').click()
+  await expect(top).toHaveCount(0)
+  await dialog(page).getByLabel('Title', { exact: true }).fill('First on the list')
+  await control(page, 'Add').click()
+  await expect(page.locator('.entries .listTitle')).toHaveText(['First on the list', task])
+  await page.reload()
+  await page.locator('.fab').click()
+  await expect(top).toHaveCount(0)
+  await control(page, 'More options').click()
+  await expect(top).toBeChecked()
+  await control(page, 'Pin Add to top').click()
+  await control(page, 'Fewer options').click()
+  await expect(top).toBeChecked()
+  await control(page, 'Appointment').click()
+  await expect(top).toHaveCount(0)
+  await control(page, 'Task').click()
+  await expect(top).toBeChecked()
+  await control(page, 'Cancel').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await open(page)
+  await control(page, 'More options').click()
+  await expect(top).toHaveCount(0)
+})
 
 test('unpinning Planned work in Day collapses the controls and keeps the selected date and reminder', async ({
   page,
@@ -106,19 +143,19 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
 }) => {
   await seed(planner)
   await open(page)
-  await expect.poll(() => fields(page)).toEqual(defaults.pinned)
+  await expect.poll(() => fields(page)).toEqual(editing)
   await dialog(page).getByLabel('Notes', { exact: true }).fill('Keep the draft while customizing')
   await customize(page)
   await expect(control(page, 'Shared layout')).toHaveAttribute('aria-pressed', 'true')
   await expect(control(page, 'Move List up')).toBeDisabled()
-  await expect(control(page, 'Move URL down')).toBeDisabled()
+  await expect(control(page, 'Move Add to top down')).toBeDisabled()
   await control(page, 'Pin Tags').click()
   await control(page, 'Move Tags up').click()
   await control(page, 'Move Deadline down').click()
   await control(page, 'Unpin Notes').click()
   const custom = {
-    order: ['list', 'tags', 'deadline', 'notes', 'schedule', 'timing', 'url'],
-    pinned: ['list', 'deadline', 'tags'],
+    order: ['list', 'tags', 'deadline', 'notes', 'schedule', 'timing', 'url', 'addToTop'],
+    pinned: ['list', 'deadline', 'addToTop', 'tags'],
   }
   const saved = async () => (await planner.state()).settings.shared
   await expect.poll(saved).toEqual(custom)
@@ -130,6 +167,7 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
     'Planned work',
     'Task reminders',
     'URL',
+    'Add to top',
   ])
   await control(page, 'Reset layout').click()
   await expect.poll(saved).toEqual(defaults)
@@ -151,7 +189,7 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
   await expect(control(page, 'Show Notes')).toHaveCount(0)
   await control(page, 'More options').click()
   await expect(dialog(page).getByLabel('Notes', { exact: true })).toHaveValue('')
-  await expect.poll(() => fields(page)).toEqual(custom.order)
+  await expect.poll(() => fields(page)).toEqual(custom.order.filter((field) => field !== 'addToTop'))
 })
 
 test('unpinning URL elsewhere keeps an incomplete address visible and editable', async ({ page, planner }) => {
@@ -195,19 +233,21 @@ test('paired phone follows shared fields, stores its own override and can rejoin
     const device = async () => (await (await phone.request.get(planner.origin + '/api/state')).json()).settings
     await customize(page)
     await control(page, 'Pin Tags').click()
-    await expect.poll(() => fields(phone)).toEqual([...defaults.pinned, 'tags'])
+    await expect.poll(() => fields(phone)).toEqual([...editing, 'tags'])
     await control(page, 'This desktop only').click()
     await control(page, 'Unpin Deadline').click()
     await control(page, 'Done').click()
     await expect.poll(() => fields(page)).toEqual(['list', 'notes', 'tags'])
     await expect
       .poll(async () => (await planner.state()).settings.desktop)
-      .toEqual({ order, pinned: ['list', 'notes', 'tags'] })
+      .toEqual({ order, pinned: ['list', 'notes', 'addToTop', 'tags'] })
     expect((await device()).desktop).toBeUndefined()
     await customize(phone)
     await control(phone, 'This phone only').tap()
     await control(phone, 'Unpin Notes').tap()
-    await expect.poll(async () => (await device()).phone).toEqual({ order, pinned: ['list', 'deadline', 'tags'] })
+    await expect
+      .poll(async () => (await device()).phone)
+      .toEqual({ order, pinned: ['list', 'deadline', 'addToTop', 'tags'] })
     await control(phone, 'Done').tap()
     await expect.poll(() => fields(phone)).toEqual(['list', 'deadline', 'tags'])
     await page.reload()
@@ -221,8 +261,10 @@ test('paired phone follows shared fields, stores its own override and can rejoin
     await control(page, 'Shared layout').click()
     await control(page, 'Pin Planned work').click()
     await control(page, 'Done').click()
-    const shared = [...defaults.pinned, 'tags', 'schedule']
-    await expect.poll(async () => (await device()).shared).toEqual({ order, pinned: shared })
+    const shared = [...editing, 'tags', 'schedule']
+    await expect
+      .poll(async () => (await device()).shared)
+      .toEqual({ order, pinned: [...defaults.pinned, 'tags', 'schedule'] })
     await expect.poll(() => fields(page)).toEqual(shared)
     await expect.poll(() => fields(phone)).toEqual(['list', 'deadline', 'tags'])
     await customize(phone)

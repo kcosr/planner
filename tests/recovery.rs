@@ -256,7 +256,7 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         assert_eq!(
             settings[key]["order"],
             json!([
-                "notes", "deadline", "list", "tags", "timing", "schedule", "url"
+                "notes", "deadline", "list", "tags", "timing", "schedule", "url", "addToTop"
             ])
         );
     }

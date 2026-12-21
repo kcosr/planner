@@ -254,6 +254,7 @@ const preferenceLabels: Record<string, string> = {
   desktop: 'Desktop layout',
   phone: 'Phone layout',
   singleKeys: 'Keyboard shortcuts',
+  addToTop: 'Add to top',
   confirmDayRemoval: 'Day list removal confirmation',
   confirmUnschedule: 'Unscheduling confirmation',
   calendarPane: 'Calendar display',

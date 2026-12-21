@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 4)
+assert.equal(catalog.version, 5)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')

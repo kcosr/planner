@@ -126,7 +126,7 @@ fn check_name(data: &Data, name: &str, except: Uuid, tag: bool) -> Result<String
 pub(super) fn create_list(a: CreateName, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
     let name = check_name(data, &a.name, id, false)?;
-    let order = next_order(data.lists.iter().map(|l| l.order))?;
+    let order = insertion_order(data.lists.iter().map(|l| l.order), false)?;
     data.lists.push(List {
         id,
         name,
@@ -327,11 +327,14 @@ pub(super) fn delete_view(a: Edit, data: &mut Data, _: &Context) -> Result<Chang
 }
 
 const GAP: i64 = 1024;
-pub(super) fn next_order(values: impl Iterator<Item = i64>) -> Result<i64> {
-    values
-        .max()
-        .unwrap_or(0)
-        .checked_add(GAP)
+pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -> Result<i64> {
+    let (edge, step) = if at_top {
+        (values.min(), -GAP)
+    } else {
+        (values.max(), GAP)
+    };
+    let Some(edge) = edge else { return Ok(GAP) };
+    edge.checked_add(step)
         .ok_or_else(|| Error::invalid("Order key out of range."))
 }
 

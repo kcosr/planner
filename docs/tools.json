@@ -20137,6 +20137,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "at_top": {
+            "default": false,
+            "description": "Insert first in the home list. Defaults to appending at the end.",
+            "type": "boolean"
+          },
           "confirm_past_due": {
             "anyOf": [
               {
@@ -22808,6 +22813,11 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "at_top": {
+            "default": false,
+            "description": "Insert a new entry first on this date. Existing entries keep their position.",
+            "type": "boolean"
+          },
           "confirm_past_due": {
             "anyOf": [
               {
@@ -29784,5 +29794,5 @@
       }
     }
   ],
-  "version": 4
+  "version": 5
 }

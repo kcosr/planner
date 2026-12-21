@@ -14,7 +14,7 @@ import { TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors } from './listMarker'
-import type { List } from './records'
+import type { List, SaveOptions } from './records'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
@@ -126,7 +126,9 @@ type Update = {
   jump?: boolean
   series: SeriesChange[]
   beforeId?: string
+  addToTop?: SaveOptions['addToTop']
 }
+type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop'> & { occurrence?: Plan }
 
 const narrow = window.matchMedia('(max-width: 760px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
@@ -493,7 +495,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     })
     setEdit({ item: i, fresh: true, showPlan: !unplanned })
   }
-  async function commit({ i, show: target, message, jump, why, series, beforeId }: Update) {
+  async function commit({ i, show: target, message, jump, why, series, beforeId, addToTop }: Update) {
     const existing = items.find((x) => x.id === i.id)
     if (i.revision !== existing?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
@@ -511,7 +513,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
           ? items.map((x) => (x.id === i.id ? i : x))
           : [...items, i]
     const edits = target && target.start === null ? normalizeDayOrder(updated, target, beforeId) : updated
-    const options = { allowLate: !!why, series, completeMonthly }
+    const options = { allowLate: !!why, series, completeMonthly, addToTop }
     if (!(await persist({ ...library, items: edits }, message, options))) return
     if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
     warning(null)
@@ -538,17 +540,17 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     const conflict = target && target.start !== null && overlaps(items, i, target)[0]
     notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
   }
-  function save(i: Item, message: string, target?: Plan, jump = false, occurrence?: Plan, beforeId?: string) {
+  function save(i: Item, message: string, target?: Plan, { occurrence, ...context }: SaveContext = {}) {
     const before = items.find((x) => x.id === i.id)
     if (i.revision !== before?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
-    if (!before) return submit(i, message, target, jump)
+    if (!before) return submit({ i, message, show: target, series: [], ...context })
     const source = occurrence ?? (edit?.item.id === i.id ? edit.source : undefined)
     const roots = before.plans.filter((x) => x.repeat)
     const splits: SeriesChange[] = []
     function apply(next: Item, k: number, show?: Plan) {
       const root = roots[k]
-      if (!root) return submit(next, message, show, jump, splits, beforeId)
+      if (!root) return submit({ i: next, message, show, series: splits, ...context })
       const editingDay = edit?.item.id === i.id ? edit.item.plans.find((p) => p.id === root.id)?.day : undefined
       const at = source?.series === root.id ? source.day : (editingDay ?? root.day)
       const change = next.plans.find((x) => x.id === root.id)
@@ -621,14 +623,8 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     }
     apply(i, 0, target)
   }
-  function submit(
-    i: Item,
-    message: string,
-    target?: Plan,
-    jump = false,
-    series: SeriesChange[] = [],
-    beforeId?: string,
-  ) {
+  function submit(update: Update) {
+    const { i } = update
     const old = items.find((x) => x.id === i.id)
     const deadline = i.due
     const conflict =
@@ -652,7 +648,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               return occurrences(p, deadline + 1, deadline + 32 * ((p.skip?.length ?? 0) + 1)).slice(0, 1)
             })
             .sort((a, b) => a.day - b.day)[0]
-    const update = { i, show: target, message, jump, series, beforeId }
     if (conflict)
       warning({
         ...update,
@@ -718,9 +713,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
               : '') +
             (conversion && carry ? ' · Kept ' + clockLabel(carry) + ' reminder' : ''),
       dest,
-      false,
-      origin,
-      before,
+      { occurrence: origin, beforeId: before },
     )
   }
   function defer(i: Item, p: Plan | undefined, week: boolean) {
@@ -742,8 +735,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       },
       p.finished ? 'Session reopened' : 'Session finished',
       undefined,
-      false,
-      p,
+      { occurrence: p },
     )
   }
   function shift(i: Item, p: Plan, delta: number) {
@@ -874,8 +866,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       { ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) },
       i.event ? 'Appointment updated' : action + ' · Still in ' + i.list,
       undefined,
-      false,
-      p.series ? p : undefined,
+      { occurrence: p.series ? p : undefined },
     )
   }
   const organizer: Organize = {
@@ -903,7 +894,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         const message = 'Added to ' + list + ' · ' + when
         // Clear successfully submitted text even if the user has moved to another date.
         const current = visit.current
-        const ok = await storeSave({ ...library, items: [...items, task] }, message)
+        const ok = await storeSave({ ...library, items: [...items, task] }, message, {
+          addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
+        })
         if (ok && current === visit.current) {
           if (main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
           notify(message)
@@ -924,7 +917,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       const current = todaysEntry(i)
       if (current) return detach(i, current)
       const added = plan(today)
-      save({ ...i, plans: [...i.plans, added] }, 'Added to Today · Still in ' + i.list, added)
+      save({ ...i, plans: [...i.plans, added] }, 'Added to Today · Still in ' + i.list, added, {
+        addToTop: settings.addToTop ? 'day_entry' : undefined,
+      })
     },
     schedule,
     remove: detach,
@@ -1236,9 +1231,14 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         unschedule={detach}
         close={close}
         day={edit.shared ? today : main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
-        save={(item, message, p) =>
-          save(item, message, p, !!edit.newSession && p?.id === edit.newSession.id && p.start != null)
-        }
+        save={(item, message, p) => {
+          // Day capture orders the new entries independently of the task's home list.
+          const dayCapture = edit.item.plans.length > 0 && item.plans.some((plan) => plan.start === null)
+          save(item, message, p, {
+            jump: !!edit.newSession && p?.id === edit.newSession.id && p.start != null,
+            addToTop: edit.fresh && settings.addToTop ? (dayCapture ? 'day_entry' : 'task') : undefined,
+          })
+        }}
         defer={defer}
       />
     )

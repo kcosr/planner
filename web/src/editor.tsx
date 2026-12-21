@@ -254,7 +254,7 @@ export function Details({
   lists,
   unschedule,
 }: Props) {
-  const { layout, settings } = usePreferences()
+  const { layout, settings, patch: setPreference } = usePreferences()
   // Schedule starts the same editor on a proposed block. Expanding keeps
   // the draft, including its reminder and repeat rule, in this one form.
   const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
@@ -381,6 +381,7 @@ export function Details({
   const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
+    addToTop: '',
     list: i.list,
     deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
     notes: i.notes ? 'Notes' : '',
@@ -406,7 +407,10 @@ export function Details({
     extra.includes(f) ||
     (f === 'schedule' && (fixed || invalid)) ||
     (f === 'list' && (shared || needsList))
-  const allowed = layout.order.filter((f) => !i.event || !['deadline', 'timing'].includes(f))
+  const allowed = layout.order.filter((f) => {
+    if (f === 'addToTop') return fresh && !i.event && (!existingMode || (hasTarget && daily))
+    return !existingMode && (!i.event || !['deadline', 'timing'].includes(f))
+  })
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
   const freshPlacement = fresh && !!item.plans.length
@@ -680,6 +684,16 @@ export function Details({
   )
   function render(field: Field) {
     const body: Record<Field, ReactNode> = {
+      addToTop: (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.addToTop}
+            onChange={(e) => setPreference({ addToTop: e.target.checked })}
+          />
+          Add to top
+        </label>
+      ),
       list: (
         <label>
           List
@@ -938,7 +952,7 @@ export function Details({
               {p && occupied.has(p.day) && <small>Day list entry and reminders kept.</small>}
             </div>
           ) : (
-            !existingMode && (
+            allowed.length > 0 && (
               <>
                 {fieldsToRender.map(render)}
                 {!expanded && hidden.some((f) => summaries[f]) && (

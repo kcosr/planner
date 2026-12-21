@@ -39,6 +39,101 @@ test('the Lists and Day add buttons focus the new title on desktop', async ({ pa
   await typeAfterAdd(page, planner, false)
 })
 
+test('Add to top follows quick entry and the editor, keeping Day and list order independent', async ({
+  page,
+  planner,
+}, info) => {
+  const list = page.locator('.entries .listTitle')
+  const editor = page.getByRole('dialog', { name: 'New item' })
+  const top = editor.getByRole('checkbox', { name: 'Add to top' })
+  const quick = async (title: string) => {
+    await field(page).fill(title)
+    await field(page).press('Enter')
+    await expect(field(page)).toHaveValue('')
+    await expect(field(page)).toBeFocused()
+  }
+  const submit = async (title: string) => {
+    await editor.getByLabel('Title', { exact: true }).fill(title)
+    await editor.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(editor).toHaveCount(0)
+  }
+  await quick('First')
+  await quick('Second')
+  await expect(list).toHaveText(['First', 'Second'])
+  await button(page, 'New task').click()
+  await expect(top).not.toBeChecked()
+  await top.check()
+  await editor.screenshot({ path: info.outputPath('add-to-top.png') })
+  await submit('Third')
+  await expect(list).toHaveText(['Third', 'First', 'Second'])
+  await expect.poll(async () => (await planner.state()).settings.addToTop).toBe(true)
+  await page.reload()
+  await quick('Fourth')
+  await expect(list).toHaveText(['Fourth', 'Third', 'First', 'Second'])
+  await button(page, 'Add to Today · First').click()
+  await expect(button(page, 'Remove from Today · First')).toBeVisible()
+  await button(page, 'Add to Today · Second').click()
+  await expect(button(page, 'Remove from Today · Second')).toBeVisible()
+  await tab(page, 'Day').click()
+  await expect(rows(page)).toHaveText(['Second', 'First'])
+  await button(page, 'Add task to Today').click()
+  await expect(top).toBeChecked()
+  await submit('Day editor')
+  await quick('Day quick')
+  await expect(rows(page)).toHaveText(['Day quick', 'Day editor', 'Second', 'First'])
+  await button(page, 'Undo last change').click()
+  await expect(rows(page)).toHaveText(['Day editor', 'Second', 'First'])
+  await button(page, 'Next day').click()
+  await quick('Tomorrow')
+  await quick('Before tomorrow')
+  await expect(rows(page)).toHaveText(['Before tomorrow', 'Tomorrow'])
+  await tab(page, 'Lists').click()
+  await expect(list).toHaveText([
+    'Fourth',
+    'Third',
+    'First',
+    'Second',
+    'Day editor',
+    'Tomorrow',
+    'Before tomorrow',
+  ])
+  await button(page, 'Settings').click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const choice = settings.getByRole('checkbox', { name: 'Add to top' })
+  await expect(choice).toBeChecked()
+  await choice.uncheck()
+  await page.keyboard.press('Escape')
+  await quick('Last')
+  await expect(list.last()).toHaveText('Last')
+  await button(page, 'New task').click()
+  await expect(top).not.toBeChecked()
+})
+
+test('Add to top in Calendar and the existing-task picker only orders that date', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const existing = await planner.op('create_task', { list_id, title: 'Read' })
+  const planned = await planner.op('create_task', { list_id, title: 'Walk' })
+  await planner.op('add_to_day_list', { task_id: planned.id })
+  await tab(page, 'Day').click()
+  await button(page, 'Add task to Today').click()
+  await button(page, 'Existing task').click()
+  await page.getByRole('combobox', { name: 'Existing task' }).selectOption(existing.id)
+  const editor = page.getByRole('dialog')
+  const top = editor.getByRole('checkbox', { name: 'Add to top' })
+  const save = editor.getByRole('button', { name: 'Add', exact: true })
+  await top.check()
+  await save.click()
+  await expect(rows(page)).toHaveText(['Read', 'Walk'])
+  await tab(page, 'Calendar').click()
+  await button(page, 'New').click()
+  await expect(top).toBeChecked()
+  await editor.getByLabel('Title', { exact: true }).fill('Write')
+  await save.click()
+  await expect(page.locator('.dayTasks.today .taskName .clip')).toHaveText(['Write', 'Read', 'Walk'])
+  await tab(page, 'Lists').click()
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Read', 'Walk', 'Write'])
+})
+
 test('the Lists header keeps the pencil by the title and opens the task editor from the far right', async ({
   page,
   planner,

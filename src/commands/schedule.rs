@@ -115,6 +115,9 @@ pub(super) struct AddDay {
     task_id: Uuid,
     /// Local date. Defaults to today in Planner.
     day: Option<NaiveDate>,
+    /// Insert a new entry first on this date. Existing entries keep their position.
+    #[serde(default)]
+    at_top: bool,
     confirm_past_due: Option<Deadline>,
 }
 
@@ -302,13 +305,14 @@ pub(super) struct Defer {
     confirm_past_due: Option<Deadline>,
 }
 
-fn day_order(data: &Data, day: NaiveDate) -> Result<i64> {
-    catalog::next_order(
+fn day_order(data: &Data, day: NaiveDate, at_top: bool) -> Result<i64> {
+    catalog::insertion_order(
         data.items
             .iter()
             .flat_map(|i| &i.plans)
             .filter(|p| p.day == day && p.start.is_none())
             .map(|p| p.order),
+        at_top,
     )
 }
 
@@ -353,7 +357,7 @@ pub(super) fn add_to_day_list(a: AddDay, data: &mut Data, ctx: &Context) -> Resu
         id: new_id(data, a.id)?,
         day,
         minutes: 60,
-        order: day_order(data, day)?,
+        order: day_order(data, day, a.at_top)?,
         ..Default::default()
     };
     add_plan(data, ctx, idx, p, a.confirm_past_due)
@@ -542,7 +546,7 @@ pub(super) fn move_day_entry(a: MoveDay, data: &mut Data, ctx: &Context) -> Resu
     let mut p = t.current();
     if p.day != a.day {
         p.day = a.day;
-        p.order = day_order(data, a.day)?;
+        p.order = day_order(data, a.day, false)?;
     }
     t.move_to(data, ctx, p, a.confirm_past_due)
 }
@@ -597,7 +601,7 @@ pub(super) fn move_session_to_day_list(
     }
     p.start = None;
     p.day = a.day.unwrap_or(p.day);
-    p.order = day_order(data, p.day)?;
+    p.order = day_order(data, p.day, false)?;
     p.alert = if let Some(value) = a.reminder {
         ctx.require("set_reminder")?;
         parse_clock(&value)?;
@@ -843,7 +847,7 @@ pub(super) fn defer_plan(a: Defer, data: &mut Data, ctx: &Context) -> Result<Cha
         }
     }
     if p.start.is_none() && p.day != t.day {
-        p.order = day_order(data, p.day)?;
+        p.order = day_order(data, p.day, false)?;
     }
     t.move_to(data, ctx, p, a.confirm_past_due)
 }

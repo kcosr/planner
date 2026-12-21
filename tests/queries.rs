@@ -1015,7 +1015,7 @@ mod stored_reads {
             .await
             .unwrap();
         let layout = json!({
-            "order":["list","deadline","notes","tags","schedule","timing","url"],
+            "order":["list","deadline","notes","tags","schedule","timing","url","addToTop"],
             "pinned":["tags"]
         });
         let mut seq = 1_i64;
@@ -1024,6 +1024,7 @@ mod stored_reads {
             ("calendarPane", json!("Neither")),
             ("confirmDayRemoval", json!("false")),
             ("confirmUnschedule", json!(1)),
+            ("addToTop", json!("true")),
         ] {
             let patch =
                 json!({"operation_id":Uuid::new_v4(),"key":key,"previous":null,"value":invalid});
@@ -1041,6 +1042,7 @@ mod stored_reads {
             ("singleKeys", json!(false)),
             ("confirmDayRemoval", json!(true)),
             ("confirmUnschedule", json!(false)),
+            ("addToTop", json!(true)),
             ("calendarPane", json!("Day list")),
             ("compact", json!(true)),
         ] {
@@ -1060,7 +1062,7 @@ mod stored_reads {
                 changes::settings_for(&snapshot.data, actor.id)[name],
                 &value
             );
-            if matches!(name, "confirmDayRemoval" | "confirmUnschedule") {
+            if matches!(name, "confirmDayRemoval" | "confirmUnschedule" | "addToTop") {
                 assert!(!changes::settings_for(&snapshot.data, Uuid::new_v4()).contains_key(name));
             }
             let page = operations::run(&second, &owner, "list_views", args.clone())

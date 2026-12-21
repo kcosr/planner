@@ -9,6 +9,9 @@ pub(super) struct CreateTask {
     id: Option<Uuid>,
     /// Stable UUID of the home list.
     list_id: Uuid,
+    /// Insert first in the home list. Defaults to appending at the end.
+    #[serde(default)]
+    at_top: bool,
     #[schemars(length(min = 1))]
     title: String,
     /// Full plain text or Markdown.
@@ -122,6 +125,7 @@ fn add(
     data: &mut Data,
     ctx: &Context,
     mut item: Item,
+    at_top: bool,
     slot: Option<Slot>,
     ack: Option<Deadline>,
 ) -> Result<Change> {
@@ -132,11 +136,12 @@ fn add(
         ctx.require("set_due_date")?;
     }
     catalog::check_source(data, item.list, &item.tags)?;
-    item.order = catalog::next_order(
+    item.order = catalog::insertion_order(
         data.items
             .iter()
             .filter(|i| i.list == item.list)
             .map(|i| i.order),
+        at_top,
     )?;
     let mut change = Change::item(&item, ctx.seq + 1);
     if let Some(slot) = slot {
@@ -173,7 +178,7 @@ pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Resu
         due: a.due,
         ..Default::default()
     };
-    add(data, ctx, item, a.session, a.confirm_past_due)
+    add(data, ctx, item, a.at_top, a.session, a.confirm_past_due)
 }
 
 pub(super) fn create_event(a: CreateEvent, data: &mut Data, ctx: &Context) -> Result<Change> {
@@ -195,7 +200,7 @@ pub(super) fn create_event(a: CreateEvent, data: &mut Data, ctx: &Context) -> Re
         repeat: a.repeat,
         until: a.until,
     };
-    add(data, ctx, item, Some(slot), None)
+    add(data, ctx, item, false, Some(slot), None)
 }
 
 pub(super) fn edit(
@@ -261,11 +266,12 @@ pub(super) fn update_event(a: EventEdit, data: &mut Data, ctx: &Context) -> Resu
 }
 pub(super) fn move_task_to_list(a: MoveList, data: &mut Data, ctx: &Context) -> Result<Change> {
     catalog::check_source(data, a.list_id, &[])?;
-    let order = catalog::next_order(
+    let order = catalog::insertion_order(
         data.items
             .iter()
             .filter(|i| i.list == a.list_id)
             .map(|i| i.order),
+        false,
     )?;
     edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
         if i.list != a.list_id {

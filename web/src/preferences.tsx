@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import {
   ArrowUp,
+  ArrowUpToLine,
   ArrowDown,
   Bell,
   BellOff,
@@ -29,12 +30,13 @@ export const fields = {
   schedule: { label: 'Planned work', Icon: CalendarDays },
   timing: { label: 'Task reminders', Icon: Bell },
   url: { label: 'URL', Icon: Link2 },
+  addToTop: { label: 'Add to top', Icon: ArrowUpToLine },
 }
 export type Field = keyof typeof fields
 export const fieldNames = Object.keys(fields) as Field[]
 export const calendarPanes = ['Day list', 'Both', 'Schedule'] as const
 type Layout = { order: Field[]; pinned: Field[] }
-const starter: Layout = { order: fieldNames, pinned: ['list', 'deadline', 'notes'] }
+const starter: Layout = { order: fieldNames, pinned: ['list', 'deadline', 'notes', 'addToTop'] }
 type Prefs = {
   shared: Layout
   desktop?: Layout
@@ -44,6 +46,7 @@ type Prefs = {
   calendarPane: (typeof calendarPanes)[number]
   compact: boolean
   singleKeys: boolean
+  addToTop: boolean
   confirmDayRemoval: boolean
   confirmUnschedule: boolean
   due_time: string
@@ -58,6 +61,7 @@ const initial: Prefs = {
   calendarPane: 'Both',
   compact: false,
   singleKeys: true,
+  addToTop: false,
   confirmDayRemoval: confirmTaps,
   confirmUnschedule: confirmTaps,
   due_time: '09:00',
@@ -501,7 +505,10 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
     remember(Object.fromEntries(keys.map((key) => [key, settings[key]])))
     patch(Object.fromEntries(keys.map((key) => [key, initial[key]])))
   }
-  const local = (key: 'compact' | 'singleKeys' | 'confirmDayRemoval' | 'confirmUnschedule', label: string) => (
+  const local = (
+    key: 'compact' | 'singleKeys' | 'addToTop' | 'confirmDayRemoval' | 'confirmUnschedule',
+    label: string,
+  ) => (
     <div className="row">
       <label className="grow check">
         <input type="checkbox" checked={settings[key]} onChange={(e) => patch({ [key]: e.target.checked })} />
@@ -588,7 +595,9 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         )}
         <div className="row">
           <h3 className="grow">This device</h3>
-          <button onClick={() => reset(['compact', 'calendarPane', 'singleKeys'])}>Reset controls</button>
+          <button onClick={() => reset(['compact', 'calendarPane', 'singleKeys', 'addToTop'])}>
+            Reset controls
+          </button>
         </div>
         <div className="row">
           <label className="grow">
@@ -611,6 +620,8 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
           </IconButton>
         </div>
         {local('compact', 'Hide empty hours')}
+        {local('addToTop', 'Add to top')}
+        <small>Start new tasks at the top of their list or Day. Quick entry uses the same choice.</small>
         {local('singleKeys', 'Single-character shortcuts')}
         <section className="confirmSettings" aria-labelledby="confirm-heading">
           <div className="row">
