@@ -694,39 +694,42 @@ export function TaskLists({ o, addButton }: { o: Organize; addButton: ReactNode 
       }}
     >
       <div className="pageBody">
-        <div className="row catalogHead">
-          <div className="grow">
-            <h1>
-              {o.tag ? (
-                <>
-                  <Hash />
-                  {o.tag}
-                </>
-              ) : named ? (
-                <>
-                  <ListDot list={o.selected} />
-                  {o.selected}
-                </>
-              ) : (
-                o.selected
+        <div className="catalogHead">
+          <div className="row">
+            <div className="row grow">
+              <h1>
+                {o.tag ? (
+                  <>
+                    <Hash />
+                    {o.tag}
+                  </>
+                ) : named ? (
+                  <>
+                    <ListDot list={o.selected} />
+                    {o.selected}
+                  </>
+                ) : (
+                  o.selected
+                )}
+              </h1>
+              {named && !o.tag && (
+                <IconButton label="Edit list" onClick={() => o.newList(o.selected)}>
+                  <Pencil />
+                </IconButton>
               )}
-            </h1>
-            <small>
-              {o.tag ? 'Across matching lists · ' : ''}
-              {active.length} open · {active.filter((x) => !x.plans.length).length} unscheduled
-            </small>
+            </div>
+            {o.tag && (
+              <button className="border" onClick={() => o.browse('All tasks')}>
+                <X />
+                Clear tag
+              </button>
+            )}
+            {addButton}
           </div>
-          {o.tag ? (
-            <button className="border" onClick={() => o.browse('All tasks')}>
-              <X />
-              Clear tag
-            </button>
-          ) : named ? (
-            <IconButton label="Edit list" onClick={() => o.newList(o.selected)}>
-              <Pencil />
-            </IconButton>
-          ) : null}
-          {addButton}
+          <small>
+            {o.tag ? 'Across matching lists · ' : ''}
+            {active.length} open · {active.filter((x) => !x.plans.length).length} unscheduled
+          </small>
         </div>
         <QuickEntry capture={o.capture} onAdded={() => setFilters(openTasks)} />
         <TaskFilters value={filters} change={setFilters} />

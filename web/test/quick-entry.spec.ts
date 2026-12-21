@@ -39,7 +39,7 @@ test('the Lists and Day add buttons focus the new title on desktop', async ({ pa
   await typeAfterAdd(page, planner, false)
 })
 
-test('the Lists header plus sits right of the pencil and opens the task editor on desktop', async ({
+test('the Lists header keeps the pencil by the title and opens the task editor from the far right', async ({
   page,
   planner,
 }, info) => {
@@ -47,11 +47,20 @@ test('the Lists header plus sits right of the pencil and opens the task editor o
   await button(page, 'Errands').click()
   const plus = button(page, 'Add task to Errands')
   const pencil = button(page, 'Edit list')
+  const header = page.locator('.catalogHead')
+  const checkPencil = async () => {
+    const title = (await header.getByRole('heading', { name: 'Errands', exact: true }).boundingBox())!
+    const edit = (await pencil.boundingBox())!
+    const gap = edit.x - (title.x + title.width)
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(12)
+    expect(Math.abs(edit.y + edit.height / 2 - (title.y + title.height / 2))).toBeLessThan(1)
+  }
   await expect(plus).toBeVisible()
-  const edit = (await pencil.boundingBox())!
+  await checkPencil()
+  const bounds = (await header.boundingBox())!
   const add = (await plus.boundingBox())!
-  expect(add.x).toBeGreaterThanOrEqual(edit.x + edit.width)
-  expect(add.y).toBe(edit.y)
+  expect(add.x + add.width).toBeCloseTo(bounds.x + bounds.width)
   await page.screenshot({ path: info.outputPath('lists-plus.png'), animations: 'disabled' })
   await plus.click()
   const modal = page.getByRole('dialog', { name: 'New item' })
@@ -64,8 +73,9 @@ test('the Lists header plus sits right of the pencil and opens the task editor o
   expect((await planner.state()).items).toMatchObject([{ title: 'Buy milk', list: errands.id, plans: [] }])
   await page.setViewportSize({ width: 384, height: 730 })
   await expect(button(page, 'New item')).toHaveClass(/fab/)
-  await expect(page.locator('.catalogHead button')).toHaveCount(1)
-  await expect(pencil).toBeVisible()
+  await expect(header.getByRole('button')).toHaveCount(1)
+  await checkPencil()
+  await page.screenshot({ path: info.outputPath('lists-phone.png'), animations: 'disabled' })
 })
 
 test('quick entry and the editor agree on Inbox even after reordering lists, and only Day plans the task', async ({
