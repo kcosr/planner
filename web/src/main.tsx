@@ -153,7 +153,9 @@ function Bootstrap() {
   const reload = updated && (
     <>
       <span>{new PlannerUpdated().message}</span>
-      <button onClick={() => location.reload()}>Reload</button>
+      <button className="retry" onClick={() => location.reload()}>
+        Reload
+      </button>
     </>
   )
   useEffect(() => {
@@ -189,10 +191,32 @@ function Bootstrap() {
         {bundled && <PhoneSettings label="Open phone settings" />}
       </div>
     )
-  const target = document.querySelectorAll('dialog[open]')
+  const dialogs = document.querySelectorAll('dialog[open]')
+  const target = dialogs[dialogs.length - 1]
+  const notice = (updated || fault || offline) && (
+    <div className="plannerFault" role="alert">
+      {reload || (
+        <>
+          <span>
+            {fault?.message ?? (bundled ? 'Checking changes saved on this phone…' : 'Reconnecting to Planner…')}
+          </span>
+          {fault?.retry && (
+            <button className="retry" onClick={fault.retry}>
+              Retry
+            </button>
+          )}
+          {fault && (
+            <button aria-label="Dismiss error" onClick={dismissError}>
+              <X size={16} />
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
   return (
     <>
-      <App />
+      <App notice={notice && target ? createPortal(notice, target) : notice} />
       <Alerts />
       {deadline && (
         <Confirm
@@ -203,26 +227,6 @@ function Bootstrap() {
           close={() => deadline.decide(false)}
         />
       )}
-      {(updated || fault || offline) &&
-        createPortal(
-          <div className="plannerFault" role="alert">
-            {reload || (
-              <>
-                <span>
-                  {fault?.message ??
-                    (bundled ? 'Checking changes saved on this phone…' : 'Reconnecting to Planner…')}
-                </span>
-                {fault?.retry && <button onClick={fault.retry}>Retry</button>}
-                {fault && (
-                  <button aria-label="Dismiss error" onClick={dismissError}>
-                    <X size={16} />
-                  </button>
-                )}
-              </>
-            )}
-          </div>,
-          target[target.length - 1] ?? document.body,
-        )}
     </>
   )
 }

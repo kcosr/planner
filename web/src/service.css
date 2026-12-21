@@ -26,6 +26,57 @@
   width: max-content;
   z-index: 2000;
 }
+.plannerFault > span {
+  min-width: 0;
+  max-height: 25dvh;
+  overflow: auto;
+}
+.plannerFault > button {
+  flex: none;
+  white-space: nowrap;
+}
+.plannerFault > .retry {
+  color: var(--accent);
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .plannerFault {
+    padding: 8px 10px 8px 16px;
+    gap: 4px;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .plannerFault > span {
+    flex: 1;
+  }
+  .plannerFault > button {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  /* Take a row between the workspace (including Add) and the bottom tabs. */
+  .app > .plannerFault,
+  dialog > .plannerFault {
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--shade);
+  }
+  .app > .plannerFault {
+    position: static;
+    transform: none;
+    flex: none;
+    width: 100%;
+    max-width: none;
+  }
+  /* A short workspace can put the floating button over quick entry. */
+  @media (max-height: 490px) {
+    .app:has(> .plannerFault) .catalog:has(+ .fab) {
+      margin-right: calc(var(--fab-size) + var(--fab-inset));
+      margin-bottom: 0;
+    }
+  }
+}
 dialog > .plannerFault {
   position: sticky;
   bottom: 0;
@@ -35,6 +86,14 @@ dialog > .plannerFault {
   border-radius: 0;
   grid-column: 1/-1;
   flex-shrink: 0;
+}
+/* Keep the editor's sticky Save bar inside its own scroll area above the error. */
+dialog[open]:has(> .details):has(> .plannerFault) {
+  display: flex;
+  flex-direction: column;
+}
+dialog:has(> .plannerFault) > .details {
+  overflow: auto;
 }
 .plannerAlerts {
   position: fixed;

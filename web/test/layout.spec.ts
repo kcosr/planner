@@ -397,3 +397,82 @@ test('lists, week view, Day and phone schedules fit and keep their source tasks'
   await expect(page.locator('.entries .listTitle')).toHaveCount(10)
   expect(errors).toEqual([])
 })
+
+test('phone save errors leave Retry, the add button, navigation and editor actions reachable', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 780 })
+  await planner.op('create_task', { list_id: (await planner.state()).lists[0].id, title: 'Book train tickets' })
+  await expect(page.locator('.listTitle')).toHaveText('Book train tickets')
+  const error = {
+    code: 'unavailable',
+    message: 'Could not read or save the planner. Check free space and keep this copy.',
+    retryable: true,
+  }
+  await page.route('**/api/batch', (route) => route.fulfill({ status: 503, json: { error } }))
+  const input = page.getByRole('textbox', { name: 'New task', exact: true })
+  await input.fill('Pick up dry cleaning')
+  await input.press('Enter')
+  const notice = page.locator('.plannerFault')
+  const retry = notice.getByRole('button', { name: 'Retry' })
+  const dismiss = notice.getByRole('button', { name: 'Dismiss error' })
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const add = page.locator('button.fab')
+  const sizes = [
+    { width: 390, height: 780 },
+    { width: 320, height: 568 },
+    { width: 360, height: 330 },
+    { width: 640, height: 320 },
+  ]
+  async function checkNotice() {
+    await expect(notice).toContainText(error.message)
+    await expect(notice).toBeInViewport({ ratio: 1 })
+    expect(await notice.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    expect(
+      await retry.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return range.getClientRects().length
+      }),
+    ).toBe(1)
+    await retry.click({ trial: true })
+    await dismiss.click({ trial: true })
+    return (await notice.boundingBox())!
+  }
+  for (const size of sizes) {
+    await page.setViewportSize(size)
+    const box = await checkNotice()
+    const fab = (await add.boundingBox())!
+    expect(fab.y + fab.height).toBeLessThanOrEqual(box.y)
+    expect(box.y + box.height).toBeLessThanOrEqual((await nav.boundingBox())!.y)
+    await add.click({ trial: true })
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: 'Add', exact: true })
+      .click({ trial: true, timeout: 2000 })
+    await nav.getByRole('button', { name: 'Day' }).click({ trial: true })
+    await page.mouse.move(0, 0)
+    await page.screenshot({ path: info.outputPath('error-' + size.width + '.png') })
+  }
+  await dismiss.click()
+  await expect(input).toHaveValue('Pick up dry cleaning')
+  await input.clear()
+  await add.click()
+  const editor = page.getByRole('dialog', { name: 'New item' })
+  const save = editor.getByRole('button', { name: 'Add', exact: true })
+  await editor.getByRole('textbox', { name: 'Title', exact: true }).fill('Check the tickets')
+  await save.click()
+  for (const size of sizes) {
+    await page.setViewportSize(size)
+    await expect(editor.locator('.plannerFault')).toBeVisible()
+    const box = await checkNotice()
+    const action = (await save.boundingBox())!
+    expect(action.y + action.height).toBeLessThanOrEqual(box.y)
+    await save.click({ trial: true })
+    await page.screenshot({ path: info.outputPath('editor-' + size.width + '.png') })
+  }
+  await dismiss.click()
+  await expect(notice).toHaveCount(0)
+  await expect(editor.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Check the tickets')
+})

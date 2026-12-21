@@ -134,7 +134,7 @@ type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop'> & { occurrence
 const narrow = window.matchMedia('(max-width: 760px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
 type Theme = keyof typeof themes
-export default function App() {
+export default function App({ notice }: { notice: ReactNode }) {
   const [mobile, setMobile] = useState(narrow.matches)
   const { catalog } = useLibrary()
   const colors = useMemo(() => new Map(catalog.lists.map((l) => [l.name, l.color])), [catalog.lists])
@@ -167,13 +167,13 @@ export default function App() {
   return (
     <Preferences mobile={mobile}>
       <ListColors value={colors}>
-        <Workspace key={catalog.device_id} mobile={mobile} zone={zone} />
+        <Workspace key={catalog.device_id} mobile={mobile} zone={zone} notice={notice} />
       </ListColors>
     </Preferences>
   )
 }
 
-function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
+function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; notice: ReactNode }) {
   const { settings, patch } = usePreferences()
   // Following a placement link can reveal a hidden pane for this visit
   // without changing the display the user picked for this device.
@@ -1573,6 +1573,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
           {mobile && main !== 'Calendar' && addButton}
         </main>
       </div>
+      {notice}
       {mobile && destinations}
       {modal}
       {question}
