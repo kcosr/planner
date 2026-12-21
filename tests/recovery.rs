@@ -234,6 +234,16 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         .execute(&mut old)
         .await
         .unwrap();
+    let layout =
+        json!({"order":["notes","deadline","list","tags","timing","schedule"],"pinned":["notes"]});
+    for key in ["shared", "device/a/desktop", "device/b/phone"] {
+        sqlx::query("INSERT INTO settings VALUES (?,?)")
+            .bind(key)
+            .bind(layout.to_string())
+            .execute(&mut old)
+            .await
+            .unwrap();
+    }
     old.close().await.unwrap();
 
     let db = Database::open(&path, chrono_tz::UTC).await.unwrap();
@@ -241,6 +251,15 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
     let snapshot = db.snapshot(&mut tx).await.unwrap();
     planner::changes::validate(&snapshot.data).unwrap();
     let settings = &snapshot.data.settings;
+    for key in ["shared", "device/a/desktop", "device/b/phone"] {
+        assert_eq!(settings[key]["pinned"], layout["pinned"]);
+        assert_eq!(
+            settings[key]["order"],
+            json!([
+                "notes", "deadline", "list", "tags", "timing", "schedule", "url"
+            ])
+        );
+    }
     assert_eq!(settings["device/a/calendarPane"], "Schedule");
     assert_eq!(settings["device/b/calendarPane"], "Both");
     assert_eq!(settings["device/a/compact"], true);

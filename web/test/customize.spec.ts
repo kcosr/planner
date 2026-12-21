@@ -3,7 +3,7 @@ import { test, expect, type Planner } from './fixture'
 import { dateLabel, iso } from '../src/calendar'
 
 const task = 'Draft FAQ'
-const order = ['list', 'deadline', 'notes', 'tags', 'schedule', 'timing']
+const order = ['list', 'deadline', 'notes', 'tags', 'schedule', 'timing', 'url']
 const defaults = { order, pinned: ['list', 'deadline', 'notes'] }
 const dialog = (page: Page) => page.getByRole('dialog').last()
 const control = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true })
@@ -111,13 +111,13 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
   await customize(page)
   await expect(control(page, 'Shared layout')).toHaveAttribute('aria-pressed', 'true')
   await expect(control(page, 'Move List up')).toBeDisabled()
-  await expect(control(page, 'Move Task reminders down')).toBeDisabled()
+  await expect(control(page, 'Move URL down')).toBeDisabled()
   await control(page, 'Pin Tags').click()
   await control(page, 'Move Tags up').click()
   await control(page, 'Move Deadline down').click()
   await control(page, 'Unpin Notes').click()
   const custom = {
-    order: ['list', 'tags', 'deadline', 'notes', 'schedule', 'timing'],
+    order: ['list', 'tags', 'deadline', 'notes', 'schedule', 'timing', 'url'],
     pinned: ['list', 'deadline', 'tags'],
   }
   const saved = async () => (await planner.state()).settings.shared
@@ -129,6 +129,7 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
     'Notes',
     'Planned work',
     'Task reminders',
+    'URL',
   ])
   await control(page, 'Reset layout').click()
   await expect.poll(saved).toEqual(defaults)

@@ -7,7 +7,7 @@ export function useRows(row: string, label: string) {
   const active = useRef<HTMLElement | null>(null)
   function mark(group: HTMLElement, entry: HTMLElement | null) {
     for (const line of group.querySelectorAll<HTMLElement>(row)) {
-      for (const b of line.querySelectorAll<HTMLButtonElement>('button')) b.tabIndex = line === entry ? 0 : -1
+      for (const b of line.querySelectorAll<HTMLElement>('button, a[href]')) b.tabIndex = line === entry ? 0 : -1
     }
     active.current = entry
   }

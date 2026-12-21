@@ -114,7 +114,7 @@ pub(super) struct Filter {
     pub tags_none: Vec<String>,
     /// True for items without tags, false for items with at least one.
     pub untagged: Option<bool>,
-    /// All words must occur in the title, notes, labels or other visible fields.
+    /// All words must occur in the title, notes, URL, labels or other visible fields.
     pub text: Option<String>,
     /// Limit a mixed collection to these result kinds.
     #[serde(default)]
@@ -329,7 +329,7 @@ macro_rules! row {
 }
 row!(
     order:i64, view:ViewInfo, excluded:Vec<Kind>, zone:String,
-    item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String,
+    item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
     starred:bool, done:bool, due:NaiveDate, monthly:bool, month_anchor:u32, overdue:bool,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,
 );

@@ -326,6 +326,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -1393,6 +1399,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -1761,6 +1773,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -2829,6 +2847,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -3197,6 +3221,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -4265,6 +4295,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -4582,7 +4618,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -4905,6 +4941,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -5333,7 +5375,7 @@
       }
     },
     {
-      "description": "Read full task text, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
+      "description": "Read full task text, URL, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -5973,6 +6015,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -6290,7 +6338,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -6613,6 +6661,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -7681,6 +7735,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -7998,7 +8058,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -8321,6 +8381,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -9389,6 +9455,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -9706,7 +9778,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -10029,6 +10101,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -10457,7 +10535,7 @@
       }
     },
     {
-      "description": "Read full event notes, schedules, recurrence and permitted reminders by UUID or unique title.",
+      "description": "Read full event notes, URL, schedules, recurrence and permitted reminders by UUID or unique title.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -11097,6 +11175,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -11414,7 +11498,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -11737,6 +11821,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -12805,6 +12895,12 @@
               "title": {
                 "type": "string"
               },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "view": {
                 "anyOf": [
                   {
@@ -13122,7 +13218,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -13445,6 +13541,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -14146,7 +14248,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -14469,6 +14571,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -15170,7 +15278,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -15493,6 +15601,12 @@
               },
               "title": {
                 "type": "string"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "view": {
                 "anyOf": [
@@ -19528,7 +19642,7 @@
       }
     },
     {
-      "description": "Create a task in one home list. Optionally supply a new ID, notes, tags, deadline or first session. Extra actions need their own permissions.",
+      "description": "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -19719,6 +19833,11 @@
           },
           "title": {
             "minLength": 1,
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "description": "Optional absolute HTTP or HTTPS link.",
             "type": "string"
           }
         },
@@ -19952,7 +20071,7 @@
       }
     },
     {
-      "description": "Change just the task title or full notes. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.",
+      "description": "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -19978,6 +20097,13 @@
             "type": "string"
           },
           "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Replace the HTTP or HTTPS link. Pass an empty string to clear.",
             "type": [
               "string",
               "null"
@@ -26099,7 +26225,7 @@
       }
     },
     {
-      "description": "Add a meeting or appointment to a list at a local time, optionally repeating. An event has notes and no completion checkbox.",
+      "description": "Add a meeting or appointment to a list at a local time, optionally repeating. An event can have notes and a URL and has no completion checkbox.",
       "input_schema": {
         "$defs": {
           "Frequency": {
@@ -26192,6 +26318,11 @@
               "string",
               "null"
             ]
+          },
+          "url": {
+            "default": "",
+            "description": "Optional absolute HTTP or HTTPS link.",
+            "type": "string"
           }
         },
         "required": [
@@ -26426,7 +26557,7 @@
       }
     },
     {
-      "description": "Change event title, notes or list. Use reschedule_event for time changes.",
+      "description": "Change event title, notes, URL or list. Use reschedule_event for time changes.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -26459,6 +26590,13 @@
             "type": "string"
           },
           "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Replace the HTTP or HTTPS link. Pass an empty string to clear.",
             "type": [
               "string",
               "null"
@@ -29278,5 +29416,5 @@
       }
     }
   ],
-  "version": 2
+  "version": 3
 }

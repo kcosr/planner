@@ -126,10 +126,11 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
             let order = value["order"]
                 .as_array()
                 .ok_or_else(|| Error::invalid("Expected an ordered field list"))?;
-            if order.len() != 6
-                || !["list", "deadline", "notes", "tags", "schedule", "timing"]
-                    .iter()
-                    .all(|s| order.iter().any(|v| v == s))
+            let fields = [
+                "list", "deadline", "notes", "tags", "schedule", "timing", "url",
+            ];
+            if order.len() != fields.len()
+                || !fields.iter().all(|s| order.iter().any(|v| v == s))
                 || !value["pinned"]
                     .as_array()
                     .is_some_and(|a| a.iter().all(|v| order.contains(v)))

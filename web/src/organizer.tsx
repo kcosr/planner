@@ -1,3 +1,4 @@
+import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
 import { useStore } from './store'
 import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -470,10 +471,12 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
       </div>
       <div className="taskBody">
         <div className="taskSummary">
-          <button className="listTitle" onClick={() => o.open(i)}>
-            {i.title}
-            {i.focus && <Star className="star" fill="currentColor" />}
-          </button>
+          <LinkedTitle item={i}>
+            <button className="listTitle" onClick={() => o.open(i)}>
+              {i.title}
+              {i.focus && <Star className="star" fill="currentColor" />}
+            </button>
+          </LinkedTitle>
           <div className="itemMeta">
             {i.notes && (
               <button className="noteIcon" aria-label={'Notes for ' + i.title} onClick={() => o.open(i)}>
@@ -575,7 +578,8 @@ function taskPredicate({ status, query }: TaskFilter) {
   const text = query.toLowerCase().trim()
   return (i: Item) =>
     (i.event || status === 'All' || (status === 'Done') === i.done) &&
-    (!text || [i.title, i.notes, i.list, ...i.tags.map((tag) => '#' + tag)].join(' ').toLowerCase().includes(text))
+    (!text ||
+      [i.title, i.notes, i.url, i.list, ...i.tags.map((tag) => '#' + tag)].join(' ').toLowerCase().includes(text))
 }
 
 function TaskFilters({ value, change }: { value: TaskFilter; change: (next: TaskFilter) => void }) {
@@ -1007,13 +1011,15 @@ export function DayAgenda({
                     <CheckTask o={o} i={i} />
                   </div>
                   <div className="agendaSummary">
-                    <button
-                      className="listTitle"
-                      onKeyDown={keyFor(i, p)}
-                      onClick={() => o.open(i, p, { showPlan: false })}
-                    >
-                      {i.title}
-                    </button>
+                    <LinkedTitle item={i}>
+                      <button
+                        className="listTitle"
+                        onKeyDown={keyFor(i, p)}
+                        onClick={() => o.open(i, p, { showPlan: false })}
+                      >
+                        {i.title}
+                      </button>
+                    </LinkedTitle>
                     {(showSource || p.alert || i.due !== null) && (
                       <div className="itemMeta">
                         {showSource && <Source o={o} i={i} />}
@@ -1074,6 +1080,7 @@ export function DayAgenda({
                       {i.event && <Users />}
                       <span className="grow">{i.title}</span>
                     </button>
+                    <ItemLink item={i} />
                     {!i.event && <MoreActions o={o} i={i} placement={p} />}
                   </div>
                   <div className="itemMeta">

@@ -86,6 +86,7 @@ export type Item = {
   monthly: boolean
   monthAnchor?: number
   notes?: string
+  url?: string
   timing?: string
 }
 export const plan = (

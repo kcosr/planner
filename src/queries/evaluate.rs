@@ -404,9 +404,13 @@ impl Catalog<'_> {
             fields.push("starred".into());
         }
         if i.event {
-            fields.extend([i.notes.clone(), "event appointment meeting".into()]);
+            fields.extend([
+                i.notes.clone(),
+                i.url.clone(),
+                "event appointment meeting".into(),
+            ]);
         } else if self.ctx.can("list_tasks") {
-            fields.push(i.notes.clone());
+            fields.extend([i.notes.clone(), i.url.clone()]);
             fields.push(if i.done { "done completed" } else { "open" }.into());
             if self.overdue(i) {
                 fields.push("overdue".into())

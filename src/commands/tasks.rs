@@ -14,6 +14,9 @@ pub(super) struct CreateTask {
     /// Full plain text or Markdown.
     #[serde(default)]
     notes: String,
+    /// Optional absolute HTTP or HTTPS link.
+    #[serde(default)]
+    url: String,
     /// Existing tag IDs. Requires attach_tag.
     #[serde(default)]
     tags: Vec<Uuid>,
@@ -35,6 +38,9 @@ pub(super) struct CreateEvent {
     title: String,
     #[serde(default)]
     notes: String,
+    /// Optional absolute HTTP or HTTPS link.
+    #[serde(default)]
+    url: String,
     /// Existing tag IDs. Requires attach_tag.
     #[serde(default)]
     tags: Vec<Uuid>,
@@ -60,6 +66,8 @@ pub(super) struct TextEdit {
     title: Option<String>,
     /// Replace the full notes. Pass an empty string to clear.
     notes: Option<String>,
+    /// Replace the HTTP or HTTPS link. Pass an empty string to clear.
+    url: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -69,6 +77,8 @@ pub(super) struct EventEdit {
     expected_revision: i64,
     title: Option<String>,
     notes: Option<String>,
+    /// Replace the HTTP or HTTPS link. Pass an empty string to clear.
+    url: Option<String>,
     /// Move the appointment to this source list.
     list_id: Option<Uuid>,
 }
@@ -158,6 +168,7 @@ pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Resu
         list: a.list_id,
         title: checked_title(a.title)?,
         notes: a.notes,
+        url: a.url.trim().to_owned(),
         tags: a.tags,
         due: a.due,
         ..Default::default()
@@ -171,6 +182,7 @@ pub(super) fn create_event(a: CreateEvent, data: &mut Data, ctx: &Context) -> Re
         list: a.list_id,
         title: checked_title(a.title)?,
         notes: a.notes,
+        url: a.url.trim().to_owned(),
         tags: a.tags,
         event: true,
         ..Default::default()
@@ -208,35 +220,43 @@ pub(super) fn edit(
     Ok(change)
 }
 
-fn text(item: &mut Item, title: Option<String>, notes: Option<String>) -> Result<()> {
+fn text(
+    item: &mut Item,
+    title: Option<String>,
+    notes: Option<String>,
+    url: Option<String>,
+) -> Result<()> {
     if let Some(s) = title {
         item.title = checked_title(s)?;
     }
     if let Some(s) = notes {
         item.notes = s;
     }
+    if let Some(s) = url {
+        item.url = s.trim().to_owned();
+    }
     Ok(())
 }
 
 pub(super) fn update_task(a: TextEdit, data: &mut Data, ctx: &Context) -> Result<Change> {
-    if a.title.is_none() && a.notes.is_none() {
-        return Err(Error::invalid("Supply a title or notes."));
+    if a.title.is_none() && a.notes.is_none() && a.url.is_none() {
+        return Err(Error::invalid("Supply a title, notes or URL."));
     }
     edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
-        text(i, a.title, a.notes)
+        text(i, a.title, a.notes, a.url)
     })
 }
 pub(super) fn update_event(a: EventEdit, data: &mut Data, ctx: &Context) -> Result<Change> {
     if let Some(list) = a.list_id {
         catalog::check_source(data, list, &[])?;
-    } else if a.title.is_none() && a.notes.is_none() {
-        return Err(Error::invalid("Supply a title, notes or list_id."));
+    } else if a.title.is_none() && a.notes.is_none() && a.url.is_none() {
+        return Err(Error::invalid("Supply a title, notes, URL or list_id."));
     }
     edit(data, ctx, a.id, a.expected_revision, Some(true), |i| {
         if let Some(list) = a.list_id {
             i.list = list;
         }
-        text(i, a.title, a.notes)
+        text(i, a.title, a.notes, a.url)
     })
 }
 pub(super) fn move_task_to_list(a: MoveList, data: &mut Data, ctx: &Context) -> Result<Change> {

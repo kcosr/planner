@@ -38,6 +38,7 @@ type RawItem = Entity & {
   monthly: boolean
   month_anchor: number | null
   notes: string
+  url: string
   timing: string
 }
 export type Snapshot = {
@@ -139,6 +140,7 @@ export function library(state: Snapshot): Library {
       monthly: i.monthly,
       monthAnchor: i.month_anchor ?? undefined,
       notes: i.notes,
+      url: i.url,
       timing: i.timing,
     }))
   return { lists, views, items }
@@ -231,6 +233,7 @@ export function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[
       monthly: i.monthly,
       month_anchor: i.monthly ? (i.monthAnchor ?? null) : null,
       notes: i.notes ?? '',
+      url: i.url?.trim() ?? '',
       timing: i.timing ?? '',
     })
   }
@@ -356,15 +359,21 @@ export function commandsFor(state: Snapshot, lib: Library, options: SaveOptions)
       continue
     }
     if (!old) {
-      const create = { id, title: i.title, list_id: i.list, notes: i.notes, tags: i.tags }
+      const create = { id, title: i.title, list_id: i.list, notes: i.notes, url: i.url, tags: i.tags }
       if (i.event) add('create_event', { ...create, plan_id: i.plans[0].id, ...slot(i.plans[0]) })
       else add('create_task', create)
     } else {
-      if (old.title !== i.title || old.notes !== i.notes || (i.event && old.list !== i.list)) {
+      if (
+        old.title !== i.title ||
+        old.notes !== i.notes ||
+        old.url !== i.url ||
+        (i.event && old.list !== i.list)
+      ) {
         add(i.event ? 'update_event' : 'update_task', {
           ...ref,
           title: i.title,
           notes: i.notes,
+          url: i.url,
           ...(i.event ? { list_id: i.list } : {}),
         })
       }

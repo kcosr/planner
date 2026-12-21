@@ -555,6 +555,26 @@ fn cursors_pin_request_clock_permissions_epoch_and_change_sequence() {
 }
 
 #[test]
+fn url_search_respects_parent_task_permissions() {
+    let (mut data, ctx) = fixture();
+    let url = "https://docs.example.org/brief";
+    data.items
+        .iter_mut()
+        .find(|i| i.title == "Launch brief")
+        .unwrap()
+        .url = url.into();
+    let query = json!({"text":"docs.example.org","kinds":["session"]});
+    assert!(!titles(&read(&data, &ctx, "search", query.clone())).is_empty());
+    let sessions = restricted(&ctx, &["search", "list_sessions"]);
+    assert!(titles(&read(&data, &sessions, "search", query)).is_empty());
+    assert!(
+        !read(&data, &sessions, "list_sessions", json!({}))
+            .to_string()
+            .contains(url)
+    );
+}
+
+#[test]
 fn grants_apply_before_filters_name_lookups_details_search_and_availability() {
     let (d, c) = fixture();
     let custom = restricted(
@@ -994,7 +1014,7 @@ mod stored_reads {
             .await
             .unwrap();
         let layout = json!({
-            "order":["list","deadline","notes","tags","schedule","timing"],
+            "order":["list","deadline","notes","tags","schedule","timing","url"],
             "pinned":["tags"]
         });
         let mut seq = 1_i64;

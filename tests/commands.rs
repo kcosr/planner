@@ -149,6 +149,54 @@ fn date(day: &str) -> NaiveDate {
 }
 
 #[tokio::test]
+async fn web_links_belong_to_the_task_or_appointment_and_can_be_cleared() {
+    let mut h = Harness::new().await;
+    for invalid in [
+        "javascript:alert(1)",
+        "file:///tmp/report",
+        "example.org",
+        "https://",
+        "http://a b",
+        "https://host/\npath",
+    ] {
+        h.reject(
+            "create_task",
+            json!({"list_id":h.inbox,"title":"Read","url":invalid}),
+            "invalid_input",
+        );
+    }
+    let url = "https://example.org/plan?q=one%20two&v=3#details";
+    for kind in ["task", "event"] {
+        let mut create =
+            json!({"list_id":h.inbox,"title":"Read","url":format!(" {url} "),"notes":"Original"});
+        if kind == "event" {
+            create["day"] = json!("2027-01-14");
+            create["start"] = json!("09:00");
+        }
+        let item = id(&h.call(&format!("create_{kind}"), create).await);
+        let update = format!("update_{kind}");
+        h.call(
+            &update,
+            json!({"id":item, "expected_revision":h.item(item).revision, "title":"Review"}),
+        )
+        .await;
+        assert_eq!(h.item(item).url, url);
+        h.reject(&update, json!({"id":item, "expected_revision":h.item(item).revision, "url":"data:text/plain,abc"}), "invalid_input");
+        h.call(&update, json!({"id":item, "expected_revision":h.item(item).revision, "url":"http://intranet:8888/doc"})).await;
+        assert_eq!(h.item(item).url, "http://intranet:8888/doc");
+        h.call(
+            &update,
+            json!({"id":item, "expected_revision":h.item(item).revision, "url":""}),
+        )
+        .await;
+        assert_eq!(h.item(item).url, "");
+        assert_eq!(h.item(item).notes, "Original");
+        assert_eq!(h.item(item).title, "Review");
+        assert_eq!(h.item(item).plans.len(), usize::from(kind == "event"));
+    }
+}
+
+#[tokio::test]
 async fn agents_create_rename_edit_delete_lists_and_views_with_independent_grants() {
     let mut h = Harness::new().await;
     h.allow(&[

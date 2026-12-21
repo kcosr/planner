@@ -139,6 +139,7 @@ export function Finder({
     [
       i.list,
       i.notes,
+      i.url,
       ...i.tags.map((t) => '#' + t),
       i.done ? 'done completed' : 'open',
       i.focus ? 'starred' : '',

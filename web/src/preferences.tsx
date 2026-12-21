@@ -13,6 +13,7 @@ import {
   CalendarDays,
   Tags,
   NotebookPen,
+  Link2,
   Folder,
   Flag,
 } from 'lucide-react'
@@ -27,6 +28,7 @@ export const fields = {
   tags: { label: 'Tags', Icon: Tags },
   schedule: { label: 'Planned work', Icon: CalendarDays },
   timing: { label: 'Task reminders', Icon: Bell },
+  url: { label: 'URL', Icon: Link2 },
 }
 export type Field = keyof typeof fields
 export const fieldNames = Object.keys(fields) as Field[]

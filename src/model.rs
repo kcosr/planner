@@ -44,7 +44,8 @@ record!(Item {
     #[serde(default)]pub order:i64,#[serde(default)]pub tags:Vec<Uuid>,#[serde(default)]pub plans:Vec<Plan>,
     #[serde(default)]pub event:bool,#[serde(default)]pub done:bool,#[serde(default)]pub focus:bool,
     pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,#[serde(default)]pub monthly:bool,
-    pub month_anchor:Option<u32>,#[serde(default)]pub notes:String,#[serde(default)]pub timing:String,
+    pub month_anchor:Option<u32>,#[serde(default)]pub notes:String,#[serde(default)]pub url:String,
+    #[serde(default)]pub timing:String,
 });
 record!(Plan {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,

@@ -1,4 +1,5 @@
 import { useRows } from './rows'
+import { ItemLink } from './itemLink'
 import { flushSync } from 'react-dom'
 import {
   useLayoutEffect,
@@ -134,7 +135,8 @@ function edgeScroller(axis: 'scrollTop' | 'scrollLeft') {
   }
 }
 function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, actions: Interact) {
-  if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('.checkTask'))) return
+  if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('.checkTask, .itemLink')))
+    return
   if (e.pointerType === 'touch' && !(e.target as HTMLElement).closest('.handleGrip')) return
   const el = e.currentTarget,
     x = e.clientX,
@@ -306,6 +308,7 @@ export function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actio
       >
         {i.done ? <CheckCircle2 /> : <Circle />}
       </button>
+      <ItemLink item={i} />
       <button
         className="taskName"
         onKeyDown={(e) => {
@@ -402,7 +405,13 @@ function TimeBlock({
     small = p.minutes < 40
   const ended = i.done || p.finished
   const scale = full ? 'full' : ''
-  return (
+  const bounds = {
+    top: position(p.start!) + '%',
+    height: 'calc(' + (position(p.start! + p.minutes) - position(p.start!)) + '% - 4px)',
+    left: 'calc(' + (lane / n) * 100 + '% + 4px)',
+    width: 'calc(' + 100 / n + '% - 8px)',
+  }
+  const block = (
     <button
       data-owner={i.id}
       data-placement={p.id}
@@ -424,12 +433,7 @@ function TimeBlock({
         ended ? 'finished' : '',
         sourceColor(i.list),
       ].join(' ')}
-      style={{
-        top: position(p.start!) + '%',
-        height: 'calc(' + (position(p.start! + p.minutes) - position(p.start!)) + '% - 4px)',
-        left: 'calc(' + (lane / n) * 100 + '% + 4px)',
-        width: 'calc(' + 100 / n + '% - 8px)',
-      }}
+      style={i.url ? undefined : bounds}
       onPointerDown={(e) => drag(e, i, p, actions)}
       onClick={() => actions.edit(i, p)}
     >
@@ -475,6 +479,20 @@ function TimeBlock({
       </span>
     </button>
   )
+  if (!i.url) return block
+  return (
+    <div className="linkedBlock" style={bounds}>
+      {block}
+      <ItemLink item={i} />
+    </div>
+  )
+}
+
+// The link follows its block in the grid's tab order.
+function markSlot(button: HTMLButtonElement, active: boolean) {
+  button.tabIndex = active ? 0 : -1
+  const link = button.nextElementSibling
+  if (link instanceof HTMLAnchorElement) link.tabIndex = button.tabIndex
 }
 
 function DayItems({ day, children }: { day: number; children: React.ReactNode }) {
@@ -641,7 +659,7 @@ export function Schedule({
       ) ??
       stops.find((b) => b.dataset.minute === '540') ??
       stops[0]
-    slots.forEach((b) => (b.tabIndex = b === entry ? 0 : -1))
+    slots.forEach((b) => markSlot(b, b === entry))
   })
   const daily = (d: number) =>
     blocks.filter(({ p }) => p.day === d && p.start === null).sort((a, b) => planOrder(a.p, b.p))
@@ -778,7 +796,7 @@ export function Schedule({
             if (!b) return
             currentKey.current = positionKey(b)
             for (const el of e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-minute]'))
-              el.tabIndex = el === b ? 0 : -1
+              markSlot(el, el === b)
           }}
           onKeyDown={(e) => {
             const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-minute]')

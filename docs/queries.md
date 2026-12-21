@@ -24,10 +24,10 @@ One task can have several search hits. A task result opens the source. Each sess
 | `list_lists` | `get_list` | Home lists in manual order |
 | `list_tags` | `get_tag` | Cross-list labels, including unused tags |
 | `list_views` | `get_view` | Built-in, saved and single-list contexts |
-| `list_tasks` | `get_task` | One record per task with full notes, deadlines and permitted schedules |
+| `list_tasks` | `get_task` | One record per task with full notes, URL, deadlines and permitted schedules |
 | `get_day_list` | `get_day_entry` | Untimed references on a date, defaulting to today |
 | `list_sessions` | `get_session` | Timed task work, including finished sessions |
-| `list_events` | `get_event` | Meetings and appointments with their own notes and schedules |
+| `list_events` | `get_event` | Meetings and appointments with their own notes, URL and schedules |
 | `list_reminders` | `get_reminder` | Alert triggers, including those paused by the global switch |
 
 Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags, views, tasks and events also accept a unique exact name, ignoring case. If titles collide, `ambiguous_name` returns the permitted candidate IDs. Day entries and sessions accept their plan UUID or the `occurrence_id` from an expanded schedule. Pass an alert ID unchanged to `get_reminder`.
@@ -53,7 +53,7 @@ Omitting `layout` selects tasks. Supplying dates changes that default to agenda.
 
 ## Narrow the result
 
-Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event` and `reminder`. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
+Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, URLs, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event` and `reminder`. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
 
 | Filter | Meaning |
 | --- | --- |

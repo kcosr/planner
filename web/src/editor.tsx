@@ -15,6 +15,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
+import { ItemLink, LinkedTitle, webLink } from './itemLink'
 import { useStore } from './store'
 import { TagChoices } from './views'
 import {
@@ -370,12 +371,15 @@ export function Details({
   const past = hasTarget && i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
   // Another client can change the active view or remove a list while a draft is open.
   const needsList = fresh && !existingMode && !lists.includes(i.list)
-  const canSave = hasTarget && !!i.title.trim() && !invalid && !needsTag && !needsList
+  const link = webLink(i.url)
+  const invalidUrl = !!i.url?.trim() && !link
+  const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     list: i.list,
     deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
     notes: i.notes ? 'Notes' : '',
+    url: link?.host ?? '',
     tags: i.tags.map((t) => '#' + t).join(' '),
     timing: i.timing ? timingLabel(i.timing) : '',
     schedule: i.plans.length
@@ -708,6 +712,27 @@ export function Details({
         </label>
       ),
       notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} />,
+      url: (
+        <label>
+          URL
+          <input
+            type="url"
+            placeholder="https://…"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={i.url ?? ''}
+            aria-label="URL"
+            aria-invalid={invalidUrl}
+            aria-describedby={invalidUrl ? 'urlError' : undefined}
+            onChange={(e) => patch({ url: e.target.value })}
+          />
+          {invalidUrl && (
+            <small className="danger" id="urlError">
+              Enter a web address starting with https:// or http://.
+            </small>
+          )}
+        </label>
+      ),
       timing: (
         <Timing
           label="Task reminders"
@@ -810,7 +835,9 @@ export function Details({
           )}
           {quick ? (
             <div className="sessionTask">
-              <h3>{i.title}</h3>
+              <h3>
+                <LinkedTitle item={i}>{i.title}</LinkedTitle>
+              </h3>
               <small>
                 {i.list}
                 {i.due !== null ? ' · Due ' + name(i.due) : ''}
@@ -867,6 +894,7 @@ export function Details({
                   value={i.title}
                   onChange={(e) => patch({ title: e.target.value })}
                 />
+                <ItemLink item={i} />
                 <IconButton
                   label={i.focus ? 'Remove from Focus' : 'Add to Focus'}
                   className={i.focus ? 'icon focused' : 'icon'}
@@ -928,7 +956,14 @@ export function Details({
                   </div>
                 )}
                 <div className="row fieldLinks">
-                  <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => {
+                      if (expanded && invalidUrl && !extra.includes('url')) reveal([...extra, 'url'])
+                      expand(!expanded)
+                    }}
+                  >
                     {expanded ? <ChevronUp /> : <ChevronDown />}
                     {expanded ? 'Fewer options' : 'More options'}
                   </button>
@@ -1015,7 +1050,7 @@ export function Details({
             // Return to the quick layout, including when a user unpinned a field
             // that was temporarily open via its summary or More options.
             expand(false)
-            reveal([])
+            reveal(invalidUrl ? ['url'] : [])
           }}
         />
       )}

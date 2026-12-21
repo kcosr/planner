@@ -125,7 +125,20 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
     Ok(())
 }
 
+fn web_link(value: &str) -> bool {
+    !value.chars().any(|c| c.is_whitespace() || c.is_control())
+        && value.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
+        && url::Url::parse(value).is_ok_and(|url| url.has_host())
+}
+
 pub fn validate_item(item: &Item) -> Result<()> {
+    if !item.url.is_empty() && !web_link(&item.url) {
+        return Err(Error::invalid(
+            "Enter a web address starting with https:// or http://.",
+        ));
+    }
     if let Some(due) = item.due {
         validate_date(due)?;
     } else if item.monthly || !item.due_alert.is_empty() {

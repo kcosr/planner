@@ -274,8 +274,8 @@ commands! {
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
     write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions and focus clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
-    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, tags, deadline or first session. Extra actions need their own permissions.";
-    write tasks::update_task(tasks::TextEdit) => "Change just the task title or full notes. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
+    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.";
+    write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
     write tasks::move_task_to_list(tasks::MoveList) => "Change one task’s home list, preserving its tags, deadline and all placements.";
     write catalog::reorder_task(catalog::Position) => "Move a task immediately before or after a task in its own list, or to the end.";
     write tasks::set_starred(tasks::Star) => "Add a task or event to Focus or remove the star. Its home list stays the same.";
@@ -296,8 +296,8 @@ commands! {
     write schedule::reopen_session(schedule::Finish) => "Reopen one completed session. Does not reopen the parent task.";
     write schedule::unschedule_session(schedule::RemoveSession) => "Remove a work session, occurrence or series while preserving its task and other plans.";
     write schedule::defer_plan(schedule::Defer) => "Move a Day entry, session or appointment to later today or next week. Also requires the appropriate move permission. Keeps the deadline.";
-    write tasks::create_event(tasks::CreateEvent) => "Add a meeting or appointment to a list at a local time, optionally repeating. An event has notes and no completion checkbox.";
-    write tasks::update_event(tasks::EventEdit) => "Change event title, notes or list. Use reschedule_event for time changes.";
+    write tasks::create_event(tasks::CreateEvent) => "Add a meeting or appointment to a list at a local time, optionally repeating. An event can have notes and a URL and has no completion checkbox.";
+    write tasks::update_event(tasks::EventEdit) => "Change event title, notes, URL or list. Use reschedule_event for time changes.";
     write schedule::reschedule_event(schedule::Reschedule) => "Move or resize an appointment using the event plan ID. Choose occurrence and scope for repeats.";
     delete schedule::delete_event(schedule::DeleteEvent) => "Permanently delete an event or a specific occurrence or series. Use the event ID and event revision.";
     write reminders::set_reminder(reminders::Reminder) => "Set or replace an alert for a deadline, Day entry, task, event, session or occurrence. Use delete_reminder to return to inherited timings.";

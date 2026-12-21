@@ -48,7 +48,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Lookup, Row>(
             "get_task",
-            "Read full task text, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
+            "Read full task text, URL, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "get_day_list",
@@ -72,7 +72,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Lookup, Row>(
             "get_event",
-            "Read full event notes, schedules, recurrence and permitted reminders by UUID or unique title.",
+            "Read full event notes, URL, schedules, recurrence and permitted reminders by UUID or unique title.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_reminders",

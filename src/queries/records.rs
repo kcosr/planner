@@ -382,6 +382,7 @@ impl<'a> Catalog<'a> {
         );
         self.source(&mut r, i);
         r.notes = Some(i.notes.clone());
+        r.url = Some(i.url.clone());
         r.order = Some(i.order);
         r.timing = self.ctx.can("list_reminders").then(|| i.timing.clone());
         r.schedules = Some(
@@ -447,6 +448,7 @@ impl<'a> Catalog<'a> {
         let mut r = if i.event {
             let mut row = Row::new(Kind::Event, i.id, &i.title, i.revision);
             row.notes = Some(i.notes.clone());
+            row.url = Some(i.url.clone());
             row
         } else {
             Row::new(Kind::of(i, p), p.id, &i.title, p.revision)

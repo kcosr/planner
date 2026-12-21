@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 2)
+assert.equal(catalog.version, 3)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')
@@ -163,11 +163,19 @@ async function sampleWeek({ write, call, unavailable }) {
   const event = await write('create_event', {
     list_id: atlas.id,
     title: 'Launch review',
+    url: 'https://meet.example.org/room',
     day: wednesday,
     start: '10:00',
   })
 
-  const input = { operation_id: randomUUID(), list_id: atlas.id, title: 'Launch brief', notes, due: friday }
+  const input = {
+    operation_id: randomUUID(),
+    list_id: atlas.id,
+    title: 'Launch brief',
+    notes,
+    url: 'https://docs.example.org/brief#start',
+    due: friday,
+  }
   const brief = await write('create_task', input)
   assert.deepEqual(await write('create_task', input), brief)
   await write('create_task', { ...input, title: 'Not the same request' }, 'operation_mismatch')
@@ -210,6 +218,9 @@ async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
   assert.equal((await compare(reader, 'get_task', { id: brief.id })).notes, notes)
   assert.equal((await call('get_task', { id: brief.id })).list.id, atlas.id)
   assert.equal((await call('get_event', { id: event.id })).title, 'Launch review')
+  assert.equal((await compare(reader, 'get_event', { id: event.id })).url, 'https://meet.example.org/room')
+  assert.equal((await compare(reader, 'get_task', { id: brief.id })).url, 'https://docs.example.org/brief#start')
+  assert.deepEqual(ids(await call('search', { text: 'meet.example.org', kinds: ['event'] })), [event.id])
   const reminder = (await call('list_reminders', { date: wednesday, item_id: brief.id })).rows[0]
   assert.equal(reminder.reminder.at, '2027-01-13T12:45:00Z')
   assert.deepEqual(await call('get_reminder', { id: reminder.id }), reminder)

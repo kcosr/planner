@@ -32,6 +32,7 @@ function data(): Snapshot {
       revision: k + 5,
       title: id,
       notes: '',
+      url: '',
       tags: [],
       order: 0,
       plans: [],
