@@ -11,6 +11,15 @@ Planner uses a small native Android app to display the same interface as the bro
 
 The setup follows the Dispatch Android wrapper’s connection form, inset handling, WebView and Back callback. The user selects the LAN address at runtime. This requires the Android network configuration to allow cleartext traffic, which Android lint flags. Use HTTP only on a trusted network. An observer could read plan contents or copy credentials. Someone able to modify traffic could change the app or requests. HTTPS is optional. Use a certificate trusted by the phone when choosing HTTPS.
 
+## Share to Planner
+
+Install the updated Android app and run the matching Planner server. Pair the phone first. In another app, share a web link or selected text and pick **Planner**. Review **Add shared task**, choose a list, then tap **Add**. Cancel leaves your lists unchanged. The usual **Undo** reverses the entire addition.
+
+- Planner uses the supplied title, the first useful line or the website name. It fills **URL** with the first HTTP or HTTPS link and keeps extra text in **Notes**. You can edit these before saving. Planner never fetches the page to make the draft.
+- **List** defaults to Inbox, or the first list in your list order if Inbox was renamed or removed. You can choose any list. Sharing starts outside your current view, so it doesn't apply the last screen's date, star or tags. Use **More options** for tags, dates or reminders. Your view and filters stay in place when you finish.
+- A share waits if another dialog is open. Finish or cancel that dialog to see the next draft. Pending shares stay in memory only. If the server is unreachable when opening Planner, use **Retry connection**. Closing the app completely or unpairing can discard unsaved shares. Saving requires a connection.
+- This handles a single plain-text share, including links, up to 131,072 UTF-16 code units including the title. Photos, attachments and files are outside this flow.
+
 ## Back and notifications
 
 - **Reopening Planner** restores this phone’s last tab, active saved view, dates and Calendar range. A new pairing starts fresh. In Day, use the round **+** to create a task or appointment for the selected date, or choose **Existing task** to add one from a list.
@@ -22,7 +31,9 @@ The setup follows the Dispatch Android wrapper’s connection form, inset handli
 
 ## Pairing and reminder lifecycle
 
-One server device registration covers the native app and its WebView. The app wraps its long-lived credential using an Android Keystore key. On connection, it receives a linked HttpOnly cookie for the WebView. The native token stays out of JavaScript. The embedded browser stays on the paired origin. A tapped external web link can open in the system browser. Its only native JavaScript method, `PlannerAndroid.refresh()`, requests a fresh schedule from the server.
+One server device registration covers the native app and its WebView. The app wraps its long-lived credential using an Android Keystore key. On connection, it receives a linked HttpOnly cookie for the WebView. The native token stays out of JavaScript. The embedded browser stays on the paired origin. A tapped external web link can open in the system browser.
+
+The two native JavaScript methods take no arguments. `PlannerAndroid.refresh()` requests a fresh schedule. `PlannerAndroid.requestShare()` signals that the paired page is ready for one text share. Android sends it to that origin's main frame as a message, keeping the text out of navigation URLs and browsing history. Unpairing clears waiting shares.
 
 The device remains paired until revoked. **Unpair this phone** requests revocation and removes the local credential, browser data and alarms. If Planner cannot confirm revocation, the app offers **Forget locally**. Then revoke the old phone from another paired client. When a remote revocation reaches the phone, it clears pending notifications and returns to pairing. To use a different server, unpair first.
 

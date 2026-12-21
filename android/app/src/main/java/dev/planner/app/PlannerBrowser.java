@@ -11,6 +11,7 @@ import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
+import android.webkit.WebMessage;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -25,7 +26,7 @@ import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.util.UUID;
 
-/** WebView only trusts the configured server. JavaScript can request a refresh, never pass data. */
+/** JavaScript can signal readiness or request a refresh. Neither method takes arguments. */
 final class PlannerBrowser extends WebViewClient {
     interface Host {
         void failed();
@@ -33,13 +34,14 @@ final class PlannerBrowser extends WebViewClient {
         void settings();
         void leave();
         void refresh();
+        String takeShare();
     }
 
     private final Host host;
     private final WebView web;
     private final FrameLayout frame;
     private final URI origin;
-    private boolean closed, ready;
+    private boolean closed, ready, shareRequested;
     private long pendingBack;
     private UUID itemOnOpen;
 
@@ -66,6 +68,24 @@ final class PlannerBrowser extends WebViewClient {
         @JavascriptInterface public void refresh() {
             web.post(() -> { if (!closed) host.refresh(); });
         }
+
+        @JavascriptInterface public void requestShare() {
+            web.post(() -> {
+                if (closed) return;
+                shareRequested = true;
+                deliverShare();
+            });
+        }
+    }
+
+    // The authenticated React workspace and the WebView may finish loading in
+    // either order. Only pass data to the paired main frame, never in a URL or script.
+    void deliverShare() {
+        if (closed || !ready || !shareRequested) return;
+        String payload = host.takeShare();
+        if (payload == null) return;
+        shareRequested = false;
+        web.postWebMessage(new WebMessage(payload), Uri.parse(origin.toString()));
     }
 
     static void clearStorage(Context context) {
@@ -165,6 +185,7 @@ final class PlannerBrowser extends WebViewClient {
 
     @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
         ready = false;
+        shareRequested = false;
         if (!closed && !PlannerApi.sameOrigin(origin, url)) {
             view.stopLoading();
             host.failed();
@@ -175,6 +196,7 @@ final class PlannerBrowser extends WebViewClient {
         if (closed || !PlannerApi.sameOrigin(origin, url)) return;
         ready = true;
         host.opened();
+        deliverShare();
         if (itemOnOpen != null) {
             select(itemOnOpen);
             itemOnOpen = null;

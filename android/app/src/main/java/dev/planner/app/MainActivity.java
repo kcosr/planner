@@ -41,6 +41,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     private TextView title, problem, details;
     private EditText server, name, code;
     private UUID pendingItem;
+    private final SharedText shares = new SharedText();
     private boolean working, refreshing, refreshAgain, resumed;
     private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
         @Override public void onAvailable(Network network) {
@@ -110,13 +111,26 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
                     .setData(Uri.fromParts("package", getPackageName(), null))));
         } else timing.setVisibility(View.GONE);
         Reminders.setup(this);
-        pendingItem = alertItem(getIntent());
+        Intent launch = getIntent();
+        if (Intent.ACTION_SEND.equals(launch.getAction())) {
+            if (state == null) receiveShare(launch);
+        } else pendingItem = alertItem(launch);
         if (Device.current(this) == null) pairing(0);
         else connect(null, null, null);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            if (receiveShare(intent) && !working) {
+                if (browser == null) connect(null, null, null);
+                else {
+                    showBrowser();
+                    browser.deliverShare();
+                }
+            }
+            return;
+        }
         UUID item = alertItem(intent);
         if (item == null) return;
         if (browser == null || working) pendingItem = item;
@@ -124,6 +138,19 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
             showBrowser();
             browser.select(item);
         }
+    }
+
+    private boolean receiveShare(Intent intent) {
+        // Returning from Recents must not replay the share that opened Planner.
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
+        int message = Device.current(this) == null ? R.string.share_pair : shares.accept(intent);
+        if (message != 0) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        return message == 0;
+    }
+
+    @Override public String takeShare() {
+        return shares.take();
     }
 
     private UUID alertItem(Intent intent) {
@@ -375,6 +402,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
 
     private void pairing(int issue) {
         destroyBrowser();
+        shares.clear();
         PlannerBrowser.clearStorage(this);
         working = false;
         pendingItem = null;

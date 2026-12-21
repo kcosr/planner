@@ -11,6 +11,7 @@ import {
   type Destination,
 } from './organizer'
 import { TaskActions, type MenuContext } from './taskMenu'
+import { useAndroidShare } from './androidShare'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
@@ -105,6 +106,7 @@ type Popup =
   | 'shortcuts'
   | null
 type Editing = {
+  shared?: boolean
   newSession?: Plan
   showPlan?: boolean
   source?: Plan
@@ -405,7 +407,20 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       : scope
   const targetList = main === 'Lists' && visibleLists.includes(selected) ? selected : scheduleList
   const eligible = targetList ? [targetList] : visibleLists
-  const defaultList = eligible.find((name) => name.toLowerCase() === 'inbox') ?? eligible[0]
+  function inboxOrFirst(choices: string[]) {
+    return choices.find((name) => name.toLowerCase() === 'inbox') ?? choices[0]
+  }
+  const defaultList = inboxOrFirst(eligible)
+  // Android shares come from outside Planner. Don't silently inherit the
+  // last tab's date, list, star or tags, or replace an existing draft.
+  useAndroidShare(
+    busy,
+    ({ title, url, notes }) => {
+      close()
+      setEdit({ fresh: true, shared: true, item: item(title, inboxOrFirst(lists), [], { url, notes }) })
+    },
+    notify,
+  )
   function draftTask(title: string, list: string, choice?: string) {
     return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
       tags: initialTags(taskView, choice),
@@ -487,10 +502,10 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     const edits = target && target.start === null ? normalizeDayOrder(updated, target, beforeId) : updated
     const options = { allowLate: !!why, series, completeMonthly }
     if (!(await persist({ ...library, items: edits }, message, options))) return
-    if (main === 'Day' && edit?.fresh) setDayFilter(openTasks)
+    if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
     warning(null)
     close()
-    if (main === 'Lists') listState.current.task = i.id
+    if (main === 'Lists' && !edit?.shared) listState.current.task = i.id
     // The editor normalizes typed tags. Compare them with the catalog spelling
     // that the server uses for pre-existing tags.
     const labels = new Map(catalog.tags.map((t) => [t.name.toLowerCase(), t.name]))
@@ -498,14 +513,16 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     const hidden = !(i.event && !i.plans.length) && !matches(savedItem, scope)
     if (hidden) message += ' · Hidden by ' + scope.name
     else if (scheduleList && scheduleList !== i.list) message += ' · Outside ' + scheduleList
-    else if (jump && target) calendar(i, target)
-    else if (target && main === 'Calendar') show(target.day, target.start)
-    else if (main === 'Lists' && existing && existing.list !== i.list) browse(i.list, '', i.id)
-    else if (main === 'Lists' && tag && !savedItem.tags.includes(tag) && !i.event) browse(i.list, '', i.id)
-    else if (main === 'Lists' && selected === 'Unscheduled' && i.plans.length) browse(i.list, '', i.id)
-    else if (main === 'Lists' && !existing) {
-      if (i.event) calendar(i, target)
-      else browse(i.list, '', i.id)
+    else if (!edit?.shared) {
+      if (jump && target) calendar(i, target)
+      else if (target && main === 'Calendar') show(target.day, target.start)
+      else if (main === 'Lists' && existing && existing.list !== i.list) browse(i.list, '', i.id)
+      else if (main === 'Lists' && tag && !savedItem.tags.includes(tag) && !i.event) browse(i.list, '', i.id)
+      else if (main === 'Lists' && selected === 'Unscheduled' && i.plans.length) browse(i.list, '', i.id)
+      else if (main === 'Lists' && !existing) {
+        if (i.event) calendar(i, target)
+        else browse(i.list, '', i.id)
+      }
     }
     const conflict = target && target.start !== null && overlaps(items, i, target)[0]
     notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
@@ -1206,12 +1223,12 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         {...edit}
         items={items}
         candidates={tasks}
-        chooseTags={edit.fresh ? taskView.tagsAny : undefined}
+        chooseTags={edit.fresh && !edit.shared ? taskView.tagsAny : undefined}
         addAt={add}
-        lists={edit.fresh ? (scheduleList ? [scheduleList] : visibleLists) : lists}
+        lists={edit.fresh && !edit.shared ? (scheduleList ? [scheduleList] : visibleLists) : lists}
         unschedule={detach}
         close={close}
-        day={main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
+        day={edit.shared ? today : main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
         save={(item, message, p) =>
           save(item, message, p, !!edit.newSession && p?.id === edit.newSession.id && p.start != null)
         }

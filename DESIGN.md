@@ -116,6 +116,8 @@ Honor the **Planned work** pin when adding a task from Day, opening a Day list t
 
 Each task or appointment can have one HTTP or HTTPS URL shared by all its placements. Offer **URL** under **More options** and allow pinning it. Show a link icon beside the title only when there is a link. Open the link on request and keep the title for editing. Small calendar blocks can leave the link in the editor. Search the address along with notes.
 
+**[Share to Planner on Android](docs/android.md#share-to-planner).** Open plain text or a link from another app as an editable, unscheduled task. Start in Inbox if available, otherwise the first list. Let the owner choose any list independently of the current screen and saved view. Prepopulate the title, first web link and remaining text without fetching content. Keep an open edit intact and present waiting shares in order. Only **Add** writes the task through the normal editor and Undo path. Preserve the previous screen and explain when the saved task falls outside its view.
+
 ### Task notes
 
 Give each task one optional multiline **Notes** field. Opening the task from Lists, Day or any work session shows the same notes. The notes stay with the task when it moves lists or loses a placement. Include their full contents in search and authorized detail reads. No separate Notes collection is planned.

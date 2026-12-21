@@ -41,4 +41,8 @@
     <string name="inexact">Approximate timing. Android may delay reminders.</string>
     <string name="settings_missing">Open Planner in Android’s app settings to change permissions.</string>
     <string name="no_browser">No browser is available to open this link.</string>
+    <string name="share_empty">Share a web link or plain text with Planner.</string>
+    <string name="share_large">That text is too long to share. Select a shorter passage.</string>
+    <string name="share_full">Finish the pending shares in Planner, then share this item again.</string>
+    <string name="share_pair">Pair this phone with Planner, then share again.</string>
 </resources>

@@ -1,7 +1,7 @@
 declare global {
   interface Window {
     plannerBack?: () => boolean
-    PlannerAndroid?: { refresh: () => void }
+    PlannerAndroid?: { refresh: () => void; requestShare?: () => void }
   }
 }
 type Failure = { code: string; message: string; details?: unknown; retryable?: boolean }

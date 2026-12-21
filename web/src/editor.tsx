@@ -15,7 +15,8 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
-import { ItemLink, LinkedTitle, trimUrl, webLink } from './itemLink'
+import { ItemLink, LinkedTitle } from './itemLink'
+import { trimUrl, webLink } from './links'
 import { useStore } from './store'
 import { TagChoices } from './views'
 import {
@@ -188,8 +189,8 @@ export function Overlap({ items, i, p }: { items: Item[]; i: Item; p: Plan }) {
     </div>
   ) : null
 }
-function Note({ value, change }: { value: string; change: (text: string) => void }) {
-  const [preview, toggle] = useState(!!value)
+function Note({ value, change, editing }: { value: string; change: (text: string) => void; editing?: boolean }) {
+  const [preview, toggle] = useState(!!value && !editing)
   return (
     <div className="note">
       <div className="row">
@@ -220,6 +221,7 @@ function Note({ value, change }: { value: string; change: (text: string) => void
   )
 }
 type Props = {
+  shared?: boolean
   newSession?: Plan
   showPlan?: boolean
   addAt: (day: number, time: number) => void
@@ -245,6 +247,7 @@ function focusTitleOnOpen(input: HTMLInputElement | null) {
 
 export function Details({
   item,
+  shared,
   newSession,
   showPlan,
   items,
@@ -275,7 +278,13 @@ export function Details({
   const [customize, configure] = useState<typeof layout | null>(null)
   // Opening a calendar slot reveals it for this edit. A task can also have a
   // selected day just to keep the right placement ready under More options.
-  const [extra, reveal] = useState<Field[]>(showPlan ? ['schedule'] : [])
+  const [extra, reveal] = useState<Field[]>(() => {
+    if (!shared) return showPlan ? ['schedule'] : []
+    const fields: Field[] = []
+    if (item.url) fields.push('url')
+    if (item.notes) fields.push('notes')
+    return fields
+  })
   // Keep only the placement being added. The task may change on another device.
   const [selection, select] = useState<{ taskId: string; plan: Plan }>()
   const [find, filter] = useState('')
@@ -405,24 +414,26 @@ export function Details({
     layout.pinned.includes(f) ||
     extra.includes(f) ||
     (f === 'schedule' && (fixed || invalid)) ||
-    (f === 'list' && needsList)
+    (f === 'list' && (shared || needsList))
   const allowed = layout.order.filter((f) => !i.event || !['deadline', 'timing'].includes(f))
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
   const freshPlacement = fresh && !!item.plans.length
-  const title = quick
-    ? 'Schedule a work session'
-    : fresh
-      ? existingMode
-        ? 'Plan an existing task'
-        : 'New item'
-      : i.event
-        ? 'Appointment'
-        : p
-          ? daily
-            ? 'Day list task'
-            : 'Work session'
-          : 'Unscheduled task'
+  const title = shared
+    ? 'Add shared task'
+    : quick
+      ? 'Schedule a work session'
+      : fresh
+        ? existingMode
+          ? 'Plan an existing task'
+          : 'New item'
+        : i.event
+          ? 'Appointment'
+          : p
+            ? daily
+              ? 'Day list task'
+              : 'Work session'
+            : 'Unscheduled task'
   const scheduleForm = (
     <div className="stack compact">
       {!quick && (
@@ -716,7 +727,7 @@ export function Details({
           <small>Separate with commas. Stays in {i.list}.</small>
         </label>
       ),
-      notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} />,
+      notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} editing={shared} />,
       url: (
         <label>
           URL
@@ -821,7 +832,7 @@ export function Details({
               )
           }}
         >
-          {fresh && (
+          {fresh && !shared && (
             <div className="segment kind">
               <button type="button" aria-pressed={!i.event && !existingMode} onClick={() => changeType(false)}>
                 <ListTodo />

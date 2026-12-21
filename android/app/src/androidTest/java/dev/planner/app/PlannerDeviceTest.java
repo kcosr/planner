@@ -20,6 +20,8 @@ import androidx.lifecycle.Lifecycle;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -98,6 +100,72 @@ public class PlannerDeviceTest {
     private WebView web() {
         FrameLayout holder = activity.findViewById(R.id.browser);
         return (WebView) holder.getChildAt(0);
+    }
+
+    private Intent share(String text) {
+        return new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(app.getPackageName())
+                .putExtra(Intent.EXTRA_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    private String evaluate(String expression) {
+        var result = new AtomicReference<String>();
+        runner.runOnMainSync(() -> web().evaluateJavascript(expression, result::set));
+        await("WebView evaluation", () -> result.get() != null);
+        return result.get();
+    }
+
+    @Test public void shareRequiresPlainTextAndBoundsPendingData() throws Exception {
+        var queue = new SharedText();
+        assertNotNull(share("hello").resolveActivity(app.getPackageManager()));
+        assertNull(share("hello").setType("image/png").resolveActivity(app.getPackageManager()));
+        assertEquals(R.string.share_empty, queue.accept(share(" ").putExtra(Intent.EXTRA_TITLE, "File")));
+        assertEquals(R.string.share_empty, queue.accept(share("\u00a0\u2009\ufeff")));
+        assertEquals(R.string.share_empty, queue.accept(share("Text").setAction(Intent.ACTION_VIEW)));
+        assertEquals(R.string.share_empty, queue.accept(share("file").setType("application/pdf")));
+        assertEquals(R.string.share_large, queue.accept(share(new String(new char[131072]) + "x")));
+        assertNull(queue.take());
+        assertEquals(0, queue.accept(share("https://example.test").putExtra(Intent.EXTRA_TITLE, "Article")));
+        assertEquals("Article", new JSONObject(queue.take()).getString("subject"));
+        for (int i = 0; i < 8; i++) assertEquals(0, queue.accept(share("Task " + i)));
+        assertEquals(R.string.share_full, queue.accept(share("Overflow")));
+        queue.clear();
+        assertNull(queue.take());
+    }
+
+    @Test public void textSharesWaitForThePairedPageAndArriveOnceInOrder() throws Exception {
+        String text = "First line\nhttps://example.test/one?q=1&v=2\n‘quoted’ </script> \\\\ \"";
+        try (var server = new TestServer(request -> switch (request.path()) {
+            case "/api/session" -> new TestServer.Reply(200,
+                    "Set-Cookie: planner_session=linked; Path=/; HttpOnly; SameSite=Strict", "{}");
+            case "/api/alarms" -> TestServer.Reply.json(schedule(true, System.currentTimeMillis() + 3_600_000));
+            case "/" -> new TestServer.Reply(200, "Content-Type: text/html; charset=utf-8",
+                    "<title>Waiting</title><script>window.shares=[];"
+                    + "addEventListener('message',e=>{if(e.source!==null)return;"
+                    + "shares.push(JSON.parse(e.data));document.title='Share '+shares.length})</script>");
+            default -> new TestServer.Reply(404, "Content-Type: text/plain", "");
+        })) {
+            Device.save(app, server.origin(), new PlannerApi.Identity(registration, "synthetic"));
+            activity = (MainActivity) runner.startActivitySync(share(text)
+                    .putExtra(Intent.EXTRA_SUBJECT, "First").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            awaitUi("cold start", () -> web() != null && web().isShown() && "Waiting".equals(web().getTitle()));
+            assertEquals("[]", evaluate("shares"));
+            evaluate("PlannerAndroid.requestShare()");
+            awaitUi("first share", () -> "Share 1".equals(web().getTitle()));
+            var received = new JSONArray(evaluate("shares")).getJSONObject(0);
+            assertEquals("planner.share", received.getString("type"));
+            assertEquals("First", received.getString("subject"));
+            assertEquals(text, received.getString("text"));
+            assertEquals("\"/\"", evaluate("location.pathname+location.search+location.hash"));
+            app.startActivity(share("Second"));
+            evaluate("PlannerAndroid.requestShare()");
+            awaitUi("second share", () -> "Share 2".equals(web().getTitle()));
+            evaluate("PlannerAndroid.requestShare()");
+            app.startActivity(share("Third"));
+            awaitUi("third share", () -> "Share 3".equals(web().getTitle()));
+            var all = new JSONArray(evaluate("shares"));
+            assertEquals("Second", all.getJSONObject(1).getString("text"));
+            assertEquals("Third", all.getJSONObject(2).getString("text"));
+        }
     }
 
     private String schedule(boolean enabled, long at) {
