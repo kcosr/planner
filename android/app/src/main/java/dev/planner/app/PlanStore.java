@@ -34,6 +34,7 @@ final class PlanStore extends SQLiteOpenHelper {
     private static final int CHUNK = 64 * 1024;
     private volatile Binding binding;
     private volatile boolean original;
+    private boolean dirty;
     private byte[] state;
     private volatile JSONObject status;
 
@@ -45,9 +46,12 @@ final class PlanStore extends SQLiteOpenHelper {
             original = row.moveToFirst();
         }
         try (var row = getReadableDatabase().rawQuery(
-                "SELECT plan,mode,origin,device,synced,backup FROM active", null)) {
-            if (row.moveToFirst()) binding = new Binding(row.getString(0), row.getString(1),
-                    row.getString(2), row.getString(3), row.getLong(4), row.getLong(5));
+                "SELECT plan,mode,origin,device,synced,backup,dirty FROM active", null)) {
+            if (row.moveToFirst()) {
+                binding = new Binding(row.getString(0), row.getString(1), row.getString(2),
+                        row.getString(3), row.getLong(4), row.getLong(5));
+                dirty = row.getInt(6) != 0;
+            }
         }
     }
 
@@ -125,6 +129,8 @@ final class PlanStore extends SQLiteOpenHelper {
         byte[] next = update.state();
         if (next == null || next.length == 0) throw new SQLiteException("Empty planner");
         var db = getWritableDatabase();
+        boolean changed = dirty || status == null || !identity.key.equals(binding.key)
+                || update.status().getLong("seq") != status.getLong("seq");
         boolean joining = binding != null && binding.mode.equals("local") && identity.mode.equals("paired");
         db.beginTransaction();
         try {
@@ -132,9 +138,9 @@ final class PlanStore extends SQLiteOpenHelper {
                 if (original) throw new IllegalStateException("Export and remove the earlier original first");
                 db.execSQL("INSERT INTO original SELECT * FROM replica");
             }
-            db.execSQL("INSERT OR REPLACE INTO active VALUES(1,?,?,?,?,?,?,?,1)",
+            db.execSQL("INSERT OR REPLACE INTO active VALUES(1,?,?,?,?,?,?,?,?)",
                     new Object[]{identity.key, identity.mode, identity.origin, identity.device,
-                            identity.synced, identity.backup, next.length});
+                            identity.synced, identity.backup, next.length, changed ? 1 : 0});
             try (var statement = db.compileStatement("INSERT OR REPLACE INTO replica VALUES(?,?)")) {
                 for (int i = 0; i < next.length; i += CHUNK) {
                     int end = Math.min(i + CHUNK, next.length);
@@ -149,6 +155,7 @@ final class PlanStore extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+        dirty = changed;
         state = next;
         status = update.status();
         if (joining) original = true;
@@ -170,8 +177,13 @@ final class PlanStore extends SQLiteOpenHelper {
         binding = new Binding(b.key, b.mode, b.origin, b.device, synced, backup);
     }
 
-    void armed(byte[] generation) {
-        if (generation == state && binding != null) getWritableDatabase().execSQL("UPDATE active SET dirty=0 WHERE dirty=1");
+    boolean needsAlarms() { return dirty; }
+
+    void armed(String plan, long generation) {
+        if (dirty && binding != null && binding.key.equals(plan) && status.optLong("seq") == generation) {
+            getWritableDatabase().execSQL("UPDATE active SET dirty=0");
+            dirty = false;
+        }
     }
 
     void lock() {
@@ -194,6 +206,7 @@ final class PlanStore extends SQLiteOpenHelper {
         }
         state = null;
         status = null;
+        dirty = false;
         original = false;
         binding = null;
     }

@@ -182,6 +182,12 @@ final class PhoneSync {
         Device paired = Device.current(phone.app);
         try {
             require(paired);
+            phone.serial(() -> {
+                require(paired);
+                phone.db.read();
+                phone.rearm();
+                return null;
+            });
             var session = new SyncSession(paired.origin(), paired.credential(phone.app), new SyncSession.Writer() {
                 @Override public boolean online() {
                     return foreground || Phone.background(phone.app);

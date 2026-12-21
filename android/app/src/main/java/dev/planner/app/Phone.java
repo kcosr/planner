@@ -126,6 +126,7 @@ final class Phone {
         p.writer.execute(() -> {
             try {
                 p.db.read();
+                p.rearm();
                 p.storageProblem = "";
             } catch (Exception e) {
                 p.storageProblem = message(e);
@@ -200,9 +201,14 @@ final class Phone {
         if (!expected.equals(mode(app))) throw new IllegalStateException();
     }
 
-    private void rearm(byte[] generation) {
+    // A commit may have survived a process death before AlarmManager was
+    // updated. Repair that handoff on the next launch or background sync.
+    void rearm() {
+        if (!db.needsAlarms() || db.status() == null || !readable(mode(app))) return;
+        String plan = key();
+        long generation = db.status().optLong("seq");
         Reminders.recheck(app, () -> writer.execute(() -> {
-            try { db.armed(generation); }
+            try { db.armed(plan, generation); }
             catch (SQLiteException interrupted) { /* Recheck on the next wake. */ }
         }));
     }
@@ -219,7 +225,7 @@ final class Phone {
         db.save(b, result);
         storageProblem = "";
         var after = result.status();
-        if (before == null || before.optLong("seq") != after.optLong("seq")) rearm(result.state());
+        if (before == null || before.optLong("seq") != after.optLong("seq")) rearm();
         if (before != null && !sync.foreground && count(before) < count(after)) SyncNotice.show(app, false);
         if (count(after) == 0 && before != null && count(before) > 0) SyncNotice.clear(app);
         changed();
@@ -319,7 +325,7 @@ final class Phone {
         sync.reset();
         SyncNotice.clear(app);
         Reminders.reset(app);
-        rearm(update.state());
+        rearm();
         changed();
         if (binding.mode().equals("paired")) {
             RefreshJob.soon(app);

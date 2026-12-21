@@ -164,6 +164,40 @@ public class PlannerDeviceTest {
         await(what, () -> "true".equals(evaluate("Boolean(" + test + ")")));
     }
 
+    @Test public void largeNoteSurvivesReopenAndInterruptedWriteKeepsLastGeneration() throws Exception {
+        complete(done -> Phone.create(app, "UTC", done));
+        var empty = new JSONObject();
+        // Cross the typical Android CursorWindow boundary with one record.
+        String notes = new String(new char[1100000]).replace('\0', 'Ž');
+        JSONObject edit = new JSONObject();
+        try (var store = new PlanStore(app)) {
+            byte[] original = store.read();
+            var snapshot = Engine.apply(original, "snapshot", empty).object();
+            var args = new JSONObject().put("id", item).put("title", "Long note").put("notes", notes)
+                    .put("list_id", snapshot.getJSONArray("lists").getJSONObject(0).getString("id"));
+            var step = new JSONObject().put("name", "create_task").put("arguments", args);
+            var batch = new JSONObject().put("steps", new org.json.JSONArray().put(step));
+            edit.put("action", "batch").put("operation_id", UUID.randomUUID().toString()).put("body", batch);
+            var next = Engine.apply(original, "edit", edit);
+            store.getWritableDatabase().execSQL("CREATE TEMP TRIGGER abort_write BEFORE INSERT ON replica "
+                    + "WHEN new.part=2 BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+            assertThrows(android.database.sqlite.SQLiteException.class, () -> store.save(store.binding(), next));
+            assertArrayEquals(original, store.read());
+        }
+        try (var reopened = new PlanStore(app)) {
+            var snapshot = Engine.apply(reopened.read(), "snapshot", empty).object();
+            assertEquals(0, snapshot.getJSONArray("items").length());
+        }
+        var response = new AtomicReference<JSONObject>();
+        Phone.request(app, "edit", edit, response::set);
+        await("large edit", () -> response.get() != null);
+        assertFalse(response.get().has("error"));
+        try (var reopened = new PlanStore(app)) {
+            var snapshot = Engine.apply(reopened.read(), "snapshot", empty).object();
+            assertEquals(notes, snapshot.getJSONArray("items").getJSONObject(0).getString("notes"));
+        }
+    }
+
     @Test public void replacedPlanRejectsEarlierBrowserRequests() throws Exception {
         complete(done -> Phone.create(app, "UTC", done));
         String first = Phone.status(app).getString("planKey");
