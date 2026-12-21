@@ -202,6 +202,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [start] = useState(() => initialNavigation(catalog))
   const [main, selectMain] = useState(start.route.main)
   const [listId, selectList] = useState(start.route.selected)
+  const listIdFor = (name?: string) => catalog.lists.find((l) => l.name === name)?.id
   const tagId = (name: string) => catalog.tags.find((t) => t.name === name)?.id
   const [filterId, selectTag] = useState(() => tagId(start.route.tag))
   const tagFilter = catalog.tags.find((t) => t.id === filterId)?.name ?? ''
@@ -325,7 +326,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function selectScheduleList(list?: string) {
     close()
-    setPlanListId(catalog.lists.find((l) => l.name === list)?.id ?? '')
+    setPlanListId(listIdFor(list) ?? '')
   }
   function navigate(dest: Destination) {
     close()
@@ -341,7 +342,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       setPlanListId('')
       notify('Showing Everything · ' + (filter ? '#' + filter : list) + ' is outside ' + scope.name)
     }
-    selectList(catalog.lists.find((l) => l.name === list)?.id ?? list)
+    selectList(listIdFor(list) ?? list)
     setTag(filter)
     reveal(id ? { id, key: uid() } : undefined)
   }
@@ -1232,9 +1233,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           showList={() => {
             // Appointments belong to a calendar list but aren't tasks in Lists.
             if (i.event) {
-              selectScheduleList(i.list)
-              show(placement.day, placement.start)
+              calendar(i, placement)
+              setPlanListId(listIdFor(i.list) ?? '')
             } else browse(i.list, '', i.id)
+            // Global search can open an editor outside the active view.
+            if (!matches(i, scope)) {
+              setViewId('Everything')
+              notify('Showing Everything · ' + i.title + ' is outside ' + scope.name)
+            }
           }}
         />
       ) : (

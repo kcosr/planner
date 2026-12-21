@@ -740,6 +740,7 @@
 }
 .blockItem .handleGrip {
   color: inherit;
+  width: var(--block-grip, 18px);
 }
 .timeViewport {
   overflow: auto;
@@ -1317,10 +1318,15 @@ dialog > .bringToday {
   .addDaily {
     opacity: 1;
   }
+  .timeGrid {
+    --block-grip: 30px;
+  }
+  .task .handleGrip {
+    width: 30px;
+  }
   .task .handleGrip,
   .blockItem .handleGrip {
     opacity: 1;
-    width: 30px;
     min-height: 30px;
   }
   .task .taskName {
@@ -1410,10 +1416,15 @@ dialog > .bringToday {
     --hour: var(--hour-height, clamp(65px, 8.5dvh, 86px));
     --gutter: 56px;
   }
+  .timeGrid {
+    --block-grip: 27px;
+  }
+  .task.full .handleGrip {
+    width: 27px;
+  }
   .task.full .handleGrip,
   .blockItem .handleGrip {
     opacity: 1;
-    width: 27px;
     min-height: 26px;
   }
   .task.full .handleGrip svg.lucide,
@@ -1619,8 +1630,10 @@ dialog > .bringToday {
   height: 26px;
   flex: none;
 }
-.dayItems .task .calendarMore {
-  margin-right: 18px;
+.dayItems .task .handleGrip {
+  position: static;
+  transform: none;
+  flex: none;
 }
 .dayItems .task button.taskName {
   padding-right: 1px;
@@ -1648,7 +1661,6 @@ dialog > .bringToday {
   .dayItems .task .calendarMore {
     min-height: 32px;
     min-width: 32px;
-    margin-right: 30px;
   }
 }
 /* Short and narrow blocks retain their full edit/drag surface. Their menu
@@ -1677,14 +1689,9 @@ dialog > .bringToday {
     transform: translateY(-50%);
   }
   .timeGrid .linkedBlock .blockItem {
-    padding-right: 54px;
+    padding-right: calc(36px + var(--block-grip, 18px));
   }
   .timeGrid .linkedBlock .eventTitle svg {
     display: none;
-  }
-  @media (hover: none) {
-    .timeGrid .linkedBlock .blockItem {
-      padding-right: 63px;
-    }
   }
 }

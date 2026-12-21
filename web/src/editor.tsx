@@ -589,7 +589,9 @@ export function Details({
             ) : null}
           </div>
           {dateNotice && <small role="status">{dateNotice}</small>}
-          {reopenFirst && <small>Reopen this session and save before moving it to the Day list.</small>}
+          {placement && reopenFirst && (
+            <small>Reopen this session and save before moving it to the Day list.</small>
+          )}
           {daily && previous?.start != null && (
             <small>
               Moving to the Day list removes session alerts.{' '}

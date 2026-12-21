@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { iso } from '../src/calendar'
-import { test, expect, type Planner } from './fixture'
+import { test, expect, chooseView, type Planner } from './fixture'
 
 const day = (offset = 0) => iso(Math.floor(Date.now() / 86400000) + offset)
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -210,4 +210,66 @@ test('a tiny appointment can be deferred from its header, then deleted with conf
   await button(dialog(page), 'Delete appointment').click()
   await expect(block).toHaveCount(0)
   expect((await planner.state()).items).toHaveLength(0)
+})
+
+test('Show in list opens the appointment in Calendar from Day and from outside a saved view', async ({
+  page,
+  planner,
+}) => {
+  const { id: list_id } = await planner.op('create_list', { name: 'Travel' })
+  await planner.op('create_event', { list_id, title: 'Dentist', day: day(), start: '10:00' })
+  await sample(planner)
+  const main = page.getByRole('navigation', { name: 'Main' })
+  async function showAppointment() {
+    await button(dialog(page), 'Actions for Dentist').click()
+    await menu(page, 'Show in Travel').click()
+    await expect(button(main, 'Calendar')).toHaveAttribute('aria-current', 'page')
+    await expect(page.locator('.blockItem')).toHaveText([/Dentist/])
+    await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+  }
+  await button(main, 'Day').click()
+  await button(page, 'Dentist').click()
+  await showAppointment()
+  await button(main, 'Lists').click()
+  await planner.op('create_view', { name: 'At home', all_lists: true, exclude_lists: [list_id] })
+  await chooseView(page, 'At home')
+  await button(page, 'Search').click()
+  await dialog(page).getByRole('combobox').fill('Dentist')
+  await dialog(page).getByRole('group', { name: 'Calendar' }).getByRole('option').click()
+  await showAppointment()
+  await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('narrow mouse layouts keep the Day list menu and short session title clear of drag grips', async ({
+  page,
+  planner,
+}) => {
+  await page.setViewportSize({ width: 540, height: 800 })
+  const { task_id } = await sample(planner)
+  await planner.op('add_to_day_list', { task_id, day: day() })
+  await planner.op('schedule_session', { task_id, day: day(), start: '12:00', minutes: 30 })
+  await calendar(page)
+  const row = page.locator('.dayItems .task')
+  const block = page.locator('.blockItem.short')
+  for (const [parent, selector] of [
+    [row, '.calendarMore'],
+    [block, '.eventTitle'],
+  ] as const) {
+    const target = parent.locator(selector)
+    await expect(target).toBeVisible()
+    const bounds = (await target.boundingBox())!
+    const grip = (await parent.locator('.handleGrip').boundingBox())!
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(grip.x)
+  }
+  await block.click()
+  await button(dialog(page), 'Actions for Send report').click()
+  await menu(page, 'Finish this session').click()
+  await expect(block).toHaveClass(/finished/)
+  await block.click()
+  await button(dialog(page), 'Customize').click()
+  await button(dialog(page), 'Unpin Placement').click()
+  await button(dialog(page), 'Done').click()
+  await expect(dialog(page)).not.toContainText('Reopen this session and save')
+  await button(dialog(page), 'More options').click()
+  await expect(dialog(page)).toContainText('Reopen this session and save')
 })
