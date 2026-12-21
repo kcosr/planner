@@ -300,3 +300,35 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         2
     );
 }
+
+#[tokio::test]
+async fn cancelled_writer_does_not_block_an_independent_pairing_connection() {
+    use sqlx::{
+        Connection, SqliteConnection, TransactionManager, sqlite::SqliteTransactionManager,
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let live = dir.path().join("live.db");
+    let db = Database::open(&live, chrono_tz::UTC).await.unwrap();
+    let mut other = SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&live)
+            .busy_timeout(std::time::Duration::ZERO),
+    )
+    .await
+    .unwrap();
+
+    // Model cancellation after SQLite accepts BEGIN IMMEDIATE but before
+    // SQLx hands the caller a Transaction whose Drop would roll it back.
+    let mut writer = db.pool.acquire().await.unwrap();
+    SqliteTransactionManager::begin(&mut writer, Some("BEGIN IMMEDIATE".into()))
+        .await
+        .unwrap();
+    assert!(writer.is_in_transaction());
+    writer.return_to_pool().await;
+
+    let mut tx = other.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    auth::issue(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    db.pool.close().await;
+}

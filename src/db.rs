@@ -112,6 +112,17 @@ impl Database {
             .synchronous(SqliteSynchronous::Full);
         let pool = SqlitePoolOptions::new()
             .max_connections(8)
+            .after_release(|connection, _| {
+                Box::pin(async move {
+                    // Cancellation can land between BEGIN IMMEDIATE and SQLx
+                    // constructing its rollback guard. Flush any queued rollback,
+                    // then discard a connection that still holds a transaction.
+                    if connection.is_in_transaction() {
+                        connection.ping().await?;
+                    }
+                    Ok(!connection.is_in_transaction())
+                })
+            })
             .connect_with(options)
             .await?;
         sqlx::migrate!("./migrations")
