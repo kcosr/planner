@@ -9,6 +9,51 @@ const nav = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
 const heading = (page: Page) => page.getByRole('button', { name: /^Choose date ·/ })
 
+test('Day shows the same star on untimed tasks, every session and appointments', async ({
+  page,
+  planner,
+}, info) => {
+  const list_id = (await planner.state()).lists[0].id
+  const day = iso(today())
+  const task = await planner.op('create_task', { list_id, title: 'Buy milk' })
+  const timed = await planner.op('create_task', {
+    list_id,
+    title: 'Review the quarterly project plan',
+    url: 'https://example.test/plan',
+  })
+  const event = await planner.op('create_event', { list_id, title: 'Project meeting', day, start: '11:00' })
+  const other = await planner.op('create_task', { list_id, title: 'Check mail' })
+  for (const { id } of [task, timed, other]) await planner.op('add_to_day_list', { task_id: id, day })
+  for (const start of ['09:00', '14:00']) {
+    await planner.op('schedule_session', { task_id: timed.id, day, start, minutes: 30 })
+  }
+  for (const { id } of [task, timed, event]) {
+    const item = (await planner.state()).items.find((i) => i.id === id)!
+    await planner.op('set_starred', { id, expected_revision: item.revision, starred: true })
+  }
+  await nav(page, 'Day')
+  await expect(page.locator('.agendaTask .star')).toHaveCount(1)
+  await expect(button(page, 'Buy milk')).toHaveAccessibleDescription('Starred')
+  await expect(button(page, 'Check mail').locator('.star')).toHaveCount(0)
+  await expect(page.locator('.agendaRow .star')).toHaveCount(3)
+  await expect(button(page, 'Project meeting')).toHaveAccessibleDescription('Starred')
+  const stars = page.locator('.dayPage .star')
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 920 })
+    const color = await stars.first().evaluate((el) => getComputedStyle(el).color)
+    for (const star of await stars.all()) {
+      await expect(star).toBeVisible()
+      await expect(star).toHaveCSS('color', color)
+    }
+    expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    await page.screenshot({ path: info.outputPath('day-stars-' + width + '.png'), animations: 'disabled' })
+  }
+  await button(page, 'Actions for Review the quarterly project plan · 9 AM').click()
+  await page.getByRole('menuitem', { name: 'Unstar task' }).click()
+  await expect(page.locator('.agendaRow .star')).toHaveCount(1)
+  await expect(button(page, 'Project meeting').locator('.star')).toBeVisible()
+})
+
 test('Day keeps completed tasks on each date and moves keyboard focus to the next visible task', async ({
   page,
   planner,

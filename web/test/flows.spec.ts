@@ -176,6 +176,8 @@ test('the first task action toggles the same star from Lists and Day without cha
   await expect(title(page, 'Review agenda').locator('.star')).toBeVisible()
   await page.setViewportSize({ width: 360, height: 720 })
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  const dayStar = page.locator('.agendaTask .listTitle .star')
+  await expect(dayStar).toBeVisible()
   await chooseView(page, 'Focus')
   await trigger.click()
   await expect(first).toHaveText('Unstar task')
@@ -190,6 +192,7 @@ test('the first task action toggles the same star from Lists and Day without cha
   })
   await button(page, 'Undo last change').click()
   await expect(trigger).toBeVisible()
+  await expect(dayStar).toBeVisible()
 })
 
 test('phone actions open plans, move a task and confirm deletion separately from the editor', async ({

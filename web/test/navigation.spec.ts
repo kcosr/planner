@@ -11,8 +11,126 @@ const mode = (page: Page, name: string) =>
 const filter = (page: Page) => page.getByRole('searchbox', { name: 'Filter tasks' })
 const back = (page: Page) => page.evaluate(() => window.plannerBack?.())
 
+test('the desktop sidebar remembers a drag and fits the window without overwriting its saved width', async ({
+  page,
+  planner,
+}, info) => {
+  const original = (await planner.state()).seq
+  const sidebar = page.locator('#library')
+  const grip = page.getByRole('separator', { name: 'Resize sidebar' })
+  const width = (pixels: number) => expect(sidebar).toHaveCSS('width', pixels + 'px')
+  const drag = async (delta: number) => {
+    const rect = (await grip.boundingBox())!
+    const x = rect.x + rect.width / 2
+    await page.mouse.move(x, 200)
+    await page.mouse.down()
+    await page.mouse.move(x + delta, 200, { steps: 5 })
+  }
+  await width(242)
+  await expect(grip).toBeVisible()
+  await drag(132)
+  await width(374)
+  await page.mouse.up()
+  await expect(grip).toHaveAttribute('aria-valuenow', '374')
+  await tab(page, 'Day').click()
+  await width(374)
+  await button(page, 'Toggle sidebar').click()
+  await expect(grip).toHaveCount(0)
+  await button(page, 'Toggle sidebar').click()
+  await tab(page, 'Calendar').click()
+  await page.reload()
+  await width(374)
+  await expect(mode(page, 'Week')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('calendar-wide-sidebar.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 1140, height: 800 })
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeLessThan(374)
+  await expect(mode(page, 'Week')).toBeInViewport()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await width(374)
+  await drag(-80)
+  await width(294)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await width(374)
+  await grip.press('ArrowRight')
+  await width(384)
+  await page.reload()
+  await width(384)
+  const other = await page.context().newPage()
+  await other.goto(planner.origin)
+  await expect(other.locator('#library')).toHaveCSS('width', '384px')
+  await other.close()
+  await grip.dblclick()
+  await width(242)
+  await page.reload()
+  await width(242)
+  expect((await planner.state()).seq).toBe(original)
+})
+
+test('sidebar limits leave room for the toolbar and calendar and only apply to this pairing', async ({
+  page,
+  planner,
+}, info) => {
+  const view = 'Household projects and errands'
+  await planner.op('create_view', { name: view, all_lists: true })
+  await chooseView(page, view)
+  const add = page.getByRole('textbox', { name: 'New task', exact: true })
+  await add.fill('Collect receipts')
+  await add.press('Enter')
+  await expect(button(page, 'Undo last change')).toBeVisible()
+  const sidebar = page.locator('#library')
+  const grip = page.getByRole('separator', { name: 'Resize sidebar' })
+  await grip.press('End')
+  await expect(sidebar).toHaveCSS('width', '480px')
+  for (const width of [1440, 1280, 1132]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect.poll(async () => (await page.locator('main').boundingBox())!.width).toBeGreaterThanOrEqual(860)
+    await expect(button(page, 'New task')).toBeInViewport({ ratio: 1 })
+    expect((await button(page, 'New task').boundingBox())!.height).toBeLessThan(40)
+    await expect(page.locator('.activeView')).toBeInViewport({ ratio: 1 })
+    expect(await page.locator('.topbar').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  }
+  await page.screenshot({ path: info.outputPath('sidebar-limit.png'), animations: 'disabled' })
+  await tab(page, 'Calendar').click()
+  await grip.press('Home')
+  await expect(sidebar).toHaveCSS('width', '224px')
+  await expect(mode(page, 'Week')).toBeInViewport({ ratio: 1 })
+  expect(await sidebar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await planner.pair(page)
+  await expect(sidebar).toHaveCSS('width', '242px')
+})
+
 test.describe('Phone', () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 384, height: 730 } })
+  test('the wider phone sidebar leaves room to dismiss it without changing the desktop width', async ({
+    page,
+    planner,
+  }, info) => {
+    const name = 'Household errands and groceries'
+    await planner.op('create_list', { name })
+    await page.setViewportSize({ width: 1440, height: 800 })
+    const grip = page.getByRole('separator', { name: 'Resize sidebar' })
+    await grip.press('End')
+    const sidebar = page.locator('#library')
+    await expect(sidebar).toHaveCSS('width', '480px')
+    for (const width of [320, 384, 430]) {
+      await page.setViewportSize({ width, height: 730 })
+      await button(page, 'Toggle sidebar').tap()
+      await expect(button(page, 'Dismiss sidebar')).toBeVisible()
+      await expect(button(sidebar, name)).toBeVisible()
+      await expect(grip).toHaveCount(0)
+      const drawerWidth = Math.round((await sidebar.boundingBox())!.width)
+      expect(drawerWidth).toBeGreaterThanOrEqual(Math.min(width - 44, 340))
+      expect(drawerWidth).toBeLessThanOrEqual(width - 36)
+      if (width === 384)
+        await page.screenshot({ path: info.outputPath('phone-sidebar.png'), animations: 'disabled' })
+      await page.touchscreen.tap(width - 12, 300)
+      await expect(sidebar).toHaveCount(0)
+    }
+    await page.setViewportSize({ width: 1440, height: 800 })
+    await expect(sidebar).toHaveCSS('width', '480px')
+  })
+
   test('Day and Lists keep independent status and text through tab switches, Back and reload', async ({
     page,
     planner,

@@ -349,6 +349,31 @@ function CheckTask({ o, i, session }: { o: Organize; i: Item; session?: Plan }) 
     </IconButton>
   )
 }
+function RowTitle({
+  o,
+  i,
+  placement,
+  onKeyDown,
+}: {
+  o: Organize
+  i: Item
+  placement?: Plan
+  onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>
+}) {
+  const timed = placement?.start != null
+  return (
+    <button
+      className={timed ? 'agendaTitle' : 'listTitle'}
+      aria-description={i.focus ? 'Starred' : undefined}
+      onKeyDown={onKeyDown}
+      onClick={() => o.open(i, placement, { showPlan: timed })}
+    >
+      {i.event && <Users />}
+      {i.title}
+      {i.focus && <Star className="star" fill="currentColor" aria-hidden="true" />}
+    </button>
+  )
+}
 function RowAction({
   action,
   task,
@@ -472,10 +497,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
       <div className="taskBody">
         <div className="taskSummary">
           <LinkedTitle item={i}>
-            <button className="listTitle" onClick={() => o.open(i)}>
-              {i.title}
-              {i.focus && <Star className="star" fill="currentColor" />}
-            </button>
+            <RowTitle o={o} i={i} />
           </LinkedTitle>
           <div className="itemMeta">
             {i.notes && (
@@ -1012,13 +1034,7 @@ export function DayAgenda({
                   </div>
                   <div className="agendaSummary">
                     <LinkedTitle item={i}>
-                      <button
-                        className="listTitle"
-                        onKeyDown={keyFor(i, p)}
-                        onClick={() => o.open(i, p, { showPlan: false })}
-                      >
-                        {i.title}
-                      </button>
+                      <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
                     </LinkedTitle>
                     {(showSource || p.alert || i.due !== null) && (
                       <div className="itemMeta">
@@ -1076,10 +1092,7 @@ export function DayAgenda({
                 >
                   <div className="row sessionHeading">
                     {!i.event && <CheckTask o={o} i={i} session={p} />}
-                    <button className="agendaTitle" onKeyDown={keyFor(i, p)} onClick={() => o.open(i, p)}>
-                      {i.event && <Users />}
-                      <span className="grow">{i.title}</span>
-                    </button>
+                    <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
                     <ItemLink item={i} />
                     {!i.event && <MoreActions o={o} i={i} placement={p} />}
                   </div>

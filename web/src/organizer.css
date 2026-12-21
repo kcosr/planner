@@ -374,7 +374,8 @@ button.doTask {
   overflow-wrap: anywhere;
   max-width: 100%;
 }
-.listTitle .star.lucide {
+.listTitle .star.lucide,
+.agendaTitle .star.lucide {
   width: 13px;
   height: 13px;
   color: var(--star);
@@ -562,6 +563,10 @@ button.doTask {
   padding: 4px 0 9px;
   gap: 8px;
 }
+.dayPage .groupTitle:has(+ .entryInput) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
 .groupTitle h2 {
   font-size: 16px;
 }
@@ -619,6 +624,7 @@ button.doTask {
 }
 .agendaRow .agendaTitle {
   min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink);
   width: 100%;
   justify-content: flex-start;
@@ -636,14 +642,10 @@ button.doTask {
 .sessionHeading .itemLink {
   margin-right: auto;
 }
-.agendaTitle svg.lucide {
+.agendaTitle .lucide-users {
   width: 15px;
-  color: var(--session);
-}
-.appt .agendaTitle svg.lucide {
   color: var(--event);
 }
-.over .agendaTitle svg.lucide,
 .over small {
   color: var(--missed);
 }
@@ -1069,10 +1071,6 @@ dialog .finder {
   }
   .dayPage .groupTitle {
     padding: 2px 0 6px;
-  }
-  .dayPage .groupTitle:has(+ .entryInput) {
-    border-bottom: 0;
-    padding-bottom: 0;
   }
 }
 @container (max-width:440px) {

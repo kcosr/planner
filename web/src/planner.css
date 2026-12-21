@@ -27,6 +27,9 @@
   width: 17px;
   height: 17px;
 }
+.topbar > button.primary {
+  white-space: nowrap;
+}
 .themeName {
   display: flex;
   align-items: center;
@@ -136,7 +139,38 @@
 }
 #library.overlay {
   z-index: 15;
-  max-width: 88vw;
+  max-width: calc(100vw - 36px);
+}
+.sidebarGrip {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--nav) - 6px);
+  width: 11px;
+  z-index: 16;
+  touch-action: none;
+}
+.sidebarGrip,
+.resizingSidebar {
+  cursor: col-resize;
+  user-select: none;
+}
+.sidebarGrip::after {
+  content: '';
+  position: absolute;
+  inset: calc(50% - 15px) 4px;
+  border-radius: 2px;
+  background: var(--quiet);
+  opacity: 0.55;
+}
+.sidebarGrip:hover::after,
+.sidebarGrip:focus-visible::after,
+.resizingSidebar .sidebarGrip::after {
+  inset-block: 0;
+  background: var(--accent);
+  opacity: 1;
+}
+.sidebarGrip:focus-visible {
+  outline-color: transparent;
+  outline-offset: -2px;
 }
 .scrim {
   z-index: 14;
@@ -1354,7 +1388,7 @@ button.fab {
     margin-top: 3px;
   }
   #library {
-    width: min(290px, 90vw);
+    width: min(360px, 90vw);
   }
   #library .sideItem button.grow {
     min-height: 39px;

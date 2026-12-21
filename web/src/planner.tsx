@@ -12,6 +12,7 @@ import {
 } from './organizer'
 import { TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
+import { useSidebar } from './sidebar'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
@@ -126,7 +127,6 @@ type Update = {
 }
 
 const narrow = window.matchMedia('(max-width: 760px)')
-const compact = window.matchMedia('(max-width: 1120px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
 type Theme = keyof typeof themes
 export default function App() {
@@ -228,7 +228,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     setAgendaDate(d === today ? null : d)
   }
   const [pinned, pin] = useState(start.pinned)
-  const [wide, setWide] = useState(!compact.matches)
   const [mode, setMode] = useState<Mode>(start.route.mode)
   const [phoneMode, setPhoneMode] = useState<Mode>(start.route.phoneMode)
   const layout = mobile ? phoneMode : mode
@@ -277,7 +276,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     .sort((a, b) => planOrder(a.p, b.p))
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
-  const showSidebar = (pinned && wide) || screen === 'sidebar'
+  const sidebar = useSidebar(catalog.device_id, pinned, screen === 'sidebar', mobile)
   function close() {
     popup(null)
     confirm(null)
@@ -1002,7 +1001,6 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     if (await undo()) notify('Change undone')
   }
   useEffect(() => {
-    const resize = () => setWide(!compact.matches)
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.repeat) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -1036,15 +1034,14 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         newTask()
       }
     }
-    compact.addEventListener('change', resize)
     window.addEventListener('keydown', key)
     return () => {
-      compact.removeEventListener('change', resize)
       window.removeEventListener('keydown', key)
     }
   })
   function toggleSidebar() {
-    if (mobile || compact.matches) popup(screen === 'sidebar' ? null : 'sidebar')
+    if (screen === 'sidebar') popup(null)
+    else if (!sidebar.wide) popup('sidebar')
     else pin(!pinned)
   }
   let modal: ReactNode = null
@@ -1270,14 +1267,14 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
     </IconButton>
   )
   return (
-    <ShellLayout toast={toast} message={notify}>
+    <ShellLayout ref={sidebar.frame} toast={toast} message={notify}>
       <header className="toolbar topbar">
         <div className="brandline">
           <IconButton
             label="Toggle sidebar"
             title={scheduleList ? 'Showing ' + scheduleList + ' on Day and Calendar' : 'Toggle sidebar'}
             className={'icon' + (activeId !== 'Everything' || scheduleList ? ' filtered' : '')}
-            aria-expanded={showSidebar}
+            aria-expanded={sidebar.visible}
             onClick={toggleSidebar}
           >
             <PanelLeft />
@@ -1352,9 +1349,9 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
           </>
         )}
       </header>
-      <div className="workspace">
+      <div className={sidebar.dragging ? 'workspace resizingSidebar' : 'workspace'}>
         {screen === 'sidebar' && <button aria-label="Close sidebar" className="scrim" onClick={close} />}
-        {showSidebar && (
+        {sidebar.visible && (
           <aside id="library" className={screen === 'sidebar' ? 'overlay' : ''}>
             {screen === 'sidebar' && (
               <div className="row">
@@ -1415,6 +1412,7 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
             </div>
           </aside>
         )}
+        {sidebar.separator}
         <main className="planner">
           {main === 'Lists' ? (
             <TaskLists key={JSON.stringify([selected, tag, highlight])} o={organizer} />

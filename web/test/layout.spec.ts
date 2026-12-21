@@ -28,6 +28,7 @@ test('Day and Lists leave the same space around quick entry and the task filters
     const lists = await gaps('Lists')
     expect(lists).toEqual(width <= 760 ? [16, 16, 12] : [24, 24, 19])
     expect(await gaps('Day')).toEqual(lists)
+    await expect(page.locator('.groupTitle:has(+ .entryInput)')).toHaveCSS('border-bottom-width', '0px')
     await expect(page.locator('.agendaTitle')).toHaveText(title)
     expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     await page.getByRole('button', { name: 'Show ' + title + ' on calendar' }).click({ trial: true })

@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type ButtonHTMLAttributes,
   type MouseEvent,
+  type Ref,
   type RefCallback,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -29,10 +30,12 @@ export function IconButton({
 const DialogStatus = createContext<RefCallback<HTMLDivElement> | null>(null)
 
 export function ShellLayout({
+  ref,
   children,
   toast,
   message,
 }: {
+  ref: Ref<HTMLDivElement>
   children: ReactNode
   toast: string
   message: (text: string) => void
@@ -53,7 +56,7 @@ export function ShellLayout({
   const notice = toast && <Toast text={toast} message={message} />
   return (
     <DialogStatus.Provider value={register}>
-      <div className="app">
+      <div className="app" ref={ref}>
         {children}
         <div role="status" className="toast-region">
           {active ? createPortal(notice, active) : notice}
