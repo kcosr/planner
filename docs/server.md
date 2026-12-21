@@ -44,11 +44,13 @@ Check `GET /health` at each intended address, pair a test client and verify that
 
 On startup the service prints a code when there are no paired owner devices. To replace a lost or expired code run `planner pair --database /path/to/planner.sqlite`. A fresh code invalidates the previous code. Ten incorrect guesses invalidate it as well. Every paired device can manage this personal installation. Keep pairing codes and displayed agent credentials private. Revoke unused devices and agents in **Devices and agents**.
 
-Registrations have no time limit. A browser can forget its cookie after prolonged inactivity or when site data is cleared. Pair again if that happens. The Android registration and its WebView session share one revocation control. Agent credentials are distinct. Each request checks the current registration and permissions.
+Registrations have no time limit. A browser can forget its cookie after prolonged inactivity or when site data is cleared. Pair again if that happens. A paired phone uses its registration for native sync and owner administration. Revocation stops server access. A disconnected phone can still use its downloaded data until it hears about the rejection. See [recovery](android.md#connection-problems-and-recovery). Agent credentials are distinct. Each request checks the current registration and permissions.
 
 Plain HTTP supports non-loopback use. Anyone able to observe or change that traffic could read personal data, copy credentials or alter content. Pairing does not encrypt subsequent traffic. Choose a trusted network or provide encrypted transport.
 
 ## Backup and restore
+
+Choose **Settings → Export Backup** in a paired browser to download a current SQLite snapshot. You can restore it with the same command as a CLI backup. It contains the entire server database, including private information and credential hashes. Store it securely. Pending phone changes only exist on the phone until accepted. Use an [encrypted phone backup](android.md#backups) to preserve them independently.
 
 ```sh
 planner backup /backups/planner-sunday.sqlite --database /data/planner.sqlite
@@ -60,4 +62,4 @@ The backup is a consistent SQLite snapshot taken with `VACUUM INTO`, even while 
 
 Keep backups secure and test a restore periodically. A backup contains personal information and the records needed to validate device and agent credentials. It is unencrypted.
 
-The HTTP and MCP transports accept up to 16 MiB in one request. Pairing uses an 8 KiB envelope and a device or agent label can have 256 characters. Oversize requests return HTTP 413 without applying any changes. Split compound requests or reduce the input before retrying. This transport limit does not shorten a displayed or stored note.
+Ordinary HTTP and MCP requests accept up to 16 MiB. Native sync accepts larger attempts with a declared length, operation ID and digest. Allow space for temporary staging and configure your reverse proxy to pass these requests. Pairing uses an 8 KiB envelope and a device or agent label can have 256 characters. Oversize requests return HTTP 413 without applying any changes. Split compound requests or reduce the input before retrying. This transport limit does not shorten a displayed or stored note.

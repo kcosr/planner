@@ -81,7 +81,7 @@ A possible **Follow shared view** setting would let the owner deliberately mirro
 
 Follow [task scheduling](../DESIGN.md#scheduling-a-task). Scheduling a session requires a task ID. Creating an appointment acts directly on an event. Neither operation needs a pre-created block. For recurring schedules, identify the target occurrence or series and explicitly select the scope of a move or removal. Finishing an occurrence changes only that occurrence. A change to one series cannot move other sessions or the task deadline.
 
-Follow the [same record identities, revisions and retry rules as the UI](../DESIGN.md#preparing-for-offline-use). Check current permissions on every retry. An authorized retry with the same operation ID and input must not duplicate a task, reminder or session. A new edit based on a stale revision must report a conflict so the agent can read the current record before deciding what to do. Moving one session must leave other sessions and the task deadline untouched.
+Follow the [same record identities, revisions and retry rules as the UI](../DESIGN.md#offline-planning-and-sync). Check current permissions on every retry. An authorized retry with the same operation ID and input must not duplicate a task, reminder or session. A new edit based on a stale revision must report a conflict so the agent can read the current record before deciding what to do. Moving one session must leave other sessions and the task deadline untouched.
 
 ## Tool matrix
 

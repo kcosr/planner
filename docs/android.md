@@ -1,75 +1,123 @@
 # Planner for Android
 
-Planner uses a small native Android app to display the same interface as the browser. The planning database lives on the server. Opening or editing the plan requires connectivity. The phone can still deliver previously downloaded reminders when Planner is closed or the server is unreachable.
+Planner includes the interface and planning rules in the APK. Lists, Day, Calendar, search, editing, Undo and reminders work offline. The phone saves changes in its private SQLite database before showing a successful save. Devices, agents and shared activity require a connection to your Planner server.
+
+## Start on this phone
+
+- **Use on this phone** starts a private plan without a server. Choose a calendar time zone, such as `America/New_York`, then tap **Create plan**. Your Inbox starts empty. This is your only copy until you [export a backup](#backups) or connect to a server.
+- **Connect to Planner** opens a shared plan. Complete the first download while you can reach the server. After that, reopening Planner works even in airplane mode.
+- **Restore backup** opens an encrypted phone backup as a private plan.
+
+To open **This phone**, go to **Settings → Encrypted backup and phone settings**. You can also open **Sync details** beside the bell and tap **Phone settings and encrypted backup**.
 
 ## Pair your phone
 
-1. Run Planner on a machine the phone can reach. For example, if its LAN address is `192.168.1.25`, use `planner serve --listen 192.168.1.25:4180`. Use the server's actual address. On a phone, `localhost` points to the phone itself. For a DNS name or TLS reverse proxy, configure the server's `--origin` to match the address you enter.
-2. Get a new pairing code with `planner pair` using the same `--database` path as the server. The first start of a new server also prints one. Codes are single use and expire after five minutes.
-3. Open the Android app, enter the server address such as `http://192.168.1.25:4180`, give the phone a recognizable name and enter the code. Tap **Pair and open Planner**. Use just the origin, without an extra path.
-4. Allow Android notifications if you want reminders while the app is closed. In Planner, open the bell and choose **Android notifications and device settings**. **This phone** shows the current origin, last successful download, scheduling horizon, Planner’s notification switch, Android permission and precise timing availability. Use **Refresh reminders** to check the server now.
+1. [Run Planner](../README.md#run-locally) on a machine the phone can reach. For example, if its LAN address is `192.168.1.25`, use `planner serve --listen 192.168.1.25:4180`. On the phone, `localhost` means the phone itself. For a DNS name or TLS reverse proxy, configure the server's `--origin` to match the address you enter.
+2. Issue a code from **Devices and agents** on a paired device, or run `planner pair` with the same database path as the server. The first start of a new server also prints one. Each code works once for five minutes.
+3. Choose **Connect to Planner**. Enter the origin including `http://` or `https://`, without a path, give the phone a recognizable name and enter the six digits. Tap **Pair and open Planner**.
+4. Planner uses your device lock for recovery when available. If prompted, choose a recovery passphrase and keep it safe. **Skip recovery setup** leaves no way to unlock this copy if the server rejects the registration later.
+5. Wait for the plan to open. If the download was interrupted, reconnect and choose **Sync now**. Allow notifications if you want reminders while Planner is closed.
 
-The setup follows the Dispatch Android wrapper’s connection form, inset handling, WebView and Back callback. The user selects the LAN address at runtime. This requires the Android network configuration to allow cleartext traffic, which Android lint flags. Use HTTP only on a trusted network. An observer could read plan contents or copy credentials. Someone able to modify traffic could change the app or requests. HTTPS is optional. Use a certificate trusted by the phone when choosing HTTPS.
+The WebView loads the installed interface. Native code handles the connection and keeps the device credential out of JavaScript. Use plain HTTP only on a trusted network. An observer can read plan data or copy credentials. For HTTPS, use a certificate the phone trusts. See the [server guide](server.md) for network setup.
+
+**Upgrading from the online-only app** also requires a complete first download. The phone can still deliver previously downloaded reminders while waiting for that first copy. Check both background switches in **This phone** after upgrading.
+
+### Bring a private plan into a shared plan
+
+From **This phone**, tap **Connect to Planner** and pair. You can keep working locally while the import awaits review. **Cancel connection** keeps the private plan. If cancellation happens offline, revoke the unused registration from another device.
+
+In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename any saved view that conflicts with a list or view. Matching tag names share a tag. A matching task title alone never combines tasks.
+
+Planner skips identical items when recovering a previous copy. If an item with the same ID differs, select it to import the phone version as a separate copy. Check any snoozes or dismissals that cannot carry over. Local start times stay the same in the server's calendar zone, so the actual time on your phone may change.
+
+Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
+
+The phone stores a separate copy of your plan as it was just before import. It receives no edits and sends no reminders. In **This phone**, choose **Export original phone copy** to save it separately. Use **Remove original phone copy** only when you no longer need that copy. Planner keeps one original at a time, so export and remove a previous original before importing again.
+
+## Sync and resolve differences
+
+With Planner open, saving on a paired phone starts sync immediately. The server signals connected clients when something changes. Each client normally requests only changed and removed records since its last download. A changed task includes all its placements. Initial setup, a data format change or a repair can require a complete download. An interrupted download leaves the previous plan available.
+
+Open **Sync details** to see the last successful sync, any error and the counts below. Choose **Sync now** to retry. A submitted change awaiting confirmation is safe to retry. Planner reuses its operation ID, so there is no need to re-enter the task.
+
+| Status | What to do |
+| --- | --- |
+| **Pending** | Changes are saved on this phone. Reconnect to share them. |
+| **Blocked** | Resolve the earlier difference this edit depends on. Unrelated changes can still sync. |
+| **To review** | Open the item under **Resolve differences**. Compare **Original**, **This phone** and **Server**. |
+
+For example, a title change on the phone and a notes change on the desktop can both survive. Two different edits to the same notes need your decision. Choose **Use this phone**, **Use server**, **Edit a combined version** or **Save a copy** where offered. Read the action button before applying a deletion. **Decide later** keeps the difference for review. If the comparison changed, choose **Review latest versions**.
+
+**Background sync** in **This phone** lets Android check the server while Planner is closed. Planner requests a check every 30 minutes and can request earlier work after an edit. Android decides when these jobs run. Turn it off to sync only while Planner is open. Opening the app and reconnecting in the foreground also trigger a check.
+
+## Backups
+
+| Where to export | What the file contains | How to restore |
+| --- | --- | --- |
+| Android **This phone → Export backup** | An encrypted `.planner` copy including locally saved work and reminder choices. Pairing credentials stay on the device. | On a phone with no active plan, choose **Restore backup**, select the file and enter its passphrase. |
+| Browser **Settings → Server backup → Export Backup** | A sensitive, unencrypted `planner.sqlite` snapshot of changes the server has received. | Follow [Backup and restore](server.md#backup-and-restore) to restore into a new server database, then pair devices again. |
+
+When exporting a phone backup, set and repeat a passphrase of at least 12 characters, then choose a destination in the Android file picker. Wait for **Backup saved**. Keep the file off the phone and store its passphrase separately. The backup passphrase is independent of the recovery method set up during pairing. Restored copies stay private until you explicitly connect and review an import.
+
+Android backups are manual. The app excludes its private database from Android backup and device transfer. Check **Backup size limit on this phone**. Planner limits both export and restore to one fifth of the app's memory limit, which can differ between phones. If export reports that the plan is too large, keep the local copy. Sync all changes to a server and export a server snapshot. Before changing phones, sync pending work or export a backup and check that the replacement phone opens the expected plan.
+
+## Connection problems and recovery
+
+- **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
+- If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
+- If the server rejects this registration, the server was restored, or the phone loses access to its credential, Planner can lock the local copy and pause reminders. Choose **Recover a private copy** and verify the original device lock or recovery passphrase. Check the recovered work, export a backup and pair again when ready. A new pairing code alone cannot unlock a rejected copy.
+- **Unpair this phone** revokes the registration and removes the local plan, including unsynced changes and any original copy saved during import. Check the counts first. Use **Sync first** or export a backup before proceeding. If the server cannot confirm revocation, **Forget locally** removes the phone copy. Revoke the old registration from another paired device. **Delete local copy** permanently discards a locked copy.
 
 ## Share to Planner
 
-Install the updated Android app and run the matching Planner server. Pair the phone first. In another app, share a web link or selected text and pick **Planner**. Review **Add shared task**, choose a list, then tap **Add**. Cancel leaves your lists unchanged. The usual **Undo** reverses the entire addition.
+In another app, share a web link or selected text and pick **Planner**. A private or previously downloaded plan is enough. Review **Add shared task**, choose a list, then tap **Add**. Cancel leaves your lists unchanged. **Undo** reverses the addition.
 
-- Planner uses the supplied title, the first useful line or the website name. It fills **URL** with the first HTTP or HTTPS link and keeps extra text in **Notes**. You can edit these before saving. Planner never fetches the page to make the draft.
-- **List** defaults to Inbox, or the first list in your list order if Inbox was renamed or removed. You can choose any list. Sharing starts outside your current view, so it doesn't apply the last screen's date, star or tags. Use **More options** for tags, dates or reminders. Your view and filters stay in place when you finish.
-- A share waits if another dialog is open. Finish or cancel that dialog to see the next draft. If the server is unreachable when opening Planner, use **Retry connection**. Saving requires a connection.
-- Until you tap **Add**, drafts and waiting shares live only in memory. They can be lost if you close Planner completely, unpair, or Android restarts the screen after a system change such as switching dark mode, language or font size. If that happens, share the text again.
-- This handles a single plain-text share, including links, up to 131,072 UTF-16 code units including the title. Photos, attachments and files are outside this flow.
+- Planner uses the supplied title, first useful line or website name. It puts the first HTTP or HTTPS link in **URL** and any extra text in **Notes**. You can edit the draft. Planner never fetches the page to prepare it.
+- **List** defaults to Inbox, or the first list in your list order if Inbox was renamed or removed. The draft starts outside the current view with no date, star or tags. Use **More options** for tags, dates and reminders.
+- If another dialog is open, finish or cancel it to see the next draft. Until you tap **Add**, drafts and queued shares live in memory and can be lost when Android restarts the screen or closes the app.
+- Share one plain-text selection or link at a time, up to 131,072 UTF-16 code units including the title. Planner can hold up to eight waiting shares. Photos and file attachments are unsupported.
 
 ## Back and notifications
 
-- **Reopening Planner** restores this phone’s last tab, active saved view, dates and Calendar range. A new pairing starts fresh. In Day, use the round **+** to create a task or appointment for the selected date, or choose **Existing task** to add one from a list.
-- **Back** closes the current sheet or dialog first. Planner keeps three distinct destinations on Android, including the current one. Different tabs and individual lists count separately. Changing the saved view adds no Back step. Back keeps that view active and skips excluded lists. Revisiting one brings it to the front. After **Inbox → Day → Inbox → Calendar**, Back returns to Inbox, then Day. Changing dates, Calendar range or task filters updates the current visit. Each return restores the date, filters and scroll position. At the root, Back opens the sidebar. Press Back once more to leave Planner. Back from **This phone** returns to the same open Planner page.
-- **Allow notifications** pauses or resumes delivery across Planner without changing reminder rules. A disconnected phone follows the last setting it received. It may show alerts that have since moved or been cancelled on the server. Reconnect and refresh to update the schedule. Resuming skips trigger times that passed during the pause. Background refresh stays available so each phone can learn of a change made elsewhere.
-- **This phone → Background reminders** is on by default. Turn it off to cancel this phone’s periodic refresh, scheduled alarms and existing notifications, even while offline. You keep in-app reminders while Planner is open and your other devices keep their own settings. Turning it back on requests a fresh schedule. Connect to the server before relying on alarms again.
-- A visible Planner screen handles in-app alerts. In the background the native client uses [Android alarms](https://developer.android.com/develop/background-work/services/alarms) and [notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission). Tap an alert to open its task or appointment. The native notification permission and precise alarm access are independent of Planner’s switch.
-- If you need precise timing, use **Alarms and reminders permission** on Android 12 or later. Without it the app schedules approximate alarms. Doze, force-stop, battery policies and notification settings can delay or suppress alerts. Relaunch after force-stop. If Android wakes up late, Planner delivers alerts up to 30 minutes late. Older triggers are consumed quietly so a restart after a long break does not replay days of notifications. The schedule itself stays intact. A scheduled refresh is opportunistic, so check **Scheduled through** before leaving the LAN.
-
-## Pairing and reminder lifecycle
-
-One server device registration covers the native app and its WebView. The app wraps its long-lived credential using an Android Keystore key. On connection, it receives a linked HttpOnly cookie for the WebView. The native token stays out of JavaScript. The embedded browser stays on the paired origin. A tapped external web link can open in the system browser.
-
-The two native JavaScript methods take no arguments. `PlannerAndroid.refresh()` requests a fresh schedule. `PlannerAndroid.requestShare()` signals that the paired page is ready for one text share. Android sends it to that origin's main frame as a message, keeping the text out of navigation URLs and browsing history. Unpairing clears waiting shares.
-
-The device remains paired until revoked. **Unpair this phone** requests revocation and removes the local credential, browser data and alarms. If Planner cannot confirm revocation, the app offers **Forget locally**. Then revoke the old phone from another paired client. When a remote revocation reaches the phone, it clears pending notifications and returns to pairing. To use a different server, unpair first.
+**Back** closes the current dialog or sheet first. Planner keeps three distinct destinations, including the current one. Tabs and individual lists count separately. Revisiting one moves it to the front. After **Inbox → Day → Inbox → Calendar**, Back returns to Inbox, then Day. Date and filter changes add no step. Back keeps the active saved view, skips excluded lists and restores each visit's date, filters and scroll position. At the root, Back opens the sidebar. Press Back again to leave. Back from **This phone** returns to Planner.
 
 ### What gets scheduled
 
-The server keeps your complete plan. Each phone downloads the **next 30 days of reminder times**. A meeting a year away stays on the server. For a 9 AM meeting with a five-minute warning, the 8:55 AM alert enters the window first. Each alert reaches the phone on the next successful download after it enters the window. The phone must reach the server during that window before the alert is due.
+The phone calculates the next 30 days of alerts from its complete local plan. A future appointment can enter that window even during a long offline period. Planner recalculates after edits, sync, clock and time zone changes, app updates and reboot after unlock. With background reminders enabled, it also requests local maintenance every 12 hours. Check **Reminders scheduled through** in **This phone**.
 
-Planner refreshes after connecting, edits, resume and network recovery in the foreground. With background reminders enabled, it also requests a [JobScheduler](https://developer.android.com/reference/android/app/job/JobScheduler) check every 30 minutes, subject to network availability and Android’s battery policies. A hidden Android web screen closes its live connection and stops polling. No continuously running service or push account is required.
-
-The app replaces local alerts only after a complete download. It stores the trigger ID, revision, time, title, notification text and linked item ID in private device storage. It arms the earliest pending time with an inexact alarm plus an exact alarm when permitted. Both target the same time. A wakeup consumes the due entries, posts one notification for each and arms the next time. Duplicate wakeups do not repeat an alert. Restarting the phone restores the schedule after unlock.
-
-The 30-minute refresh interval does not set alarm precision. An 8:55 AM alert can fire at 8:55 AM with the server offline. [Android’s Doze rules](https://developer.android.com/training/monitoring-device-state/doze-standby) can delay a second alert five minutes later. Without exact access, [Android 12 and later](https://developer.android.com/develop/background-work/services/alarms) can delay an alarm by up to an hour or longer under battery restrictions. If a delay exceeds Planner’s 30-minute grace period, the notification is skipped.
-
-**Changing phones.** Pair the replacement with the same server and allow notifications on it. Check **Scheduled through**. The new phone rebuilds its own queue, including reminders set before you paired it. Both phones can alert while paired. Unpair the old phone locally if possible. Remote revocation stops its next download, but an offline phone can still deliver its cached reminders until it reconnects.
+- **Allow notifications** in Planner pauses or resumes delivery for the plan. Paired devices learn of the change when they sync. A disconnected phone may still alert for work that moved or was cancelled elsewhere.
+- **This phone → Background reminders** controls this phone's alarms while Planner is closed. Turning it off keeps in-app reminders while Planner is open. **Background sync** is independent.
+- A visible Planner screen shows alerts in the app. In the background, Android posts notifications when permitted. Tap one to open its task or appointment. Check **Android notification settings** and, on Android 12 or later, **Alarms and reminders permission** for precise timing.
+- Planner arms the earliest pending time. The sync interval does not set alarm precision. Android can delay or suppress alerts under battery restrictions, after a force-stop or without exact alarm access. Relaunch after a force-stop. Planner delivers alerts up to 30 minutes late and skips older ones to avoid replaying a backlog.
 
 ## Build and verify
 
-Use Android SDK 36, a JDK compatible with Gradle 8.14.3 (tested with JDK 21) and an up-to-date Android System WebView. The minimum supported Android API is 29. Run the following from the repository root after building the Planner service.
+Use Android SDK 36, NDK 29.0.14206865, JDK 21, the [repository Rust toolchain](../rust-toolchain.toml), [Node version](../.node-version) and npm. The minimum supported Android API is 29. Install the Android command-line tools and set `ANDROID_HOME`. From the repository root, install the matching NDK and Rust targets.
 
 ```sh
+sdkmanager 'platforms;android-36' 'ndk;29.0.14206865'
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+```
+
+Gradle builds the bundled web assets from the locked web dependencies and calls [scripts/build-offline](../scripts/build-offline) for the phone libraries and host JVM tests. The helper supports Linux and macOS. Cargo, npm and Gradle dependencies must already be cached for an offline build.
+
+Run [the release suite](../README.md#verify-changes) with `scripts/verify --release`. To run just the Android build and tests against a freshly built service, use these commands.
+
+```sh
+scripts/build --release
 cd android
 ./gradlew -PplannerBinary=../target/release/planner \
   :app:testDebugUnitTest :app:lintDebug :app:assembleDebug \
   :app:assembleRelease :app:assembleDebugAndroidTest
 ```
 
-The wrapper pins Gradle and its checksum. The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. The release build is unsigned. Supply your own signing key outside this repository for distribution. Omit `-PplannerBinary=...` for the standalone JVM tests. Providing the binary also runs a test against a disposable server and SQLite database covering one-time pairing, linked session renewal, real task and deadline alerts, snooze, dismissal, pause and revocation.
+The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. The release APK is unsigned. Keep signing keys outside the repository. Omit `-PplannerBinary=...` to skip live service tests. Those tests use a disposable server and SQLite database for pairing, offline edits, lost replies, conflict resolution, import and reminders.
 
-Use a disposable emulator for the Android instrumentation suite. It needs an unpaired debug application and can grant notification permission to the test application.
+Builds compile the instrumentation suite separately from running it. Use an unpaired debug installation on a disposable emulator for the device tests.
 
 ```sh
 cd android
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Replace the serial with your test emulator. The suite uses its own loopback server, a synthetic device, simulated duplicate and delayed alarm broadcasts, Android Keystore, NotificationManager and a real WebView.
-
-On a physical test phone also check your actual LAN address, keyboard insets, Back to a filtered list, receiving a reminder in the background away from the LAN, pause and resume across reboot, denied permission, timing with battery saving and revocation after reconnect.
+On a physical test phone, also check airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, denied permissions, real LAN sync, changes on two devices and recovery after revocation.

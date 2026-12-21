@@ -2,7 +2,7 @@
 
 [Lists](design/Planner.html) · [Today](design/Planner.html#today) · [Calendar](design/Planner.html#calendar) · [Phone layout](design/Planner.html#phone) · [MCP permissions and tool coverage](design/mcp.md) · [Design review](design/review.md)
 
-[Workstream scope](#workstream-scope) · [Deferred work](#deferred-work) · [Keyboard shortcuts](#keyboard-shortcuts) · [Settings](#settings) · [Theme builder](#theme-builder) · [Preparing for offline use](#preparing-for-offline-use) · [Android reminders](#android-reminders) · [Electron follow-up](#electron-desktop-follow-up) · [Decisions still open](#decisions-still-open)
+[Workstream scope](#workstream-scope) · [Deferred work](#deferred-work) · [Keyboard shortcuts](#keyboard-shortcuts) · [Settings](#settings) · [Theme builder](#theme-builder) · [Preparing for offline use](#offline-planning-and-sync) · [Android reminders](#android-reminders) · [Electron follow-up](#electron-desktop-follow-up) · [Decisions still open](#decisions-still-open)
 
 **Product requirements · 20 December 2026**
 Planner is a personal task manager and calendar. Keep a substantial backlog in lists, choose a few things to work on today, then reserve time around meetings. **A task has one home list. Planning it adds a reference to that task.** Moving or removing the reference leaves the task in its list.
@@ -19,6 +19,7 @@ The build has four milestones. **The theme builder is the final milestone.** Ear
 | 2. Lists, Day and Calendar | Organize unscheduled tasks across persistent lists with tags, notes, deadlines, saved views and a customizable quick editor. Plan in Day and Week views with untimed Day lists, multiple work sessions, appointments, meetings and allowed overlaps. Use touch, keyboard shortcuts, Undo and global search. Find missed plans and overdue deadlines separately. Defer work without moving deadlines. Refresh changed data on connected clients while preserving edits. Apply settings immediately, including System, Light and Dark. |
 | 3. Recurrence, reminders and Android | Schedule recurring sessions and events, change individual occurrences and manage recurring deadlines. Set default and custom alerts, separate due reminders and pause delivery without losing schedules. Use in-app reminders and local Android notifications, including already scheduled alerts while disconnected. Finish the lightweight Android wrapper with Back returning to the exact previous view and opening the sidebar at the root. Verify migrations and backup restoration. |
 | 4. [Theme builder](#theme-builder) | Choose built-in themes, create and name personal themes, edit typography, colors and layout directly against the running app, and keep valid changes automatically. Verify both palettes, keyboard and touch usability, persistence and recovery from an unreadable choice on desktop and phone. |
+| 5. [Offline planning and sync](#offline-planning-and-sync) | Bundle the interface and rules with Android. Support private plans, local scheduling and editing, reviewed imports, incremental sync, conflict resolution and manual backups. Use the same change feed on desktop. |
 
 **Across milestones.** Each planning feature includes the same rules and full content in the UI and shared operation layer. Extend [HTTP, CLI and MCP coverage](design/mcp.md) as each feature lands. Publish input and output schemas for every MCP tool. Give agents separate credentials with read-only access by default, read/write or custom tool grants, explicit deletion permission and immediate permission changes and revocation. Agents can query the same views, search and filters the owner uses.
 
@@ -26,7 +27,6 @@ The build has four milestones. **The theme builder is the final milestone.** Ear
 
 | Follow-up | What the current workstream covers |
 | --- | --- |
-| [Full offline Android](#preparing-for-offline-use) with a bundled UI, local SQLite copy, queued edits, two-way sync and conflict resolution | The server holds the plan. Editing requires connectivity. Build the data model for future sync and let Android deliver reminders already scheduled locally. |
 | [Electron desktop client](#electron-desktop-follow-up) with tray operation and native background reminders | Desktop uses the browser. Android is the first native client. |
 | [Agent-controlled navigation](design/mcp.md#show-a-view-on-connected-devices) and following a view across devices | Agents can read views and change planning data within their grants. Refreshing that data preserves the open view on each device. |
 
@@ -291,27 +291,17 @@ Use the Pages application pattern for a standalone Planner service on the owner�
 | Service | Follow [the Rust stack](Cargo.toml) with Tokio, Axum, Serde, SQLx and embedded web assets. Use one typed operation layer for HTTP and MCP so rules for dates, placements and authorization agree. The UI and CLI use the HTTP API. |
 | Storage | **SQLite only.** Keep persistent lists, tasks, placements, events, reminders, saved themes, device registrations and agent permissions on the server. No PostgreSQL service or configuration. Use [SQL migrations](migrations/) and an in-process snapshot for search and filtering. |
 | Agent interface | Follow Pages’ [typed contracts](src/registry.rs) and [MCP service](src/mcp.rs) using rmcp. Full planning coverage is required. See the [permission model and tools](design/mcp.md). |
-| Clients | Responsive browser UI and a small native Android WebView wrapper modeled on Dispatch. Android is the first native client. [Electron is a separate desktop follow-up](#electron-desktop-follow-up). |
+| Clients | Responsive browser UI and a native Android client with a bundled WebView interface and local SQLite storage. Android is the first native client. [Electron is a separate desktop follow-up](#electron-desktop-follow-up). |
 
-### Preparing for offline use
+### Offline planning and sync
 
-**Initial requirements.** The server on the owner’s machine is authoritative. The browser and first Android wrapper can depend on a connection for viewing and editing plans. Android can deliver reminders already scheduled on the device while disconnected. Establish the following foundations in the shared data model and operation layer from the start.
+A browser reads the server. The Android app reads its own SQLite copy every time, including when online. Choose phone-only use or pair for a shared plan. The APK contains the complete interface and the [same Rust planning rules](offline/src/lib.rs) used on the server. Only the native client contacts the paired address. See [the reviewed design](design/android-offline.md) and [phone setup and recovery](docs/android.md).
 
-| Foundation | Required behavior |
-| --- | --- |
-| Stable identities | Accept client-generated UUIDs for new records. Give tasks, Day list entries, work sessions, events and reminders independent identities so one session can change without replacing the others. |
-| Revisions | Return a server revision for each record. Check the expected revision on changes and surface a conflict if it has moved. An old edit must never silently overwrite a newer edit or recreate a deleted record. |
-| Safe retries | Give each write an operation ID. Repeating the same operation after a lost response must have only one effect. Reject reuse of the ID for a different change. Apply this to UI and MCP writes. |
-| Incremental changes | Record committed changes and deletions in the same SQLite transaction as each write. Use an ordered server cursor so a future client can request changes since its last completed sync. Retain deletion markers for removed records and placements. These markers are separate from any user-facing Trash policy. |
-| UI and data access | Route reads and edits through a shared data-access layer. Keep networking, retries and storage details out of view components so a future Android client can use local SQLite behind the same interface. |
-
-**Check before adding sync.** Retry creating a session after losing the reply and verify that only one block exists. Change that block from another client and check that a stale move is rejected. Unschedule it and verify the change history identifies the removed block while retaining the task, its other sessions and its deadline.
-
-**Future Android option.** Bundle the React interface in the WebView so it can open without the server. Maintain a local SQLite copy and a durable queue of pending edits. Read from the copy, save an offline change and its queued operation together, and show what is still pending. When the server is reachable, exchange record changes, recheck authorization and reconcile pending edits. The server remains authoritative. A second HTTP server on the phone is unnecessary.
-
-For example, the phone could move Thursday’s **Launch brief** session while the desktop edits Monday’s session. Both changes can stand. If both devices move Thursday’s session to different times, retain both proposed times for a decision. Revoking a device stops further server access, but cannot erase an offline copy while the phone is disconnected.
-
-The bundled Android UI, full local copy of planning data, two-way synchronization, offline edits and conflict-resolution screens are deferred. Decide how to protect local data, handle revoked devices, recover after a long absence and retain pending edits during a full refresh before shipping offline support.
+- **Save.** Preserve stable IDs and record revisions. Commit each command group, reminder inputs, Undo data and the pending action in one local transaction before publishing a result. Keep the last confirmed data and a working copy with pending edits. Store large records in chunks so a long note can survive process restart.
+- **Updates.** A foreground event stream signals a new server sequence. Read coalesced changes since the last applied cursor, including deletions. Replace changed parent items with all of their plans. Bootstrapping a device or changing the record format requires a complete snapshot. Never advance the cursor from a save receipt alone.
+- **Delivery.** Persist the exact request before sending it. Retry an uncertain transmission under the same operation ID. A definitive rejection allows a new attempt with updated guards. Recheck current authorization and identity on every attempt.
+- **Differences.** Merge independent fields and placements. Moving Thursday’s session on a phone and editing Monday’s on desktop can both succeed. If both devices move the same session to different times, show the original, phone and server proposals for review. Continue sending independent work.
+- **Recovery.** Keep a pre-import phone copy until the owner explicitly removes it or discards the plan. A rejected registration stops transmission and reminders. Require local owner authentication to recover a detached copy. Pairing that copy again requires an import review. A browser export contains only server-accepted work. A phone export includes its local changes.
 
 ### Android navigation
 
@@ -323,16 +313,9 @@ Use Dispatch’s connection setup, shared web UI, keyboard and system insets, an
 
 ### Android reminders
 
-**First Android wrapper.** Deliver native local notifications for upcoming reminders while the Planner screen is closed or in the background. Use Android scheduling without a cloud push integration. A reminder already scheduled on the phone should work away from the LAN, subject to Android permissions and scheduling limits.
+Android builds a rolling 30-day schedule from the working copy. Rebuild it after local saves and sync, clock or time zone changes, reboot and periodic maintenance. A delivery record for each plan, occurrence and effective time prevents normal retries from duplicating an alert. Check the global switch and current permissions before delivery. Tapping an alert opens the relevant local task or event.
 
-**Proposed flow**
-
-1. The server calculates upcoming reminder occurrences for the paired device. The native wrapper fetches them when it connects, resumes or learns of changes. A small WebView bridge can request a refresh after an edit. The native side owns scheduling and cancellation.
-2. Keep only the reminder details needed for delivery and rescheduling. Use a stable occurrence ID and revision so refreshing never duplicates a notification. Replace moved alarms and cancel obsolete ones. Rebuild pending alarms after reboot. See Android’s [alarm scheduling guide](https://developer.android.com/develop/background-work/services/alarms) and [notification permission guidance](https://developer.android.com/develop/ui/compose/notifications/notification-permission).
-3. Show Planner’s [global notification switch](#pause-all-notifications) separately from Android permission and exact timing availability. If Android permission is denied, in-app alerts still follow Planner’s switch. Tapping an alert should open the relevant task or event when reachable.
-4. Refresh on reconnect. A phone away from the server can miss a new reminder or still show one changed elsewhere. Clear pending notifications on local unpairing or when the phone learns that the server revoked its credential.
-5. Sync the global switch to connected clients. Persist the last known value on Android and check it before posting each alert, including alarms scheduled before a pause. A disconnected phone keeps its last known setting until it syncs. On reconnect, apply the current switch and schedule before resuming delivery.
-6. Give each phone a separate **Background reminders** switch under **This phone**. It defaults on. Turning it off stops background downloads, clears that phone’s local queue and notifications, and leaves foreground alerts, pairing, the server plan and other devices untouched. Re-enabling downloads upcoming alerts. Use a rolling 30-day queue on each phone and arm only the earliest pending time. See [scheduling and phone replacement](docs/android.md#what-gets-scheduled).
+Keep **Background reminders** and **Background sync** independent. Reminders can continue without network access. While disconnected, the phone can only honor changes it knows about. In-app alerts can still appear when Android notification permission is denied. See [scheduling and phone replacement](docs/android.md#what-gets-scheduled).
 
 **Acceptance check.** Schedule a session reminder and a separate due reminder. Move the session, refresh twice, close the screen and disconnect from the LAN. Verify one alert for the revised session and one for the unchanged deadline. Reconnect and verify a cancelled future occurrence no longer fires. Also test denied permissions and a device restart.
 
@@ -348,7 +331,7 @@ Evaluate an optional Electron desktop client after the planned workstream. Reuse
 2. On later visits, reuse the client credential and check its current authority on the server. **Paired device credentials remain valid until individually revoked. There is no 90-day expiry.** Losing local credentials requires pairing again.
 3. Let the owner list and revoke clients independently. Reject further use and close active connections for that client. Clearing local state alone does not revoke a server credential.
 
-**Device access.** SQLite stores credential hashes. The browser uses an HttpOnly, SameSite cookie with origin and request checks. A [paired phone](docs/android.md) stores one long-lived credential protected by Android Keystore and exchanges it for a linked WebView cookie. Revoking the phone closes both sessions. Limit the listener to the intended network and configure its public origin when using DNS.
+**Device access.** SQLite stores credential hashes. The browser uses an HttpOnly, SameSite cookie with origin and request checks. A [paired phone](docs/android.md) stores one long-lived credential protected by Android Keystore. Only native code uses it for sync and owner administration. Limit the listener to the intended network and configure its public origin when using DNS.
 
 **Transport trade-off.** Pairing controls who gets a credential. Plain HTTP provides no encryption, reliable server identity or protection against modification in transit. Someone able to observe the traffic could read plans or reuse a captured credential until revoked. Someone able to alter traffic could change the web app or requests. This applies to enrollment, subsequent visits and networked agents. Use this mode on a trusted LAN. [MDN explains the protections provided by TLS](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Transport_Layer_Security).
 
@@ -358,11 +341,11 @@ These are the implementation defaults where Kevin left a choice open.
 
 - **Identity and organization.** A persistent list is a home for tasks and appointments. Saved views combine list selection, tag groups and an optional star requirement. Lists and views share a case-insensitive namespace. They retain stable IDs through renames. Events have notes and a schedule, with no completion state. The task editor and event editor preserve plain Markdown source and offer a preview.
 - **Planning.** Unfinished entries stay on their original date at midnight. Day has its own date and view selectors. Closing a task keeps placements and suppresses reminders. Monthly tasks advance one occurrence per completion. A finished work session remains distinct from a finished task.
-- **Calendar.** Monday starts the week. A typical slot is one hour, adjusted near midnight. Edit duration in the form. Later today and free-time suggestions start with a 09:00–17:00 workday. Free-time queries can override these hours. Split work at midnight. Use the [calendar zone and recurrence rules](docs/time.md) for date-only deadlines, DST, repeats and detached occurrences. Clients use the same server-calculated reminder times. Android schedules 30 days and requests a refresh every 30 minutes, subject to platform scheduling.
+- **Calendar.** Monday starts the week. A typical slot is one hour, adjusted near midnight. Edit duration in the form. Later today and free-time suggestions start with a 09:00–17:00 workday. Free-time queries can override these hours. Split work at midnight. Use the [calendar zone and recurrence rules](docs/time.md) for date-only deadlines, DST, repeats and detached occurrences. Android and the server calculate reminder times from the same rules. Background sync timing depends on Android scheduling.
 - **List and view management.** Kevin explicitly requested that agents can create, rename and delete both lists and saved views. Each action has its own permission. Deleting a saved view keeps all records. A list must be empty, unused by saved views and not the last list. Move its tasks and meetings and update dependent views first.
 - **Deletion and recovery.** Removing a placement preserves its source task. Deletion is permanent. A browser can undo its last reversible planning change if intervening edits permit it. There is no Trash or automatic restoration of an agent deletion. Use a [SQLite backup](docs/server.md#backup-and-restore) for point-in-time recovery. A restored database has a new epoch and requires fresh client pairing.
 - **Appearance and settings.** System, Light or Dark, keyboard preference, layout overrides, Calendar display, empty-hour compression and row confirmations belong to this device. The calendar zone, shared editor layout, notifications, theme selection and saved themes follow the owner. Settings take effect immediately.
-- **Access and updates.** [Pairing and operation](docs/server.md) and the [agent contract](design/mcp.md) specify client identities and grants. A change stream signals commits. Clients reload the current snapshot after a gap or refocus. Changes to an edited record cause a revision conflict and leave the local edit available. UI batches run the same named planning commands as HTTP, CLI and MCP inside one transaction.
+- **Access and updates.** [Pairing and operation](docs/server.md) and the [agent contract](design/mcp.md) specify client identities and grants. A change stream signals commits. Clients check their last applied cursor after a gap or refocus. Changes to an edited record cause a revision conflict and leave the local edit available. UI batches run the same named planning commands as HTTP, CLI and MCP inside one transaction.
 
 ### Optional activity history
 

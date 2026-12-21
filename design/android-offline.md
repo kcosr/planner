@@ -1,6 +1,10 @@
 # Planner on Android and faster desktop updates
 
-**Design proposal for review** · Based on Planner `0199bfa` · [Current Android app](../docs/android.md) · [Product requirements](../DESIGN.md#preparing-for-offline-use)
+**Reviewed design** · Based on Planner `0199bfa` · [Current Android app](../docs/android.md) · [Product requirements](../DESIGN.md#offline-planning-and-sync)
+
+## Implementation notes
+
+The design below records the starting behavior and decisions at the time of review. For current behavior see the [Android guide](../docs/android.md) and [server guide](../docs/server.md). The implementation keeps the logical records in a versioned replica, persisted in 64 KiB SQLite rows. It skips unchanged chunks. Large imports use one authenticated upload with a byte count and digest and restart from the beginning after interruption. The server streams large pulls. The phone materializes a complete response before exposing it. The working set must fit in memory. The WebView skips unchanged generations and receives a full local snapshot for a changed generation. Only changed entities cross the network after bootstrap.
 
 ## The decision
 
