@@ -517,6 +517,7 @@ test('Day and Calendar keyboard actions preserve one identity when reordered and
   await create(planner, 'Print tickets', today())
   await go(page, 'Day')
   const rows = page.locator('.agendaTask .listTitle')
+  await expect(rows).toHaveText(['Book train', 'Pack bag', 'Print tickets'])
   const task = rows.filter({ hasText: 'Book train' })
   await task.focus()
   await page.keyboard.press('End')
@@ -652,6 +653,7 @@ test('a second Day list needs another date and preserves the first reminder and 
   await page.setViewportSize({ width: 384, height: 790 })
   const date = today() + 1
   const id = await create(planner, 'Replace cat water', date)
+  await expect(page.getByRole('button', { name: /^Remove from .* · Replace cat water$/ })).toBeVisible()
   await button(page, 'Replace cat water').click()
   await button(page, 'Show Planned work').click()
   await dialog(page).getByLabel('Day list reminder').fill('08:30')

@@ -124,6 +124,19 @@ impl Pull {
         self.after == Some(self.info.seq)
     }
 
+    // Send an ordinary edit with its headers in a single response. Streaming
+    // even a one-row change adds a worker handoff and can cost a delayed ACK.
+    // Bound this fast path by encoded bytes, since a single note can be large.
+    pub fn small_delta(&self) -> Option<Vec<u8>> {
+        self.after?;
+        let mut bytes = vec![0; 16 * 1024];
+        let mut output = bytes.as_mut_slice();
+        serde_json::to_writer(&mut output, &self.payload()).ok()?;
+        let spare = output.len();
+        bytes.truncate(bytes.len() - spare);
+        Some(bytes)
+    }
+
     // Borrow the immutable snapshot after releasing SQLite's read transaction.
     // Full pulls don't clone the library or convert large notes into a JSON DOM.
     pub fn payload(&self) -> impl Serialize + '_ {

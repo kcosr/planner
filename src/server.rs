@@ -257,6 +257,8 @@ async fn pull(
     tx.commit().await?;
     let response = if pull.unchanged() {
         Json(pull.payload()).into_response()
+    } else if let Some(body) = pull.small_delta() {
+        ([(header::CONTENT_TYPE, "application/json")], body).into_response()
     } else {
         stream_pull(pull)
     };

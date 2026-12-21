@@ -111,7 +111,9 @@ async fn full_parent_on_plan_edit_alarm_guard_pruning_and_undo() {
     let first = ok(s.read(&desk, "sync/info")).await;
     let second = op(json!({"task_id":created["id"],"day":tomorrow,"start":"14:00"}));
     ok(s.write(&desk, "ops/schedule_session", &second)).await;
-    let plan_edit = ok(s.read(&desk, &since(&first))).await;
+    let response = response(s.read(&desk, &since(&first)), 200).await;
+    assert!(response.content_length().is_some_and(|n| n < 16 * 1024));
+    let plan_edit: Value = response.json().await.unwrap();
     assert_eq!(plan_edit["items"].as_array().unwrap().len(), 1);
     assert_eq!(plan_edit["items"][0]["plans"].as_array().unwrap().len(), 2);
     assert_eq!(
