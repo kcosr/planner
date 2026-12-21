@@ -630,7 +630,7 @@ function TaskFilters({ value, change }: { value: TaskFilter; change: (next: Task
   )
 }
 
-export function TaskLists({ o }: { o: Organize }) {
+export function TaskLists({ o, addButton }: { o: Organize; addButton: ReactNode }) {
   const viewKey = JSON.stringify([o.selected, o.tag])
   const previous = o.listState.current
   const returning = previous.key === viewKey
@@ -726,6 +726,7 @@ export function TaskLists({ o }: { o: Organize }) {
               <Pencil />
             </IconButton>
           ) : null}
+          {addButton}
         </div>
         <QuickEntry capture={o.capture} onAdded={() => setFilters(openTasks)} />
         <TaskFilters value={filters} change={setFilters} />

@@ -39,6 +39,35 @@ test('the Lists and Day add buttons focus the new title on desktop', async ({ pa
   await typeAfterAdd(page, planner, false)
 })
 
+test('the Lists header plus sits right of the pencil and opens the task editor on desktop', async ({
+  page,
+  planner,
+}, info) => {
+  const errands = await planner.op('create_list', { name: 'Errands' })
+  await button(page, 'Errands').click()
+  const plus = button(page, 'Add task to Errands')
+  const pencil = button(page, 'Edit list')
+  await expect(plus).toBeVisible()
+  const edit = (await pencil.boundingBox())!
+  const add = (await plus.boundingBox())!
+  expect(add.x).toBeGreaterThanOrEqual(edit.x + edit.width)
+  expect(add.y).toBe(edit.y)
+  await page.screenshot({ path: info.outputPath('lists-plus.png'), animations: 'disabled' })
+  await plus.click()
+  const modal = page.getByRole('dialog', { name: 'New item' })
+  await expect(modal.getByLabel('List', { exact: true })).toHaveValue('Errands')
+  await expect(modal.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused()
+  expect((await planner.state()).items).toHaveLength(0)
+  await page.keyboard.type('Buy milk')
+  await modal.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.locator('.entries .listTitle')).toHaveText('Buy milk')
+  expect((await planner.state()).items).toMatchObject([{ title: 'Buy milk', list: errands.id, plans: [] }])
+  await page.setViewportSize({ width: 384, height: 730 })
+  await expect(button(page, 'New item')).toHaveClass(/fab/)
+  await expect(page.locator('.catalogHead button')).toHaveCount(1)
+  await expect(pencil).toBeVisible()
+})
+
 test('quick entry and the editor agree on Inbox even after reordering lists, and only Day plans the task', async ({
   page,
   planner,

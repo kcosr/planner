@@ -1268,10 +1268,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
       ? name(day, { weekday: mobile ? 'short' : 'long', month: mobile ? 'short' : 'long', day: 'numeric' })
       : name(day, { month: 'long', year: 'numeric' })
   const destinations = <Destinations selected={main} choose={navigate} />
+  const addTarget = main === 'Day' ? (agendaDay === today ? 'Today' : name(agendaDay)) : !mobile && targetList
   const addButton = (
     <IconButton
-      label={main === 'Day' ? 'Add task to ' + (agendaDay === today ? 'Today' : name(agendaDay)) : 'New item'}
-      className={mobile ? 'primary fab' : 'icon'}
+      label={addTarget ? 'Add task to ' + addTarget : 'New item'}
+      className={mobile ? 'primary fab' : 'icon addTask'}
       onClick={newTask}
     >
       <Plus />
@@ -1426,7 +1427,11 @@ function Workspace({ mobile, zone }: { mobile: boolean; zone: string }) {
         {sidebar.separator}
         <main className="planner">
           {main === 'Lists' ? (
-            <TaskLists key={JSON.stringify([selected, tag, highlight])} o={organizer} />
+            <TaskLists
+              key={JSON.stringify([selected, tag, highlight])}
+              o={organizer}
+              addButton={!mobile && defaultList && addButton}
+            />
           ) : main === 'Day' ? (
             <DayAgenda
               o={{ ...organizer, items: tasks }}
