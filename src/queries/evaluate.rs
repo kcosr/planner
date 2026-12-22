@@ -48,7 +48,7 @@ impl<'a> Catalog<'a> {
             "get_day_list" => Some(Layout::DayList),
             _ => None,
         };
-        let rule = layout.map(|l| l.rule(self.ctx.can("list_lists")));
+        let rule = layout.map(|l| l.rule(self.ctx.can("list_lists"), self.ctx.can("list_tasks")));
         f.layout = layout;
         let open_first = rule
             .as_ref()
@@ -125,14 +125,22 @@ impl<'a> Catalog<'a> {
         // without appointments cannot infer them by asking for a free interval.
         let tasks = kinds.contains(&Kind::Task);
         let task_filter = f.status.is_some()
+            || f.missed.is_some()
             || f.checklist.is_some()
             || f.overdue.is_some()
             || f.has_due.is_some()
             || f.due_from.is_some()
             || f.due_to.is_some()
             || f.keep_on_list.is_some();
-        if task_filter || f.sort == Some(Sort::Due) {
+        if task_filter || f.sort == Some(Sort::Due) && kinds.iter().any(|k| *k != Kind::Completion)
+        {
             self.ctx.require("list_tasks")?
+        }
+        // A history entry survives the removal of the repeat rule. Test
+        // recurrence on its current task, including either kind of placement.
+        if kinds.contains(&Kind::Completion) && f.recurring.is_some() && !f.schedule_filters() {
+            self.ctx.require("list_tasks")?;
+            self.need_placement_grants()?;
         }
         if f.sort == Some(Sort::Created) && !kinds.iter().all(|k| *k == Kind::Event) {
             self.ctx.require("list_tasks")?
@@ -271,11 +279,6 @@ impl<'a> Catalog<'a> {
         self.ctx.can(source.grant()) && link.matches(&i.url)
     }
 
-    // A series definition covers many dates, so only the task's own state applies.
-    fn plan_done(&self, q: &Query<'_>, i: &Item, p: &Plan, day: NaiveDate) -> bool {
-        i.done || (q.range.is_some() || p.repeat.is_none()) && time::settled(i, day)
-    }
-
     fn matches_item(&self, q: &Query<'_>, i: &Item) -> bool {
         let f = &q.f;
         if q.list.is_some_and(|l| l != i.list)
@@ -351,12 +354,18 @@ impl<'a> Catalog<'a> {
         let f = &q.f;
         if f.plan_id.is_some_and(|id| id != p.id)
             || f.missed
-                .is_some_and(|b| i.event || b != time::missed(self.data, i, p, d, self.now))
+                .is_some_and(|b| i.event || b != self.missed(i, p, d))
             || f.session_status.is_some_and(|s| {
                 i.event || p.start.is_none() || p.finished != (s == SessionStatus::Finished)
             })
             || f.recurring.is_some_and(|b| b != p.repeat.is_some())
-            || !q.status(self.plan_done(q, i, p, d))
+            // A reminder always identifies an actual occurrence, even in
+            // a mixed search without an explicit date range.
+            || !q.status(if is_trigger || q.expanded() || p.repeat.is_none() {
+                self.done_on(i, d)
+            } else {
+                i.done
+            })
         {
             return false;
         }
@@ -380,13 +389,23 @@ impl<'a> Catalog<'a> {
     /// session never makes an open Wednesday session a finished match.
     fn matching_days(&self, q: &Query<'_>, i: &Item, p: &Plan) -> Vec<NaiveDate> {
         let mut days = if let Some(range) = q.range {
-            time::occurrences(p, range.from, range.to)
-        } else if q.f.placement == Some(Placement::Upcoming)
-            || q.f.missed == Some(false) && !p.finished && !i.done
-        {
+            let mut from = range.from.max(p.day);
+            if q.f.missed == Some(true) {
+                if i.done || p.finished || i.event {
+                    return vec![];
+                }
+                let Some(day) = self.next_unsettled(i, from) else {
+                    return vec![];
+                };
+                from = day;
+            }
+            time::occurrences(p, from, range.to)
+        } else if q.f.placement == Some(Placement::Upcoming) {
             self.next_open(i, p).into_iter().collect()
         } else if q.f.missed == Some(true) {
             self.first_missed(i, p).into_iter().collect()
+        } else if q.f.missed == Some(false) && p.repeat.is_some() {
+            self.non_missed(i, p, q.f.status).into_iter().collect()
         } else {
             time::next_occurrence(p, p.day).into_iter().collect()
         };
@@ -441,7 +460,7 @@ impl<'a> Catalog<'a> {
             fields.extend([i.notes.clone(), i.url.clone()]);
             fields.extend(i.checklist.iter().map(|s| s.title.clone()));
             let done = match (p, d) {
-                (Some(p), Some(day)) => self.plan_done(q, i, p, day),
+                (Some(_), Some(day)) => self.done_on(i, day),
                 _ => i.done,
             };
             fields.push(if done { "done completed" } else { "open" }.into());
@@ -488,7 +507,7 @@ impl<'a> Catalog<'a> {
             if let Some(rule) = &p.repeat {
                 fields.push(rule.clone())
             }
-            if time::missed(self.data, i, p, day, self.now) {
+            if self.ctx.can("list_tasks") && self.missed(i, p, day) {
                 fields.push("missed".into())
             }
         }
@@ -582,7 +601,11 @@ impl<'a> Catalog<'a> {
             if source_event {
                 continue;
             }
-            if q.kinds.contains(&Kind::Completion) && q.history() && q.status(item.done) {
+            if q.kinds.contains(&Kind::Completion)
+                && !q.f.schedule_filters()
+                && q.f.recurring.is_none_or(|b| b == item.recurring())
+                && q.status(item.done)
+            {
                 hits.extend(
                     item.completions
                         .iter()
@@ -602,11 +625,10 @@ impl<'a> Catalog<'a> {
                     continue;
                 }
                 for day in self.matching_days(&q, item, p) {
-                    if self.matches_text(&q, item, Some(p), Some(day), "") {
-                        let expanded = q.range.is_some()
-                            || q.f.missed.is_some()
-                            || q.f.placement == Some(Placement::Upcoming);
-                        hits.push(Hit::Plan(item, p, expanded.then_some(day)));
+                    let occurrence = q.expanded().then_some(day);
+                    let on = occurrence.or_else(|| p.repeat.is_none().then_some(day));
+                    if self.matches_text(&q, item, Some(p), on, "") {
+                        hits.push(Hit::Plan(item, p, occurrence));
                     }
                 }
             }
@@ -727,9 +749,11 @@ impl Query<'_> {
             .status
             .is_none_or(|s| (s == Status::Completed) == done)
     }
-    /// Whether a mixed search can include completions without ignoring a filter.
-    fn history(&self) -> bool {
-        !self.f.schedule_filters() && self.f.recurring != Some(false)
+    /// A representative occurrence also has its own completion status.
+    fn expanded(&self) -> bool {
+        self.range.is_some()
+            || self.f.missed.is_some()
+            || self.f.placement == Some(Placement::Upcoming)
     }
     fn needs_plan(&self) -> bool {
         self.range.is_some()
@@ -766,7 +790,10 @@ impl Query<'_> {
     }
     fn text_matches(&self, value: &str) -> bool {
         let s = fold(value);
-        self.text.iter().all(|term| s.contains(term))
+        self.text.iter().all(|term| match term.as_str() {
+            "scheduled" | "unscheduled" => s.split_whitespace().any(|word| word == term),
+            _ => s.contains(term),
+        })
     }
 }
 
@@ -841,6 +868,12 @@ impl Hit<'_> {
                 Self::Alarm(_, r) => alert(r),
                 Self::Other(r) => r.order.unwrap_or_default(),
             };
+            // Day entries are ordered across home lists within each date.
+            if let Self::Plan(_, p, day) = self
+                && p.start.is_none()
+            {
+                return (i64::from(day.unwrap_or(p.day).to_epoch_days()), order);
+            }
             let list = if c.ctx.can("list_lists") {
                 item.and_then(|i| c.lists.get(&i.list))
                     .map_or(0, |l| l.order)
@@ -863,6 +896,9 @@ impl Hit<'_> {
             Sort::Manual => {
                 let (list, order) = manual();
                 SortValue::Position(list, order)
+            }
+            Sort::Due if let Self::Completion(_, entry) = self => {
+                ranked(Some(i64::from(entry.due.to_epoch_days())))
             }
             Sort::Due => ranked(
                 item.and_then(|i| i.due)
@@ -895,7 +931,7 @@ impl Hit<'_> {
                         },
                         p.start.is_none()
                             && q.open_first
-                            && item.is_some_and(|i| c.plan_done(q, i, p, day)),
+                            && item.is_some_and(|i| c.done_on(i, day)),
                         p.order,
                     )
                 } else {

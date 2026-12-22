@@ -15,7 +15,7 @@ impl Layout {
         if dated { Self::Agenda } else { Self::Tasks }
     }
 
-    pub fn rule(self, combined_lists: bool) -> LayoutRule {
+    pub fn rule(self, combined_lists: bool, task_status: bool) -> LayoutRule {
         use DateRule::*;
         use OrderKey::*;
         let (kinds, grouping, sort, order, date_rule) = match self {
@@ -50,7 +50,7 @@ impl Layout {
             ),
             Self::Agenda | Self::Calendar | Self::Missed => {
                 let mut order = vec![Day, UntimedFirst];
-                if self == Self::Agenda {
+                if self == Self::Agenda && task_status {
                     order.push(OpenDayEntriesFirst);
                 }
                 order.extend([Start, PlanOrder, Id]);

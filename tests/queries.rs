@@ -1022,7 +1022,19 @@ fn missed_layout_includes_unfinished_work_before_the_current_month() {
     ));
     let result = read(&d, &c, "query_view", json!({"layout":"missed"}));
     assert_eq!(titles(&result), ["Old day task", "Old session"]);
-    let restricted = restricted(&c, &["query_view", "list_sessions"]);
+    let calendar = restricted(&c, &["query_view", "list_sessions"]);
+    assert_eq!(
+        run(
+            &d,
+            &calendar,
+            "query_view",
+            json!({"layout":"missed","kinds":["session"]})
+        )
+        .unwrap_err()
+        .code,
+        "forbidden"
+    );
+    let restricted = restricted(&c, &["query_view", "list_sessions", "list_tasks"]);
     let visible = read(
         &d,
         &restricted,

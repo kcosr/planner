@@ -1004,3 +1004,269 @@ fn a_year_ahead_is_the_furthest_deadline_condition() {
     data.views = vec![view(40, "Year", |v| v.due_within_days = Some(366))];
     assert_eq!(tasks(&data, &ctx, json!({"view":"Year"})), ["Renew"]);
 }
+
+#[test]
+fn placements_do_not_reveal_completion_by_missed_flags_search_or_agenda_order() {
+    let mut first = task(11, "First");
+    let mut second = task(12, "Second");
+    first.plans = vec![
+        plan(30, "2027-01-12", Some(540)),
+        plan(31, "2027-01-13", None),
+    ];
+    first.plans[1].order = 1;
+    first.list = id(2);
+    second.plans = vec![plan(32, "2027-01-13", None)];
+    second.plans[0].order = 2;
+    let (mut data, ctx) = fixture(vec![first, second]);
+    let calendar = allow(
+        &ctx,
+        &[
+            "query_view",
+            "get_view",
+            "get_day_list",
+            "get_day_entry",
+            "list_sessions",
+            "search",
+        ],
+    );
+    let args = json!({"layout":"agenda","kinds":["day_entry"]});
+    let agenda =
+        |data: &Data, ctx: &Context| titles(read(data, ctx, "query_view", args.clone()).unwrap());
+    for sort in ["manual", "starred", "created", "due"] {
+        assert_eq!(
+            titles(read(&data, &ctx, "get_day_list", json!({"sort":sort})).unwrap()),
+            ["First", "Second"]
+        );
+    }
+    let layouts = read(&data, &calendar, "get_view", json!({"id":"Everything"})).unwrap();
+    let rule = layouts["view"]["layouts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["layout"] == "agenda")
+        .unwrap();
+    assert!(
+        !rule["order"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("open_day_entries_first"))
+    );
+    for args in [
+        json!({"layout":"missed"}),
+        json!({"layout":"agenda","kinds":["day_entry"],"missed":false}),
+    ] {
+        assert_eq!(
+            read(&data, &calendar, "query_view", args).unwrap_err().code,
+            "forbidden"
+        );
+    }
+    let sessions = |data: &Data| read(data, &calendar, "list_sessions", json!({})).unwrap();
+    let before = sessions(&data);
+    assert!(before["rows"][0]["schedule"].get("missed").is_none());
+    for complete in [false, true] {
+        let first = &mut data.items[0];
+        first.done = complete;
+        if !complete {
+            first.due = Some(day("2027-01-20"));
+            first.due_repeat = Some(DueRepeat::Weekly {});
+            first.completions.push(Completion {
+                id: id(71),
+                due: day("2027-01-13"),
+                completed_on: day("2027-01-13"),
+                next_due: day("2027-01-20"),
+            });
+        } else {
+            first.completions.clear();
+            first.due_repeat = None;
+        }
+        assert_eq!(agenda(&data, &ctx), ["Second", "First"]);
+        assert_eq!(agenda(&data, &calendar), ["First", "Second"]);
+        assert_eq!(sessions(&data), before);
+        assert!(
+            titles(read(&data, &calendar, "search", json!({"text":"missed"})).unwrap()).is_empty()
+        );
+    }
+    data.items[0].done = false;
+    assert!(titles(read(&data, &calendar, "search", json!({"text":"missed"})).unwrap()).is_empty());
+    assert_eq!(
+        titles(
+            read(
+                &data,
+                &ctx,
+                "search",
+                json!({"text":"missed","kinds":["session"]})
+            )
+            .unwrap()
+        ),
+        ["First"]
+    );
+}
+
+#[test]
+fn dated_events_keep_capture_times_and_search_distinguishes_scheduled_from_unscheduled() {
+    let mut event = task(11, "Meet");
+    event.event = true;
+    event.plans = vec![plan(31, "2027-01-13", Some(720))];
+    event.created_at = Some(at("2027-01-10T08:00:00Z"));
+    let mut scheduled = task(12, "Call Mom");
+    scheduled.plans = vec![plan(32, "2027-01-13", None)];
+    let (data, ctx) = fixture(vec![event, scheduled, task(13, "Call Dad")]);
+    let created =
+        read(&data, &ctx, "get_event", json!({"id":id(11)})).unwrap()["created_at"].clone();
+    assert!(created.is_string());
+    for name in ["list_events", "get_calendar", "query_view", "search"] {
+        let rows = read(
+            &data,
+            &ctx,
+            name,
+            json!({"date":"today","kinds":["event"],"sort":"created"}),
+        )
+        .unwrap();
+        assert_eq!(rows["rows"][0]["created_at"], created, "{name}");
+    }
+    for name in ["list_tasks", "search"] {
+        for (text, expected) in [
+            ("CALL scheduled", "Call Mom"),
+            ("call UNSCHEDULED", "Call Dad"),
+        ] {
+            let hits = read(&data, &ctx, name, json!({"kinds":["task"],"text":text})).unwrap();
+            assert_eq!(titles(hits), [expected]);
+        }
+    }
+}
+
+#[test]
+fn completion_sort_uses_settled_due_and_recurring_checks_the_current_parent() {
+    let mut item = task(11, "Read");
+    item.due = Some(day("2027-01-20"));
+    item.completions = vec![
+        Completion {
+            id: id(32),
+            due: day("2027-01-06"),
+            completed_on: day("2027-01-06"),
+            next_due: day("2027-01-13"),
+        },
+        Completion {
+            id: id(31),
+            due: day("2027-01-13"),
+            completed_on: day("2027-01-13"),
+            next_due: day("2027-01-20"),
+        },
+    ];
+    let (mut data, ctx) = fixture(vec![item]);
+    let history = allow(&ctx, &["list_completions", "search"]);
+    for name in ["list_completions", "search"] {
+        for (desc, expected) in [(false, "2027-01-06"), (true, "2027-01-13")] {
+            let result = read(
+                &data,
+                &history,
+                name,
+                json!({"kinds":["completion"],"sort":"due","descending":desc}),
+            )
+            .unwrap();
+            assert_eq!(result["rows"][0]["completion"]["due"], expected);
+        }
+        for want in [true, false] {
+            let args = json!({"kinds":["completion"],"recurring":want});
+            assert_eq!(
+                read(&data, &history, name, args.clone()).unwrap_err().code,
+                "forbidden"
+            );
+            let count = |d: &Data| titles(read(d, &ctx, name, args.clone()).unwrap()).len();
+            assert_eq!(count(&data), if want { 0 } else { 2 });
+            data.items[0].due_repeat = Some(DueRepeat::Weekly {});
+            assert_eq!(count(&data), if want { 2 } else { 0 });
+            data.items[0].due_repeat = None;
+        }
+    }
+}
+
+#[test]
+fn completed_dates_match_non_missed_sessions_and_the_same_reminders_in_mixed_searches() {
+    let mut row = task(11, "Review");
+    row.due = Some(day("2027-01-20"));
+    row.due_repeat = Some(DueRepeat::Weekly {});
+    row.completions.push(Completion {
+        id: id(42),
+        due: day("2027-01-13"),
+        completed_on: day("2027-01-13"),
+        next_due: day("2027-01-20"),
+    });
+    row.plans = vec![plan(31, "2027-01-13", Some(780))];
+    row.plans[0].alert = "0".into();
+    let (mut data, ctx) = fixture(vec![row]);
+    for recurring in [false, true] {
+        if recurring {
+            data.items[0].plans[0].repeat = Some("weekly".into());
+            data.items[0].plans[0].until = Some(day("2027-01-13"));
+        }
+        let filter = json!({"missed":false,"status":"completed"});
+        let hit = read(&data, &ctx, "list_sessions", filter.clone()).unwrap();
+        assert_eq!(hit["rows"][0]["done"], true);
+        assert_eq!(hit["rows"][0]["schedule"]["missed"], false);
+        assert_eq!(tasks(&data, &ctx, filter), ["Review"]);
+        assert!(tasks(&data, &ctx, json!({"placement":"upcoming"})).is_empty());
+    }
+    data.items[0].plans[0].until = None;
+    let mut reminder = Value::Null;
+    for kinds in [json!(["reminder"]), json!(["reminder", "task"])] {
+        for status in ["open", "completed"] {
+            let rows = read(
+                &data,
+                &ctx,
+                "search",
+                json!({"kinds":kinds,"status":status,"text":status}),
+            )
+            .unwrap();
+            let matching: Vec<_> = rows["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["kind"] == "reminder" && r["reminder"]["day"] == "2027-01-13")
+                .collect();
+            if status == "open" {
+                assert!(matching.is_empty());
+            } else {
+                assert_eq!(matching.len(), 1);
+                assert_eq!(matching[0]["done"], true);
+                if reminder.is_null() {
+                    reminder = matching[0].clone();
+                }
+                assert_eq!(matching[0], &reminder);
+            }
+        }
+    }
+    let trigger = read(&data, &ctx, "get_reminder", json!({"id":reminder["id"]})).unwrap();
+    assert_eq!(trigger["done"], true);
+}
+
+#[test]
+fn missed_query_skips_a_long_run_of_catch_up_completions() {
+    let mut row = task(11, "Review");
+    let today = day("2027-01-13");
+    row.due = Some(today - Days::new(1));
+    row.due_repeat = Some(DueRepeat::Daily {});
+    let mut session = plan(31, "2027-01-13", Some(780));
+    session.day = today - Days::new(5001);
+    session.repeat = Some("daily".into());
+    for k in 0..5000 {
+        let due = session.day + Days::new(k);
+        row.completions.push(Completion {
+            id: id(100 + k as u128),
+            due,
+            completed_on: today,
+            next_due: due + Days::new(1),
+        });
+    }
+    row.plans.push(session);
+    let (data, ctx) = fixture(vec![row]);
+    let result = read(
+        &data,
+        &ctx,
+        "query_view",
+        json!({"layout":"missed","limit":1}),
+    )
+    .unwrap();
+    assert_eq!(result["rows"][0]["schedule"]["day"], "2027-01-12");
+    assert!(result["next_cursor"].is_null());
+}

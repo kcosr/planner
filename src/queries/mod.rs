@@ -53,7 +53,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_completions",
-            "Read the history of repeating tasks, one row per completion with the deadline it settled and the actual completion date. Dates filter by completion date. Oldest first unless descending. Use item_id for one task.",
+            "Read the history of repeating tasks, one row per completion with the deadline it settled and the actual completion date. Dates filter by completion date. Oldest first unless descending. Sort by due for the deadline each entry settled. Use item_id for one task.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "get_day_list",

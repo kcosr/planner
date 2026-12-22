@@ -144,7 +144,7 @@ pub(super) struct Filter {
     pub session_status: Option<SessionStatus>,
     /// Whether a task is incomplete with a deadline before today's local date.
     pub overdue: Option<bool>,
-    /// Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.
+    /// Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.
     pub missed: Option<bool>,
     /// None means no placements. Upcoming includes in-progress work. Both requires timed and untimed placements in the selected range.
     pub placement: Option<Placement>,
@@ -154,7 +154,7 @@ pub(super) struct Filter {
     pub due_from: Option<String>,
     /// Inclusive last due date. Independent of the schedule range.
     pub due_to: Option<String>,
-    /// Restrict to recurring schedules, including repeating deadlines on tasks.
+    /// Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.
     pub recurring: Option<bool>,
     /// YYYY-MM-DD, today, yesterday, tomorrow, this_week, last_week or next_week (Monday start). Resolves in Planner's zone. Applies to the actual completion date in list_completions.
     pub date: Option<String>,
@@ -306,7 +306,9 @@ pub(super) struct Schedule {
     pub minutes: Option<i32>,
     pub order: i64,
     pub finished: bool,
-    pub missed: bool,
+    /// Whether this unfinished placement was missed. Omitted on task placements without list_tasks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missed: Option<bool>,
     pub repeat: Option<String>,
     pub until: Option<NaiveDate>,
     pub skip: Vec<NaiveDate>,

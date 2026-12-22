@@ -4,7 +4,7 @@ use crate::{
     time::{self, Alarm},
 };
 use serde_json::json;
-use std::collections::HashMap;
+use std::{cell::OnceCell, collections::HashMap};
 use uuid::Uuid;
 use window::clock;
 
@@ -104,6 +104,8 @@ pub(super) struct Catalog<'a> {
     pub lists: HashMap<Uuid, &'a List>,
     pub tags: HashMap<Uuid, &'a Tag>,
     pub items: HashMap<Uuid, &'a Item>,
+    // Index only requested tasks, once even for years of occurrences.
+    history: HashMap<Uuid, OnceCell<time::Settled>>,
     views: Vec<ContextView>,
 }
 impl<'a> Catalog<'a> {
@@ -138,8 +140,19 @@ impl<'a> Catalog<'a> {
             lists: data.lists.iter().map(|l| (l.id, l)).collect(),
             tags: data.tags.iter().map(|t| (t.id, t)).collect(),
             items: data.items.iter().map(|i| (i.id, i)).collect(),
+            history: data
+                .items
+                .iter()
+                .filter(|i| !i.completions.is_empty())
+                .map(|i| (i.id, OnceCell::new()))
+                .collect(),
             views,
         }
+    }
+    pub fn history(&self, i: &Item) -> Option<&time::Settled> {
+        self.history
+            .get(&i.id)
+            .map(|entry| entry.get_or_init(|| time::Settled::new(i)))
     }
     pub fn excluded(&self) -> Vec<Kind> {
         Kind::ALL
@@ -228,7 +241,12 @@ impl<'a> Catalog<'a> {
             layouts: detail.then(|| {
                 Layout::ALL
                     .into_iter()
-                    .map(|layout| layout.rule(can_list && v.view.lists.len() != 1))
+                    .map(|layout| {
+                        layout.rule(
+                            can_list && v.view.lists.len() != 1,
+                            self.ctx.can("list_tasks"),
+                        )
+                    })
                     .collect()
             }),
         });
@@ -339,6 +357,9 @@ impl<'a> Catalog<'a> {
         let mut r = Row::new(Kind::Reminder, a.id, &a.title, a.revision);
         let i = self.items.get(&a.item_id).ok_or_else(not_found)?;
         self.source(&mut r, i);
+        if a.plan_id.is_some() && r.done.is_some() {
+            r.done = Some(self.done_on(i, a.day));
+        }
         r.reminder = Some(Trigger {
             plan_id: a.plan_id,
             day: a.day,
@@ -460,7 +481,8 @@ impl<'a> Catalog<'a> {
             minutes: p.start.map(|_| p.minutes),
             order: p.order,
             finished: p.finished,
-            missed: time::occurs(p, day) && time::missed(self.data, i, p, day, self.now),
+            missed: (i.event || self.ctx.can("list_tasks"))
+                .then(|| time::occurs(p, day) && self.missed(i, p, day)),
             repeat: p.repeat.clone(),
             until: p.until,
             skip: p.skip.clone(),
@@ -477,6 +499,7 @@ impl<'a> Catalog<'a> {
     pub fn placement(&self, i: &Item, p: &Plan, occurrence: Option<NaiveDate>) -> Row {
         let mut r = if i.event {
             let mut row = Row::new(Kind::Event, i.id, &i.title, i.revision);
+            row.created_at = i.created_at;
             row.notes = Some(i.notes.clone());
             row.url = Some(i.url.clone());
             row
@@ -484,11 +507,8 @@ impl<'a> Catalog<'a> {
             Row::new(Kind::of(i, p), p.id, &i.title, p.revision)
         };
         self.source(&mut r, i);
-        if r.done == Some(false)
-            && (occurrence.is_some() || p.repeat.is_none())
-            && time::settled(i, occurrence.unwrap_or(p.day))
-        {
-            r.done = Some(true);
+        if r.done.is_some() && (occurrence.is_some() || p.repeat.is_none()) {
+            r.done = Some(self.done_on(i, occurrence.unwrap_or(p.day)));
         }
         r.schedule = Some(self.schedule(i, p, occurrence));
         r
