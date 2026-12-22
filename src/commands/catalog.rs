@@ -138,6 +138,14 @@ fn check_name<'a>(
 pub(super) fn create_list(a: CreateName, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
     let name = check_name(&a.name, data.lists.iter().map(|l| l.name.as_str()), false)?;
+    // An existing review group can occupy the last integer position.
+    // Recover space for the next real list without changing visible order.
+    if data.lists.iter().any(|l| l.order > i64::MAX - GAP) {
+        data.lists.sort_by_key(|l| (l.order, l.id));
+        for (index, list) in data.lists.iter_mut().enumerate() {
+            list.order = (index as i64 + 1) * GAP;
+        }
+    }
     let order = insertion_order(data.lists.iter().map(|l| l.order), false)?;
     data.lists.push(List {
         id,

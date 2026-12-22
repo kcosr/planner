@@ -33,8 +33,14 @@ struct State {
     format: Option<i64>,
     after: Option<i64>,
     generation: i64,
+    // Existing phone copies start tracking schedule changes on their next save.
+    #[serde(default)]
+    alarm_generation: i64,
     base: Option<Data>,
     recovery: Option<Data>,
+    // Preserve the last confirmed server cursor even after detach issues
+    // a fresh private identity. A restored server may have lost those edits.
+    recovery_origin: Option<(Uuid, i64)>,
     working: Data,
     queue: Vec<Action>,
     flight: Option<Attempt>,
@@ -120,8 +126,10 @@ impl State {
             format: None,
             after: None,
             generation,
+            alarm_generation: generation,
             base: None,
             recovery: None,
+            recovery_origin: None,
             working: data,
             queue: Vec::new(),
             flight: None,
@@ -158,6 +166,8 @@ impl State {
                 let problem = a.conflict.as_ref()?;
                 let current = a.project(self.base.as_ref().unwrap_or(&self.working));
                 let fields = a.fields();
+                let later_snooze = a.competing_snooze(self.base.as_ref().unwrap_or(&self.working))
+                    .filter(|at| a.body["until"].as_i64().is_some_and(|mine| mine < *at));
                 let limit = match self.base {
                     Some(_) => a.limit,
                     None => a.history_limit(&self.working),
@@ -165,13 +175,13 @@ impl State {
                 Some(json!({
                     "id":a.id,"action":a.action,"title":a.title(),"reason":problem.message,"code":problem.code,
                     "original":a.before,"phone":a.proposed,"server":current,
-                    "fields":fields,"limit":limit,"review_seq":self.generation,
+                    "fields":fields,"limit":limit,"later_snooze":later_snooze,"waiting_list":self.waiting_list(),"review_seq":self.generation,
                 }))
             })
             .collect();
         json!({
             "mode":if self.base.is_some() {"paired"} else {"local"},
-            "device_id":self.device_id, "seq":self.generation,"generation":self.generation,
+            "device_id":self.device_id, "seq":self.generation,"generation":self.generation,"alarm_seq":self.alarm_generation,
             "after":self.after,"epoch":self.epoch,"format":self.format,"protocol":SYNC_PROTOCOL,
             "pending":self.queue.len(),
             "blocked":self.queue.iter().filter(|a| a.blocked_by.is_some()).count(),
@@ -194,7 +204,7 @@ impl State {
             .checked_add_signed(Duration::days(30))
             .ok_or_else(|| Error::invalid("Invalid time."))?;
         Ok(json!({
-            "alarm_seq":self.generation,"enabled":self.working.enabled(),"through":through.timestamp_millis(),
+            "alarm_seq":self.alarm_generation,"enabled":self.working.enabled(),"through":through.timestamp_millis(),
             "alarms":self.alarm_rows(from,through,now,&active)
         }))
     }
@@ -294,6 +304,9 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
             "Update Planner to read this plan.",
         ));
     }
+    if state.alarm_generation == 0 {
+        state.alarm_generation = state.generation;
+    }
     let result = match op.as_str() {
         "status" => return frame(state.status(), None),
         "snapshot" => {
@@ -303,7 +316,7 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
                     device_id: state.device_id,
                     epoch: state.epoch,
                     seq: state.generation,
-                    alarm_seq: state.generation,
+                    alarm_seq: state.alarm_generation,
                     undo_id: state.undo.map(|u| u.action.id),
                     data: state.working,
                 },
@@ -348,6 +361,12 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
             arg["local_seq"] = json!(state.generation);
             arg["now"] = json!(now.timestamp_millis());
             let remote = State::bootstrap(arg["remote"].clone())?;
+            arg["review_confirmed"] = json!(
+                state.recovery.is_some()
+                    && state.recovery_origin.is_none_or(
+                        |(epoch, seq)| remote.epoch != epoch || remote.after < Some(seq)
+                    )
+            );
             if op == "preview" {
                 return frame(
                     import::preview(

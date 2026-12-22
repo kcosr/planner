@@ -3,6 +3,35 @@ use crate::changes::name_key;
 use merge::{Aliases, capture};
 
 impl State {
+    pub(super) fn waiting_list(&self) -> Option<Uuid> {
+        let epoch = if self.base.is_some() {
+            self.epoch
+        } else {
+            self.recovery_origin?.0
+        };
+        Some(Uuid::new_v5(&epoch, b"waiting-for-review"))
+    }
+
+    // Unsent edits, an in-flight request and the most recent Undo keep
+    // their identity even if they wait longer than the local retry window.
+    pub(super) fn trim_receipts(&mut self) {
+        const KEEP: usize = 256;
+        if self.receipts.len() <= KEEP {
+            return;
+        }
+        let mut recent: Vec<_> = self
+            .receipts
+            .iter()
+            .map(|(id, r)| (r.result["seq"].as_i64().unwrap_or_default(), *id))
+            .collect();
+        recent.select_nth_unstable_by(KEEP, |a, b| b.cmp(a));
+        let mut protected: BTreeSet<_> = recent[..KEEP].iter().map(|(_, id)| *id).collect();
+        protected.extend(self.queue.iter().map(|a| a.id));
+        protected.extend(self.flight.iter().map(|a| a.action_id));
+        protected.extend(self.undo.iter().map(|u| u.action.id));
+        self.receipts.retain(|id, _| protected.contains(id));
+    }
+
     pub(super) fn identify(arg: &Value) -> Result<(Uuid, String)> {
         let id = uuid(&arg["operation_id"])?;
         Ok((
@@ -70,12 +99,16 @@ impl State {
             )?;
             if next != self.working {
                 undoable = kind == "batch";
+                // The group was eligible at the instant of local commitment.
+                // Replaying a saved edit must not depend on tomorrow's view.
+                if let Some(fields) = body.as_object_mut() {
+                    fields.remove("group");
+                }
                 let a = Action::new(id, kind.to_owned(), body, &self.working, &next);
-                if self.base.is_some() {
-                    let group = Uuid::new_v5(&self.epoch, b"waiting-for-review");
-                    if a.uses_list(group) {
-                        return Err(conflict("Choose a real destination list before saving."));
-                    }
+                if let Some(group) = self.waiting_list()
+                    && a.uses_list(group)
+                {
+                    return Err(conflict("Choose a real destination list before saving."));
                 }
                 for prior in &self.queue {
                     if (prior.conflict.is_some() || prior.blocked_by.is_some())
@@ -95,7 +128,7 @@ impl State {
                 if self.base.is_some() {
                     self.queue.push(a);
                 }
-                self.working = next;
+                self.replace_working(next);
             }
         }
         let result = json!(Receipt {
@@ -109,6 +142,7 @@ impl State {
                 result: result.clone(),
             },
         );
+        self.trim_receipts();
         Ok(result)
     }
 
@@ -144,7 +178,7 @@ impl State {
             confirmed: None,
             limit: None,
         };
-        self.working = inverse.inverse(&self.working, self.generation, now)?;
+        self.replace_working(inverse.inverse(&self.working, self.generation, now)?);
         if self.base.is_some() {
             // Server Undo is scoped to the actor's last reversible batch.
             // Put this directly after its source before advancing that slot.
@@ -175,6 +209,11 @@ impl State {
             .iter()
             .position(|a| a.id == id && a.conflict.is_some())
             .ok_or_else(|| conflict("This change is no longer waiting for review."))?;
+        if let Some(group) = self.waiting_list()
+            && arg["list_id"] == json!(group)
+        {
+            return Err(conflict("Choose a real destination list before saving."));
+        }
         let mut tail = self.queue.split_off(index + 1);
         let mut a = self.queue.pop().unwrap();
         self.generation = self.next()?;
@@ -182,17 +221,34 @@ impl State {
             self.undo = None;
         }
         if self.base.is_some() {
+            // A new destination can have been created specifically to
+            // rescue this capture, after its conflict was first displayed.
+            if let Ok(dest) = uuid(&arg["list_id"])
+                && let Some(at) = tail.iter().position(|entry| {
+                    entry.conflict.is_none()
+                        && entry.blocked_by.is_none()
+                        && entry.proposed.lists.iter().any(|l| l.id == dest)
+                        && !entry.before.lists.iter().any(|l| l.id == dest)
+                        && entry.proposed.items.is_empty()
+                })
+            {
+                self.queue.push(tail.remove(at));
+            }
             self.replay(now)?;
         } else if let Some(recovery) = &self.recovery {
             // Detach retained visible placeholders for unpublished creations.
             // Remove just these projections before resolving the same action.
+            let prior = self.working.items.len();
             self.working.items.retain(|i| {
                 !a.proposed.items.iter().any(|p| p.id == i.id)
                     || a.before.items.iter().any(|old| old.id == i.id)
                     || recovery.items.iter().any(|old| old.id == i.id)
             });
+            if self.working.items.len() != prior {
+                self.alarm_generation = self.generation;
+            }
         }
-        let mut aliases = Aliases::new();
+        let mut aliases = Aliases::default();
         let choice = arg["choice"]
             .as_str()
             .ok_or_else(|| Error::invalid("Choose a resolution."))?;
@@ -208,11 +264,26 @@ impl State {
         }
         if self.base.is_none()
             && matches!(choice, "phone" | "edit")
-            && checklist::arranged_around(&a, self.queue.iter(), &self.working).is_some()
+            && checklist::detached_blocked(&a, &self.queue, &self.working)
         {
             return Err(conflict(
                 "Decide about the earlier change to this checklist first.",
             ));
+        }
+        if self.base.is_some()
+            && choice != "copy"
+            && a.action == "batch"
+            && let Some(index) = tail
+                .iter()
+                .position(|next| a.join_rule_decision(next, &self.working))
+        {
+            let joined = tail.remove(index);
+            if self.undo.as_ref().is_some_and(|u| u.action.id == joined.id) {
+                self.undo = None;
+            }
+            if choice == "server" {
+                joined.adopt_completions(&self.working, &mut aliases, false);
+            }
         }
         if choice != "server" {
             let (kind, body) = match choice {
@@ -290,9 +361,14 @@ impl State {
                 if replacement.uses_list(Uuid::new_v5(&self.epoch, b"waiting-for-review")) {
                     return Err(conflict("Choose a real destination list before saving."));
                 }
+                if replacement.action == "batch"
+                    && self.undo.as_ref().is_some_and(|u| u.operation_id.is_some())
+                {
+                    self.undo = None;
+                }
                 self.queue.push(replacement);
             }
-            self.working = changed;
+            self.replace_working(changed);
         }
         for entry in &mut tail {
             // Independent changes made to the live server item while a copy
@@ -311,6 +387,10 @@ impl State {
         self.queue.extend(tail);
         if self.base.is_some() {
             self.replay(now)?;
+        } else if let Some(group) = self.waiting_list()
+            && !self.working.items.iter().any(|i| i.list == group)
+        {
+            self.working.lists.retain(|l| l.id != group);
         }
         Ok(())
     }
@@ -320,6 +400,7 @@ impl State {
         // the entire previous confirmed view for comparison, even when an
         // older server backup lacks records that were already acknowledged.
         if self.base.is_some() {
+            self.recovery_origin = self.after.map(|seq| (self.epoch, seq));
             self.recovery = self.base.take();
             self.queue
                 .retain(|a| a.conflict.is_some() || a.blocked_by.is_some());
@@ -333,11 +414,13 @@ impl State {
         }
         self.flight = None;
         self.undo = None;
+        self.trim_receipts();
         self.after = None;
         self.format = None;
         self.epoch = Uuid::new_v4();
         self.device_id = Uuid::new_v4();
         self.generation = self.next()?;
+        self.alarm_generation = self.generation;
         db::normalize(&mut self.working);
         changes::validate(&self.working)
     }
@@ -363,6 +446,11 @@ fn amend(body: &mut Value, a: &Action, arg: &Value, data: &Data) -> Result<()> {
         let [item] = a.proposed.items.as_slice() else {
             return Err(Error::invalid("Choose a single item to edit."));
         };
+        // The full text chosen in Review replaces every pending addition
+        // to this note, even if the owner typed the original text back.
+        if text.contains_key("notes") {
+            steps.retain(|s| s["name"] != "append_note" || s["arguments"]["id"] != json!(item.id));
+        }
         for step in steps.iter_mut().rev() {
             let name = step["name"].as_str().unwrap_or("").to_owned();
             let args = &mut step["arguments"];
@@ -503,36 +591,44 @@ impl Action {
         let mut views: BTreeSet<_> = live.views.iter().map(|v| name_key(&v.name)).collect();
         let mut tags: BTreeSet<_> = live.tags.iter().map(|t| name_key(&t.name)).collect();
         for list in &mut copy.proposed.lists {
-            map.insert(list.id, Uuid::new_v4());
+            map.records.insert(list.id, Uuid::new_v4());
             if let Some(name) = arg["name"].as_str() {
                 list.name = name.into();
             }
             unique(&mut list.name, &mut lists);
         }
         for view in &mut copy.proposed.views {
-            map.insert(view.id, Uuid::new_v4());
+            map.records.insert(view.id, Uuid::new_v4());
             if let Some(name) = arg["name"].as_str() {
                 view.name = name.into();
             }
             unique(&mut view.name, &mut views);
         }
         for tag in &mut copy.proposed.tags {
-            map.insert(tag.id, Uuid::new_v4());
+            map.records.insert(tag.id, Uuid::new_v4());
             if let Some(name) = arg["name"].as_str() {
                 tag.name = name.into();
             }
             unique(&mut tag.name, &mut tags);
         }
         for item in &mut copy.proposed.items {
-            map.insert(item.id, Uuid::new_v4());
+            // Deleted tags cannot accompany a rescued task. Tags being
+            // copied in the same import will be remapped below.
+            item.tags.retain(|id| {
+                live.tags
+                    .iter()
+                    .chain(&copy.proposed.tags)
+                    .any(|t| t.id == *id)
+            });
+            map.records.insert(item.id, Uuid::new_v4());
             for plan in &item.plans {
-                map.insert(plan.id, Uuid::new_v4());
+                map.records.insert(plan.id, Uuid::new_v4());
             }
             for step in &item.checklist {
-                map.insert(step.id, Uuid::new_v4());
+                map.records.insert(step.id, Uuid::new_v4());
             }
             for completion in &item.completions {
-                map.insert(completion.id, Uuid::new_v4());
+                map.history.insert((item.id, completion.id), Uuid::new_v4());
             }
             if let Some(id) = arg.get("list_id") {
                 item.list = uuid(id)?;

@@ -78,19 +78,73 @@ pub(super) fn capture(steps: &mut [Value], data: &Data, now: DateTime<Utc>) {
 }
 
 impl Action {
+    /// When both devices started a repeat and settled its first date, the
+    /// rule decision also decides what that shared completion counted to.
+    /// The phone may have saved just the completion in a separate action.
+    pub(super) fn join_rule_decision(&mut self, next: &Action, data: &Data) -> bool {
+        let [step] = merge::steps(&next.body) else {
+            return false;
+        };
+        if next.blocked_by != Some(self.id) || step["name"] != "complete_task" {
+            return false;
+        }
+        let id = uuid(&step["arguments"]["id"]).ok();
+        let (Some(start), Some(before), Some(after), Some(live)) = (
+            find(&self.before, id),
+            find(&next.before, id),
+            find(&next.proposed, id),
+            find(data, id),
+        ) else {
+            return false;
+        };
+        let Some(occurrence) = added(before, after).next() else {
+            return false;
+        };
+        if start.due_repeat == before.due_repeat
+            || before.due_repeat == live.due_repeat
+            || !added(before, live)
+                .next_back()
+                .is_some_and(|c| same(c, occurrence))
+        {
+            return false;
+        }
+        let Some(item) = self.proposed.items.iter_mut().find(|i| i.id == before.id) else {
+            return false;
+        };
+        if deadline(item) != deadline(before) || item.completions != before.completions {
+            return false;
+        }
+        item.due = after.due;
+        item.completions.push(occurrence.clone());
+        self.body["steps"]
+            .as_array_mut()
+            .unwrap()
+            .push(step.clone());
+        true
+    }
+
     /// Nothing about a deadline the server has already moved past is left to
     /// send or to compare.
-    pub(super) fn drop_settled(&self, current: &Data, writes: &mut Fields) {
+    pub(super) fn drop_settled(&self, current: &Data, writes: &mut Fields) -> Result<()> {
         for after in &self.proposed.items {
             let id = Some(after.id);
-            if let (Some(before), Some(live)) = (find(&self.before, id), find(current, id))
-                && passed(before, after, live)
-            {
+            let (Some(before), Some(live)) = (find(&self.before, id), find(current, id)) else {
+                continue;
+            };
+            if passed(before, after, live) {
                 let deadline = format!("{}/deadline", after.id);
                 let history = format!("{}/completion/", after.id);
                 writes.retain(|key, _| *key != deadline && !key.starts_with(&history));
+            } else if added(before, after).next().is_some()
+                && before.due_repeat != live.due_repeat
+                && after.due_repeat != live.due_repeat
+            {
+                // Completing early can leave the due date unchanged. The
+                // occurrence still depended on the rule used to count it.
+                return Err(changed());
             }
         }
+        Ok(())
     }
 
     /// Later edits can correct a completion that reached the server from
@@ -113,7 +167,7 @@ impl Action {
                     && settled(after, c.due).count() == 1
                     && settled(live, c.due).count() == 1;
                 if let Some(other) = exact.or_else(|| settled(live, c.due).find(|_| alone)) {
-                    adopted.insert(c.id, other.id);
+                    adopted.history.insert((after.id, c.id), other.id);
                 }
             }
         }
@@ -131,6 +185,12 @@ impl Action {
             let kept =
                 |c: &&Completion| entry(before, c.id).is_none() || entry(after, c.id).is_some();
             let latest = live.completions.iter().rfind(kept);
+            if added(before, after).any(|c| {
+                entry(live, c.id)
+                    .is_some_and(|other| other.next_due != c.next_due && latest != Some(other))
+            }) {
+                return Some(Limit::Superseded);
+            }
             before.completions.iter().find_map(|old| {
                 let mine = entry(after, old.id).filter(|mine| *mine != old)?;
                 let Some(theirs) = entry(live, old.id) else {
@@ -143,11 +203,13 @@ impl Action {
     }
 
     /// Completions this action added, corrected or removed.
-    pub(super) fn completions(&self) -> BTreeSet<Uuid> {
-        let entries = |data: &Data| -> BTreeMap<Uuid, Completion> {
-            let all = data.items.iter().flat_map(|i| &i.completions);
-            all.map(|c| (c.id, c.clone())).collect()
-        };
+    pub(super) fn completions(&self) -> BTreeSet<(Uuid, Uuid)> {
+        fn entries(data: &Data) -> BTreeMap<(Uuid, Uuid), &Completion> {
+            data.items
+                .iter()
+                .flat_map(|i| i.completions.iter().map(move |c| ((i.id, c.id), c)))
+                .collect()
+        }
         let (before, after) = (entries(&self.before), entries(&self.proposed));
         let mut ids: BTreeSet<_> = before.keys().chain(after.keys()).copied().collect();
         ids.retain(|id| before.get(id) != after.get(id));
@@ -221,8 +283,17 @@ impl Action {
                                 json!({"completion_id":c.id,"completed_on":c.completed_on}),
                             );
                         }
-                        // The entry is there, but the deadline is back on its date.
-                        if open {
+                        // Keep the reviewed rule and deadline with this entry.
+                        // Never rewind an advance by a later completion.
+                        if open
+                            || force
+                                && out
+                                    .theirs
+                                    .item()
+                                    .completions
+                                    .last()
+                                    .is_some_and(|o| o.id == c.id)
+                        {
                             out.restore(after);
                         }
                         continue;
@@ -303,10 +374,9 @@ impl Action {
                         out.send(step);
                     }
                 }
-                "clear_due_date" => {
-                    if force && out.theirs.item().due_repeat.is_some() {
-                        out.edit("delete_recurrence", json!({}));
-                    }
+                "clear_due_date" if force => out.put_deadline(None, None),
+                "set_reminder" if force && out.theirs.item().due.is_none() => {
+                    out.put_deadline(before.due, before.due_repeat);
                     out.send(step);
                 }
                 "set_due_date" => {
@@ -346,6 +416,7 @@ impl Action {
                     && deadline(before) == deadline(after)
                     && deadline(live) != deadline(out.theirs.item())
                     && !completes
+                    && before.due_alert == after.due_alert
                 {
                     out.put_deadline(live.due, live.due_repeat);
                 }
@@ -368,7 +439,11 @@ fn passed(before: &Item, after: &Item, live: &Item) -> bool {
         return false;
     }
     let reopened = |c: &Completion| live.due == Some(c.due) && c.next_due != c.due;
-    if !added(before, after).all(|c| added(before, live).any(|o| same(o, c)) && !reopened(c)) {
+    if live.due_repeat != after.due_repeat
+        || !added(before, after).all(|c| {
+            added(before, live).any(|o| same(o, c) && o.next_due == c.next_due) && !reopened(c)
+        })
+    {
         return false;
     }
     let mut expected = before.clone();
@@ -512,7 +587,7 @@ impl Outgoing<'_> {
             }
             if force {
                 self.recount(c);
-            } else if old.is_some() {
+            } else {
                 return Err(changed());
             }
         }
@@ -523,25 +598,36 @@ impl Outgoing<'_> {
     fn recount(&mut self, c: &Completion) {
         let saved = self.theirs.item().clone();
         let last = saved.completions.last();
-        let Some(last) = last.filter(|last| last.id == c.id && last.next_due != c.next_due) else {
+        if !last.is_some_and(|last| last.id == c.id && last.next_due != c.next_due) {
             return;
-        };
+        }
         let on = c.completed_on.min(c.next_due - Duration::days(1));
         let days = c.next_due - on;
+        // A date correction must not recalculate an unrelated deadline.
+        // Recreate only the latest entry under its own ID, in this batch.
+        self.edit("delete_completion", json!({"completion_id":c.id}));
         self.edit(
             "set_due_date",
-            json!({"due":last.completed_on + days,
+            json!({"due":c.due,
                 "due_repeat":{"every":"after_completion","days":days.num_days()}}),
         );
-        let fix = |on| json!({"completion_id":c.id,"completed_on":on});
-        self.edit("update_completion", fix(on));
+        self.edit(
+            "complete_task",
+            json!({"completion_id":c.id,"occurrence":c.due,"completed_on":on}),
+        );
         if on != c.completed_on {
             self.edit("delete_recurrence", json!({}));
-            self.edit("update_completion", fix(c.completed_on));
+            self.edit(
+                "update_completion",
+                json!({"completion_id":c.id,"completed_on":c.completed_on}),
+            );
         }
         self.put_deadline(saved.due, saved.due_repeat);
     }
     fn put_deadline(&mut self, due: Option<NaiveDate>, rule: Option<DueRepeat>) {
+        if due.is_none() && !self.theirs.item().due_alert.is_empty() {
+            self.edit("delete_reminder", json!({"source":"deadline"}));
+        }
         if rule.is_none() && self.theirs.item().due_repeat.is_some() {
             self.edit("delete_recurrence", json!({}));
         }

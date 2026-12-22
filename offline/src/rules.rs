@@ -86,7 +86,7 @@ pub fn apply(
     };
     changes::validate(&data)?;
     if !presentation_only {
-        time::prune_overrides(&mut data, now);
+        time::prune_overrides_after(base, &mut data, now);
     }
     stamp(base, &mut data, seq)?;
     Ok(data)
@@ -109,6 +109,17 @@ pub fn stamp(old: &Data, new: &mut Data, seq: i64) -> Result<()> {
     table!(lists);
     table!(tags);
     table!(views);
-    table!(items);
+    // The server may learn a capture timestamp or cap a fast phone's
+    // time. This metadata cannot supersede an open local editor.
+    let items: HashMap<_, _> = old.items.iter().map(|i| (i.id, i)).collect();
+    for row in &mut new.items {
+        let timestamp = row.created_at;
+        let previous = items.get(&row.id).copied();
+        if let Some(i) = previous {
+            row.created_at = i.created_at;
+        }
+        stamp_row!(row, previous, seq);
+        row.created_at = timestamp;
+    }
     Ok(())
 }

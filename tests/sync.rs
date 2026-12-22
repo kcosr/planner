@@ -614,7 +614,7 @@ async fn cached_alarms_survive_presentation_edits_and_track_pruning_and_undo() {
     let restored = p.snapshot().await;
     assert_eq!(
         restored.data.settings["reminder_overrides"][&alert.id],
-        json!({"revision":6,"at":null})
+        json!({"revision":6,"at":null,"dismissed_snooze":alert.at+60000})
     );
     assert!(planner::time::alarms(&restored.data, from, from).is_empty());
 }

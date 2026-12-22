@@ -17,7 +17,7 @@ pub(super) const OTHER: &str = "00000000-0000-4000-8000-000000000006";
 
 pub(super) fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     let mut v = json!({
-        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":7,"protocol":SYNC_PROTOCOL,"complete":true,
+        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":9,"protocol":SYNC_PROTOCOL,"complete":true,
         "after":after,"items":items,"lists":[],"views":[],"tags":[],"settings":{},
         "removed":{"items":[],"lists":[],"views":[],"tags":[],"settings":[]}
     });
@@ -199,6 +199,7 @@ fn conflicting_note_blocks_dependent_edit_but_allows_a_star() {
     server["focus"] = json!(true);
     call(&mut s, "pull", feed(Some(41), 42, json!([server]))).unwrap();
     let seq = get(&mut s, "status")["generation"].clone();
+    assert!(get(&mut s, "status")["undo_id"].is_string());
     call(
         &mut s,
         "resolve",
@@ -206,6 +207,7 @@ fn conflicting_note_blocks_dependent_edit_but_allows_a_star() {
     )
     .unwrap();
     let snapshot = get(&mut s, "snapshot");
+    assert!(get(&mut s, "status")["undo_id"].is_null());
     assert_eq!(snapshot["items"][0]["notes"], "Phone version two");
     assert_eq!(snapshot["items"][0]["focus"], true);
     assert_eq!(
@@ -1171,9 +1173,9 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
     let mut s = paired(json!([item("A", "", 40)]));
     update(&mut s, "A", "Phone");
     let mut new = feed(None, 41, json!([item("Desktop", "", 41)]));
-    new["format"] = json!(8);
+    new["format"] = json!(10);
     let mut delta = feed(Some(40), 41, json!([]));
-    delta["format"] = json!(8);
+    delta["format"] = json!(10);
     assert!(call(&mut s, "pull", delta).is_err());
     for (version, target) in [(1, "server"), (SYNC_PROTOCOL + 1, "phone")] {
         let mut bad = new.clone();
@@ -1198,16 +1200,16 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
             "wrong_format",
             "{path}"
         );
-        assert_eq!(get(&mut s, "status")["format"], 7);
+        assert_eq!(get(&mut s, "status")["format"], 9);
         assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Phone");
     }
     call(&mut s, "pull", new).unwrap();
-    assert_eq!(get(&mut s, "status")["format"], 8);
+    assert_eq!(get(&mut s, "status")["format"], 10);
     let mut delta = feed(Some(41), 42, json!([]));
-    delta["format"] = json!(8);
+    delta["format"] = json!(10);
     call(&mut s, "pull", delta).unwrap();
     let sent = attempt(&mut s);
-    assert_eq!(sent["format"], 8);
+    assert_eq!(sent["format"], 10);
     assert_eq!(sent["after"], 42);
     assert_eq!(sent["body"]["steps"][0]["arguments"]["notes"], "Phone");
     assert_eq!(get(&mut s, "snapshot")["items"][0]["title"], "Desktop");
@@ -1222,7 +1224,7 @@ fn recovery_preview_distinguishes_server_only_edits_from_missing_records() {
     get(&mut s, "detach");
     let mut remote = feed(None, 41, json!([item("Server update", "", 41)]));
     remote["device_id"] = json!(Uuid::new_v4());
-    remote["epoch"] = json!(Uuid::new_v4());
+    // No rollback: the server edit wins over an unchanged phone copy.
     let mut request = json!({"remote":remote});
     let preview = call(&mut s, "preview", request.clone()).unwrap();
     assert_eq!(preview["unchanged"], 1);
@@ -1428,3 +1430,4 @@ fn overdue_batch_rechecks_all_deadline_confirmations_in_order_and_commits_once()
         );
     }
 }
+mod review;

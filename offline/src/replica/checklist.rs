@@ -11,6 +11,42 @@ fn owner(data: &Data, step: Uuid) -> Option<&Item> {
         .find(|i| i.checklist.iter().any(|s| s.id == step))
 }
 
+/// A deletion can ignore renumbering, but not a step that crossed another
+/// surviving step. New or removed siblings cannot prove a move.
+pub(super) fn moved(before: &Data, current: &Data, path: &str) -> bool {
+    let Some((task, id)) = path
+        .strip_suffix("/order")
+        .and_then(|p| p.split_once("/step/"))
+    else {
+        return false;
+    };
+    let (Ok(task), Ok(id)) = (Uuid::parse_str(task), Uuid::parse_str(id)) else {
+        return false;
+    };
+    let Some(old) = before.items.iter().find(|i| i.id == task) else {
+        return false;
+    };
+    let Some(live) = current.items.iter().find(|i| i.id == task) else {
+        return false;
+    };
+    let side = |item: &Item| {
+        let mut above = true;
+        item.checklist
+            .iter()
+            .map(|s| {
+                if s.id == id {
+                    above = false;
+                }
+                (s.id, above)
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let old = side(old);
+    side(live)
+        .iter()
+        .any(|(step, above)| old.get(step).is_some_and(|was| was != above))
+}
+
 /// Each affected checklist in the order the phone had at one command of a
 /// save. A later command can move the same step or its neighbors again, so
 /// the final order cannot say where an earlier command put something.
@@ -95,20 +131,19 @@ fn put(args: &mut Value, place: Option<Place>) {
 }
 
 /// Existing steps an edit changes, as opposed to steps it only moves past.
-fn changed(action: &Action) -> Live {
+pub(super) fn changed(fields: &[String]) -> Live {
     let step = |path: &String| {
         let mut parts = path.split('/').skip(1);
         (parts.next()? == "step").then(|| parts.next()?.parse().ok())?
     };
-    action.fields().iter().filter_map(step).collect()
+    fields.iter().filter_map(step).collect()
 }
 
 /// Edits to one step share a decision once another device has removed it.
 /// Keeping the first brings the step back and the others follow it. Asked
 /// separately, each of them would bring back a step of its own.
-pub(super) fn share_removed(a: &Action, prior: &Action, current: &Data) -> bool {
-    changed(a)
-        .intersection(&changed(prior))
+pub(super) fn share_removed(a: &Live, prior: &Live, current: &Data) -> bool {
+    a.intersection(prior)
         .any(|id| owner(current, *id).is_none())
 }
 
@@ -122,40 +157,66 @@ fn arranged(action: &Action) -> Live {
         .collect()
 }
 
+pub(super) fn detached_blocked(a: &Action, queue: &[Action], current: &Data) -> bool {
+    let changes = queue
+        .iter()
+        .map(|prior| changed(&prior.fields()))
+        .collect::<Vec<_>>();
+    arranged_around(
+        a,
+        &changed(&a.fields()),
+        queue.iter().zip(&changes),
+        current,
+    )
+    .is_some()
+}
+
 /// Find the save an arrangement has to wait for. While a save that can put a
 /// missing step back is undecided, only its own order says where that step
 /// goes. Sending a move across that place first would lose it. An addition or
 /// a move elsewhere in the checklist can go ahead.
 pub(super) fn arranged_around<'a>(
     a: &Action,
-    waiting: impl Iterator<Item = &'a Action> + Clone,
+    own: &Live,
+    waiting: impl Iterator<Item = (&'a Action, &'a Live)> + Clone,
     current: &Data,
 ) -> Option<&'a Action> {
     let tasks = arranged(a);
-    if tasks.is_empty() {
+    if tasks.is_empty() || waiting.clone().next().is_none() {
         return None;
     }
-    let own = changed(a);
+    let members = |data: &Data| {
+        data.items
+            .iter()
+            .filter(|i| tasks.contains(&i.id))
+            .flat_map(|i| i.checklist.iter().map(|s| s.id))
+            .collect::<Live>()
+    };
+    let present = members(current);
+    let prior_members = members(&a.before);
     let after = Shown::new(&a.proposed);
-    waiting.clone().find(|prior| {
-        changed(prior).difference(&own).any(|id| {
-            let Some(item) = owner(&a.proposed, *id)
-                .filter(|item| tasks.contains(&item.id) && owner(current, *id).is_none())
-            else {
-                return false;
-            };
-            // Saves that arrange one checklist keep their order.
-            if waiting.clone().any(|w| arranged(w).contains(&item.id)) {
-                return true;
-            }
-            let live = item
-                .checklist
-                .iter()
-                .map(|s| s.id)
-                .filter(|s| owner(current, *s).is_some() || owner(&a.before, *s).is_none())
-                .collect();
-            Shown::before(prior).beside(*id, &live) != after.beside(*id, &live)
-        })
+    waiting.clone().find_map(|(prior, changes)| {
+        changes
+            .difference(own)
+            .any(|id| {
+                let Some(item) = owner(&a.proposed, *id)
+                    .filter(|item| tasks.contains(&item.id) && !present.contains(id))
+                else {
+                    return false;
+                };
+                // Saves that arrange one checklist keep their order.
+                if waiting.clone().any(|(w, _)| arranged(w).contains(&item.id)) {
+                    return true;
+                }
+                let live = item
+                    .checklist
+                    .iter()
+                    .map(|s| s.id)
+                    .filter(|s| present.contains(s) || !prior_members.contains(s))
+                    .collect();
+                Shown::before(prior).beside(*id, &live) != after.beside(*id, &live)
+            })
+            .then_some(prior)
     })
 }
 
@@ -163,7 +224,7 @@ pub(super) fn arranged_around<'a>(
 /// those steps is then removed, remember the order it was last seen in. Steps
 /// removed by an earlier pull keep their place in it.
 pub(super) fn remember_order(waiting: &mut Action, prior: &Data, next: &Data) {
-    for id in changed(waiting) {
+    for id in changed(&waiting.fields()) {
         let Some(item) = owner(prior, id).filter(|_| owner(next, id).is_none()) else {
             continue;
         };
@@ -187,13 +248,17 @@ pub(super) fn remember_order(waiting: &mut Action, prior: &Data, next: &Data) {
 /// retires a removed ID, so each comes back under a new one. Later edits in
 /// the queue follow it.
 pub(super) fn replacements(commands: &[Value], before: &Data, current: &Data) -> merge::Aliases {
-    commands
+    let records = commands
         .iter()
         .filter(|c| c["name"] != "delete_step")
         .filter_map(|c| uuid(&c["arguments"]["id"]).ok())
         .filter(|id| owner(before, *id).is_some() && owner(current, *id).is_none())
         .map(|id| (id, Uuid::new_v4()))
-        .collect()
+        .collect();
+    merge::Aliases {
+        records,
+        ..Default::default()
+    }
 }
 
 /// Fit saved commands to the current steps. A step already removed needs no

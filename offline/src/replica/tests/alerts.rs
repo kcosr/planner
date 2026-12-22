@@ -378,6 +378,7 @@ fn a_conflicting_snooze_stops_asking_once_its_time_passes() {
     let status = get(&mut s, "status");
     assert_eq!(status["conflicts"].as_array().unwrap().len(), 1);
 
+    assert_eq!(status["conflicts"][0]["later_snooze"], theirs);
     // Before then the owner still has to choose.
     let current = rows(&mut s, start + 5 * MINUTE)[0].clone();
     assert_eq!(current["at"], theirs);
@@ -416,10 +417,10 @@ fn an_expired_conflict_releases_the_snooze_that_followed_it() {
     at(&mut s, start, "alert_action", snooze(&row, first)).unwrap();
     let rung = rows(&mut s, start)[0].clone();
     at(&mut s, start + MINUTE, "alert_action", snooze(&rung, last)).unwrap();
-    // Another phone's shorter snooze reached the server and already rang.
+    // The server snooze is still ahead when the first choice expires.
     let mut remote = feed(Some(40), 41, json!([]));
     let id = row["id"].as_str().unwrap();
-    remote["settings"][OVERRIDES] = json!({id:{"at":start + 5 * MINUTE,"revision":41}});
+    remote["settings"][OVERRIDES] = json!({id:{"at":start + 15 * MINUTE,"revision":41}});
     at(&mut s, start + 6 * MINUTE, "pull", remote).unwrap();
     let status = get(&mut s, "status");
     assert_eq!(
@@ -977,4 +978,108 @@ fn a_card_completes_a_repeating_deadline_only_while_its_alert_stands() {
         "2027-01-05"
     );
     assert!(sent["body"].get("alert").is_none());
+}
+
+#[test]
+fn earlier_server_snooze_that_rang_does_not_cancel_the_later_phone_snooze() {
+    for review_before_ring in [false, true] {
+        let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+        let row = rows(&mut s, NOW)[0].clone();
+        let start = row["at"].as_i64().unwrap();
+        let mine = start + 60 * MINUTE;
+        let theirs = start + 12 * MINUTE;
+        at(&mut s, start, "alert_action", snooze(&row, mine)).unwrap();
+        let id = row["id"].as_str().unwrap();
+        let mut remote = feed(Some(40), 41, json!([]));
+        remote["settings"][OVERRIDES] = json!({id:{"at":theirs,"revision":41}});
+        let sync = if review_before_ring {
+            start + MINUTE
+        } else {
+            theirs + MINUTE
+        };
+        at(&mut s, sync, "pull", remote).unwrap();
+        if review_before_ring {
+            let status = get(&mut s, "status");
+            assert_eq!(status["conflicts"].as_array().unwrap().len(), 1);
+            assert!(status["conflicts"][0]["later_snooze"].is_null());
+        }
+        let now = theirs + 2 * MINUTE;
+        let sent = at(&mut s, now, "attempt", json!({})).unwrap();
+        let sent: Value = serde_json::from_str(sent.as_str().unwrap()).unwrap();
+        assert_eq!(sent["body"]["until"], mine);
+        assert_eq!(sent["body"]["expected_revision"], 41);
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        assert_eq!(rows(&mut s, now)[0]["at"], mine);
+    }
+}
+
+#[test]
+fn a_day_completion_cannot_close_a_task_after_conversion_to_a_session() {
+    let mut s = paired(json!([task(json!([plan(
+        json!({"start":null, "alert":"09:00"})
+    )]))]));
+    let before = rows(&mut s, NOW)[0].clone();
+    assert_eq!(before["primary"], "complete");
+    let mut next = task(json!([plan(
+        json!({"revision":41,"start":660,"alert":"off","carry":"09:00"})
+    )]));
+    next["revision"] = json!(41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([next]))).unwrap();
+    let after = rows(&mut s, NOW)[0].clone();
+    assert_eq!((&before["id"], &before["at"]), (&after["id"], &after["at"]));
+    assert_eq!(after["primary"], "finish");
+    let error = call(&mut s, "alert_action", tap(&before, "complete")).unwrap_err();
+    assert_eq!(error.code, "stale_alert");
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    call(&mut s, "alert_action", tap(&after, "complete")).unwrap();
+}
+
+#[test]
+fn only_schedule_changes_advance_the_local_alarm_clock() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    s.as_object_mut().unwrap().remove("alarm_generation");
+    let version = |s: &mut Value| {
+        let v = get(s, "snapshot")["alarm_seq"].clone();
+        assert_eq!(get(s, "status")["alarm_seq"], v);
+        assert_eq!(get(s, "alarms")["alarm_seq"], v);
+        v.as_i64().unwrap()
+    };
+    assert_eq!(version(&mut s), 40);
+    let star = edit(
+        &mut s,
+        "set_starred",
+        json!({"id":TASK,"expected_revision":40,"starred":true}),
+    );
+    assert_eq!(version(&mut s), 40);
+    call(
+        &mut s,
+        "edit",
+        json!({"action":"undo","operation_id":Uuid::new_v4(),"body":{"undo_id":star}}),
+    )
+    .unwrap();
+    assert_eq!(version(&mut s), 40);
+    let revision = get(&mut s, "snapshot")["items"][0]["revision"].clone();
+    let rename = edit(
+        &mut s,
+        "update_task",
+        json!({"id":TASK,"expected_revision":revision,"title":"Edited"}),
+    );
+    let renamed = version(&mut s);
+    assert!(renamed > 40);
+    call(
+        &mut s,
+        "edit",
+        json!({"action":"undo","operation_id":Uuid::new_v4(),"body":{"undo_id":rename}}),
+    )
+    .unwrap();
+    let undone = version(&mut s);
+    assert!(undone > renamed);
+    let mut changed = task(json!([plan(json!({}))]));
+    changed["revision"] = json!(41);
+    changed["notes"] = json!("No schedule change");
+    call(&mut s, "pull", feed(Some(40), 41, json!([changed]))).unwrap();
+    assert_eq!(version(&mut s), undone);
+    let alarm = rows(&mut s, NOW)[0].clone();
+    call(&mut s, "alert_action", tap(&alarm, "dismiss")).unwrap();
+    assert!(version(&mut s) > undone);
 }

@@ -5,7 +5,56 @@ use crate::changes::name_key;
 
 const SCHEDULE_SETTINGS: [&str; 3] = ["zone", "defaults", "due_time"];
 pub(super) type Fields = BTreeMap<String, Value>;
-pub(super) type Aliases = BTreeMap<Uuid, Uuid>;
+// Only a task and its completion ID together identify a history entry.
+// A completion ID alone can also be the ID of any unrelated record.
+#[derive(Default)]
+pub(super) struct Aliases {
+    pub(super) records: BTreeMap<Uuid, Uuid>,
+    pub(super) history: BTreeMap<(Uuid, Uuid), Uuid>,
+}
+
+impl Aliases {
+    fn is_empty(&self) -> bool {
+        self.records.is_empty() && self.history.is_empty()
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.records.extend(other.records);
+        self.history.extend(other.history);
+    }
+}
+
+/// Computed once for each waiting save during a replay. The fields
+/// describe the action after resolving any earlier identity aliases.
+pub(super) struct Dependencies {
+    writes: Vec<String>,
+    history: BTreeSet<(Uuid, Uuid)>,
+    pub(super) steps: BTreeSet<Uuid>,
+    schedule: bool,
+    ids: BTreeSet<String>,
+    neighbors: BTreeSet<String>,
+    links: BTreeSet<String>,
+}
+
+impl Dependencies {
+    pub(super) fn depends_on(&self, prior: &Self) -> bool {
+        !self.history.is_disjoint(&prior.history)
+            || prior.writes.iter().any(|k| {
+                let id = k.rsplit('/').next().unwrap_or("");
+                self.writes.iter().any(|a| overlap(a, k))
+                    || self.links.contains(k)
+                    || self.schedule
+                        && matches!(
+                            k.as_str(),
+                            "settings/zone" | "settings/due_time" | "settings/defaults"
+                        )
+                    || (!k.contains('/') || k.contains("/plan/")) && self.ids.contains(id)
+                    || k.strip_suffix("/order")
+                        .and_then(|p| p.rsplit('/').next())
+                        .is_some_and(|id| self.neighbors.contains(id))
+            })
+    }
+}
 
 /// Retain only rows needed to compare or reverse a single phone action.
 pub(super) fn difference(a: &Data, b: &Data) -> Data {
@@ -90,20 +139,13 @@ fn content<T: Serialize>(record: &T) -> Value {
 // not interrupt delivery of the entire selection. Keep other command checks strict.
 fn decision_content(name: &str, item: &Item) -> Value {
     let mut value = content(item);
+    value.as_object_mut().unwrap().remove("order");
     if matches!(
         name,
         "add_to_day_list" | "move_day_entry" | "move_session_to_day_list"
     ) && let Some(fields) = value.as_object_mut()
     {
-        for key in [
-            "notes",
-            "url",
-            "checklist",
-            "focus",
-            "tags",
-            "order",
-            "keep_on_list",
-        ] {
+        for key in ["notes", "url", "checklist", "focus", "tags", "keep_on_list"] {
             fields.remove(key);
         }
     }
@@ -139,7 +181,10 @@ fn item_fields(old: &Item, i: &Item) -> Fields {
         } else {
             let n: &mut u32 = repeated.entry(c.due).or_default();
             *n += 1;
-            (format!("{}/{}", c.due, *n - 1), json!(c.completed_on))
+            (
+                format!("{}/{}", c.due, *n - 1),
+                json!([c.completed_on, c.next_due]),
+            )
         };
         fields.insert(format!("completion/{key}"), value);
     }
@@ -534,6 +579,15 @@ impl Action {
         reorders(&self.body, "reorder_day_entry")
     }
 
+    pub(super) fn positioned(&self) -> impl Iterator<Item = Uuid> + '_ {
+        steps(&self.body).iter().filter_map(|s| {
+            s["name"]
+                .as_str()?
+                .starts_with("reorder_")
+                .then(|| uuid(&s["arguments"]["id"]).ok())?
+        })
+    }
+
     // A prior phone save can place an entry at a different numeric position
     // on each replay. Remember that position for later edits, even after the
     // prior save is acknowledged. Leave the requested neighbors intact.
@@ -547,23 +601,58 @@ impl Action {
         if self.action != "batch" {
             return;
         }
-        // A task present only after replay was created by this phone.
-        // A later drag within that list starts from its replayed position.
-        // Once its creation syncs, server moves must still be compared.
-        for (id, _) in reorders(&self.body, "reorder_task") {
-            if !base.items.iter().any(|i| i.id == id)
-                && let Some(old) = self.before.items.iter_mut().find(|i| i.id == id)
-                && self
-                    .proposed
-                    .items
-                    .iter()
-                    .any(|i| i.id == id && i.list == old.list)
-                && let Some(added) = replayed
-                    .items
-                    .iter()
-                    .find(|i| i.id == id && i.list == old.list)
+        // An earlier save may have inserted a row, moved it to this list,
+        // or moved it beside a neighbor whose own position changed.
+        let rebase = |id, old: &mut i64, confirmed: Option<i64>, live: Option<i64>| {
+            if let Some(order) = live
+                && (confirmed.is_none_or(|c| c == *old) || positioned.contains(&id))
             {
-                old.order = added.order;
+                *old = order;
+            }
+        };
+        for (id, _) in reorders(&self.body, "reorder_task") {
+            if let Some(old) = self.before.items.iter_mut().find(|i| i.id == id) {
+                let order = |d: &Data| {
+                    d.items
+                        .iter()
+                        .find(|i| i.id == id && i.list == old.list)
+                        .map(|i| i.order)
+                };
+                rebase(id, &mut old.order, order(base), order(replayed));
+            }
+        }
+        for (id, _) in reorders(&self.body, "reorder_list") {
+            if let Some(old) = self.before.lists.iter_mut().find(|l| l.id == id) {
+                let order = |d: &Data| d.lists.iter().find(|l| l.id == id).map(|l| l.order);
+                rebase(id, &mut old.order, order(base), order(replayed));
+            }
+        }
+        let moved: BTreeSet<_> = reorders(&self.body, "reorder_step")
+            .map(|(id, _)| id)
+            .collect();
+        if !moved.is_empty() {
+            let orders = |d: &Data| {
+                d.items
+                    .iter()
+                    .flat_map(|i| {
+                        i.checklist
+                            .iter()
+                            .filter(|s| moved.contains(&s.id))
+                            .map(|s| ((i.id, s.id), s.order))
+                    })
+                    .collect::<BTreeMap<_, _>>()
+            };
+            let (confirmed, live) = (orders(base), orders(replayed));
+            for item in &mut self.before.items {
+                for step in &mut item.checklist {
+                    let key = (item.id, step.id);
+                    rebase(
+                        step.id,
+                        &mut step.order,
+                        confirmed.get(&key).copied(),
+                        live.get(&key).copied(),
+                    );
+                }
             }
         }
         let mut sources: BTreeMap<_, _> = self
@@ -579,7 +668,7 @@ impl Action {
         }
         // The server position is a potential competing edit, except when
         // we just accepted that entry as an equivalent addition.
-        let adopted: BTreeSet<_> = aliases.values().copied().collect();
+        let adopted: BTreeSet<_> = aliases.records.values().copied().collect();
         for p in base.items.iter().flat_map(|i| &i.plans) {
             if p.start.is_none()
                 && !adopted.contains(&p.id)
@@ -606,19 +695,16 @@ impl Action {
         if self.action == "batch" {
             // A server-side renumbering may touch an entire list. Only the
             // explicit target is being moved. Regenerate all other positions.
-            let targets: BTreeSet<_> = steps(&self.body)
-                .iter()
-                .filter_map(|s| {
-                    if !s["name"].as_str()?.starts_with("reorder_") {
-                        return None;
-                    }
-                    s["arguments"]["id"].as_str()
-                })
-                .collect();
+            let targets: BTreeSet<_> = self.positioned().map(|id| id.to_string()).collect();
             // A replayed addition can now have the same numeric position
             // the user originally got by dragging. It may still be on the
             // wrong side of the named neighbor. Preserve the reorder intent.
             if !targets.is_empty() {
+                for list in &self.proposed.lists {
+                    if targets.contains(&list.id.to_string()) {
+                        fields.insert(format!("{}/order", list.id), json!(list.order));
+                    }
+                }
                 for item in &self.proposed.items {
                     if targets.contains(item.id.to_string().as_str()) {
                         fields.insert(format!("{}/order", item.id), json!(item.order));
@@ -628,6 +714,14 @@ impl Action {
                             fields.insert(
                                 format!("{}/plan/{}/order", item.id, plan.id),
                                 json!(plan.order),
+                            );
+                        }
+                    }
+                    for step in &item.checklist {
+                        if targets.contains(&step.id.to_string()) {
+                            fields.insert(
+                                format!("{}/step/{}/order", item.id, step.id),
+                                json!(step.order),
                             );
                         }
                     }
@@ -655,13 +749,11 @@ impl Action {
     }
 
     pub(super) fn depends_on(&self, predecessor: &Action) -> bool {
-        let fields = predecessor.fields();
+        self.dependencies().depends_on(&predecessor.dependencies())
+    }
+
+    pub(super) fn dependencies(&self) -> Dependencies {
         let writes = self.fields();
-        if writes.iter().any(|a| fields.iter().any(|b| overlap(a, b)))
-            || !self.completions().is_disjoint(&predecessor.completions())
-        {
-            return true;
-        }
         let schedule = writes
             .iter()
             .any(|k| k.contains("/plan/") || k.ends_with("/deadline") || k.starts_with("alarm/"))
@@ -670,26 +762,29 @@ impl Action {
                 .items
                 .iter()
                 .any(|i| !i.plans.is_empty() && !self.before.items.iter().any(|p| p.id == i.id));
-        if schedule
-            && fields.iter().any(|k| {
-                matches!(
-                    k.as_str(),
-                    "settings/zone" | "settings/due_time" | "settings/defaults"
-                )
-            })
-        {
-            return true;
-        }
         // References include a changed list/tag, the neighbor of a reorder,
         // the root of a split and a parent that's only being scheduled.
         let mut ids = BTreeSet::new();
+        let mut neighbors = BTreeSet::new();
+        let mut links = BTreeSet::new();
         for s in steps(&self.body) {
             let a = &s["arguments"];
+            if s["name"] == "append_note"
+                && a["expected_url"].is_string()
+                && let Some(task) = a["id"].as_str()
+            {
+                links.insert(format!("{task}/url"));
+            }
+            neighbors.extend(
+                ["before", "after"]
+                    .into_iter()
+                    .filter_map(|k| a[k].as_str().map(str::to_owned)),
+            );
             for k in [
                 "id", "task_id", "list_id", "tag_id", "before", "after", "plan_id",
             ] {
                 if let Some(id) = a[k].as_str() {
-                    ids.insert(id);
+                    ids.insert(id.to_owned());
                 }
             }
             for k in [
@@ -701,17 +796,22 @@ impl Action {
                 "tags_none",
             ] {
                 if let Some(arr) = a[k].as_array() {
-                    ids.extend(arr.iter().filter_map(Value::as_str));
+                    ids.extend(arr.iter().filter_map(Value::as_str).map(str::to_owned));
                 }
             }
         }
         if let Some(id) = self.body["id"].as_str() {
-            ids.extend(id.split(':').take(2));
+            ids.extend(id.split(':').take(2).map(str::to_owned));
         }
-        fields.iter().any(|k| {
-            let id = k.rsplit('/').next().unwrap_or("");
-            (!k.contains('/') || k.contains("/plan/")) && ids.contains(id)
-        })
+        Dependencies {
+            steps: checklist::changed(&writes),
+            history: self.completions(),
+            writes,
+            schedule,
+            ids,
+            neighbors,
+            links,
+        }
     }
 
     // Appending keeps whatever the notes say when it is applied, so both
@@ -735,10 +835,80 @@ impl Action {
         &ids(true) - &ids(false)
     }
 
+    // A link-based append is only satisfied when the same item still
+    // represents the chosen page, even if the text already matches.
+    fn check_links(&self, current: &Data) -> Result<()> {
+        let mut changed = BTreeSet::new();
+        for s in steps(&self.body) {
+            let a = &s["arguments"];
+            let Some(id) = a["id"].as_str() else { continue };
+            if s["name"] == "append_note"
+                && let Some(url) = a["expected_url"].as_str()
+                && !changed.contains(id)
+            {
+                let task = uuid(&a["id"])?;
+                if let Some(item) = current.items.iter().find(|i| i.id == task)
+                    && !(url == item.url
+                        || !url.is_empty() && crate::links::Link::parse(url)?.matches(&item.url))
+                {
+                    return Err(conflict(
+                        "The link on this item changed. Check that the note still belongs here.",
+                    ));
+                }
+            }
+            // The command itself checks a link set earlier in this batch.
+            if let Some(link) = a["url"].as_str()
+                && let Ok(task) = uuid(&a["id"])
+                && self
+                    .before
+                    .items
+                    .iter()
+                    .find(|i| i.id == task)
+                    .is_none_or(|i| i.url != link)
+            {
+                changed.insert(id);
+            }
+        }
+        Ok(())
+    }
+
     // Equal order numbers on different replicas can refer to different
     // neighbors. Only accept a matching number if the command's requested
     // position is already satisfied on the destination list or date.
     fn check_positions(&self, current: &Data, remote: &Fields) -> Result<()> {
+        for (id, args) in reorders(&self.body, "reorder_list") {
+            if let Some(list) = self.proposed.lists.iter().find(|l| l.id == id)
+                && remote.get(&format!("{id}/order")) == Some(&json!(list.order))
+                && !positioned(
+                    current.lists.iter().map(|l| (l.order, l.id)).collect(),
+                    (list.order, id),
+                    args,
+                )
+            {
+                return Err(conflict(
+                    "The list order changed. Check where this list belongs.",
+                ));
+            }
+        }
+        for (id, args) in reorders(&self.body, "reorder_step") {
+            if let Some((task, step)) = self
+                .proposed
+                .items
+                .iter()
+                .find_map(|i| Some((i.id, i.checklist.iter().find(|s| s.id == id)?)))
+                && remote.get(&format!("{task}/step/{id}/order")) == Some(&json!(step.order))
+                && let Some(live) = current.items.iter().find(|i| i.id == task)
+                && !positioned(
+                    live.checklist.iter().map(|s| (s.order, s.id)).collect(),
+                    (step.order, id),
+                    args,
+                )
+            {
+                return Err(conflict(
+                    "The checklist changed. Check where this step belongs.",
+                ));
+            }
+        }
         for (id, args) in reorders(&self.body, "reorder_task") {
             let Some(task) = self.proposed.items.iter().find(|i| i.id == id) else {
                 continue;
@@ -815,9 +985,10 @@ impl Action {
             ));
         }
         let mut local = self.writes();
-        self.drop_settled(current, &mut local);
+        self.drop_settled(current, &mut local)?;
         let remote = delta(&self.before, &self.project(current));
         self.check_positions(current, &remote)?;
+        self.check_links(current)?;
         if local.iter().all(|(k, v)| remote.get(k) == Some(v)) {
             return Ok(true);
         }
@@ -831,7 +1002,11 @@ impl Action {
             if remote
                 .keys()
                 .filter(|k| *k != key || !appended.contains(key))
-                .any(|k| overlap(key, k) && !(value.is_null() && k.ends_with("/order")))
+                .any(|k| {
+                    overlap(key, k)
+                        && (!(value.is_null() && k.ends_with("/order"))
+                            || checklist::moved(&self.before, current, k))
+                })
             {
                 return Err(conflict(
                     "This value also changed on the server. Compare both versions.",
@@ -839,6 +1014,16 @@ impl Action {
             }
         }
         Ok(false)
+    }
+
+    /// A dismissal or a changed trigger has no new time to compare.
+    pub(super) fn competing_snooze(&self, data: &Data) -> Option<i64> {
+        if self.action != "snooze_reminder" || self.conflict.as_ref()?.code != "conflict" {
+            return None;
+        }
+        let id = self.body["id"].as_str()?;
+        let at = data.settings.get(OVERRIDES)?.get(id)?["at"].as_i64()?;
+        (at != self.body["until"].as_i64()?).then_some(at)
     }
 
     pub(super) fn alarm_body(
@@ -860,7 +1045,10 @@ impl Action {
             if until <= now.timestamp_millis() || until == alarm.at {
                 return Ok(None);
             }
+            // A server snooze that already rang no longer competes with
+            // the phone's later reminder. A dismissal still wins above.
             if !force
+                && alarm.at > now.timestamp_millis()
                 && self
                     .before
                     .settings
@@ -911,6 +1099,7 @@ impl Action {
             .as_array_mut()
             .ok_or_else(|| Error::invalid("Missing steps."))?;
         checklist::rebase(steps, self, data, force);
+        let mut written = BTreeSet::new();
         steps.retain_mut(|s| {
             let name = s["name"].as_str().unwrap_or("").to_owned();
             let args = &mut s["arguments"];
@@ -920,14 +1109,35 @@ impl Action {
             {
                 args["expected_revision"] = json!(r);
             }
+            // A catalog deletion already removed the corresponding
+            // memberships. Keep independent additions in the same batch.
+            if name == "detach_tag"
+                && let Ok(tag) = uuid(&args["tag_id"])
+                && !data.tags.iter().any(|t| t.id == tag)
+                && self
+                    .before
+                    .items
+                    .iter()
+                    .any(|old| Some(old.id) == id && old.tags.contains(&tag))
+                && data
+                    .items
+                    .iter()
+                    .any(|i| Some(i.id) == id && !i.tags.contains(&tag))
+            {
+                return false;
+            }
             // The owner compared the links and chose to apply this anyway.
             // Keep even a missing link as a condition. Another device can
             // still point the task at a page the owner has not seen.
             if force
                 && args.get("expected_url").is_some()
+                && !written.contains(&(id, "url"))
                 && let Some(item) = data.items.iter().find(|i| Some(i.id) == id)
             {
                 args["expected_url"] = json!(item.url);
+            }
+            if name == "append_note" {
+                written.insert((id, "notes"));
             }
             if matches!(name.as_str(), "update_task" | "update_event")
                 && let Some(old) = self.before.items.iter().find(|i| Some(i.id) == id)
@@ -939,8 +1149,10 @@ impl Action {
                     ("url", json!(old.url)),
                     ("list_id", json!(old.list)),
                 ] {
-                    if fields.get(key) == Some(&val) {
+                    if fields.get(key) == Some(&val) && !written.contains(&(id, key)) {
                         fields.remove(key);
+                    } else if fields.contains_key(key) {
+                        written.insert((id, key));
                     }
                 }
                 if fields.len() == 2 {
@@ -964,7 +1176,7 @@ impl Action {
 }
 
 fn remap(id: &mut Uuid, map: &Aliases) {
-    if let Some(new) = map.get(id) {
+    if let Some(new) = map.records.get(id) {
         *id = *new;
     }
 }
@@ -974,7 +1186,7 @@ fn remap_alarm(key: &str, map: &Aliases) -> String {
         .map(|s| {
             Uuid::parse_str(s)
                 .ok()
-                .and_then(|id| map.get(&id))
+                .and_then(|id| map.records.get(&id))
                 .map(ToString::to_string)
                 .unwrap_or_else(|| s.to_string())
         })
@@ -1003,6 +1215,7 @@ fn remap_data(data: &mut Data, map: &Aliases) {
         }
     }
     for i in &mut data.items {
+        let task = i.id;
         remap(&mut i.id, map);
         remap(&mut i.list, map);
         for t in &mut i.tags {
@@ -1015,7 +1228,9 @@ fn remap_data(data: &mut Data, map: &Aliases) {
             remap(&mut step.id, map);
         }
         for c in &mut i.completions {
-            remap(&mut c.id, map);
+            if let Some(id) = map.history.get(&(task, c.id)) {
+                c.id = *id;
+            }
         }
     }
     if let Some(entries) = data
@@ -1032,10 +1247,17 @@ fn remap_data(data: &mut Data, map: &Aliases) {
 
 fn remap_args(value: &mut Value, map: &Aliases) {
     if let Some(obj) = value.as_object_mut() {
+        if let Some(task) = obj.get("id").and_then(|v| uuid(v).ok())
+            && let Some(id) = obj.get_mut("completion_id")
+            && let Ok(original) = uuid(id)
+            && let Some(replacement) = map.history.get(&(task, original))
+        {
+            *id = json!(replacement);
+        }
         for (key, v) in obj.iter_mut() {
             match key.as_str() {
-                "id" | "task_id" | "plan_id" | "tag_id" | "list_id" | "exception_id"
-                | "completion_id" | "before" | "after" => {
+                "id" | "task_id" | "plan_id" | "tag_id" | "list_id" | "exception_id" | "before"
+                | "after" => {
                     if let Some(s) = v.as_str() {
                         *v = json!(remap_alarm(s, map));
                     }
@@ -1044,7 +1266,7 @@ fn remap_args(value: &mut Value, map: &Aliases) {
                     if let Some(values) = v.as_array_mut() {
                         for id in values {
                             if let Ok(old) = uuid(id)
-                                && let Some(mapped) = map.get(&old)
+                                && let Some(mapped) = map.records.get(&old)
                             {
                                 *id = json!(mapped);
                             }
@@ -1080,6 +1302,112 @@ impl Action {
         }
     }
 
+    // A selection is appended in order, or prepended in reverse. An
+    // already present member is equivalent only if the matching members
+    // together occupy that edge in the requested order. Place any missing
+    // members first, then fit the existing entries beside them.
+    fn place_day_groups(
+        &self,
+        current: &Data,
+        aliases: &Aliases,
+        reviewed: bool,
+        replacements: &mut Vec<Value>,
+    ) -> Result<()> {
+        let commands = steps(&self.body);
+        let edges: BTreeSet<_> = commands
+            .iter()
+            .filter(|s| s["name"] == "add_to_day_list")
+            .filter_map(|s| {
+                let args = &s["arguments"];
+                Some((args["day"].as_str()?, args["at_top"] == true))
+            })
+            .collect();
+        for &(day, top) in &edges {
+            // The same selection can also move a Day entry or detach a
+            // session. Its commands follow the same insertion order.
+            let mut group = Vec::new();
+            for s in commands {
+                let a = &s["arguments"];
+                if a["day"] != day {
+                    continue;
+                }
+                match s["name"].as_str() {
+                    Some("add_to_day_list") if (a["at_top"] == true) == top => {
+                        group.push(uuid(&a["id"])?)
+                    }
+                    Some("move_day_entry" | "move_session_to_day_list")
+                        if !edges.contains(&(day, !top)) =>
+                    {
+                        group.push(uuid(
+                            a.get("exception_id")
+                                .filter(|id| !id.is_null())
+                                .unwrap_or(&a["id"]),
+                        )?)
+                    }
+                    _ => {}
+                }
+            }
+            let matched: Vec<_> = group
+                .iter()
+                .filter_map(|id| aliases.records.get(id).copied())
+                .collect();
+            if matched.is_empty() {
+                continue;
+            }
+            let day: chrono::NaiveDate = parse(json!(day))?;
+            let mut existing = current
+                .items
+                .iter()
+                .flat_map(|i| &i.plans)
+                .filter(|p| p.start.is_none() && p.day == day)
+                .collect::<Vec<_>>();
+            existing.sort_unstable_by_key(|p| (p.order, p.id));
+            if top {
+                existing.reverse();
+            }
+            let edge = existing.iter().map(|p| p.id).collect::<Vec<_>>();
+            let agrees = edge.ends_with(&matched);
+            if !agrees && !reviewed {
+                return Err(conflict(
+                    "This day already has a different order for the selected tasks.",
+                ));
+            }
+            let first_missing = group
+                .iter()
+                .position(|id| !aliases.records.contains_key(id))
+                .unwrap_or(group.len());
+            // The matching prefix is already in place unless its order
+            // was disputed. Work inward from the outermost inserted row.
+            let rest = if agrees {
+                &group[first_missing..]
+            } else {
+                &group[..]
+            };
+            let mut neighbor = group
+                .iter()
+                .rev()
+                .find(|id| !aliases.records.contains_key(id))
+                .or_else(|| edge.last())
+                .copied();
+            for id in rest.iter().rev() {
+                if let Some(&canonical) = aliases.records.get(id) {
+                    if let Some(anchor) = neighbor.filter(|n| *n != canonical) {
+                        // body_for supplies the current revision just like
+                        // it does for reorders issued directly by the user.
+                        let mut args = json!({"id":canonical,"expected_revision":0});
+                        let outward = Some(id) == rest.last();
+                        args[if top == outward { "before" } else { "after" }] = json!(anchor);
+                        replacements.push(json!({"name":"reorder_day_entry","arguments":args}));
+                    }
+                    neighbor = Some(canonical);
+                } else {
+                    neighbor = Some(*id);
+                }
+            }
+        }
+        Ok(())
+    }
+
     // Coalesce the two domain identities that are unique independent of their
     // UUID. Never rewrite arbitrary text, e.g. notes containing a UUID.
     pub(super) fn aliases(
@@ -1096,7 +1424,7 @@ impl Action {
             self.remap(&restored);
             map.extend(restored);
         }
-        let mut adopted = Aliases::new();
+        let mut adopted = Aliases::default();
         self.adopt_completions(current, &mut adopted, reviewed);
         let mut days = Vec::new();
         let mut replacements = Vec::new();
@@ -1105,7 +1433,7 @@ impl Action {
             if step["name"] == "create_tag" {
                 let key = name_key(a["name"].as_str().unwrap_or("").trim());
                 if let Some(tag) = current.tags.iter().find(|t| name_key(&t.name) == key) {
-                    adopted.insert(uuid(&a["id"])?, tag.id);
+                    adopted.records.insert(uuid(&a["id"])?, tag.id);
                 }
             }
             if step["name"] != "add_to_day_list" {
@@ -1136,17 +1464,7 @@ impl Action {
             p.id = canonical.id;
             p.revision = canonical.revision;
             p.order = canonical.order;
-            let first = a["at_top"] == true;
-            let edge = current
-                .items
-                .iter()
-                .flat_map(|i| &i.plans)
-                .filter(|other| other.start.is_none() && other.day == p.day)
-                .map(|other| (other.order, other.id));
-            let neighbor = if first { edge.min() } else { edge.max() }
-                .map(|(_, id)| id)
-                .filter(|id| *id != p.id);
-            if !reviewed && (p != *canonical || neighbor.is_some()) {
+            if !reviewed && p != *canonical {
                 return Err(conflict(
                     "This day already has a different order or reminder for the task.",
                 ));
@@ -1163,21 +1481,22 @@ impl Action {
                 };
                 replacements.push(json!({"name":name,"arguments":args}));
             }
-            if let Some(neighbor) = neighbor {
-                let mut args = json!({"id":p.id,"expected_revision":p.revision});
-                args[if first { "before" } else { "after" }] = json!(neighbor);
-                replacements.push(json!({"name":"reorder_day_entry","arguments":args}));
-            }
-            adopted.insert(id, p.id);
+            adopted.records.insert(id, p.id);
             days.push((task, p));
         }
         if adopted.is_empty() {
             return Ok(());
         }
-        self.proposed.tags.retain(|t| !adopted.contains_key(&t.id));
+        if !days.is_empty() {
+            self.place_day_groups(current, &adopted, reviewed, &mut replacements)?;
+        }
+        self.proposed
+            .tags
+            .retain(|t| !adopted.records.contains_key(&t.id));
         if let Some(steps) = self.body.get_mut("steps").and_then(Value::as_array_mut) {
-            steps
-                .retain(|s| !uuid(&s["arguments"]["id"]).is_ok_and(|id| adopted.contains_key(&id)));
+            steps.retain(|s| {
+                !uuid(&s["arguments"]["id"]).is_ok_and(|id| adopted.records.contains_key(&id))
+            });
             steps.extend(replacements);
         }
         self.remap(&adopted);
@@ -1270,7 +1589,7 @@ impl Action {
                 .collect();
             time::restore_overrides(&mut next, restore);
         }
-        time::prune_overrides(&mut next, now);
+        time::prune_overrides_after(current, &mut next, now);
         changes::validate(&next)?;
         rules::stamp(current, &mut next, seq)?;
         Ok(next)
@@ -1307,7 +1626,13 @@ impl Action {
                     candidate.lists.push(List {
                         id,
                         name,
-                        order: i64::MAX,
+                        order: candidate
+                            .lists
+                            .iter()
+                            .map(|l| l.order)
+                            .max()
+                            .unwrap_or_default()
+                            .saturating_add(1024),
                         revision: seq,
                         ..List::default()
                     });

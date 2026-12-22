@@ -88,7 +88,50 @@ fn primary(item: &Item, alarm: &time::Alarm, on: NaiveDate) -> Option<&'static s
     }
 }
 
+// Match the fields behind an alarm and its buttons, ignoring changes such as
+// checklist steps, stars, tags, notes and device preferences. A sync may
+// reorder items or keep only a subset of the local edits.
+fn schedule_changed(before: &Data, after: &Data) -> bool {
+    if ["zone", "defaults", "due_time", "enabled", OVERRIDES]
+        .iter()
+        .any(|key| before.settings.get(*key) != after.settings.get(*key))
+    {
+        return true;
+    }
+    let scheduled = |i: &&Item| !i.done && (!i.due_alert.is_empty() || !i.plans.is_empty());
+    let mut old: std::collections::HashMap<_, _> = before
+        .items
+        .iter()
+        .filter(scheduled)
+        .map(|i| (i.id, i))
+        .collect();
+    for item in after.items.iter().filter(scheduled) {
+        let Some(prior) = old.remove(&item.id) else {
+            return true;
+        };
+        if prior.title != item.title
+            || prior.event != item.event
+            || prior.due != item.due
+            || prior.due_alert != item.due_alert
+            || prior.due_repeat != item.due_repeat
+            || prior.completions != item.completions
+            || prior.timing != item.timing
+            || prior.plans != item.plans
+        {
+            return true;
+        }
+    }
+    !old.is_empty()
+}
+
 impl State {
+    pub(super) fn replace_working(&mut self, next: Data) {
+        if schedule_changed(&self.working, &next) {
+            self.alarm_generation = self.generation;
+        }
+        self.working = next;
+    }
+
     /// Each scheduled alert with what its notification can offer, and those
     /// `active` ones on screen that are still valid at the time they showed.
     pub(super) fn alarm_rows(
@@ -118,6 +161,7 @@ impl State {
         let mut rung = BTreeSet::new();
         alarms.retain(|a| rung.insert((a.at, a.item_id, a.plan_id, a.day)));
         let items: BTreeMap<_, _> = self.working.items.iter().map(|i| (i.id, i)).collect();
+        let mut starts = BTreeMap::new();
         alarms
             .into_iter()
             .map(|alarm| {
@@ -130,12 +174,15 @@ impl State {
                     row["basis"] = json!(Basis::new(item, &alarm));
                     // An appointment has no completion, which leaves room for
                     // one more quick snooze.
-                    if item.event {
-                        row["at_start"] = json!(
-                            time::silent_start(&self.working, &alarm)
+                    if item.event
+                        && let Some(id) = alarm.plan_id
+                    {
+                        let start = starts.entry((id, alarm.day)).or_insert_with(|| {
+                            let plan = item.plans.iter().find(|p| p.id == id)?;
+                            time::silent_start_for(&self.working, item, plan, &alarm)
                                 .map(|t| t.timestamp_millis())
-                                .filter(|t| *t > alarm.at)
-                        );
+                        });
+                        row["at_start"] = json!(start.filter(|t| *t > alarm.at));
                     }
                 }
                 row
@@ -236,7 +283,7 @@ impl State {
                 if item.event {
                     return Err(Error::invalid("An appointment has no completion."));
                 }
-                if basis.task != act.shown.basis.task {
+                if basis != act.shown.basis {
                     return Err(time::stale_alert());
                 }
                 let mut args = json!({"id":item.id,"expected_revision":item.revision});

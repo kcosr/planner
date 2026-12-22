@@ -2,7 +2,7 @@ use super::*;
 use merge::Aliases;
 use std::collections::VecDeque;
 
-const FIRST_SYNC_FORMAT: i64 = 7;
+const FIRST_SYNC_FORMAT: i64 = 9;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -144,6 +144,12 @@ impl Pull {
     }
 }
 
+// Revision numbers belong to their own replica. Compare all other fields,
+// including generated IDs, order, completion history and creation times.
+fn same_rows(expected: &Data, mut received: Data) -> bool {
+    rules::stamp(expected, &mut received, 1).is_ok() && *expected == received
+}
+
 impl State {
     pub(super) fn bootstrap(arg: Value) -> Result<Self> {
         let pull = Pull::read(arg)?;
@@ -186,6 +192,7 @@ impl State {
                 "Fetch from this phone's last complete cursor.",
             ));
         }
+        let mut confirmed = None;
         if let Some(attempt) = self.flight.take() {
             let Some(receipt) = attempt.accepted else {
                 return Err(conflict(
@@ -198,7 +205,27 @@ impl State {
                     "The server has not included a confirmed edit.",
                 ));
             }
-            self.queue.retain(|a| a.id != attempt.action_id);
+            // With no outside changes, the working plan already contains the
+            // result of applying the remaining batches to this acknowledged
+            // prefix. Never reuse it across a review, undo, import, reminder
+            // expiry or schedule decision. Check both images after validation.
+            if receipt.undoable
+                && pull.after == pull.seq.checked_sub(1)
+                && pull.seq == receipt.seq
+                && self.queue.len() >= 3
+                && self.queue[0].id == attempt.action_id
+                && self.queue.iter().all(|a| {
+                    a.action == "batch"
+                        && a.conflict.is_none()
+                        && a.blocked_by.is_none()
+                        && a.before.settings.is_empty()
+                        && a.proposed.settings.is_empty()
+                })
+            {
+                confirmed = Some(self.queue.remove(0));
+            } else {
+                self.queue.retain(|a| a.id != attempt.action_id);
+            }
             if !receipt.undoable {
                 self.queue.retain(|a| {
                     a.action != "undo" || a.body["undo_id"] != json!(attempt.operation_id)
@@ -214,11 +241,19 @@ impl State {
         } else if pull.after == Some(pull.seq) && self.queue.is_empty() {
             return Ok(());
         }
+        self.trim_receipts();
         self.generation = self.next()?.max(pull.seq);
         self.after = Some(pull.seq);
         self.format = Some(pull.format);
         let prior = self.base.take().unwrap();
         let next = pull.apply(prior.clone())?;
+        if let Some(action) = confirmed
+            && same_rows(&action.before, merge::difference(&prior, &next))
+            && same_rows(&action.proposed, merge::difference(&next, &prior))
+        {
+            self.base = Some(next);
+            return Ok(());
+        }
         for a in &mut self.queue {
             if a.conflict.is_some() || a.blocked_by.is_some() {
                 checklist::remember_order(a, &prior, &next);
@@ -236,9 +271,9 @@ impl State {
             .as_ref()
             .ok_or_else(|| Error::invalid("Not paired."))?;
         let mut data = base.clone();
-        let mut aliases = Aliases::new();
+        let mut aliases = Aliases::default();
         let mut positioned = BTreeSet::new();
-        let mut blocked = Vec::<usize>::new();
+        let mut blocked = Vec::<(usize, merge::Dependencies)>::new();
         let mut rest = VecDeque::from(std::mem::take(&mut self.queue));
         while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
@@ -254,19 +289,40 @@ impl State {
                 }
                 continue;
             }
-            let waiting = || blocked.iter().map(|i| &self.queue[*i]);
-            let removed = waiting()
-                .find(|prior| checklist::share_removed(&a, prior, &data))
-                .or_else(|| checklist::arranged_around(&a, waiting(), &data));
-            a.blocked_by = waiting()
-                .find(|prior| a.depends_on(prior))
-                .or(removed)
-                .map(|prior| prior.id);
-            if removed.is_some() {
-                // Ask again only if the first decision leaves a question.
+            let mut dependency = (!blocked.is_empty()).then(|| a.dependencies());
+            a.blocked_by = None;
+            let mut removed = false;
+            if let Some(own) = &dependency {
+                let waiting = || {
+                    blocked
+                        .iter()
+                        .map(|(i, prior)| (&self.queue[*i], &prior.steps))
+                };
+                let shared = waiting()
+                    .find_map(|(prior, changes)| {
+                        checklist::share_removed(&own.steps, changes, &data).then_some(prior)
+                    })
+                    .or_else(|| checklist::arranged_around(&a, &own.steps, waiting(), &data));
+                removed = shared.is_some();
+                a.blocked_by = blocked
+                    .iter()
+                    .find(|(_, prior)| own.depends_on(prior))
+                    .map(|(i, _)| self.queue[*i].id)
+                    .or_else(|| shared.map(|prior| prior.id));
+            }
+            if removed
+                || (a.conflict.is_some()
+                    && a.competing_snooze(&data)
+                        .is_some_and(|at| at <= now.timestamp_millis()))
+            {
+                // Ask again only if the first decision leaves a question,
+                // or the other device's snooze is still in the future.
                 a.conflict = None;
             }
             if a.blocked_by.is_none() && a.conflict.is_none() {
+                // Coalescing may change the action's IDs or steps. Cache
+                // the final dependencies only if it enters review.
+                dependency = None;
                 let result = (|| {
                     a.aliases(&data, &mut aliases, false)?;
                     let Some(body) = a.body_for(&data, now, false)? else {
@@ -276,7 +332,7 @@ impl State {
                     Ok(Some(next))
                 })();
                 if result.is_ok() {
-                    positioned.extend(a.day_reorders().map(|(id, _)| id));
+                    positioned.extend(a.positioned());
                 }
                 match result {
                     Ok(None) => {
@@ -298,20 +354,23 @@ impl State {
             // This is the plan a review of the change would start from.
             a.limit = a.conflict.as_ref().and_then(|_| a.history_limit(&data));
             if a.conflict.is_some() || a.blocked_by.is_some() {
-                blocked.push(self.queue.len());
+                blocked.push((
+                    self.queue.len(),
+                    dependency.unwrap_or_else(|| a.dependencies()),
+                ));
             }
             self.queue.push(a);
         }
         // A display-only group must never influence validation or order
         // calculations for commands which can be sent independently.
-        for i in blocked {
+        for (i, _) in blocked {
             self.queue[i].waiting(&mut data, self.epoch, self.generation);
         }
         // Preserve the edit version of unchanged rows across a pull. Even
         // when server revisions coincide with earlier phone generations, a
         // changed record always receives a new local version.
         rules::stamp(&self.working, &mut data, self.generation)?;
-        self.working = data;
+        self.replace_working(data);
         Ok(())
     }
 
@@ -319,7 +378,15 @@ impl State {
     /// ask for a decision without effect and hold back later edits.
     pub(super) fn settle(&mut self, now: DateTime<Utc>) -> Result<()> {
         let over = |a: &Action| a.expired(now) && (a.conflict.is_some() || a.blocked_by.is_some());
-        if !self.queue.iter().any(over) {
+        let rang = |a: &Action| {
+            a.conflict.is_some()
+                && self
+                    .base
+                    .as_ref()
+                    .and_then(|data| a.competing_snooze(data))
+                    .is_some_and(|at| at <= now.timestamp_millis())
+        };
+        if !self.queue.iter().any(|a| over(a) || rang(a)) {
             return Ok(());
         }
         self.generation = self.next()?;
@@ -487,6 +554,7 @@ impl State {
             ));
         }
         remote.working = next;
+        remote.alarm_generation = remote.generation;
         *self = remote;
         Ok(())
     }
