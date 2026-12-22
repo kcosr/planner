@@ -13,6 +13,7 @@ import {
 import { ApiError } from './api'
 import { Confirm, Dialog, IconButton } from './app/ui'
 import { clock } from './calendar'
+import { ChecklistSteps } from './checklistField'
 import { nameIssue } from './catalogNames'
 import { bundled, onChange, request, serverOrigin } from './offline'
 import type { Snapshot } from './records'
@@ -70,6 +71,8 @@ function validData(data: Data) {
         strings([item.id, item.title, item.list, item.notes, item.url, item.due_alert, item.timing]) &&
         (item.due === null || typeof item.due === 'string') &&
         strings(item.tags) &&
+        Array.isArray(item.checklist) &&
+        item.checklist.every((s) => s && strings([s.id, s.title]) && typeof s.done === 'boolean') &&
         [item.done, item.event, item.monthly, item.focus].every((value) => typeof value === 'boolean') &&
         Array.isArray(item.plans) &&
         item.plans.every(
@@ -399,6 +402,8 @@ function fieldName(field: string) {
   if (path[0] === 'alarm') return 'Reminder'
   if (path[0] === 'settings') return path.at(-1)!.replaceAll('_', ' ')
   if (path[1] === 'plan') return path[3] === 'order' ? 'Day list order' : 'Schedule and reminders'
+  if (path[1] === 'step')
+    return path[3] === 'order' ? 'Checklist order' : path[3] === 'done' ? 'Checked steps' : 'Checklist steps'
   if (path[1] === 'tag') return 'Tags'
   if (path[1] === 'focus') return 'Star'
   if (path[1] === 'deadline') return 'Deadline or completion'
@@ -479,6 +484,7 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
             </div>
             {item.url && <p>{item.url}</p>}
             {item.notes && <Notes notes={item.notes} label={label} />}
+            {!!item.checklist.length && <ChecklistSteps steps={item.checklist} />}
             {item.due && (
               <p>
                 Due {item.due}

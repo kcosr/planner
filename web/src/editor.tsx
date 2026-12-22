@@ -17,6 +17,8 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
+import { missingText, progress, tidy } from './checklist'
+import { ChecklistField } from './checklistField'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { trimUrl, webLink } from './links'
 import { useStore } from './store'
@@ -224,6 +226,8 @@ type Props = {
   suggestTime?: boolean
   shortcuts: Shortcuts
   showPlan?: boolean
+  /** Start in this field, whether or not it is pinned. */
+  field?: Field
   addAt: (day: number, time: number) => void
   item: Item
   items: Item[]
@@ -253,6 +257,7 @@ export function Details({
   suggestTime,
   shortcuts,
   showPlan,
+  field: opened,
   items,
   candidates,
   chooseTags,
@@ -294,7 +299,7 @@ export function Details({
   // Opening a calendar slot reveals it for this edit. A task can also have a
   // selected day just to keep the right placement ready under More options.
   const [extra, reveal] = useState<Field[]>(() => {
-    if (!shared) return showPlan ? ['schedule'] : []
+    if (!shared) return [...(showPlan ? (['schedule'] as const) : []), ...(opened ? [opened] : [])]
     const fields: Field[] = []
     if (item.url) fields.push('url')
     if (item.notes) fields.push('notes')
@@ -408,13 +413,18 @@ export function Details({
   useLayoutEffect(() => {
     if (invalidUrl && !expanded && !extra.includes('url')) reveal([...extra, 'url'])
   }, [invalidUrl, expanded, extra])
-  const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
+  const emptyStep = !i.event && missingText(i.checklist)
+  useLayoutEffect(() => {
+    if (emptyStep && !expanded && !extra.includes('checklist')) reveal([...extra, 'checklist'])
+  }, [emptyStep, expanded, extra])
+  const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !emptyStep && !needsTag && !needsList
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     addToTop: '',
     list: i.list,
     deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
     notes: i.notes ? 'Notes' : '',
+    checklist: i.checklist.length ? 'Checklist · ' + progress(i.checklist) : '',
     url: link?.host ?? '',
     tags: i.tags.map((t) => '#' + t).join(' '),
     timing: i.timing ? timingLabel(i.timing) : '',
@@ -494,7 +504,7 @@ export function Details({
   }
   const allowed = layout.order.filter((f) => {
     if (f === 'addToTop') return !!topTarget
-    return !existingMode && (!i.event || !['deadline', 'timing'].includes(f))
+    return !existingMode && (!i.event || !['deadline', 'timing', 'checklist'].includes(f))
   })
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
@@ -835,6 +845,13 @@ export function Details({
         </label>
       ),
       notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} editing={shared} />,
+      checklist: (
+        <ChecklistField
+          steps={i.checklist}
+          change={(checklist) => patch({ checklist })}
+          opened={opened === 'checklist'}
+        />
+      ),
       url: (
         <label>
           URL
@@ -947,7 +964,7 @@ export function Details({
             e.preventDefault()
             if (canSave)
               save(
-                quick || existingMode ? i : { ...i, title: i.title.trim(), tags },
+                quick || existingMode ? i : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist) },
                 existingMode || quick
                   ? 'Scheduled · Still in ' + i.list
                   : fresh
@@ -1118,7 +1135,12 @@ export function Details({
                 type="button"
                 className="doneButton"
                 disabled={!canSave}
-                onClick={() => save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')}
+                onClick={() =>
+                  save(
+                    { ...i, checklist: tidy(i.checklist), done: !i.done },
+                    i.done ? 'Task reopened' : 'Task completed',
+                  )
+                }
               >
                 <Check />
                 {i.done ? 'Reopen task' : 'Complete task'}

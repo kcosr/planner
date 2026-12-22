@@ -27,6 +27,7 @@ test('phone-only capture, Undo after restart, preferences and foreground alerts 
     notes: '',
     url: '',
     timing: '',
+    checklist: [],
   }
   const local: Snapshot & { undo_id: string | null } = {
     device_id: randomUUID(),

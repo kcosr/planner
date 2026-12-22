@@ -7,6 +7,7 @@ import {
   Check,
   ChevronRight,
   FolderInput,
+  ListChecks,
   ListTodo,
   Pencil,
   Star,
@@ -15,6 +16,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
+import { progress } from './checklist'
 import { isMissed, name, planOrder, time, today, upcoming, type Item, type Plan } from './calendar'
 import { todaysEntry, type Organize } from './organizer'
 import { usePreferences } from './preferences'
@@ -59,6 +61,11 @@ export function CalendarActions({
           <button role="menuitem" onClick={() => o.finish(i, p)}>
             {p.finished ? <Undo2 /> : <Check />}
             {p.finished ? 'Reopen this session' : 'Finish this session'}
+          </button>
+        )}
+        {!i.event && i.checklist.length > 0 && (
+          <button role="menuitem" onClick={() => o.checklist(i)}>
+            <ListChecks /> Checklist <span className="stepCount">{progress(i.checklist)}</span>
           </button>
         )}
         {!i.event && active && !todaysEntry(i) && (
@@ -183,6 +190,10 @@ export function TaskActions({
         <button role="menuitem" onClick={() => o.open(i, placement, { showPlan: false })}>
           <Pencil />
           Edit task and tags
+        </button>
+        <button role="menuitem" onClick={() => o.checklist(i)}>
+          <ListChecks /> {i.checklist.length ? 'Checklist' : 'Add checklist'}
+          {i.checklist.length > 0 && <span className="stepCount">{progress(i.checklist)}</span>}
         </button>
         {!i.done && placement?.start != null && (
           <button role="menuitem" onClick={() => o.finish(i, placement)}>

@@ -1,4 +1,5 @@
 import { builtInViews } from './catalogNames.ts'
+import { readSteps, stepCommands, writeSteps, type RawStep } from './checklist.ts'
 import { fromISO, iso, seriesKey, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
 
 type Entity = { id: string; revision: number }
@@ -41,6 +42,7 @@ type RawItem = Entity & {
   notes: string
   url: string
   timing: string
+  checklist: RawStep[]
 }
 export type Snapshot = {
   device_id: string
@@ -146,6 +148,7 @@ export function library(state: Snapshot): Library {
       notes: i.notes,
       url: i.url,
       timing: i.timing,
+      checklist: readSteps(i.checklist),
     }))
   return { lists, views, items }
 }
@@ -240,6 +243,7 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       notes: i.notes ?? '',
       url: i.url ?? '',
       timing: i.timing ?? '',
+      checklist: writeSteps(i.checklist, was?.checklist),
     })
   }
   compare('lists', state.lists, lists)
@@ -434,7 +438,14 @@ export function commandsFor(
     if (!old) {
       const create = { id, title: i.title, list_id: i.list, notes: i.notes, url: i.url, tags: i.tags }
       if (i.event) add('create_event', { ...create, plan_id: i.plans[0].id, ...slot(i.plans[0]) })
-      else add('create_task', { ...create, at_top: options.addToTop === 'task' })
+      else {
+        add('create_task', {
+          ...create,
+          checklist: i.checklist.map(({ id, title }) => ({ id, title })),
+          at_top: options.addToTop === 'task',
+        })
+        for (const s of i.checklist) if (s.done) add('complete_step', { id: s.id, expected_revision: 0 })
+      }
     } else {
       if (
         old.title !== i.title ||
@@ -453,6 +464,7 @@ export function commandsFor(
       if (!i.event && old.list !== i.list) add('move_task_to_list', { ...ref, list_id: i.list })
       for (const tag of old.tags) if (!i.tags.includes(tag)) add('detach_tag', { ...ref, tag_id: tag })
       for (const tag of i.tags) if (!old.tags.includes(tag)) add('attach_tag', { ...ref, tag_id: tag })
+      steps.push(...stepCommands(id, old.checklist, i.checklist))
     }
     if ((old?.focus ?? false) !== i.focus) add('set_starred', { ...ref, starred: i.focus })
     if ((old?.timing ?? '') !== i.timing) adjust('item', ref, i.timing)

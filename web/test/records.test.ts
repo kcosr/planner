@@ -44,6 +44,7 @@ function data(): Snapshot {
       due_alert: '',
       month_anchor: null,
       timing: '',
+      checklist: [],
     })),
   }
 }

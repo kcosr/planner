@@ -1,4 +1,5 @@
 import { useRows } from './rows'
+import { progress } from './checklist'
 import { ItemLink } from './itemLink'
 import { flushSync } from 'react-dom'
 import {
@@ -464,6 +465,7 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
         ) : p?.alert ? (
           <Bell />
         ) : null}
+        {full && i.checklist.length > 0 && <span className="stepCount">{progress(i.checklist)}</span>}
         {full && !late && <Origin list={i.list} />}
       </button>
       {p && (
@@ -586,6 +588,7 @@ function TimeBlock({
                 : timed.length > 1
                   ? 'Session ' + (timed.findIndex((x) => x.id === p.id) + 1) + ' of ' + timed.length
                   : 'Work session'}
+              {i.checklist.length > 0 && ' · ' + progress(i.checklist)}
             </>
           )}
         </span>

@@ -1,3 +1,5 @@
+import type { Step } from './checklist.ts'
+
 export const at = (d: number) => new Date(d * 86400000)
 export const iso = (d: number) => at(d).toISOString().slice(0, 10)
 export const fromISO = (value: string) =>
@@ -88,6 +90,7 @@ export type Item = {
   notes?: string
   url?: string
   timing?: string
+  checklist: Step[]
 }
 export const plan = (
   day: number,
@@ -109,6 +112,7 @@ export function item(title: string, list: string, plans: Plan[], options: Partia
     due: null,
     dueAlert: '',
     monthly: false,
+    checklist: [],
     ...options,
   }
 }
