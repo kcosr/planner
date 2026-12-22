@@ -99,7 +99,7 @@ To change existing tasks together, start a selection in **Lists** or the **Day l
 - **Tags** adds or removes the tags you change and leaves the rest alone. Type a name to find or create a tag.
 - **Complete** or **Reopen** applies right away. If a selected task has a [repeating deadline](#repeating-deadlines), Planner first shows the date each completion settles and the next deadline. Tasks already completed for the date on screen stay as they are.
 
-Uncheck a task in the review to leave it out. The group saves together with one **Undo**. If one of the tasks changes elsewhere before you save, nothing is saved and **Review latest** shows the current versions. Tasks hidden by a filter stay selected but are never changed. Switching the list, date or saved view ends the selection. So does **Escape** or Back.
+Uncheck a task in the review to leave it out. The group saves together with one **Undo**. If one of the tasks changes elsewhere or leaves the view before you save, nothing is saved. **Review latest** shows the current versions and leaves out tasks the view no longer shows. Tasks hidden by a filter stay selected but are never changed. Switching the list, date or saved view ends the selection. So does **Escape** or Back.
 
 ## Duplicate a task
 

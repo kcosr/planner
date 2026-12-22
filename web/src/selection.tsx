@@ -165,6 +165,7 @@ export function useSelectable(
       const single = singleKeys && plain && !e.shiftKey
       const chosen = rows.some((i) => selection.ids.has(i.id))
       const step = key === 'arrowup' ? -1 : key === 'arrowdown' ? 1 : 0
+      const moves = !!step || key === 'home' || key === 'end'
       if (step && e.shiftKey && plain) {
         const next = rows[rows.findIndex((i) => i.id === id) + step]
         if (next) {
@@ -179,10 +180,12 @@ export function useSelectable(
         if (!e.repeat) selection.toggle(id)
       } else if (single && key === 'm' && chosen) selection.show('move')
       else if (single && key === 't' && chosen) selection.show('day')
-      else if (command || ['home', 'end', 'tab', 'escape', 'enter', '?', '/', 'g', 'n'].includes(key)) return
-      else if (step && plain) return
+      else if (moves && plain) return
+      else if (command || ['tab', 'escape', 'enter', '?', '/', 'g', 'n'].includes(key)) return
       else {
-        // Shortcuts for one task, including reorder, do nothing while selecting.
+        // Shortcuts for one task do nothing while selecting. Alt with a movement
+        // key reorders one task, and Alt+Home would otherwise leave Planner.
+        if (moves) e.preventDefault()
         e.stopPropagation()
         return
       }
@@ -268,7 +271,7 @@ export function SelectionBar({
       {label}
     </button>
   )
-  const shared = { tasks, items, busy, close, save: saveSelected }
+  const shared = { tasks, busy, close, save: saveSelected }
   return (
     <>
       <div className="selectionBar" role="toolbar" aria-label="Selected tasks">

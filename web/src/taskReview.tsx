@@ -12,25 +12,27 @@ import { useLibrary } from './store'
 
 export type SaveGroup = (message: string, options: SaveOptions, sent: Sent) => void
 export const counted = (n: number) => (n === 1 ? '1 task' : n + ' tasks')
-type Shared = { tasks: Item[]; items: Item[]; busy: boolean; close: () => void; save: SaveGroup }
+/** The tasks are the selected ones shown right now, which can change under an open review. */
+type Shared = { tasks: Item[]; busy: boolean; close: () => void; save: SaveGroup }
 type Effect = { text: string; change: boolean }
 export const version = (i: Item) => [i.id, i.revision]
 
 // Keep the exact versions shown here. An edit elsewhere has to be reviewed
 // before anything is saved, and the whole group is saved or refused together.
-function useReview({ tasks: given, items, save }: Shared, choices: unknown, changed = false) {
-  const [reviewed, setTasks] = useState(given)
+function useReview({ tasks: selected, save }: Shared, choices: unknown, changed = false) {
+  const [reviewed, setTasks] = useState(selected)
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
   const [refused, setRefused] = useState(changed)
   const [gone, setGone] = useState(0)
   const attempt = useAttempt(choices, [...skipped].sort())
-  const live = new Map(items.map((i) => [i.id, i]))
+  const shown = new Map(selected.map((i) => [i.id, i]))
   // Renaming a list or tag leaves the task's revision alone. Show the new name.
   const tasks = reviewed.map((i): Item => {
-    const latest = live.get(i.id)
+    const latest = shown.get(i.id)
     return latest && latest.revision === i.revision ? latest : i
   })
-  const stale = tasks.some((i) => live.get(i.id) !== i)
+  // Midnight or an edit to the view can hide a task that hasn't changed itself.
+  const stale = tasks.some((i) => shown.get(i.id) !== i)
   return {
     tasks,
     skipped,
@@ -43,7 +45,7 @@ function useReview({ tasks: given, items, save }: Shared, choices: unknown, chan
       setSkipped(next)
     },
     refresh() {
-      const latest = tasks.flatMap((i) => live.get(i.id) ?? [])
+      const latest = tasks.flatMap((i) => shown.get(i.id) ?? [])
       setGone(gone + tasks.length - latest.length)
       setTasks(latest)
       setRefused(false)
@@ -94,7 +96,8 @@ function Review({
         {blocked || stale ? (
           <div className="row wrap danger" role="alert">
             <span className="grow">
-              {blocked ?? 'Some of these tasks changed. Review the latest versions before saving.'}
+              {blocked ??
+                'Some of these tasks changed or are no longer shown here. Review the latest before saving.'}
             </span>
             {!blocked && (
               <button type="button" className="border" disabled={busy} onClick={review.refresh}>
@@ -105,10 +108,10 @@ function Review({
         ) : refused ? (
           <p role="alert">Something changed elsewhere and nothing was saved. Check these tasks and try again.</p>
         ) : !tasks.length ? (
-          <p role="status">These tasks are no longer available.</p>
+          <p role="status">These tasks are no longer shown here.</p>
         ) : (
           <small role="status">
-            {gone > 0 && <b>{counted(gone)} no longer available. </b>}
+            {gone > 0 && <b>{counted(gone)} no longer shown here. </b>}
             {note}
           </small>
         )}
