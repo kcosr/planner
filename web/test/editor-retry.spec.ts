@@ -10,9 +10,16 @@ const retry = (page: Page) => button(page.locator('.plannerFault'), 'Retry')
 async function loseSave(page: Page, submit: Locator, commit = true) {
   const sent: string[] = []
   await page.route('**/api/batch', async (route) => {
+    if (commit && sent.length < 2) {
+      const response = await route.fetch()
+      // A deadline warning asks for confirmation before anything is saved.
+      if (!response.ok()) {
+        expect((await response.json()).error.code).toBe('deadline_warning')
+        return route.fulfill({ response })
+      }
+    }
     sent.push(route.request().postData()!)
     if (sent.length > 2) return route.continue()
-    if (commit) expect((await route.fetch()).ok()).toBeTruthy()
     await route.abort()
   })
   await submit.click()
@@ -137,6 +144,46 @@ for (const revert of [false, true])
     await expect(editor).toHaveCount(0)
     expect((await planner.state()).items).toMatchObject([{ title: 'Send invoice' }])
   })
+
+test('repeating Keep deadline and continue replays the confirmed Day addition once', async ({ page, planner }) => {
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+  const editor = await newTask(page)
+  const today = new Date().toISOString().slice(0, 10)
+  const due = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+  await editor.getByLabel('Due date').fill(due)
+  await button(editor, 'Add').click()
+  const keep = button(dialog(page, 'Work falls after the deadline'), 'Keep deadline and continue')
+  const confirm = await loseSave(page, keep)
+  await confirm(keep)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await planner.state()).items).toMatchObject([
+    { title: 'Send invoice', due, plans: [{ day: today, start: null }] },
+  ])
+})
+
+test('changing Add to top after a failed Add sends a new request and puts the task first', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Review payments' })
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Review payments'])
+  const editor = await newTask(page)
+  const add = button(editor, 'Add')
+  const first = page.waitForRequest('**/api/batch')
+  await loseSave(page, add, false)
+  const original = (await first).postDataJSON()
+  expect(original.steps).toMatchObject([{ name: 'create_task', arguments: { at_top: false } }])
+  await editor.getByRole('checkbox', { name: 'Add to top' }).check()
+  const next = page.waitForRequest('**/api/batch')
+  await add.click()
+  await expect(editor).toHaveCount(0)
+  const revised = (await next).postDataJSON()
+  expect(revised.operation_id).not.toBe(original.operation_id)
+  expect(revised.steps).toMatchObject([{ name: 'create_task', arguments: { at_top: true } }])
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Send invoice', 'Review payments'])
+  expect((await planner.state()).items.map((i) => i.title)).toEqual(['Send invoice', 'Review payments'])
+})
 
 for (const synced of [true, false])
   test(`Add after lost replies saves the revised task separately ${synced ? 'after' : 'before'} sync`, async ({
