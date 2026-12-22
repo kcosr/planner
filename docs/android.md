@@ -137,7 +137,7 @@ A background notification has up to three buttons. They work offline and use the
 
 - Swiping a notification away clears it from this phone only. **Dismiss reminder** also removes it from your other devices after a sync.
 - A notification updates in place when you edit its title or time. **When it starts** goes away once the start passes. The notification disappears when the alert is handled, moved or paused, including on another device after this phone syncs.
-- If you snooze offline and the phone wakes late, the alert still rings within the usual 30 minutes, even if a sync ran first. A choice made on another device takes its place.
+- If you snooze offline and the phone wakes late, the alert still rings within the usual 30 minutes, even if a sync ran first. Dismissing the alert or snoozing it to a later time on another device takes its place. If another device snoozed it to an earlier time, this phone still rings once at the time you chose here.
 - If you tap a button just as the alert changes, Planner saves nothing and says that the reminder changed.
 - If the phone's registration is rejected or you replace its plan, Planner removes the notifications. Their buttons can no longer change anything.
 - Alerts delivered before the first complete download only open Planner.
@@ -165,11 +165,23 @@ cd android
 
 The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. The release APK is unsigned. Keep signing keys outside the repository. Omit `-PplannerBinary=...` to skip live service tests. Those tests use a disposable server and SQLite database for pairing, offline edits, lost replies, conflict resolution, import and reminders.
 
-Builds compile the instrumentation suite separately from running it. Use an unpaired debug installation on a disposable emulator for the device tests.
+Builds compile the instrumentation suite separately from running it. Use an unpaired debug installation on a disposable emulator for the device tests. Start with a new emulator that has no screen lock. One test sets the PIN `1111`, locks the screen, unlocks it and removes the PIN. It runs only with `plannerDisposableEmulator` set to `true` and is reported as skipped otherwise. It stops without changing anything on a physical phone or an emulator that already has a lock.
 
 ```sh
 cd android
-ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.plannerDisposableEmulator=true
 ```
+
+To run the same tests from APKs that are already built, install both and start the runner directly.
+
+```sh
+adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5554 shell am instrument -w -e plannerDisposableEmulator true \
+  dev.planner.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+If a run is interrupted while the PIN is set, discard that emulator.
 
 On a physical test phone, also check an update over 0.2.6 with unsent edits, airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, notification buttons from the lock screen, denied permissions, real LAN sync, changes on two devices and recovery after revocation.

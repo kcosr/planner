@@ -15,7 +15,8 @@ import org.json.JSONObject;
  * the lock screen, and saves only after the owner has unlocked the phone.
  */
 public final class UnlockActivity extends Activity {
-    private boolean asked;
+    /** Set once this screen has asked for the unlock, or saves without one. */
+    boolean asked;
 
     static Intent intent(Context context, String plan, JSONObject request) {
         // Two taps are separate requests, each with its own screen.
@@ -31,10 +32,26 @@ public final class UnlockActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (asked) return;
-        asked = true;
+        proceed(false);
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        proceed(focused);
+    }
+
+    /**
+     * An unlocked phone saves at once. Over the lock screen, wait for the focus.
+     * The lock screen resets itself when a screen covers it, and that cancels
+     * any unlock request it already had. It gives up the focus in the same
+     * step, so a request sent after that stays open for the owner.
+     */
+    private void proceed(boolean focused) {
         var keyguard = getSystemService(KeyguardManager.class);
-        if (!locked(keyguard)) save();
+        boolean locked = locked(keyguard);
+        if (asked || locked && !focused) return;
+        asked = true;
+        if (!locked) save();
         else keyguard.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
             @Override public void onDismissSucceeded() { save(); }
             // Nothing was saved. The notification stays for another try.
