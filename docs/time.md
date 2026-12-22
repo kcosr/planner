@@ -49,6 +49,33 @@ The **Calendar** link inside Day opens that date. On Android, the bottom Calenda
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
 - A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.
 
+## Add or change several tasks
+
+Paste two or more lines into quick entry in **Lists** or **Day** to open **Add several tasks**. Each line becomes one task and blank lines are skipped. **Remove bullets and numbering** starts on when Planner finds list markers. Numbers count as markers only if every line has one, so a title like “3. draft of the brief” stays whole in a mixed list. Edit the text and check the numbered preview before adding. **Ctrl+Enter** or **⌘Enter** adds the tasks from the text box.
+
+The tasks follow the current view like quick entry, including its list, tags, star and the date on screen in Day. They keep the order you typed. With **Add to top** on, the group goes first in that order. If the save fails, the text stays in the dialog and trying again won’t add the tasks twice.
+
+To change existing tasks together, start a selection in **Lists** or the **Day list**:
+
+| Start with | Add or remove more |
+| --- | --- |
+| **⋯ → Select tasks**, or hold a task on a touchscreen | Tap other tasks |
+| Ctrl or ⌘ click a task | Click for one, Shift+click for a range |
+| **X** on a focused task | **X** or **Space** for one, **Shift+↑/↓** for a range, **Ctrl+A** or **⌘A** for every task shown |
+
+- **Add to day** adds an untimed entry for the date you choose and leaves out tasks already planned for it. In Day, **Remove from** the date on screen moves those entries. Timed sessions stay where they are.
+- **Move** changes the home list. Tasks keep their order, plans and tags.
+- **Tags** adds or removes the tags you change and leaves the rest alone. Type a name to find or create a tag.
+- **Complete** or **Reopen** applies right away. If a selected task has a monthly deadline, Planner shows the next date first.
+
+Uncheck a task in the review to leave it out. The group saves together with one **Undo**. If one of the tasks changes elsewhere before you save, nothing is saved and **Review latest** shows the current versions. Tasks hidden by a filter stay selected but are never changed. Switching the list, date or saved view ends the selection. So does **Escape** or Back.
+
+## Duplicate a task
+
+Choose **⋯ → Duplicate task** on a task or a Calendar session. The copy goes in the same list as a new open task with the same notes, link, tags and star. It follows your **Add to top** setting. The original stays as it is.
+
+Choose **Include schedule details** to copy the deadline and unfinished plans from today on, with their reminders. Planner lists each one first and marks any that fall after the deadline. A repeating session starts at its next occurrence. Copied sessions overlap the original until you move them. Completion, finished sessions and past plans stay with the original.
+
 ## Reschedule missed work
 
 Tap the overdue, unfinished or missed count in Day or Calendar to open **Needs attention**. Each task appears once, with its latest missed session or unfinished Day entry. Expand **older plans** to choose a different occurrence. You can also choose **⋯ → Reschedule** on a missed session.
