@@ -531,6 +531,11 @@ async fn append_note_keeps_newer_edits_and_every_other_field() {
         json!({"id":task,"text":"Bad","expected_url":"example.test"}),
         "invalid_input",
     );
+    // An empty link is a condition too, not the same as leaving it out.
+    let unlinked = |id| json!({"id":id,"text":"No link","expected_url":""});
+    h.reject("append_note", unlinked(task), "conflict");
+    h.call("append_note", unlinked(event)).await;
+    assert_eq!(h.item(event).notes, "Agenda\n\nNo link");
     assert_eq!(h.item(task), &before);
     // The answer reveals the address, so the caller must be able to read it.
     let by_link = |id, url| json!({"id":id,"text":"Read","expected_url":url});

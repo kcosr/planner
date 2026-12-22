@@ -20764,7 +20764,7 @@
             ]
           },
           "expected_url": {
-            "description": "Supply the link you searched for to refuse if the item no longer has that address. The comparison follows the url filter. Needs list_tasks for a task or list_events for an event.",
+            "description": "Supply the link you searched for to refuse if the item no longer has that address. The comparison follows the url filter. An empty string requires an item without a link. Needs list_tasks for a task or list_events for an event.",
             "type": [
               "string",
               "null"

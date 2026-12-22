@@ -13,7 +13,7 @@ pub(super) struct Append {
     text: String,
     /// Omit to add to the latest notes, including edits since your last read. Supply a revision to refuse if anything on the item changed.
     expected_revision: Option<i64>,
-    /// Supply the link you searched for to refuse if the item no longer has that address. The comparison follows the url filter. Needs list_tasks for a task or list_events for an event.
+    /// Supply the link you searched for to refuse if the item no longer has that address. The comparison follows the url filter. An empty string requires an item without a link. Needs list_tasks for a task or list_events for an event.
     expected_url: Option<String>,
 }
 
@@ -43,7 +43,12 @@ pub(super) fn append_note(a: Append, data: &mut Data, ctx: &Context) -> Result<C
         } else {
             "list_tasks"
         })?;
-        if !Link::parse(url)?.matches(&item.url) {
+        let same = if url.is_empty() {
+            item.url.is_empty()
+        } else {
+            Link::parse(url)?.matches(&item.url)
+        };
+        if !same {
             return Err(Error::new(
                 "conflict",
                 "The link on this item changed. Check that the note still belongs here.",

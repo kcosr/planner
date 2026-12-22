@@ -41,7 +41,7 @@ Use `append_note` to add text to a task or appointment without resending its not
 
 This works even if someone edited the item after you read it. Both the edit and your text are kept. To add only if nothing changed, supply `expected_revision`. A retry with the same operation ID adds the text once.
 
-If you chose the item by its link, also send that link as `expected_url`. Planner refuses with `conflict` if the item no longer has the address, so the note cannot land on a different page. Edits to the notes are still kept. The comparison follows the [`url` filter](queries.md#check-for-a-saved-link).
+If you chose the item by its link, also send that link as `expected_url`. Planner refuses with `conflict` if the item no longer has the address, so the note cannot land on a different page. Edits to the notes are still kept. The comparison follows the [`url` filter](queries.md#check-for-a-saved-link). An empty `expected_url` requires an item without a link.
 
 `append_note` has its own permission. An agent with that grant alone cannot rewrite notes or read them. `expected_url` also needs `list_tasks` for a task or `list_events` for an appointment. To check for an existing task by its link first, see [Check for a saved link](queries.md#check-for-a-saved-link).
 

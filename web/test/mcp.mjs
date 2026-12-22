@@ -558,6 +558,7 @@ async function checkLinks(planner, reader, { home }) {
   const byLink = { id: saved.id, text: 'Same page', expected_url: url }
   await write('append_note', byLink)
   await write('append_note', { ...byLink, expected_url: url + '-b' }, 'conflict')
+  await write('append_note', { ...byLink, expected_url: '' }, 'conflict')
   await grants('custom', ['append_note'])
   await write('append_note', byLink, 'forbidden')
   await grants('custom', all)

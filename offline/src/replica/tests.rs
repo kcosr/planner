@@ -364,11 +364,9 @@ fn note_chosen_by_link_waits_for_review_when_the_address_changes() {
             get(&mut s, "snapshot")["items"][0]["notes"],
             format!("{notes}\n\nPhone")
         );
-        let args = attempt(&mut s)["body"]["steps"][0]["arguments"].clone();
-        assert_eq!(args["text"], "Phone");
         assert_eq!(
-            args.get("expected_url").map_or(json!(""), Value::clone),
-            url
+            attempt(&mut s)["body"]["steps"][0]["arguments"],
+            json!({"id":TASK,"text":"Phone","expected_url":url})
         );
     }
 
@@ -382,6 +380,66 @@ fn note_chosen_by_link_waits_for_review_when_the_address_changes() {
     resolve(&mut s, json!({"choice":"server"})).unwrap();
     assert_eq!(get(&mut s, "status")["pending"], 0);
     assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+}
+
+#[test]
+fn a_reviewed_link_or_missing_link_still_guards_the_note_until_it_is_sent() {
+    let other = "https://example.test/other";
+    for (reviewed, next) in [
+        ("", other),
+        ("", LINK),
+        (other, "https://example.test/third"),
+        (other, ""),
+    ] {
+        for sent in [false, true] {
+            let mut s = append_by_link(linked(reviewed, "Desktop", 41));
+            resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            if sent {
+                // The next change reached the server before this attempt did.
+                let msg = attempt(&mut s);
+                call(
+                    &mut s,
+                    "receipt",
+                    json!({"operation_id":msg["operation_id"],"error":Error::new("stale_head","Retry")}),
+                )
+                .unwrap();
+            }
+            let remote = linked(next, "Another page", 42);
+            call(&mut s, "pull", feed(Some(41), 42, json!([remote]))).unwrap();
+            let context = format!("{reviewed:?} to {next:?}, sent: {sent}");
+            let status = get(&mut s, "status");
+            assert_eq!(
+                status["conflicts"].as_array().unwrap().len(),
+                1,
+                "{context}"
+            );
+            assert_eq!(status["conflicts"][0]["server"]["items"][0]["url"], next);
+            assert_eq!(
+                get(&mut s, "snapshot")["items"][0]["notes"],
+                "Another page",
+                "{context}"
+            );
+            assert_eq!(get(&mut s, "attempt"), Value::Null, "{context}");
+            // A second review accepts the new state in the same way.
+            resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            assert_eq!(
+                attempt(&mut s)["body"]["steps"][0]["arguments"],
+                json!({"id":TASK,"text":"Phone","expected_url":next}),
+                "{context}"
+            );
+        }
+
+        // Notes edited after the review still merge while the link holds.
+        let mut s = append_by_link(linked(reviewed, "Desktop", 41));
+        resolve(&mut s, json!({"choice":"phone"})).unwrap();
+        let remote = linked(reviewed, "Desktop again", 42);
+        call(&mut s, "pull", feed(Some(41), 42, json!([remote]))).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        assert_eq!(
+            get(&mut s, "snapshot")["items"][0]["notes"],
+            "Desktop again\n\nPhone"
+        );
+    }
 }
 
 #[test]
