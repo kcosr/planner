@@ -628,12 +628,32 @@ fn simultaneous_day_capture_relinks_later_schedule_to_the_existing_id() {
         "schedule_day_entry",
         json!({"id":PLAN,"expected_revision":41,"day":"2027-01-14","start":"11:00","minutes":45}),
     );
-    base["revision"] = json!(41);
-    base["plans"] = json!([{"id":OTHER,"revision":41,"day":"2027-01-14","start":null,"order":1024,"minutes":60}]);
-    call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+    // A is last as requested, but another task reached the date first.
+    let mut first = item("First", "", 41);
+    first["id"] = json!(Uuid::new_v4());
+    first["plans"] =
+        json!([{"id":Uuid::new_v4(),"revision":41,"day":"2027-01-14","order":1024,"minutes":60}]);
+    base["revision"] = json!(42);
+    base["plans"] = json!([{"id":OTHER,"revision":42,"day":"2027-01-14","start":null,"order":2048,"minutes":60}]);
+    call(&mut s, "pull", feed(Some(40), 42, json!([first, base]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
     assert_eq!(get(&mut s, "status")["pending"], 1);
+    let mut reordered = s.clone();
+    base["revision"] = json!(43);
+    base["plans"][0]["revision"] = json!(43);
+    base["plans"][0]["order"] = json!(0);
+    call(&mut reordered, "pull", feed(Some(42), 43, json!([base]))).unwrap();
+    assert!(get(&mut reordered, "attempt").is_null());
+    assert_eq!(
+        get(&mut reordered, "status")["conflicts"][0]["code"],
+        "conflict"
+    );
     let action = attempt(&mut s);
     assert_eq!(action["body"]["steps"][0]["arguments"]["id"], OTHER);
+    assert_eq!(
+        action["body"]["steps"][0]["arguments"]["expected_revision"],
+        42
+    );
     assert_eq!(action["body"]["steps"][0]["name"], "schedule_day_entry");
 }
 

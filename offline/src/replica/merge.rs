@@ -500,33 +500,32 @@ impl Action {
     }
 
     // A prior phone save can put an entry on a date at a different numeric
-    // position on each replay. Remember that position for a later move, even
-    // after the prior save is acknowledged. Keep explicit reorders strict.
-    pub(super) fn rebase_day_moves(&mut self, base: &Data, replayed: &Data) {
-        let targets = |name: &str| {
-            steps(&self.body)
-                .iter()
-                .filter(|s| s["name"] == name)
-                .filter_map(|s| uuid(&s["arguments"]["id"]).ok())
-                .collect::<BTreeSet<_>>()
-        };
-        let moved = targets("move_day_entry");
+    // position on each replay. Remember that source position for a later
+    // move or conversion, even after the prior save is acknowledged. The
+    // editor can also reorder at the destination. Keep that command intact.
+    pub(super) fn rebase_day_moves(&mut self, base: &Data, replayed: &Data, aliases: &Aliases) {
+        let moved: BTreeSet<_> = steps(&self.body)
+            .iter()
+            .filter(|s| s["name"] == "move_day_entry" || s["name"] == "schedule_day_entry")
+            .filter_map(|s| uuid(&s["arguments"]["id"]).ok())
+            .collect();
         if moved.is_empty() {
             return;
         }
-        let implicit = &moved - &targets("reorder_day_entry");
         let mut sources: BTreeMap<_, _> = self
             .before
             .items
             .iter_mut()
             .flat_map(|i| &mut i.plans)
-            .filter(|p| p.start.is_none() && implicit.contains(&p.id))
+            .filter(|p| p.start.is_none() && moved.contains(&p.id))
             .map(|p| ((p.id, p.day), &mut p.order))
             .collect();
-        // If the entry was already on that date on the server, a different
-        // order could be a competing edit. Leave it for the normal comparison.
+        // A server entry's position might be a competing edit, unless this
+        // replay just accepted it as an equivalent addition at the same edge.
+        // A later pull compares against that accepted position as usual.
+        let adopted: BTreeSet<_> = aliases.values().copied().collect();
         for p in base.items.iter().flat_map(|i| &i.plans) {
-            if p.start.is_none() {
+            if p.start.is_none() && !adopted.contains(&p.id) {
                 sources.remove(&(p.id, p.day));
             }
         }

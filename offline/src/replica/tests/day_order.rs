@@ -3,18 +3,23 @@ use super::*;
 const SOURCE: &str = "2027-04-10";
 const DESTINATION: &str = "2027-04-11";
 
-fn queued_move(at_top: bool) -> Value {
+fn moving() -> Value {
+    step(
+        "move_day_entry",
+        json!({"id":PLAN,"expected_revision":41,"day":DESTINATION}),
+    )
+}
+
+fn queued(at_top: bool, steps: Value) -> Value {
     let mut s = paired(json!([item("A", "", 40)]));
     edit(
         &mut s,
         "add_to_day_list",
         json!({"task_id":TASK,"id":PLAN,"day":SOURCE,"at_top":at_top}),
     );
-    edit(
-        &mut s,
-        "move_day_entry",
-        json!({"id":PLAN,"expected_revision":41,"day":DESTINATION}),
-    );
+    let mut save = batch(steps);
+    save["body"]["guard"] = json!([{"id":TASK,"revision":41}]);
+    call(&mut s, "edit", save).unwrap();
     // B reaches the server first. Placing A at either edge now assigns a
     // different order than it had on the phone's empty Day list.
     let mut b = item("B", "", 41);
@@ -47,7 +52,7 @@ fn accept(s: &mut Value, seq: i64, command: &str) -> Value {
 #[test]
 fn a_move_follows_the_order_assigned_when_replaying_its_addition() {
     for at_top in [false, true] {
-        let mut s = queued_move(at_top);
+        let mut s = queued(at_top, json!([moving()]));
         let added = accept(&mut s, 42, "add_to_day_list");
         assert_eq!(added["plans"][0]["order"], if at_top { 0 } else { 2048 });
         call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
@@ -69,6 +74,48 @@ fn a_move_follows_the_order_assigned_when_replaying_its_addition() {
             .unwrap();
         assert_eq!(b["plans"][0]["day"], SOURCE);
     }
+}
+
+#[test]
+fn an_editor_move_still_places_the_entry_at_the_end_on_the_new_date() {
+    // The editor emits the reorder even when the new date is empty.
+    let reorder = step(
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":41}),
+    );
+    let mut s = queued(false, json!([moving(), reorder]));
+    let added = accept(&mut s, 42, "add_to_day_list");
+    call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
+    let sent = attempt(&mut s);
+    assert_eq!(
+        sent["body"]["steps"][1],
+        step(
+            "reorder_day_entry",
+            json!({"id":PLAN,"expected_revision":42})
+        )
+    );
+    let moved = accept(&mut s, 43, "move_day_entry");
+    assert_eq!(moved["plans"][0]["day"], DESTINATION);
+    call(&mut s, "pull", feed(Some(42), 43, json!([moved]))).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+}
+
+#[test]
+fn scheduling_a_phone_added_day_entry_follows_its_replayed_order() {
+    let schedule = step(
+        "schedule_day_entry",
+        json!({"id":PLAN,"expected_revision":41,"day":SOURCE,"start":"11:00","minutes":45}),
+    );
+    let mut s = queued(false, json!([schedule]));
+    let added = accept(&mut s, 42, "add_to_day_list");
+    call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
+    let scheduled = accept(&mut s, 43, "schedule_day_entry");
+    let p = &scheduled["plans"][0];
+    assert_eq!(p["id"], PLAN);
+    assert_eq!(p["start"], 660);
+    assert_eq!(p["minutes"], 45);
+    call(&mut s, "pull", feed(Some(42), 43, json!([scheduled]))).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
 }
 
 #[test]
@@ -104,7 +151,7 @@ fn a_move_with_an_explicit_position_still_needs_its_neighbor() {
 #[test]
 fn a_server_change_after_the_addition_still_conflicts_with_the_move() {
     for change in ["move", "reorder", "reminder", "remove"] {
-        let mut s = queued_move(false);
+        let mut s = queued(false, json!([moving()]));
         let mut added = accept(&mut s, 42, "add_to_day_list");
         // The server changed A itself between accepting the add and our pull.
         added["revision"] = json!(43);
