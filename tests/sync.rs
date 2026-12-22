@@ -1,9 +1,10 @@
 //! Native attempts against a real SQLite store. Each test starts a fresh plan.
 use axum::http::{HeaderMap, header};
+use chrono::{DateTime, SubsecRound, Utc};
 use planner::{
     auth::{self, Key},
     db::{Database, Snapshot},
-    model::Result,
+    model::{Data, Result},
     operations::{self, sync},
 };
 use serde_json::{Value, json};
@@ -431,6 +432,65 @@ async fn import_preserves_series_exceptions_order_and_alerts_but_restamps_revisi
     );
     assert_eq!(p.push(&overwrite).await.unwrap_err().code, "invalid_input");
     assert_eq!(p.snapshot().await.seq, 2);
+}
+
+#[tokio::test]
+async fn an_import_from_a_phone_running_ahead_is_captured_no_later_than_now() {
+    let mut p = Plan::new().await;
+    // A restored plan can already hold a later time. An import leaves it alone.
+    p.push(&p.task(1, Uuid::new_v4())).await.unwrap();
+    sqlx::query("UPDATE items SET body=json_set(body,'$.created_at','2098-03-01T08:00:00Z')")
+        .execute(&p.db.pool)
+        .await
+        .unwrap();
+    p.db = Database::open(&p._temp.path().join("local.sqlite"), chrono_tz::UTC)
+        .await
+        .unwrap();
+    let existing = p.snapshot().await.data.items[0].clone();
+    let time = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
+    assert_eq!(existing.created_at, Some(time("2098-03-01T08:00:00Z")));
+
+    let past = "2020-01-12T01:01:00.123456789Z";
+    let future = "2099-05-01T23:09:44Z";
+    let item = |title: &str| json!({"id":Uuid::new_v4(),"list":p.inbox,"title":title});
+    let mut items = json!([
+        item("Past"),
+        item("Future"),
+        item("Unknown"),
+        item("Left out")
+    ]);
+    items[0]["created_at"] = json!(past);
+    items[1]["created_at"] = json!(future);
+    items[2]["created_at"] = Value::Null;
+    let additions = json!({"lists":[],"tags":[],"views":[],"settings":{},"items":items});
+    let captured = |s: &Data| -> Vec<_> {
+        let rows = items.as_array().unwrap().iter();
+        rows.map(|row| {
+            let found = s.items.iter().find(|i| json!(i.id) == row["id"]);
+            found.unwrap().created_at
+        })
+        .collect()
+    };
+
+    let req = p.attempt(2, "import", additions);
+    let sent = Utc::now().trunc_subsecs(3);
+    let ack = p.push(&req).await.unwrap();
+    let received = Utc::now();
+    assert_eq!(ack, json!({"seq":3,"undoable":false}));
+    let saved = p.snapshot().await.data;
+    let times = captured(&saved);
+    let capped = times[1].unwrap();
+    assert!(sent <= capped && capped <= received, "{capped}");
+    assert_eq!(times, [Some(time(past)), Some(capped), None, None]);
+    let kept = saved.items.iter().find(|i| i.id == existing.id);
+    assert_eq!(kept, Some(&existing));
+
+    // A retry repeats the request as it was sent and changes nothing.
+    assert_eq!(p.push(&req).await.unwrap(), ack);
+    assert_eq!(p.settle(&req).await.unwrap(), ack);
+    let retried = p.snapshot().await;
+    assert_eq!(retried.seq, 3);
+    assert_eq!(retried.data, saved);
 }
 
 #[tokio::test]

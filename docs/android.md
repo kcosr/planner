@@ -39,7 +39,7 @@ If a phone list keeps its tasks out of **Unscheduled** and you import it into a 
 
 Check any snoozes or dismissals that cannot carry over. Local start times stay the same in the server's calendar zone, so the actual time on your phone may change.
 
-Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
+Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. Imported items keep their creation dates. If the phone’s clock was ahead, a date still in the future becomes the time of the import. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
 
 The phone stores a separate copy of your plan as it was just before import. It receives no edits and sends no reminders. In **This phone**, choose **Export original phone copy** to save it separately. Use **Remove original phone copy** only when you no longer need that copy. Planner keeps one original at a time, so export and remove a previous original before importing again.
 

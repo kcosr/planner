@@ -6,7 +6,7 @@ use crate::{
     queries,
     registry::{self, Context, Tool},
 };
-use chrono::Utc;
+use chrono::{SubsecRound, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -390,7 +390,15 @@ async fn apply(
                 commands::run(name, args, &mut data, &ctx)?;
             }
             "import" if matches!(route, Route::Sync { .. }) => {
-                crate::import::apply(&mut data, actor.id, registry::input(args)?, seq)?;
+                let mut additions: Data = registry::input(args)?;
+                // A phone running ahead must not date its captures after
+                // everyone else's. Its own preview shows what it recorded.
+                for at in additions.items.iter_mut().flat_map(|i| &mut i.created_at) {
+                    if *at > ctx.now {
+                        *at = ctx.now.trunc_subsecs(3);
+                    }
+                }
+                crate::import::apply(&mut data, actor.id, additions, seq)?;
             }
             "undo" => {
                 #[derive(Deserialize)]
