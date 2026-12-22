@@ -32100,6 +32100,14 @@
             },
             "type": "array"
           },
+          "expected_day": {
+            "description": "Calendar date in Planner's zone when the copy was reviewed. Refuse a stale preview if today has changed.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expected_revision": {
             "description": "Current revision of the source task. The source does not change.",
             "format": "int64",

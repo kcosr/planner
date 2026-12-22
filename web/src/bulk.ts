@@ -133,7 +133,7 @@ export function createTasks(titles: string[], draft: Item, top: boolean, newId: 
 
 export function duplicateTask(
   i: Item,
-  copy: { id: string; title: string; schedule: boolean; top: boolean },
+  copy: { id: string; title: string; schedule: boolean; reviewedDay: number; top: boolean },
 ): Build {
   return (state, index) => {
     const [{ ref }] = current(state, [i], index)
@@ -142,7 +142,14 @@ export function duplicateTask(
       steps: [
         {
           name: 'duplicate_task',
-          arguments: { ...ref, new_id: id, title, include_schedule: schedule, at_top: top },
+          arguments: {
+            ...ref,
+            new_id: id,
+            title,
+            include_schedule: schedule,
+            expected_day: schedule ? iso(copy.reviewedDay) : undefined,
+            at_top: top,
+          },
         },
       ],
       guard: [],

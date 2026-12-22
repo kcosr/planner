@@ -96,7 +96,7 @@ To change existing tasks together, start a selection in **Lists** or the **Day l
 | Ctrl or ⌘ click a task | Click for one, Shift+click for a range |
 | **X** on a focused task | **X** or **Space** for one, **Shift+↑/↓** for a range, **Ctrl+A** or **⌘A** for every task shown |
 
-- **Add to day** adds an untimed entry for the date you choose and leaves out tasks already planned for it. In Day, **Remove from** the date on screen moves those entries. Timed sessions stay where they are.
+- **Add to day** adds an untimed entry for the date you choose and leaves out tasks already planned or completed for it. In Day, **Remove from** the date on screen moves those entries. Timed sessions stay where they are.
 - **Move** changes the home list. Tasks keep their order, plans and tags.
 - **Tags** adds or removes the tags you change and leaves the rest alone. Type a name to find or create a tag.
 - **Complete** or **Reopen** applies right away. If a selected task has a [repeating deadline](#repeating-deadlines), Planner first shows the date each completion settles and the next deadline. Tasks already completed for the date on screen stay as they are.
@@ -107,7 +107,7 @@ Uncheck a task in the review to leave it out. The group saves together with one 
 
 Choose **⋯ → Duplicate task** on a task or a Calendar session. The copy goes in the same list as a new open task with the same notes, link, tags, star, **Keep on list** setting and checklist. Every step starts unchecked. The copy follows your **Add to top** setting. The original stays as it is.
 
-Choose **Include schedule details** to copy the deadline, its repeat and unfinished plans from today on, with their reminders. Planner lists each one first and marks any that fall after the deadline. A repeating session starts at its next open date and leaves out later dates you already completed. Copied sessions overlap the original until you move them. Completion history, finished sessions and past plans stay with the original.
+Choose **Include schedule details** to copy the deadline, its repeat and unfinished plans from today on, with their reminders. Planner lists each one first and marks any that fall after the deadline. If the calendar date changes before you save, review the dates again. A repeating session starts at its next open date and leaves out later dates you already completed. Copied sessions overlap the original until you move them. Completion history, finished sessions and past plans stay with the original.
 
 ## Reschedule missed work
 
@@ -115,10 +115,11 @@ Tap the overdue, unfinished or missed count in Day or Calendar to open **Needs a
 
 - **Today** and **Tomorrow** move the selected plan to that Day list without reserving time. A missed session loses its session alerts. Planner keeps any original Day reminder. If the task has no missed plan, Planner adds an untimed entry and leaves future sessions alone.
 - **Already planned** means another entry or session puts the task on that date. Both plans stay in place. Tap the title to edit, finish or remove the old plan.
+- **Already completed** means an earlier completion covers that date. Another Day entry would appear under Done and its reminder would be silent. Choose a different day or schedule a timed session.
 - **More** offers **Next Monday** and **Pick a date**. For a missed session, choose **Later today** to use the next opening between 9 AM and 5 PM, or choose the original time tomorrow or on the same weekday next week. Check the suggested date and time first. These shortcuts keep the duration and change just that occurrence. **Schedule…** opens the editor for a custom time.
 - For untimed work, **Remind me today** puts it on today's Day list and sets the displayed reminder for two hours from now, up to 11:59 PM. The ordinary Day shortcuts never set a new reminder.
 
-For a group, choose **Plan multiple tasks**, select a Day list date and check the tasks you want. The checklist follows the active view and list. Check which plans and reminders will change. Tasks already planned for the chosen date are skipped. Planner keeps the checklist order and places the group first if **Add to top** is on. One **Undo** reverses the group.
+For a group, choose **Plan multiple tasks**, select a Day list date and check the tasks you want. The checklist follows the active view and list. Check which plans and reminders will change. Tasks already planned or completed for the chosen date are skipped. Planner keeps the checklist order and places the group first if **Add to top** is on. One **Undo** reverses the group.
 
 Deadlines and due reminders stay unchanged. An overdue task remains flagged until you complete it or change its deadline. On Android you can reschedule offline and review any conflicting deadlines after reconnecting.
 
@@ -150,7 +151,7 @@ Fixed dates follow the calendar however late you finish. Each completion settles
 
 **Completion history** in the task shows each completion with the deadline it settled. The dates use Planner's time zone. A phone keeps the date you finished even if it syncs days later. Completing leaves checked steps checked, so clear them yourself for the next round.
 
-- **Undo completion** on the latest entry of an open repeating task removes it and restores its deadline. Reopen a closed task first. **Undo** in the message after completing does the same.
+- **Undo completion** on the latest entry removes it and restores its deadline. A closed task stays closed. **Undo** in the message after completing does the same.
 - **Change completion date** corrects a mistake. If the current deadline was counted from that completion, it moves too.
 - **Remove from history** deletes one entry and leaves the deadline alone.
 

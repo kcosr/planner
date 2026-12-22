@@ -145,6 +145,7 @@ export type Organize = {
   today: (i: Item) => void
   schedule: (i: Item, p?: Plan) => void
   remove: (i: Item, p: Plan) => void
+  removalDisabled: (p: Plan) => boolean
   removeFromRow: (i: Item, p: Plan) => void
   calendar: (i?: Item, p?: Plan) => void
   order: (rows: Item[], source: Item, target: Item) => void
@@ -528,7 +529,7 @@ function Placements({ o, i, kept }: { o: Organize; i: Item; kept: boolean }) {
                 ' · ' +
                 i.title
               }
-              disabled={o.group.busy}
+              disabled={o.removalDisabled(p)}
               onClick={() => o.removeFromRow(i, p)}
             >
               <X />
@@ -1309,7 +1310,7 @@ export function DayAgenda({
                     </div>
                     <div className="rowTools" inert={o.selection.active}>
                       <RowAction
-                        busy={o.group.busy}
+                        busy={o.removalDisabled(p)}
                         action={'Remove from ' + label}
                         task={i}
                         icon={<X />}
@@ -1374,7 +1375,7 @@ export function DayAgenda({
                       )}
                       <span className="sessionActions">
                         {!i.event && (
-                          <button disabled={o.group.busy} onClick={() => o.removeFromRow(i, p)}>
+                          <button disabled={o.removalDisabled(p)} onClick={() => o.removeFromRow(i, p)}>
                             Unschedule
                           </button>
                         )}

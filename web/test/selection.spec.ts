@@ -855,3 +855,36 @@ test('keyboard access follows the active row, and selection hides its individual
   await button(page, 'Remove from Today · Beta').press('Enter')
   await expect(page.locator('.taskFilters [aria-pressed=true]')).toBeFocused()
 })
+
+test('adding or moving selected tasks skips dates already settled by an early completion', async ({
+  page,
+  planner,
+}) => {
+  const tomorrow = iso(today() + 1)
+  const [walk] = await seed(planner, ['Walk'], { due: tomorrow, due_repeat: { every: 'weekly' } })
+  const [call] = await seed(planner, ['Call'])
+  for (const { id } of [walk, call]) await planner.op('add_to_day_list', { task_id: id, day: iso(today()) })
+  await planner.op('complete_task', {
+    id: walk.id,
+    expected_revision: (await named(planner, 'Walk')).revision,
+    occurrence: tomorrow,
+    completed_on: iso(today() - 3),
+  })
+  await page.reload()
+  await tab(page, 'Day').click()
+  await expect(dayRows(page)).toHaveText(['Walk', 'Call'])
+  await dayRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('t')
+  const plan = dialog(page, 'Add to day')
+  const excluded = plan.getByRole('checkbox', { name: 'Walk', exact: true })
+  await expect(excluded).toBeDisabled()
+  await expect(excluded).toHaveAccessibleDescription(/Already completed · No changes/)
+  await plan.getByRole('checkbox', { name: 'Remove from Today' }).check()
+  await expect(excluded).toBeDisabled()
+  await button(plan, 'Move 1 to Tomorrow').click()
+  await expect(plan).toHaveCount(0)
+  expect((await named(planner, 'Walk')).plans.map((p) => p.day)).toEqual([iso(today())])
+  expect((await named(planner, 'Call')).plans.map((p) => p.day)).toEqual([tomorrow])
+})

@@ -184,6 +184,17 @@ type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert' | 'mo
   once?: boolean
 }
 
+// The series prompt is kept in state. Read the current save status here
+// so a choice unlocks as soon as the preceding write finishes.
+function SeriesChoice({ choose, children }: { choose: () => void; children: ReactNode }) {
+  const { busy } = useLibrary()
+  return (
+    <button className="border" disabled={busy} onClick={choose}>
+      {children}
+    </button>
+  )
+}
+
 const narrow = window.matchMedia('(max-width: 760px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
 type Theme = keyof typeof themes
@@ -880,18 +891,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                   : 'Which occurrences should this affect?'}
             </p>
             {(!isRule || !change?.repeat) && (
-              <button className="border" onClick={() => accept('once')}>
-                This occurrence
-              </button>
+              <SeriesChoice choose={() => accept('once')}>This occurrence</SeriesChoice>
             )}
             {!goingToDay && (
               <>
-                <button className="border" onClick={() => accept('future')}>
-                  This and future occurrences
-                </button>
-                <button className="border" onClick={() => accept('all')}>
-                  Entire series
-                </button>
+                <SeriesChoice choose={() => accept('future')}>This and future occurrences</SeriesChoice>
+                <SeriesChoice choose={() => accept('all')}>Entire series</SeriesChoice>
               </>
             )}
             <small>
@@ -1215,11 +1220,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     close()
     popup('search')
   }
+  // A pending save blocks a direct removal, but the next prompt can open.
+  function promptsForRemoval(p: Plan) {
+    return !!p.repeat || (p.start === null ? settings.confirmDayRemoval : settings.confirmUnschedule)
+  }
   function removeFromRow(i: Item, p: Plan) {
     const daily = p.start === null
-    const enabled = daily ? settings.confirmDayRemoval : settings.confirmUnschedule
-    // A previous save may still be in flight when the next prompt opens.
-    if (enabled || p.repeat || i.event) visit.current++
+    const enabled = promptsForRemoval(p)
+    if (enabled || i.event) visit.current++
     // Repeating sessions already ask which occurrences to remove.
     if (!enabled || p.repeat || i.event) return detach(i, p)
     const when = name(p.day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
@@ -1395,6 +1403,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     schedule,
     remove: detach,
+    removalDisabled: (p) => busy && !promptsForRemoval(p),
     removeFromRow,
     move: (i, list, moveDraft) => {
       if (i.list !== list) save({ ...i, list }, 'Moved to ' + list, undefined, { moveDraft })
@@ -1767,13 +1776,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         item={items.find((i) => i.id === duplicating && !i.event)}
         hiddenHere={hiddenHere}
         close={close}
-        save={(i, { title, schedule, allowLate }, sent, conflict) => {
+        save={(i, { title, schedule, allowLate, reviewedDay }, sent, conflict) => {
           const { id } = sent.attempt
           const copy = copyOf(i, { title, schedule })
           const shown = matches(copy, scope)
           const message =
             'Duplicated in ' + i.list + (schedule ? '' : ' · Unscheduled') + (shown ? '' : hiddenNote(copy))
-          const build = duplicateTask(i, { id, title, schedule, top: settings.addToTop })
+          const build = duplicateTask(i, { id, title, schedule, reviewedDay, top: settings.addToTop })
           saveDraft(message, { build, allowLate, conflict }, sent, () => {
             if (main === 'Lists' && shown && listMatch(copy, selected) && (!tag || i.tags.includes(tag)))
               browse(selected, tag, id)

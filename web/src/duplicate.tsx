@@ -20,7 +20,7 @@ import { timingLabel } from './preferences'
 import { useStore } from './store'
 import './duplicate.css'
 
-export type Copy = { title: string; schedule: boolean; allowLate: boolean }
+export type Copy = { title: string; schedule: boolean; allowLate: boolean; reviewedDay: number }
 
 function pastDue(i: Item, p: Plan) {
   return (
@@ -128,6 +128,7 @@ export function DuplicateTask({
       </Dialog>
     )
   const i = item
+  const reviewedDay = today
   const plans = copiedPlans(i)
   const planned = i.due !== null || !!i.timing || plans.length > 0
   const copying = planned && schedule
@@ -153,6 +154,7 @@ export function DuplicateTask({
           const copy = {
             title: value.trim() === i.title.trim() ? i.title : value.trim(),
             schedule: copying,
+            reviewedDay,
             // The plans past the deadline are listed above.
             allowLate: copying && plans.some((p) => pastDue(i, p)),
           }
@@ -200,7 +202,9 @@ export function DuplicateTask({
         )}
         {hidden && <small role="status">{hidden}</small>}
         {refused && (
-          <p role="alert">This task changed elsewhere and nothing was saved. Check the details and try again.</p>
+          <p role="alert">
+            The task or calendar date changed elsewhere and nothing was saved. Check the details and try again.
+          </p>
         )}
         <div className="actions">
           <button type="button" disabled={busy} onClick={close}>

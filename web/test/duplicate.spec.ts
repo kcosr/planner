@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { iso } from '../src/calendar'
 import { chooseView, expect, test, type Planner } from './fixture'
@@ -365,4 +366,26 @@ test('a copied session keeps the fixed Day reminder even with relative reminders
   await dialog(page).getByRole('checkbox', { name: 'Include schedule details' }).check()
   await expect(dialog(page)).toContainText('Relative reminders off')
   await expect(dialog(page)).toContainText('Fixed reminder at 8 AM')
+})
+
+test('changing the calendar day in flight makes a scheduled copy wait for review', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { title: 'Pack', list_id })
+  for (const offset of [-1, 0]) await planner.op('add_to_day_list', { task_id: id, day: iso(today() + offset) })
+  await page.reload()
+  await openCopy(page, 'Pack')
+  await dialog(page).getByLabel('Include schedule details').check()
+  await expect(dialog(page)).toContainText('Today')
+  const zone = new Date().getUTCHours() >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Honolulu'
+  await page.route('**/api/batch', async (route) => {
+    const changed = await page.request.post(planner.origin + '/api/preference', {
+      headers: { 'X-Planner': '1' },
+      data: { operation_id: randomUUID(), key: 'zone', previous: 'UTC', value: zone },
+    })
+    expect(changed.ok()).toBeTruthy()
+    await route.continue()
+  })
+  await dialog(page).getByRole('button', { name: 'Duplicate', exact: true }).click()
+  await expect(dialog(page).getByRole('alert')).toContainText('calendar date changed')
+  expect((await planner.state()).items).toHaveLength(1)
 })

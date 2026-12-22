@@ -18,6 +18,8 @@ pub(super) struct Duplicate {
     id: Uuid,
     /// Current revision of the source task. The source does not change.
     expected_revision: i64,
+    /// Calendar date in Planner's zone when the copy was reviewed. Refuse a stale preview if today has changed.
+    expected_day: Option<NaiveDate>,
     /// A new UUID if the client needs to know the copy's ID before sending.
     new_id: Option<Uuid>,
     /// Title of the copy. Defaults to the source title.
@@ -262,7 +264,14 @@ pub(super) fn duplicate_task(a: Duplicate, data: &mut Data, ctx: &Context) -> Re
         return Err(not_found());
     }
     check_revision(source.revision, a.expected_revision)?;
-    let (copy, sources) = copy_task(&a, new_id(data, a.new_id)?, source, data.today(ctx.now))?;
+    let today = data.today(ctx.now);
+    if a.expected_day.is_some_and(|day| day != today) {
+        return Err(Error::new(
+            "conflict",
+            "The calendar date changed. Review the schedule before duplicating.",
+        ));
+    }
+    let (copy, sources) = copy_task(&a, new_id(data, a.new_id)?, source, today)?;
     authorize(&copy, ctx)?;
     let mut decisions = Decisions::new(a.confirm_past_due);
     for (plan, source) in copy.plans.iter().zip(sources) {

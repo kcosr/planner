@@ -25,7 +25,7 @@ import {
   type Plan,
 } from './calendar'
 
-import { repeatSummary, skipTo } from './deadlines'
+import { repeatSummary, settled, skipTo } from './deadlines'
 
 export type DaySelection = { day: number; tasks: Entry[]; draft?: FormDraft }
 export type Shortcuts = {
@@ -54,9 +54,12 @@ function groups(late: Item[], missed: { i: Item; p: Plan }[]) {
   return [...result.values()]
 }
 
-export function covered({ i, p }: Entry, d: number) {
+// A settled Day entry would open under Done with its clock reminder silent.
+// Timed sessions remain independent work and can still be moved to this date.
+export function dayBlockReason({ i, p }: Entry, d: number) {
+  if (settled(i, d)) return 'Already completed'
   // A missed block from this morning can itself become today's Day entry.
-  return i.plans.some((other) => occurrences(other, d, d).some((x) => x.id !== p?.id))
+  if (i.plans.some((other) => occurrences(other, d, d).some((x) => x.id !== p?.id))) return 'Already planned'
 }
 
 export function destination(d: number) {
@@ -90,7 +93,7 @@ export function DayShortcuts({ entry, actions }: { entry: Entry; actions: Shortc
   return (
     <div className="dayShortcuts">
       {[today, today + 1].map((d) => {
-        const taken = covered(entry, d)
+        const reason = dayBlockReason(entry, d)
         const label = destination(d)
         return (
           <button
@@ -99,13 +102,13 @@ export function DayShortcuts({ entry, actions }: { entry: Entry; actions: Shortc
             className="border"
             aria-label={label}
             aria-describedby={prefix + d}
-            disabled={taken || actions.busy}
+            disabled={!!reason || actions.busy}
             onClick={() => actions.day(entry, d)}
           >
             {label}
-            <small>{taken ? 'Already planned' : dateLabel(d)}</small>
+            <small>{reason ?? dateLabel(d)}</small>
             <span hidden id={prefix + d}>
-              {name(d) + (taken ? ' · Already planned' : ' · ' + dayEffect(entry, actions.defaults, d))}
+              {name(d) + ' · ' + (reason ?? dayEffect(entry, actions.defaults, d))}
             </span>
           </button>
         )
@@ -200,7 +203,8 @@ function Bulk({
   const [expired, setExpired] = useState(false)
   const [checked, setChecked] = useState(() => new Set(tasks.map(({ i }) => i.id)))
   const draft = useFormDraft(date, JSON.stringify([...checked].sort()))
-  const eligible = new Set(tasks.filter((e) => day !== undefined && !covered(e, day)).map(({ i }) => i.id))
+  const reasons = new Map(tasks.map((e) => [e.i.id, day === undefined ? 'Choose a date' : dayBlockReason(e, day)]))
+  const eligible = new Set(tasks.filter(({ i }) => !reasons.get(i.id)).map(({ i }) => i.id))
   const selected = tasks.filter(({ i }) => eligible.has(i.id) && checked.has(i.id))
   const current = new Map(entries.map((e) => [e.i.id, e]))
   const changedDay = expired || today !== start
@@ -254,7 +258,7 @@ function Bulk({
                     {day === undefined
                       ? 'Choose a date'
                       : !enabled
-                        ? 'Already planned · No changes'
+                        ? reasons.get(i.id) + ' · No changes'
                         : dayEffect({ i, p }, defaults, day)}
                     {enabled && older.length > 0 && ' · ' + older.length + ' older unchanged'}
                   </small>
@@ -457,6 +461,8 @@ export function Reschedule({
   const nextMonday = monday(today) + 7
   const nextWeek = p ? nextMonday + p.day - monday(p.day) : undefined
   const chosen = validDay(date)
+  const pickReason = chosen === undefined ? undefined : dayBlockReason(entry, chosen)
+  const todayReason = dayBlockReason(entry, today)
   const takenAt = (d: number) =>
     i.plans.some((other) => occurrences(other, d, d).some((x) => x.id !== p?.id && x.start === p?.start))
   const later = opening(Math.max(minute, now))
@@ -468,11 +474,11 @@ export function Reschedule({
     if (actual !== null) move(today, timed ? actual : null, timed ? undefined : actual)
   }
   function dayButton(label: string, d: number) {
-    const taken = covered(entry, d)
+    const reason = dayBlockReason(entry, d)
     return (
-      <button type="button" className="border" disabled={locked || taken} onClick={() => actions.day(entry, d)}>
+      <button type="button" className="border" disabled={locked || !!reason} onClick={() => actions.day(entry, d)}>
         <span>{label}</span>
-        <small>{taken ? 'Already planned' : name(d)}</small>
+        <small>{reason ?? name(d)}</small>
       </button>
     )
   }
@@ -525,13 +531,13 @@ export function Reschedule({
               <button
                 type="button"
                 className="border"
-                disabled={locked || !chosen || covered(entry, chosen)}
-                onClick={() => chosen && actions.day(entry, chosen)}
+                disabled={locked || chosen === undefined || !!pickReason}
+                onClick={() => chosen !== undefined && actions.day(entry, chosen)}
               >
-                {chosen && covered(entry, chosen) ? 'Already planned' : 'Use date'}
+                {pickReason ?? 'Use date'}
               </button>
             </div>
-            {p && (covered(entry, today) || covered(entry, today + 1)) && (
+            {p && (todayReason || dayBlockReason(entry, today + 1)) && (
               <small>Use Edit to finish or remove the original plan.</small>
             )}
             <h3>
@@ -543,13 +549,13 @@ export function Reschedule({
               <button
                 type="button"
                 className="border"
-                disabled={locked || later === null || (!timed && covered(entry, today))}
+                disabled={locked || later === null || (!timed && !!todayReason)}
                 onClick={laterToday}
               >
                 <span>{timed ? 'Later today' : 'Remind me today'}</span>
                 <small>
-                  {!timed && covered(entry, today)
-                    ? 'Already planned'
+                  {!timed && todayReason
+                    ? todayReason
                     : later === null
                       ? timed
                         ? 'No opening before 5 PM'

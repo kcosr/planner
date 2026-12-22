@@ -409,3 +409,60 @@ test('confirming Next week cannot resend a failed Later today on the same draft'
   expect(await plan(planner, id)).toMatchObject([{ day: day(7), start: null, alert: '' }])
   expect((await planner.state()).items[0].due).toBe(day(2))
 })
+
+test('attention excludes settled Day dates but keeps session times and Edit available', async ({
+  page,
+  planner,
+}) => {
+  const today = Math.floor(Date.now() / 86400000)
+  const tomorrow = iso(today + 1)
+  const list_id = (await planner.state()).lists[0].id
+  for (const title of ['Walk', 'Run']) {
+    const { id } = await planner.op('create_task', {
+      list_id,
+      title,
+      due: tomorrow,
+      due_repeat: { every: 'weekly' },
+    })
+    const source = { task_id: id, day: iso(today - 1) }
+    if (title === 'Walk') {
+      const entry = await planner.op('add_to_day_list', source)
+      await planner.op('set_reminder', {
+        id: entry.id,
+        expected_revision: entry.revision,
+        source: 'plan',
+        clock: '17:00',
+      })
+    } else await planner.op('schedule_session', { ...source, start: '08:00' })
+    const item = (await planner.state()).items.find((i) => i.id === id)!
+    await planner.op('complete_task', {
+      id,
+      expected_revision: item.revision,
+      occurrence: tomorrow,
+      completed_on: iso(today - 3),
+    })
+  }
+  await page.reload()
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+  await page.locator('.attentionButton').click()
+  for (const title of ['Walk', 'Run']) {
+    const choice = button(row(page, title), 'Tomorrow')
+    await expect(choice).toBeDisabled()
+    await expect(choice).toHaveAccessibleDescription(/Already completed/)
+    await expect(button(row(page, title), 'Today')).toBeEnabled()
+  }
+  await button(dialog(page), 'Plan multiple tasks').click()
+  await dialog(page).getByLabel('Day list destination').selectOption(tomorrow)
+  await expect(dialog(page).getByRole('checkbox', { name: 'Walk' })).toBeDisabled()
+  await expect(dialog(page).getByRole('checkbox', { name: 'Run' })).toBeDisabled()
+  await expect(button(dialog(page), 'Bring 0 to Tomorrow')).toBeDisabled()
+  await button(dialog(page), 'Cancel').click()
+  await more(page, 'Run')
+  const panel = dialog(page)
+  await panel.getByLabel('Pick a date').fill(tomorrow)
+  await expect(button(panel, 'Already completed')).toBeDisabled()
+  await expect(button(panel, 'Edit')).toBeEnabled()
+  await expect(panel.getByRole('button', { name: /Tomorrow at 8 AM/ })).toBeEnabled()
+  await panel.getByLabel('Pick a date').fill(iso(today + 2))
+  await expect(button(panel, 'Use date')).toBeEnabled()
+})

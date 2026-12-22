@@ -4,10 +4,10 @@ import { Dialog } from './app/ui'
 import { useAttempt, type Sent } from './attempt'
 import { finishedAs, finishTasks, moveTasks, tagKey, tagName, tagTasks, type NewTag } from './bulk'
 import { datedLabel, dateLabel, iso, readClock, today, uid, type Entry, type Item } from './calendar'
-import { doneOn, recorded, settled } from './deadlines'
+import { doneOn, recorded } from './deadlines'
 import { usePreferences } from './preferences'
 import type { SaveOptions } from './records'
-import { covered, DateChoice, dayEffect, destination, validDay } from './reschedule'
+import { DateChoice, dayBlockReason, dayEffect, destination, validDay } from './reschedule'
 import { useLibrary } from './store'
 
 export type SaveGroup = (message: string, options: SaveOptions, sent: Sent) => void
@@ -178,15 +178,11 @@ export function PlanTasks({ day: shown, zone, ...shared }: Shared & { day?: numb
     if (i.done) return { text: 'Completed · No changes', change: false }
     if (day === undefined) return { text: 'Choose a date', change: true }
     const e = entry(i)
-    if (e.p?.day === day || covered(e, day)) return { text: 'Already planned · No changes', change: false }
+    const reason = dayBlockReason(e, day) ?? (e.p?.day === day ? 'Already planned' : undefined)
+    if (reason) return { text: reason + ' · No changes', change: false }
     const late = i.due !== null && i.due < day
-    // A completed deadline can already cover this date, where the entry will read as done.
-    const covers = settled(i, day)
     return {
-      text:
-        dayEffect(e, settings.defaults, day) +
-        (late ? ' · After its deadline' : '') +
-        (covers ? ' · Already completed for that date' : ''),
+      text: dayEffect(e, settings.defaults, day) + (late ? ' · After its deadline' : ''),
       change: true,
     }
   }

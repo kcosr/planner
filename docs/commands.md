@@ -72,6 +72,8 @@ If you chose the item by its link, also send that link as `expected_url`. Planne
 
 Call `duplicate_task` with the source's `id` and `expected_revision`. The copy is a new open task in the same list with the same title, notes, URL, star, **Keep on list** choice and tags. Its checklist has the same steps, all unchecked. Set `title`, `list_id` or `at_top` to change it, or `include_tags: false` to leave tags out. The source stays as it is.
 
+For a reviewed schedule, send `expected_day` as the calendar date when you checked the plans, in Planner’s zone. If today changes before the copy is made, Planner returns `conflict`. Review the new dates before sending a fresh request.
+
 Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A repeating session continues from its next open occurrence and skips later dates already completed. Completion history, finished sessions, plans already dealt with, and snoozed or dismissed alerts are never copied. Copying a schedule needs `list_sessions`, `get_day_list`, `list_reminders` and `list_completions`. The last grant lets Planner skip dates already settled. Copying also needs permission to create each kind of data. See the [permission rules](../design/mcp.md#tool-matrix).
 
 ## Manage lists and saved views

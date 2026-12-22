@@ -208,3 +208,17 @@ fn a_stale_guard_or_revision_is_refused_before_a_copy_is_taken() {
         assert_eq!(get(&mut s, "status")["pending"], 0);
     }
 }
+
+#[test]
+fn a_reviewed_copy_checks_the_day_only_at_capture() {
+    let mut s = paired(json!([source()]));
+    let stale = duplicate(&mut s, json!({"expected_day":"2026-12-31"})).unwrap_err();
+    assert_eq!(stale.code, "conflict");
+    assert!(copy(&mut s).is_null());
+    duplicate(&mut s, json!({"expected_day":"2027-01-01"})).unwrap();
+    let captured = attempt(&mut s);
+    let step = &captured["body"]["steps"][0];
+    assert_eq!(step["name"], "insert_copy");
+    assert!(step["arguments"].get("expected_day").is_none());
+    assert_eq!(step["arguments"]["plans"][0]["day"], "2027-01-14");
+}

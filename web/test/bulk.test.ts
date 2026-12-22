@@ -210,7 +210,7 @@ test('new tasks keep the typed order at either end of the list or date', () => {
 test('a copy is bound to the task revision shown and lists only the plans it keeps', () => {
   const base = state([raw('a')])
   const [task] = library(base).items
-  const copy = { id: 'copy', title: 'Again', schedule: true, top: false }
+  const copy = { id: 'copy', title: 'Again', schedule: true, reviewedDay: today, top: false }
   assert.deepEqual(duplicateTask(task, copy)(base).steps, [
     {
       name: 'duplicate_task',
@@ -220,6 +220,7 @@ test('a copy is bound to the task revision shown and lists only the plans it kee
         new_id: 'copy',
         title: 'Again',
         include_schedule: true,
+        expected_day: iso(today),
         at_top: false,
       },
     },
