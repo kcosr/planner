@@ -180,7 +180,7 @@ Switch quickly between a broad context such as **Work** and one project such as 
 
 **Browsing.** Start on **All tasks** with no list filter. Under **My lists**, hide lists excluded by the active view’s list rules. Keep every included list selectable, including lists with zero matching items. Selecting a list narrows Lists, Day and Calendar together. Keep the selected list when a saved view includes it and clear it when excluded or deleted. Follow list renames by ID. **All tasks** in Lists or **All lists** on the schedule clears the list filter. Starred, Unscheduled and tag shortcuts still open Lists and apply only there.
 
-**Header.** Keep the sidebar highlights and header badges in sync. Show a layers icon and accent background for a saved view and the list’s own dot and a neutral background for a list. Each **×** clears just its own filter. With no filters, show neither badge. Preserve the controls for long or identical names and give both badges a shared row on narrow phones.
+**Header.** Keep the sidebar highlights and header badges in sync. Show a layers icon and accent background for a saved view and the list’s own dot and a neutral background for a list. Each **×** clears just its own filter. Saving a task never turns on its list as a filter. When a task moves outside the selected list, keep that filter and name it in the notice. With no filters, show neither badge. Preserve the controls for long or identical names and give both badges a shared row on narrow phones.
 
 **Visibility.** Editing an item out of a view keeps the filter and explains where the item went. Global search and reminder links can open hidden items directly. Overlap checks, available time and reminder delivery always use the full schedule.
 

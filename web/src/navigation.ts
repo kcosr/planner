@@ -7,7 +7,7 @@ import type { Snapshot } from './records'
 export type Mode = 'Day' | '5 days' | 'Week'
 type Route = {
   main: Destination
-  selected: string
+  listFilter: string
   tag: string
   viewId: string
   dayFilter: TaskFilter
@@ -33,7 +33,7 @@ function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
     device: c.device_id,
     main: r.main,
     pinned,
-    selected: r.selected,
+    listFilter: r.listFilter,
     tag: c.tags.find((x) => x.name === r.tag)?.id ?? '',
     viewId: r.viewId,
     agendaDate: r.agendaDate,
@@ -62,13 +62,13 @@ export function listName(c: Catalog, id: string) {
 }
 
 function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
-  const selected = saved?.selected ?? 'All tasks'
-  const name = listName(c, selected)
+  const listFilter = saved?.listFilter ?? 'All tasks'
+  const name = listName(c, listFilter)
   const tag = c.tags.find((x) => x.id === saved?.tag)?.name ?? ''
   const main = saved?.main
   const route: Route = {
     main: main === 'Day' || main === 'Calendar' ? main : 'Lists',
-    selected: name ? selected : 'All tasks',
+    listFilter: name ? listFilter : 'All tasks',
     tag,
     dayFilter: details?.dayFilter ?? entry?.dayFilter ?? openTasks,
     viewId: saved?.viewId ?? 'Everything',
@@ -79,7 +79,9 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
   }
   const prior = details?.list ?? entry?.list
   const list: ListState =
-    prior && name && (!saved?.tag || tag) ? { ...prior, key: JSON.stringify([name, tag]) } : emptyList()
+    prior && saved?.listFilter && name && (!saved.tag || tag)
+      ? { ...prior, key: JSON.stringify([name, tag]) }
+      : emptyList()
   return {
     route,
     list,
@@ -109,7 +111,7 @@ export function initialNavigation(c: Catalog) {
 }
 
 function place(r: Saved) {
-  if (r.main === 'Lists') return JSON.stringify([r.main, r.selected, r.tag])
+  if (r.main === 'Lists') return JSON.stringify([r.main, r.listFilter, r.tag])
   if (r.main === 'Day') return JSON.stringify([r.main, r.agendaDate])
   return JSON.stringify([r.main, r.calendarDate, r.mode, r.phoneMode])
 }
@@ -149,7 +151,7 @@ export function useNavigation(
       prior &&
       !returning.current &&
       route.main !== 'Lists' &&
-      (prior.saved.selected !== saved.selected || prior.saved.tag !== saved.tag)
+      (prior.saved.listFilter !== saved.listFilter || prior.saved.tag !== saved.tag)
     )
       list.current = emptyList()
     // Don't add a visit for an automatic fallback or a tag cleared by a view
@@ -158,10 +160,10 @@ export function useNavigation(
       prior &&
       prior.saved.main === 'Lists' &&
       saved.main === 'Lists' &&
-      ((saved.selected === 'All tasks' &&
-        !shortcuts.includes(prior.saved.selected) &&
-        !eligible.includes(prior.saved.selected)) ||
-        (saved.viewId !== prior.saved.viewId && saved.selected === prior.saved.selected && !saved.tag))
+      ((saved.listFilter === 'All tasks' &&
+        !shortcuts.includes(prior.saved.listFilter) &&
+        !eligible.includes(prior.saved.listFilter)) ||
+        (saved.viewId !== prior.saved.viewId && saved.listFilter === prior.saved.listFilter && !saved.tag))
     const change = prior && !returning.current && !fallback && place(prior.saved) !== place(saved)
     const changed = !prior || JSON.stringify(saved) !== JSON.stringify(prior.saved)
     const depth = android

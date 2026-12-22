@@ -658,3 +658,55 @@ test('explicit global search jumps name the context change and preserve the prev
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('triaging Unscheduled and creating a starred task leave the whole agenda visible', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0].id
+  const work = await label(planner, 'list', 'Work')
+  const day = new Date().toISOString().slice(0, 10)
+  await planner.op('create_task', { title: 'Call Sam', list_id: inbox })
+  await planner.op('create_event', { list_id: work, title: 'Office hours', day, start: '10:00' })
+  await button(page, 'Unscheduled').click()
+  await button(page, 'Add to Today · Call Sam').click()
+  await expect(page.getByRole('heading', { name: 'All tasks', exact: true })).toBeVisible()
+  await expect(page.locator('.activeList')).toHaveCount(0)
+  await nav(page, 'Day')
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Call Sam'])
+  await expect(page.locator('.agendaTitle')).toHaveText(['Office hours'])
+  await nav(page, 'Lists')
+  await button(page, 'Starred').click()
+  await button(page, 'New task').click()
+  await dialog(page).getByLabel('Title', { exact: true }).fill('Prepare slides')
+  await button(dialog(page), 'Add').click()
+  await expect(rows(page)).toHaveText(['Prepare slides'])
+  await expect(button(page, 'Starred')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.activeList')).toHaveCount(0)
+  await nav(page, 'Calendar')
+  await expect(page.locator('.blockItem')).toContainText('Office hours')
+})
+
+test('schedule follows the selected list by ID and clears it permanently if deleted', async ({
+  page,
+  planner,
+}) => {
+  const { id, revision } = await planner.op('create_list', { name: 'Atlas' })
+  await planner.op('create_view', { name: 'Projects', all_lists: true })
+  await chooseView(page, 'Projects')
+  await button(page, 'Atlas').click()
+  await nav(page, 'Day')
+  const renamed = await planner.op('rename_list', { id, expected_revision: revision, name: 'North' })
+  await expect(page.locator('.activeList')).toHaveText('North')
+  await expect(button(page, 'North')).toHaveAttribute('aria-current', 'page')
+  await nav(page, 'Calendar')
+  await planner.op('delete_list', { id, expected_revision: renamed.revision })
+  await expect(page.locator('.activeList')).toHaveCount(0)
+  await expect(button(page, 'All lists')).toHaveAttribute('aria-current', 'page')
+  await planner.op('create_list', { name: 'North' })
+  await page.reload()
+  await expect(page.locator('.activeView')).toHaveText('Projects')
+  await expect(page.locator('.activeList')).toHaveCount(0)
+  await nav(page, 'Lists')
+  await expect(button(page, 'All tasks')).toHaveAttribute('aria-current', 'page')
+})

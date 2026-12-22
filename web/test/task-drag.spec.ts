@@ -41,10 +41,11 @@ test('mouse drag still reorders tasks and moves them to a sidebar list', async (
   await expect(titles).toHaveText(['Draft', 'Review'])
   await expect(page.locator('[data-native-drag], [data-insert]')).toHaveCount(0)
   await grips.last().dragTo(page.getByRole('button', { name: 'Work', exact: true }))
-  await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible()
-  await expect(titles).toHaveText(['Review'])
-  await page.getByRole('button', { name: 'Inbox', exact: true }).click()
+  await expect(page.locator('.toast')).toHaveText('Moved to Work · Outside Inbox')
+  await expect(page.locator('.activeList')).toHaveText('Inbox')
   await expect(titles).toHaveText(['Draft'])
+  await (await sidebarButton(page, 'Work')).click()
+  await expect(titles).toHaveText(['Review'])
 })
 
 test('Day uses the grip and keyboard to reorder visible peers on the selected date', async ({

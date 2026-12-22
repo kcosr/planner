@@ -228,3 +228,13 @@ test('Back after a search jump keeps the destination selected in the sidebar', a
   await expect(page.locator('.activeView')).toHaveCount(0)
   expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
 })
+
+test('Android Back with the wide sidebar already visible hands control to Android', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await tab(page, 'Calendar').tap()
+  await expect(page.getByRole('complementary')).toBeVisible()
+  expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
+  await button(page, 'Toggle sidebar').tap()
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+  await backToSidebar(page, 'Calendar')
+})

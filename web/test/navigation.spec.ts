@@ -594,3 +594,37 @@ test('a notification link opens the item without restoring an editor, even when 
   await back(page)
   await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
 })
+
+test('upgrading preserves the view and date without applying a former tab selection to the agenda', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_list', { name: 'Travel' })
+  await planner.op('create_view', { name: 'Projects', all_lists: true })
+  await chooseView(page, 'Projects')
+  await tab(page, 'Day').click()
+  await button(page, 'Next day').click()
+  await expect(page.getByRole('button', { name: /^Choose date/ })).toContainText(name(today() + 1))
+  await page.evaluate(
+    ({ inbox, id }) => {
+      const state = history.state
+      const saved = { ...state.saved, selected: inbox, planListId: id }
+      delete saved.listFilter
+      history.replaceState({ ...state, saved }, '')
+      localStorage.setItem('planner-place', JSON.stringify(saved))
+    },
+    { inbox, id },
+  )
+  const other = await page.context().newPage()
+  await other.goto(planner.origin)
+  await page.reload()
+  for (const p of [page, other]) {
+    await expect(tab(p, 'Day')).toHaveAttribute('aria-current', 'page')
+    await expect(p.locator('.activeView')).toHaveText('Projects')
+    await expect(p.locator('.activeList')).toHaveCount(0)
+    await expect(button(p, 'All lists')).toHaveAttribute('aria-current', 'page')
+    await expect(p.getByRole('button', { name: /^Choose date/ })).toContainText(name(today() + 1))
+  }
+  await other.close()
+})

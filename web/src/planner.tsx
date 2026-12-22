@@ -5,6 +5,7 @@ import {
   TaskLists,
   DayAgenda,
   openTasks,
+  listMatch,
   todaysEntry,
   type Organize,
   type Destination,
@@ -204,7 +205,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const ThemeIcon = themes[theme as Theme]
   const [start] = useState(() => initialNavigation(catalog))
   const [main, selectMain] = useState(start.route.main)
-  const [listId, selectList] = useState(start.route.selected)
+  const [listId, selectList] = useState(start.route.listFilter)
   const listIdFor = (name?: string) => catalog.lists.find((l) => l.name === name)?.id
   const tagId = (name: string) => catalog.tags.find((t) => t.name === name)?.id
   const [filterId, selectTag] = useState(() => tagId(start.route.tag))
@@ -557,17 +558,18 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const savedItem = { ...i, tags: i.tags.map((t) => labels.get(t.toLowerCase()) ?? t) }
     const hidden = !(i.event && !i.plans.length) && !matches(savedItem, scope)
     if (hidden) message += ' · Hidden by ' + scope.name
-    else if ((main !== 'Lists' || edit?.shared) && activeList && activeList !== i.list)
-      message += ' · Outside ' + activeList
+    else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
     else if (!edit?.shared) {
       if (jump && target) calendar(i, target)
       else if (target && main === 'Calendar') show(target.day, target.start)
-      else if (main === 'Lists' && existing && existing.list !== i.list) browse(i.list, '', i.id)
-      else if (main === 'Lists' && tag && !savedItem.tags.includes(tag) && !i.event) browse(i.list, '', i.id)
-      else if (main === 'Lists' && selected === 'Unscheduled' && i.plans.length) browse(i.list, '', i.id)
-      else if (main === 'Lists' && !existing) {
-        if (i.event) calendar(i, target)
-        else browse(selected === 'All tasks' ? selected : i.list, '', i.id)
+      else if (main === 'Lists') {
+        // Saving can take a task out of a shortcut or tag. Reveal it without
+        // silently turning its home list into a filter on the entire agenda.
+        if (i.event) {
+          if (!existing) calendar(i, target)
+        } else if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
+          browse('All tasks', '', i.id)
+        else if (!existing) browse(selected, tag, i.id)
       }
     }
     const conflict = target && target.start !== null && overlaps(items, i, target)[0]
@@ -1050,7 +1052,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   const route = {
     main,
-    selected: selectedId,
+    listFilter: selectedId,
     tag,
     viewId: activeId,
     dayFilter,
@@ -1073,7 +1075,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     (r) => {
       close()
       selectMain(r.main)
-      selectList(r.selected)
+      selectList(r.listFilter)
       setTag(r.tag)
       reveal(undefined)
       setDayFilter(r.dayFilter)

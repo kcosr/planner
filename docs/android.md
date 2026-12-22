@@ -90,7 +90,7 @@ In another app, share a web link or selected text and pick **Planner**. A privat
 
 **Back** closes the current dialog or menu first and asks before discarding edits. From Lists, Day or Calendar, Back opens the sidebar. Press Back with the sidebar open to leave Planner. From **This phone**, Back returns to Planner.
 
-Use the bottom tabs to switch screens. Each tab remembers its place. The list and saved view apply across all three tabs. Tap **×** beside either filter to clear it while keeping the other.
+Use the bottom tabs to switch screens. Each tab remembers its place. The list and saved view apply across all three tabs. When updating from a version with separate list selections, choose a list again if you want to narrow the agenda. Tap **×** beside either filter to clear it while keeping the other.
 
 ### What gets scheduled
 

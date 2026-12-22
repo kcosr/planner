@@ -118,27 +118,40 @@
     gap: 4px;
     padding-inline: 6px;
   }
-  /* On a crowded phone keep every toolbar action and give both filters
-     a single shared row, including when Undo and sync are present. */
-  .topbar:has(.activeView + .activeList) {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .topbar:has(.activeView + .activeList) .currentView {
-    display: inline-flex;
+  /* Move both badges together when toolbar actions crowd the labels. */
+  .topbar .activeFilters + .currentView {
     flex: 1 1 0;
     justify-content: flex-start;
   }
-  .topbar:has(.activeView + .activeList) > .grow {
-    display: none;
+  .topbar:has(.activeView + .activeList) {
+    flex-wrap: wrap;
   }
   .activeFilters:has(.activeView + .activeList) {
     order: 1;
     flex-basis: 100%;
-    padding-inline: 4px;
+    padding: 4px 4px 0;
+  }
+  .topbar:has(.activeView + .activeList) .currentView {
+    display: inline-flex;
+  }
+  .topbar:has(.activeView + .activeList) > .grow {
+    display: none;
   }
 }
 @container layout (max-width: 360px) {
+  /* Even one badge needs the second row beside Android Calendar controls. */
+  .topbar:has(.syncControl):has(.headerAdd):has(.activeFilters) {
+    flex-wrap: wrap;
+  }
+  .topbar:has(.syncControl):has(.headerAdd) .activeFilters {
+    order: 1;
+    flex-basis: 100%;
+    padding: 4px 4px 0;
+  }
+  .topbar:has(.syncControl):has(.headerAdd) .activeFilters + .currentView {
+    display: inline-flex;
+  }
+  .topbar:has(.syncControl):has(.headerAdd):has(.activeFilters) > .grow,
   .topbar:has(.syncControl):has(.headerAdd) .currentView > svg {
     display: none;
   }
