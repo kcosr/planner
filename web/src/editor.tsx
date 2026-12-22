@@ -69,7 +69,9 @@ import {
   clockLabel,
   dateLabel,
   freeTime,
+  firstDate,
   fromISO,
+  lastDate,
   iso,
   isMissed,
   name,
@@ -159,6 +161,11 @@ class Preview extends Component<{ value: string }> {
   }
 }
 
+function inputDay(value: string) {
+  const day = fromISO(value)
+  return day >= firstDate && day <= lastDate ? day : undefined
+}
+
 export function RepeatRule({ p, change }: { p: Plan; change: (fields: Partial<Plan>) => void }) {
   return (
     <div className="fields recurring">
@@ -189,8 +196,13 @@ export function RepeatRule({ p, change }: { p: Plan; change: (fields: Partial<Pl
             aria-label="Repeat until"
             type="date"
             min={iso(p.day)}
+            max={iso(lastDate)}
             value={p.until == null ? '' : iso(p.until)}
-            onChange={(e) => change({ until: e.target.value ? fromISO(e.target.value) : undefined })}
+            onChange={(e) => {
+              if (e.target.validity.badInput) return
+              const until = inputDay(e.target.value)
+              if (!e.target.value || until !== undefined) change({ until })
+            }}
           />
         </label>
       ) : (
@@ -466,7 +478,8 @@ export function Details({
   const daily = p?.start === null
   const dayEntries = i.plans.filter((x) => x.start === null)
   const occupied = new Set(dayEntries.map((x) => x.day))
-  const taken = !!anotherDay && occupied.has(fromISO(anotherDay))
+  const extraDay = anotherDay ? inputDay(anotherDay) : undefined
+  const taken = extraDay !== undefined && occupied.has(extraDay)
   const typed = new Map(i.tags.map((tag) => [tagKey(tag), tag.trim().replace(/^#/, '').toLowerCase()]))
   const tagKeys = [...typed.keys()].filter(Boolean)
   const tags = tagKeys.map((key) => labels.get(key)?.name ?? typed.get(key)!)
@@ -545,7 +558,7 @@ export function Details({
   function addDay() {
     let date = p?.day ?? day
     if (!occupied.size) return add(plan(date))
-    while (occupied.has(date)) date++
+    while (date < lastDate && occupied.has(date)) date++
     chooseDay(iso(date))
   }
   function remove() {
@@ -785,10 +798,12 @@ export function Details({
               <input
                 type="date"
                 required
+                min={iso(firstDate)}
+                max={iso(lastDate)}
                 value={iso(p.day)}
                 onChange={(e) => {
-                  if (!e.target.value) return
-                  const date = fromISO(e.target.value)
+                  const date = inputDay(e.target.value)
+                  if (date === undefined) return
                   if (daily && date !== p.day && occupied.has(date)) {
                     explainDate('Already on the ' + dateLabel(date) + ' Day list. Kept ' + dateLabel(p.day) + '.')
                     return
@@ -1364,7 +1379,7 @@ export function Details({
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              if (anotherDay && !taken) add(plan(fromISO(anotherDay)))
+              if (extraDay !== undefined && !taken) add(plan(extraDay))
             }}
           >
             <p>Choose a date to add. This task will stay on its other Day lists.</p>
@@ -1373,8 +1388,8 @@ export function Details({
               <input
                 type="date"
                 required
-                min="0001-01-01"
-                max="9999-12-31"
+                min={iso(firstDate)}
+                max={iso(lastDate)}
                 value={anotherDay}
                 onChange={(e) => chooseDay(e.target.value)}
               />
@@ -1384,7 +1399,7 @@ export function Details({
               <button type="button" onClick={() => chooseDay(null)}>
                 Cancel
               </button>
-              <button className="primary" disabled={!anotherDay || taken}>
+              <button className="primary" disabled={extraDay === undefined || taken}>
                 Add day
               </button>
             </div>
