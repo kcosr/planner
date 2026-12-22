@@ -72,7 +72,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-This guide covers Android 0.3.0 (version code 9). It uses sync protocol 3, and the server must use the same one. Android 0.2.6 and earlier use an older protocol. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+This guide covers Android 0.3.1 (version code 10). It uses sync protocol 3, and the server must use the same one. Android 0.2.6 and earlier use an older protocol. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
