@@ -28,7 +28,7 @@ From **This phone**, tap **Connect to Planner** and pair. You can keep working l
 
 In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename a saved view if another saved view has that name. A list and a saved view can share a name. Matching tag names share a tag. A matching task title alone never combines tasks.
 
-When recovering a previous copy, Planner skips identical items. The preview counts include optional copies. Both groups below start unchecked.
+When recovering a previous copy, Planner skips identical items. If the server was restored to an earlier point or the copy came from a different server history, compare the versions even for items that had already synced. The phone may have the newer copy. The preview counts include optional copies. Both groups below start unchecked.
 
 - **Different versions** shows phone edits to tasks, appointments, lists, tags and saved views. Check the proposed copy names and any changes to names, colors, **Keep on list** or filters. Select the versions you want to import as separate copies. Existing server records stay unchanged.
 - **Missing from the server** shows previously synced tasks, appointments, lists, tags and saved views that the server no longer has. Someone may have deleted them intentionally. Select only the records you want to restore as new copies. Planner also includes any lists and tags needed by imported items and saved views.
@@ -55,7 +55,7 @@ Open **Sync details** to see the last successful sync, any error and the counts 
 | **Blocked** | Resolve the earlier difference this edit depends on. Unrelated changes can still sync. |
 | **To review** | Open the item under **Resolve differences**. Compare **Original**, **This phone** and **Server**. |
 
-For example, a title change on the phone and a notes change on the desktop can both survive. Checking different steps of one checklist also merges. Two different edits to the same notes need your decision, and so does a checklist step that one side changed and the other removed. If the step was removed elsewhere, **Use this phone** adds it back with your change and **Use server** leaves it removed. If you changed it more than once, **Use server** can bring up your next change to it. If you removed the step here, **Use this phone** deletes it with the change made elsewhere and **Use server** keeps the changed step. Choose **Use this phone**, **Use server**, **Edit a combined version** or **Save a copy** where offered. Read the action button before applying a deletion. **Decide later** keeps the difference for review. If the comparison changed, choose **Review latest versions**.
+For example, a title change on the phone and a notes change on the desktop can both survive. Checking different steps of one checklist also merges. Two different edits to the same notes need your decision, and so does a checklist step that one side changed and the other removed. If the step was removed elsewhere, **Use this phone** adds it back with your change and **Use server** leaves it removed. If you changed it more than once, **Use server** can bring up your next change to it. If you removed the step here, **Use this phone** deletes it with the change made elsewhere and **Use server** keeps the changed step. Choose **Use this phone**, **Use server**, **Edit a combined version** or **Save a copy** where offered. Read the action button before applying a deletion. If a group lost its original list, **Save a copy** lets you choose a new home for the whole group. Copies leave out any tags that no longer exist. **Decide later** keeps the difference for review. If the comparison changed, choose **Review latest versions**.
 
 **Background sync** in **This phone** lets Android check the server while Planner is closed. Planner requests a check every 30 minutes and can request earlier work after an edit. Android decides when these jobs run. Turn it off to sync only while Planner is open. Opening the app and reconnecting in the foreground also trigger a check.
 
@@ -99,7 +99,7 @@ Planner checks the shared link against every task on the phone, including comple
 | **Add note** | Shows the shared text for you to edit, then adds it below the task’s current notes. Everything else stays the same, and a completed task stays completed. |
 | **Add separate task** | Saves the draft as a new task with the same link. |
 
-- Open tasks come first. If more than three match, tap **Show more**.
+- Open tasks come first. If more than three match, tap **Show N more**, where N is the number left.
 - The whole address must match, including anything after `?` or `#`. Capital letters in the site name make no difference. Planner never opens the page or combines tasks for you.
 - **Back** in **Add note** returns to the draft and keeps your text under **Unfinished note**. Add it to any of the saved tasks, or tap **Use in new task**. Planner asks before you leave it behind. **Undo** removes a note you just added.
 - The draft closes after **Add note**. If you changed anything else in it, such as adding checklist steps, it stays open so you can add it or cancel.
@@ -133,7 +133,7 @@ A background notification has up to three buttons. They work offline and use the
 
 **Finish session** ends the occurrence that rang and leaves the task open. **Complete** completes the task, or advances a repeating deadline to its next date. A Day list alert leaves out **Complete** while an older repeating deadline would keep that day open. Use **More…** to see which date you are completing. To reverse either one, open Planner and tap **Undo**. A locked phone asks you to unlock it before it finishes or completes work. If you cancel, nothing changes and the notification stays. **Snooze 10 min** works without unlocking.
 
-**More…** opens a small panel over the app you are using. Choose another [snooze time](time.md#snoozing), finish or complete the work, or dismiss the reminder. **Pick a date and time…** and **Reschedule…** open Planner for that alert. The times in an open panel stay current. A snooze never moves the session or its deadline.
+**More…** opens a small panel over the app you are using. Choose another [snooze time](time.md#snoozing), finish or complete the work, or dismiss the reminder. **Pick a date and time…** and **Reschedule…** open Planner for that alert. On deadline alerts, look for **Plan time for this…**. The times in an open panel stay current. A snooze never moves the session or its deadline.
 
 - Swiping a notification away clears it from this phone only. **Dismiss reminder** also removes it from your other devices after a sync.
 - A notification updates in place when you edit its title or time. **When it starts** goes away once the start passes. The notification disappears when the alert is handled, moved or paused, including on another device after this phone syncs.

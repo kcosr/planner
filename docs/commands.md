@@ -72,7 +72,7 @@ If you chose the item by its link, also send that link as `expected_url`. Planne
 
 Call `duplicate_task` with the source's `id` and `expected_revision`. The copy is a new open task in the same list with the same title, notes, URL, star, **Keep on list** choice and tags. Its checklist has the same steps, all unchecked. Set `title`, `list_id` or `at_top` to change it, or `include_tags: false` to leave tags out. The source stays as it is.
 
-Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A repeating session continues from its next open occurrence and skips later dates already completed. Completion history, finished sessions, plans already dealt with, and snoozed or dismissed alerts are never copied. Copying needs permission to read and to create each kind of data. See the [permission rules](../design/mcp.md#tool-matrix).
+Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A repeating session continues from its next open occurrence and skips later dates already completed. Completion history, finished sessions, plans already dealt with, and snoozed or dismissed alerts are never copied. Copying a schedule needs `list_sessions`, `get_day_list`, `list_reminders` and `list_completions`. The last grant lets Planner skip dates already settled. Copying also needs permission to create each kind of data. See the [permission rules](../design/mcp.md#tool-matrix).
 
 ## Manage lists and saved views
 
@@ -158,7 +158,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 - Catalog version 6 separates lists from views. Discover home lists with `list_lists` and use the `list` filter for them. Use `list_views` and the `view` filter for built-in and saved views. Restart pagination with the new catalog.
 - Catalog version 5 adds the optional boolean `at_top` to `create_task` and `add_to_day_list`. Set it to `true` to insert first in the home list or first on the requested date, respectively. Omit it to append. Adding an existing Day entry again keeps its position. The editor preference applies only to its paired device.
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.
-- `update_task` changes the title, full notes or URL. `append_note` adds to the notes. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task` `set_starred` and the [step tools](#work-through-a-checklist) for separate actions.
+- `update_task` changes the title, full notes or URL. `append_note` adds to the notes. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task`, `set_starred` and the [step tools](#work-through-a-checklist) for separate actions.
 - Use `reorder_task` with task IDs to change the order in a source list. Use `reorder_day_entry` with untimed placement IDs for one date. Day and Calendar share that date’s order. Day groups open tasks first. Each tool has its own grant. Supply the moved record’s `id` and `expected_revision`, and a neighbor’s ID as `before` or `after`. Omit both to move to the end. `reorder_list` uses the same convention for the lists themselves.
 - A Day list entry is unique per task and date. Adding the same task again returns the existing entry. Moving an entry onto an existing one returns `day_entry_exists` and preserves both.
 - To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.
@@ -194,7 +194,7 @@ A repeating deadline keeps one task. `complete_task` records a completion and mo
 - **Retry a completion.** Resend the identical arguments with the same `operation_id`, including the original `completed_on`. `occurrence` alone can't identify the work. A task due January 8 that repeats 7 days after completion and is done early on January 1 is due on January 8 again. A new request for January 8 with `completed_on` January 1 changes nothing, but January 2, or a default that has become January 2, records more work.
 - **Skip missed dates.** Call `set_due_date` with the next date you want. Nothing is added to the history. Ask the owner first.
 - **Change or stop.** Omitting `due_repeat` keeps the current rule and follows the new date. `delete_recurrence` with the task ID and revision removes the rule and keeps the deadline and history. Clear the rule and any due reminder before `clear_due_date`.
-- **Undo a completion.** `reopen_task` removes the latest completion and restores the deadline it settled. This also needs `delete_completion`.
+- **Undo a completion.** For an open repeating task, `reopen_task` needs `delete_completion` even when the history is empty. If there is a completion, Planner removes the latest one and restores the deadline it settled. On a closed task, reopening only changes the task status.
 - **Correct the history.** `update_completion` changes the actual date of one entry. If the current deadline was counted from it, the deadline moves too, which needs `set_due_date`. `delete_completion` removes one entry and leaves the deadline alone. Both take the task's `id` and `expected_revision` with a `completion_id` from `list_completions`.
 
 Catalog version 7 replaces the monthly deadline flag with `due_repeat`. Existing monthly deadlines keep their dates and intended days.
@@ -218,7 +218,7 @@ Catalog version 7 replaces the monthly deadline flag with `due_repeat`. Existing
 
 A generated alert has its own opaque ID and revision. Pass them to `dismiss_reminder` or `snooze_reminder`. These change one alert and leave the schedule, deadline and global delivery switch alone.
 
-A snooze needs one future time later than the alert’s current time. Send a UTC millisecond timestamp as `until`, or a local date and time in Planner’s calendar zone:
+A dismissal outside the 30-day reminder history returns `stale_alert`. A snooze needs one future time later than the alert’s current time. Send a UTC millisecond timestamp as `until`, or a local date and time in Planner’s calendar zone:
 
 ```json
 {

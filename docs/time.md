@@ -6,7 +6,7 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 **Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back keeps the active saved view.
 
-Below quick entry in **Day** and **Lists**, choose **Open**, **Done** or **All**. Type in **Filter tasks** to narrow the results by title, notes, checklist step, list or tag. In Day, the status applies to tasks in both sections. Appointments stay visible across status changes and the text filter searches them too. Quick entry returns to **Open** and clears the text filter so you can see the new task.
+Below quick entry in **Day** and **Lists**, choose **Open**, **Done** or **All**. Type in **Filter tasks** to narrow the results by title, notes, URL, checklist step, list or tag. In Day, the status applies to tasks in both sections. Appointments stay visible across status changes and the text filter searches them too. Quick entry returns to **Open** and clears the text filter so you can see the new task.
 
 Planner remembers the last tab, list, tag, active saved view and dates in this browser or Android app. Calendar remembers its range separately for narrow and wide screens. Each window keeps separate filters for Lists and Day across reloads, along with the scroll position. A fresh window starts on **Open** with no filter text. Finish edits before reloading because open forms and unsaved input are temporary.
 
@@ -37,7 +37,7 @@ In **Lists**, tap the arrows beside **Filter tasks** and choose an order. The ba
 - **Due date** starts with the earliest deadline. Tasks without a deadline come last in both directions.
 - **Title** ignores letter case.
 - **Starred** puts starred tasks first.
-- **Created** starts with the newest and shows each task’s creation date in the Planner time zone. Tasks from before Planner recorded creation dates say **Created date unknown** and come last in both directions.
+- **Created** starts with the newest and shows each task’s creation date in the Planner time zone. Planner recovers older creation dates from its change log when possible. Tasks marked **Created date unknown** come last in both directions.
 
 Tasks with the same date or star keep your manual order. Sorting changes only what you see. It never saves new positions, so your order is intact when you return. While a list is sorted you can’t reorder it by dragging or with Alt + ↑/↓. You can still drag a task to another list. The sort lasts while you stay in the same list, including after switching tabs or reloading. Another list opens in its manual order.
 
@@ -146,11 +146,11 @@ Use a repeating deadline for one job that comes back, such as a bill or a filter
 | Monthly, Yearly | The same intended day. Shorter months use their last day, so January 31 is followed by February 28 or 29, then March 31. February 29 falls on February 28 between leap years. |
 | Days after completion | That many days after the date you actually finished |
 
-Fixed dates follow the calendar however late you finish. Each completion settles one date, so a late one never skips a deadline. After several missed dates choose **Skip to…** in the task, its **⋯** menu or **Needs attention** to move to the first date that is today or later. Skipping adds nothing to the history, and Planner never skips by itself.
+Fixed dates follow the calendar however late you finish. Each completion settles one date, so a late one never skips a deadline. To catch up, choose **Skip to…** in the task or its **⋯** menu. In **Needs attention**, choose **Skip missed dates · Due …**. Both move to the first date that is today or later. Skipping adds nothing to the history, and Planner never skips by itself.
 
 **Completion history** in the task shows each completion with the deadline it settled. The dates use Planner's time zone. A phone keeps the date you finished even if it syncs days later. Completing leaves checked steps checked, so clear them yourself for the next round.
 
-- **Undo completion** on the latest entry removes it and restores its deadline. **Undo** in the message after completing does the same.
+- **Undo completion** on the latest entry of an open repeating task removes it and restores its deadline. Reopen a closed task first. **Undo** in the message after completing does the same.
 - **Change completion date** corrects a mistake. If the current deadline was counted from that completion, it moves too.
 - **Remove from history** deletes one entry and leaves the deadline alone.
 
@@ -193,6 +193,6 @@ Dismissing or snoozing one alert affects that trigger alone. A snooze can cross 
 
 ### Reminder history and Undo
 
-Planner keeps a dismissal for 30 days after the original alert time and a snooze for 30 days after the delayed time. The next planning change clears expired records. Pausing notifications leaves future snoozes and dismissals intact. Queries for older dates show the original schedule once that history expires.
+Planner keeps a dismissal for 30 days after the alert time. If you snoozed the alert, the 30 days start at the delayed time, even if you then dismissed it. The next planning change clears expired records. Pausing notifications leaves future snoozes and dismissals intact. Queries for older dates show the original schedule once that history expires.
 
 If a change removes a trigger, Planner clears its snooze or dismissal in the same transaction. This includes completing a task, skipping an occurrence and changing the reminder's time or time zone. Unrelated reminders stay in place. Undoing the edit restores the unexpired actions for triggers that exist again, preserving any newer action. Retrying a committed request with the same operation ID returns its original receipt and leaves the current reminder schedule alone.

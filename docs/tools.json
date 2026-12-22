@@ -646,7 +646,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -733,7 +737,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -1408,7 +1411,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -1495,7 +1502,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -2640,7 +2646,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -2727,7 +2737,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -3402,7 +3411,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -3489,7 +3502,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -4634,7 +4646,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -4721,7 +4737,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -5396,7 +5411,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -5483,7 +5502,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -6177,7 +6195,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -6210,7 +6228,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -6938,7 +6956,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -7025,7 +7047,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -7700,7 +7721,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -7787,7 +7812,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -8287,7 +8311,7 @@
       }
     },
     {
-      "description": "Read the history of repeating tasks, one row per completion with the deadline it settled and the actual completion date. Dates filter by completion date. Oldest first unless descending. Use item_id for one task.",
+      "description": "Read the history of repeating tasks, one row per completion with the deadline it settled and the actual completion date. Dates filter by completion date. Oldest first unless descending. Sort by due for the deadline each entry settled. Use item_id for one task.",
       "input_schema": {
         "$defs": {
           "ChecklistState": {
@@ -8481,7 +8505,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -8514,7 +8538,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -9242,7 +9266,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -9329,7 +9357,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -9822,7 +9849,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -9855,7 +9882,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -10583,7 +10610,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -10670,7 +10701,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -11345,7 +11375,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -11432,7 +11466,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -12126,7 +12159,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -12159,7 +12192,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -12887,7 +12920,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -12974,7 +13011,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -13649,7 +13685,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -13736,7 +13776,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -14430,7 +14469,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -14463,7 +14502,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -15191,7 +15230,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -15278,7 +15321,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -15953,7 +15995,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -16040,7 +16086,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -16734,7 +16779,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -16767,7 +16812,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -17495,7 +17540,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -17582,7 +17631,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -18257,7 +18305,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -18344,7 +18396,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -19038,7 +19089,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -19071,7 +19122,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -19799,7 +19850,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -19886,7 +19941,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -20379,7 +20433,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -20412,7 +20466,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -21140,7 +21194,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -21227,7 +21285,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -21720,7 +21777,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.",
+            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -21753,7 +21810,7 @@
             ]
           },
           "recurring": {
-            "description": "Restrict to recurring schedules, including repeating deadlines on tasks.",
+            "description": "Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.",
             "type": [
               "boolean",
               "null"
@@ -22481,7 +22538,11 @@
                 ]
               },
               "missed": {
-                "type": "boolean"
+                "description": "Whether this unfinished placement was missed. Omitted on task placements without list_tasks.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "month_anchor": {
                 "maximum": 4294967295,
@@ -22568,7 +22629,6 @@
               "day",
               "order",
               "finished",
-              "missed",
               "skip"
             ],
             "type": "object"
@@ -32052,7 +32112,7 @@
           },
           "include_schedule": {
             "default": false,
-            "description": "Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating session continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list and list_reminders, and the write permission for each kind of plan present.",
+            "description": "Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating session continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list, list_reminders and list_completions, and the write permission for each kind of plan present.",
             "type": "boolean"
           },
           "include_tags": {

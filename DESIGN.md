@@ -11,7 +11,7 @@ Run the [standalone application](README.md) with your own database. The [interac
 
 ## Workstream scope
 
-The build has four milestones. **The theme builder is the final milestone.** Earlier milestones use the same appearance settings and CSS variables that the builder will edit. The [review notes](design/review.md#recommended-build-order) describe the checks to run along the way.
+The five milestones below cover planning, theme customization and offline use. The [review notes](design/review.md#recommended-build-order) describe the checks to run along the way.
 
 | Milestone | What the owner will be able to do |
 | --- | --- |
@@ -74,7 +74,7 @@ Design for one person and their authorized agents. Every limit or extra prompt s
 - **Keep on list.** Let a task or a whole list stay out of Calendar’s **Unscheduled** section without a plan. Change only that section and its count. Keep the task in Lists, including its **Unscheduled** shortcut, search, saved views and overdue counts, and let it be scheduled freely. Offer the task action in **⋯**, the command palette and under **More options** in the editor, and the list setting in **Edit list**. Offer the action only where it has an effect. Show **Kept on list** in place of **Unscheduled** on the row. Moving a task never changes its own setting.
 - **Sorting in Lists.** Put one sort button beside **Filter tasks** with manual order, due date, title, starred and created. Show a bar with the direction and a way back only while sorted. Never write positions, and refuse reordering by drag, keyboard or drop until manual order returns. Still allow a drag to another list. Break date and star ties by manual order and put missing dates last in both directions. Show unknown creation dates as unknown. Keep the sort for this visit to the list, including a reload, and open other lists in manual order.
 - **Reveal a task.** In Lists, scroll a new or newly located task into view once. Give it a brief background tint unless reduced motion is enabled. Reserve the persistent stripe for keyboard focus.
-- **Task filters.** Use the same **Open**, **Done**, **All** and **Filter tasks** controls below quick entry in Lists and Day. Start on Open and keep each tab’s filters independent. Match titles, notes, URLs, list names and tags. On Day, filter both sections by the task’s completion state. A finished session can belong to an open task. Keep appointments visible across status choices and apply text search to them. Keep the sidebar as the list browser on phones and desktop.
+- **Task filters.** Use the same **Open**, **Done**, **All** and **Filter tasks** controls below quick entry in Lists and Day. Start on Open and keep each tab’s filters independent. Match titles, notes, URLs, checklist steps, list names and tags. On Day, filter both sections by the task’s completion state. A finished session can belong to an open task. Keep appointments visible across status choices and apply text search to them. Keep the sidebar as the list browser on phones and desktop.
 - **Quick entry.** Share one compact bar between Lists and Day. Enter or Add creates an unscheduled task in Lists. Day creates the task and its untimed entry for the displayed date in one undoable action. Prefer the selected list, then Inbox when eligible, then the first list in scope. Show the inline list selector only for multiple destinations. Apply the same defaults, tags and star as the full editor. Keep focus for the next title and preserve input on failure or tag picker dismissal. Adding an unchanged draft again after a lost reply must not create a second task. Once a save is confirmed, the same title is a new task. In Lists, also keep the text and chosen list while another task is added, duplicated or located in the same list. Start empty in a different list or saved view.
 - **Several new tasks.** Pasting two or more lines into quick entry opens **Add several tasks** instead of joining them into one title. Search offers the same dialog in Lists and Day. Keep one editable line per task beside a numbered preview. Offer to remove bullets, checkboxes and numbering, treating numbers as markers only when every line has one. Follow the view’s list, tags, star, date and Add to top setting, and keep the typed order at either end. Add everything in one atomic change with one Undo. Keep the text through a failed save or a list renamed or deleted elsewhere, and ask before discarding edits. Leave an unrelated quick entry draft alone. Repeating a save whose reply was lost must not add the tasks twice. **Retry** in an error notice finishes the entry, copy or group it saves, and leaves anything edited or opened since then as it is.
 - **Select several tasks.** Start from **Select tasks** in a task’s menu, a long press, `X` or a modified click in Lists or the Day list. Show the selection controls only while selecting. The action bar floats over the desktop list and takes the place of the phone tabs. Offer **Add to day**, **Move**, **Tags** and **Complete** or **Reopen**. A selection belongs to one list or date and ends when that view changes. Never act on a selected task hidden by a filter, and show how many are hidden. Escape and Android Back close a review first, then end the selection.
@@ -186,7 +186,7 @@ Support independent reminders for work sessions and deadlines, plus recurring re
 
 ### Pause all notifications
 
-**Settings → Notifications → Allow notifications** controls delivery across Planner. Turning it off silences in-app and device alerts for work sessions, events, deadlines, Day list entries and recurring reminders, including custom alerts. Keep every reminder, repeat rule, lead time and override intact. The calendar, reminder list and overdue indicators remain visible. Continue to allow scheduling and editing while alerts are paused.
+Under **Settings → Reminders and notifications**, choose **Pause all** or **Resume**. Pausing silences in-app and device alerts for work sessions, events, deadlines, Day list entries and recurring reminders, including custom alerts. Keep every reminder, repeat rule, lead time and override intact. The calendar, reminder list and overdue indicators remain visible. Continue to allow scheduling and editing while alerts are paused.
 
 **Recommended behavior.** Show a muted bell with a quick **Resume notifications** action. Remember the switch across restarts. When turned back on, deliver only upcoming alerts using the current schedule. Skip alerts whose trigger times passed during the pause.
 
@@ -198,7 +198,7 @@ Offer a single preference for timed sessions and events so the owner can get an 
 
 **Proposed controls**
 
-- Under **Default reminders for scheduled time**, choose **None**, **At start**, **5 minutes before**, **15 minutes before** or a custom lead time. Allow a heads-up and an at-start alert together. This timing preference is independent of [Allow notifications](#pause-all-notifications).
+- Under **Default reminders for scheduled time**, choose **None**, **At start**, **5 minutes before**, **15 minutes before** or a custom lead time. Allow a heads-up and an at-start alert together. This timing preference is independent of [Pause all](#pause-all-notifications).
 - On a task or event, choose **Use default**, **Off** or **Custom**. A particular session, series or occurrence can override its parent. The most specific choice replaces inherited timings. Show the effective times and where they came from.
 - Apply changes to future alerts that inherit the setting, including existing schedules. Moving a session moves its relative alerts. Removing it cancels them. Filtering the calendar never silences reminders.
 - When several items start together, the notification can group them, with each item named. Deliver a given occurrence’s alert only once per device and trigger time. Keep alerts for distinct items even when they coincide.
@@ -414,7 +414,7 @@ The owner can inspect recent activity by device, action and time. It uses commit
 
 ### Product questions to settle first
 
-Revisit priorities, attachments, nested or scheduled subtasks, all-day or overnight events, drag resizing, working-hour preferences, per-item activity history, archive/Trash, portable export and list-specific agent restrictions if they become useful. None is required for the four milestones. The [deferred work](#deferred-work) section covers offline editing, Electron and remote navigation.
+Revisit priorities, attachments, nested or scheduled subtasks, all-day or overnight events, drag resizing, working-hour preferences, per-item activity history, archive/Trash, portable export and list-specific agent restrictions if they become useful. The [deferred work](#deferred-work) section covers Electron and remote navigation.
 
 ## Reference implementations
 
