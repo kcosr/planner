@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixture'
+import { expect, test, type Planner } from './fixture'
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
@@ -118,6 +118,98 @@ test('Retry confirms the original task without closing or rewriting an edited dr
   await button(editor, 'Add').click()
   await expect(editor).toHaveCount(0)
   expect((await planner.state()).items.map((i) => i.title).sort()).toEqual(['Follow up tomorrow', 'Send invoice'])
+})
+
+for (const synced of [true, false])
+  test(`Add after lost replies saves the revised task separately ${synced ? 'after' : 'before'} sync`, async ({
+    page,
+    planner,
+  }) => {
+    if (!synced) {
+      // Hold the event stream open without a disconnect triggering a refresh.
+      await page.route('**/api/sync/events', () => {})
+      await page.reload()
+    }
+    const editor = await newTask(page)
+    const add = button(editor, 'Add')
+    await loseSave(page, add)
+    const rows = page.locator('.entries .listTitle')
+    if (synced) await expect(rows).toHaveText(['Send invoice'])
+    else await expect(rows).toHaveCount(0)
+    const [original] = (await planner.state()).items
+    await editor.getByLabel('Title', { exact: true }).fill('Follow up tomorrow')
+    await add.click()
+    await expect(editor).toHaveCount(0)
+    await expect(retry(page)).toHaveCount(0)
+    const { items } = await planner.state()
+    expect(items).toMatchObject([{ id: original.id, title: 'Send invoice' }, { title: 'Follow up tomorrow' }])
+    expect(items[1].id).not.toBe(original.id)
+  })
+
+async function editTask(page: Page, planner: Planner) {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Original' })
+  await page.locator('.entries .listTitle').click()
+  const editor = dialog(page, 'Unscheduled task')
+  const title = editor.getByLabel('Title', { exact: true })
+  await title.fill('First edit')
+  return { editor, title, save: button(editor, 'Save') }
+}
+
+for (const external of [false, true])
+  test(`Save after Retry ${external ? 'protects a newer external edit' : 'uses the confirmed task revision'}`, async ({
+    page,
+    planner,
+  }) => {
+    const { editor, title, save } = await editTask(page, planner)
+    const confirm = await loseSave(page, save)
+    const [first] = (await planner.state()).items
+    expect(first.title).toBe('First edit')
+    await title.fill('Second edit')
+    if (external) {
+      await planner.op('update_task', { id: first.id, expected_revision: first.revision, title: 'Remote edit' })
+      await expect(page.locator('.entries .listTitle')).toHaveText(['Remote edit'])
+    }
+    await confirm()
+    await expect(title).toHaveValue('Second edit')
+    if (external) {
+      await save.click()
+      await expect(page.getByText(/changed elsewhere/)).toBeVisible()
+      await expect(title).toHaveValue('Second edit')
+    } else {
+      const request = page.waitForRequest('**/api/batch')
+      await save.click()
+      await expect(editor).toHaveCount(0)
+      expect((await request).postDataJSON().steps).toMatchObject([
+        {
+          name: 'update_task',
+          arguments: { id: first.id, expected_revision: first.revision, title: 'Second edit' },
+        },
+      ])
+    }
+    expect((await planner.state()).items).toMatchObject([
+      { id: first.id, title: external ? 'Remote edit' : 'Second edit' },
+    ])
+  })
+
+test('Retry from Discard changes finishes the unchanged Add', async ({ page, planner }) => {
+  const editor = await newTask(page)
+  const confirm = await loseSave(page, button(editor, 'Add'))
+  await page.keyboard.press('Escape')
+  await expect(button(dialog(page, 'Discard changes?'), 'Retry')).toBeVisible()
+  await confirm()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await planner.state()).items).toMatchObject([{ title: 'Send invoice' }])
+})
+
+test('saving the original title withdraws Retry for a failed edit', async ({ page, planner }) => {
+  const { editor, title, save } = await editTask(page, planner)
+  await loseSave(page, save, false)
+  await title.fill('Original')
+  await save.click()
+  await expect(editor).toHaveCount(0)
+  await expect(retry(page)).toHaveCount(0)
+  expect((await planner.state()).items).toMatchObject([{ title: 'Original' }])
 })
 
 test('Retry keeps a newer date picker and another Add gives its plans and steps fresh IDs', async ({
