@@ -37,6 +37,32 @@
       "name": "list_lists",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -171,8 +197,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -829,6 +894,32 @@
       "name": "get_list",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -962,6 +1053,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -1325,6 +1436,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -1583,6 +1713,32 @@
       "name": "list_tags",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -1717,8 +1873,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -2375,6 +2570,32 @@
       "name": "get_tag",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -2508,6 +2729,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -2871,6 +3112,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -3129,6 +3389,32 @@
       "name": "list_views",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -3263,8 +3549,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -3921,6 +4246,32 @@
       "name": "get_view",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -4054,6 +4405,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -4417,6 +4788,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -4639,9 +5029,18 @@
       }
     },
     {
-      "description": "Return one row per task with all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
+      "description": "Return one row per task with its checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -4707,6 +5106,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -4922,7 +5332,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -4957,6 +5367,32 @@
       "name": "list_tasks",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -5091,8 +5527,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -5728,7 +6203,7 @@
       }
     },
     {
-      "description": "Read full task text, URL, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
+      "description": "Read full task text, URL, checklist steps, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -5749,6 +6224,32 @@
       "name": "get_task",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -5882,6 +6383,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -6245,6 +6766,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -6470,6 +7010,15 @@
       "description": "Read untimed entries for a date (default today) or inclusive range in manual order.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -6535,6 +7084,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -6750,7 +7310,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -6785,6 +7345,32 @@
       "name": "get_day_list",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -6919,8 +7505,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -7577,6 +8202,32 @@
       "name": "get_day_entry",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -7710,6 +8361,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -8073,6 +8744,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -8298,6 +8988,15 @@
       "description": "Read work sessions independently of task completion. Without dates, returns series definitions. Supply a date or range to expand occurrences.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -8363,6 +9062,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -8578,7 +9288,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -8613,6 +9323,32 @@
       "name": "list_sessions",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -8747,8 +9483,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -9405,6 +10180,32 @@
       "name": "get_session",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -9538,6 +10339,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -9901,6 +10722,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -10126,6 +10966,15 @@
       "description": "Read appointments and meetings. Without dates returns one row per event. With dates returns individual occurrences.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -10191,6 +11040,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -10406,7 +11266,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -10441,6 +11301,32 @@
       "name": "list_events",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -10575,8 +11461,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -11233,6 +12158,32 @@
       "name": "get_event",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -11366,6 +12317,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -11729,6 +12700,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -11954,6 +12944,15 @@
       "description": "Read reminder triggers including paused schedules. The default window is today through the next 29 days. Date and clock filters apply to trigger times.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -12019,6 +13018,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -12234,7 +13244,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -12269,6 +13279,32 @@
       "name": "list_reminders",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -12403,8 +13439,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -13061,6 +14136,32 @@
       "name": "get_reminder",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -13194,6 +14295,26 @@
               "id"
             ],
             "type": "string"
+          },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
           },
           "Schedule": {
             "properties": {
@@ -13557,6 +14678,25 @@
         "anyOf": [
           {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -13782,6 +14922,15 @@
       "description": "Read the untimed Day list, work sessions and appointments by date or range (default today). Requires the collection grants for the requested kinds.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -13847,6 +14996,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -14062,7 +15222,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -14097,6 +15257,32 @@
       "name": "get_calendar",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -14231,8 +15417,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -14871,6 +16096,15 @@
       "description": "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -14936,6 +16170,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -15151,7 +16396,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -15186,6 +16431,32 @@
       "name": "query_view",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -15320,8 +16591,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -15960,6 +17270,15 @@
       "description": "Search all granted collections for words or structured filters. Results group by kind. Supply kinds to select domains, and dates to expand repeating schedules.",
       "input_schema": {
         "$defs": {
+          "ChecklistState": {
+            "enum": [
+              "none",
+              "any",
+              "incomplete",
+              "complete"
+            ],
+            "type": "string"
+          },
           "Kind": {
             "enum": [
               "list",
@@ -16025,6 +17344,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "checklist": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ChecklistState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked."
+          },
           "cursor": {
             "description": "Pass next_cursor with the same filters to continue the snapshot.",
             "type": [
@@ -16240,7 +17570,7 @@
             "type": "array"
           },
           "text": {
-            "description": "All words must occur in the title, notes, URL, labels or other visible fields.",
+            "description": "All words must occur in the title, notes, checklist, URL, labels or other visible fields.",
             "type": [
               "string",
               "null"
@@ -16275,6 +17605,32 @@
       "name": "search",
       "output_schema": {
         "$defs": {
+          "ChecklistStep": {
+            "description": "One checklist step. Use its own ID and revision with the step commands.",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "title",
+              "done"
+            ],
+            "type": "object"
+          },
           "DateRule": {
             "enum": [
               "unfiltered",
@@ -16409,8 +17765,47 @@
             ],
             "type": "string"
           },
+          "Progress": {
+            "description": "Checked steps out of all steps in the task's checklist.",
+            "properties": {
+              "completed": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "total": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "completed",
+              "total"
+            ],
+            "type": "object"
+          },
           "Row": {
             "properties": {
+              "checklist": {
+                "items": {
+                  "$ref": "#/$defs/ChecklistStep"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "checklist_progress": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Progress"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "color": {
                 "type": [
                   "string",
@@ -17317,7 +18712,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -17386,12 +18782,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -17570,7 +18966,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -17639,12 +19036,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -17824,7 +19221,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -17893,12 +19291,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -18078,7 +19476,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -18147,12 +19546,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -18343,7 +19742,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -18412,12 +19812,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -18594,7 +19994,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -18663,12 +20064,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -18845,7 +20246,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -18914,12 +20316,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -19098,7 +20500,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -19167,12 +20570,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -19353,7 +20756,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -19422,12 +20826,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -19608,7 +21012,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -19677,12 +21082,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -19859,7 +21264,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -19928,12 +21334,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -20193,7 +21599,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -20262,12 +21669,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -20446,7 +21853,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -20515,12 +21923,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -20779,7 +22187,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -20848,12 +22257,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -21030,7 +22439,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -21099,12 +22509,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -21219,7 +22629,7 @@
       }
     },
     {
-      "description": "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.",
+      "description": "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, checklist, deadline or first session. Extra actions need their own permissions.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -21287,6 +22697,27 @@
             ],
             "type": "string"
           },
+          "NewStep": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Optional new client-generated UUID.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "type": "object"
+          },
           "Slot": {
             "additionalProperties": false,
             "properties": {
@@ -21350,6 +22781,13 @@
             "default": false,
             "description": "Insert first in the home list. Defaults to appending at the end.",
             "type": "boolean"
+          },
+          "checklist": {
+            "description": "Checklist steps in order, all unchecked. Requires create_step.",
+            "items": {
+              "$ref": "#/$defs/NewStep"
+            },
+            "type": "array"
           },
           "confirm_past_due": {
             "anyOf": [
@@ -21472,7 +22910,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -21541,12 +22980,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -21661,7 +23100,7 @@
       }
     },
     {
-      "description": "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.",
+      "description": "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline, checklist and completion use separate tools.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -21741,7 +23180,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -21810,12 +23250,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -21995,7 +23435,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -22064,12 +23505,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -22260,7 +23701,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -22329,12 +23771,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -22513,7 +23955,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -22582,12 +24025,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -22768,7 +24211,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -22837,12 +24281,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -23028,7 +24472,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -23097,12 +24542,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -23279,7 +24724,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -23348,12 +24794,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -23468,7 +24914,7 @@
       }
     },
     {
-      "description": "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions and Day list entries.",
+      "description": "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions, Day list entries and checklist steps as they are.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -23530,7 +24976,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -23599,12 +25046,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -23781,7 +25228,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -23850,12 +25298,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -23970,7 +25418,7 @@
       }
     },
     {
-      "description": "Permanently remove one task, including its Day entries, work sessions, deadline and associated reminders.",
+      "description": "Permanently remove one task, including its Day entries, work sessions, checklist, deadline and associated reminders.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -24032,7 +25480,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -24101,12 +25550,1566 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Add one checklist step to a task, at the end or next to an existing step. Steps have no schedule, deadline or reminder of their own.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "Place the new step directly after this one. Set only one neighbor.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before": {
+            "description": "Place the new step directly before this one. Omit both neighbors to append.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Optional new client-generated UUID.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "Task that owns the checklist. Appointments have none.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "title",
+          "operation_id"
+        ],
+        "title": "CreateStep",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "create_step",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Replace the full text of one checklist step. Keeps its position and whether it is checked.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "Current revision of this step. Other steps can change independently.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": {
+            "description": "Replace the full text.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "title",
+          "operation_id"
+        ],
+        "title": "RenameStep",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "rename_step",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Check off one checklist step. The task stays open, even after its last step. Use complete_task to finish the task.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "Current revision of that record. Re-read after a conflict.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Stable ID of the record being changed.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "operation_id"
+        ],
+        "title": "Edit",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "complete_step",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Uncheck one checklist step without reopening its task.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "Current revision of that record. Re-read after a conflict.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Stable ID of the record being changed.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "operation_id"
+        ],
+        "title": "Edit",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "reopen_step",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Move a checklist step immediately before or after another step of the same task, or to the end.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "Set only one neighbor. Hidden rows retain their relative order.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before": {
+            "description": "Neighbor in the same collection. Omit both neighbors to move to the end.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "operation_id"
+        ],
+        "title": "Position",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "reorder_step",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Permanently remove one checklist step. Keeps its task and the other steps.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "Current revision of that record. Re-read after a conflict.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Stable ID of the record being changed.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "operation_id"
+        ],
+        "title": "Edit",
+        "type": "object"
+      },
+      "kind": "delete",
+      "name": "delete_step",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24365,7 +27368,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -24434,12 +27438,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24689,7 +27693,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -24758,12 +27763,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24954,7 +27959,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -25023,12 +28029,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -25205,7 +28211,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -25274,12 +28281,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -25573,7 +28580,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -25642,12 +28650,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -25915,7 +28923,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -25984,12 +28993,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -26270,7 +29279,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -26339,12 +29349,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -26721,7 +29731,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -26790,12 +29801,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -26986,7 +29997,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -27055,12 +30067,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -27251,7 +30263,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -27320,12 +30333,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -27540,7 +30553,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -27609,12 +30623,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -27886,7 +30900,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -27955,12 +30970,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -28226,7 +31241,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -28295,12 +31311,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -28502,7 +31518,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -28571,12 +31588,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -28953,7 +31970,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -29022,12 +32040,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29251,7 +32269,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -29320,12 +32339,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29620,7 +32639,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -29689,12 +32709,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29945,7 +32965,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -30014,12 +33035,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -30195,7 +33216,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -30264,12 +33286,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -30450,7 +33472,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -30519,12 +33542,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -30835,7 +33858,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -30904,12 +33928,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -31085,7 +34109,8 @@
               "event",
               "day_entry",
               "session",
-              "event_time"
+              "event_time",
+              "step"
             ],
             "type": "string"
           },
@@ -31154,12 +34179,12 @@
                 ]
               },
               "id": {
-                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
                 "format": "uuid",
                 "type": "string"
               },
               "item_id": {
-                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
                 "format": "uuid",
                 "type": [
                   "string",

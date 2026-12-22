@@ -92,11 +92,12 @@ pub fn apply(
     Ok(data)
 }
 
-// Always stamp changed plans first. Their new revisions are part of the
-// parent record, even if the user did not edit the task itself.
+// Always stamp changed plans and steps first. Their new revisions are part of
+// the parent record, even if the user did not edit the task itself.
 pub fn stamp(old: &Data, new: &mut Data, seq: i64) -> Result<()> {
     normalize(new);
     changes::stamp_plans(new, &changes::index_plans(old), seq)?;
+    changes::stamp_steps(new, &changes::index_steps(old), seq)?;
     macro_rules! table {
         ($name:ident) => {{
             let previous: HashMap<_, _> = old.$name.iter().map(|r| (r.id, r)).collect();

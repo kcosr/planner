@@ -156,6 +156,12 @@ pub fn validate_item(item: &Item) -> Result<()> {
             "An event requires a scheduled time and has no completion state or deadline.",
         ));
     }
+    if item.event && !item.checklist.is_empty() {
+        return Err(Error::invalid("Only a task can have a checklist."));
+    }
+    if item.checklist.iter().any(|s| s.title.trim().is_empty()) {
+        return Err(Error::invalid("Enter text for each checklist step."));
+    }
     let mut untimed = HashSet::new();
     for plan in &item.plans {
         validate_plan(plan)?;

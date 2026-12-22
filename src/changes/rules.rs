@@ -99,7 +99,15 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
                 .as_array()
                 .ok_or_else(|| Error::invalid("Expected an ordered field list"))?;
             let fields = [
-                "list", "deadline", "notes", "tags", "schedule", "timing", "url", "addToTop",
+                "list",
+                "deadline",
+                "notes",
+                "checklist",
+                "tags",
+                "schedule",
+                "timing",
+                "url",
+                "addToTop",
             ];
             let schedule = [
                 "placement",
@@ -238,6 +246,9 @@ pub fn validate(data: &Data) -> Result<()> {
         for p in &i.plans {
             identity(p.id)?;
         }
+        for step in &i.checklist {
+            identity(step.id)?;
+        }
     }
     Ok(())
 }
@@ -283,6 +294,38 @@ pub(crate) fn stamp_plans(
                 added.push(plan.id);
             }
             stamp_row!(plan, previous.map(|(_, p)| p), seq);
+        }
+    }
+    Ok(added)
+}
+
+pub(crate) fn index_steps(data: &Data) -> HashMap<Uuid, (Uuid, &Step)> {
+    data.items
+        .iter()
+        .flat_map(|i| i.checklist.iter().map(move |s| (s.id, (i.id, s))))
+        .collect()
+}
+
+// Steps are stored inside their task. Stamp them first, since a new step
+// revision is part of the parent record. Returns the steps that were added.
+pub(crate) fn stamp_steps(
+    data: &mut Data,
+    originals: &HashMap<Uuid, (Uuid, &Step)>,
+    seq: i64,
+) -> Result<Vec<Uuid>> {
+    let mut added = vec![];
+    for item in &mut data.items {
+        for step in &mut item.checklist {
+            let previous = originals.get(&step.id).copied();
+            if previous.is_some_and(|(parent, _)| parent != item.id) {
+                return Err(Error::invalid(
+                    "Cannot transfer checklist steps between tasks",
+                ));
+            }
+            if previous.is_none() {
+                added.push(step.id);
+            }
+            stamp_row!(step, previous.map(|(_, s)| s), seq);
         }
     }
     Ok(added)

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod catalog;
+mod checklist;
 mod reminders;
 mod schedule;
 mod tasks;
@@ -28,6 +29,7 @@ enum Kind {
     DayEntry,
     Session,
     EventTime,
+    Step,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -57,14 +59,14 @@ impl From<time::Overlap> for Overlap {
 /// A compact receipt. Follow the IDs with authorized queries for the full record.
 #[derive(Serialize, JsonSchema)]
 struct Change {
-    /// Stable ID of the affected item, placement, list, tag or saved view.
+    /// Stable ID of the affected item, placement, checklist step, list, tag or saved view.
     id: Uuid,
     kind: Kind,
     /// Revision of this row after the write, or its last revision if removed.
     revision: i64,
     /// True only if the row referenced by id was removed.
     removed: bool,
-    /// Task or event behind a placement, or the edited task/event itself.
+    /// Task or event behind a placement or checklist step, or the edited task/event itself.
     item_id: Option<Uuid>,
     item_revision: Option<i64>,
     /// For timed occurrences, the ID of the resulting single block or series.
@@ -180,10 +182,11 @@ fn new_id(data: &Data, id: Option<Uuid>) -> Result<Uuid> {
     if data.lists.iter().any(|x| x.id == id)
         || data.tags.iter().any(|x| x.id == id)
         || data.views.iter().any(|x| x.id == id)
-        || data
-            .items
-            .iter()
-            .any(|x| x.id == id || x.plans.iter().any(|p| p.id == id))
+        || data.items.iter().any(|x| {
+            x.id == id
+                || x.plans.iter().any(|p| p.id == id)
+                || x.checklist.iter().any(|s| s.id == id)
+        })
     {
         return Err(Error::new(
             "conflict",
@@ -274,17 +277,23 @@ commands! {
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
     write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions, focus and conditions clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
-    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.";
-    write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
+    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, checklist, deadline or first session. Extra actions need their own permissions.";
+    write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline, checklist and completion use separate tools.";
     write tasks::move_task_to_list(tasks::MoveList) => "Change one task’s home list, preserving its tags, deadline and all placements.";
     write catalog::reorder_task(catalog::Position) => "Move a task immediately before or after a task in its own list, or to the end.";
     write tasks::set_starred(tasks::Star) => "Add a task or event to Focus or remove the star. Its home list stays the same.";
     write tasks::set_keep_on_list(tasks::Keep) => "Leave one task out of Calendar's Unscheduled section and count, or show it there again. It stays in its list and search and can still be scheduled.";
     write tasks::set_due_date(tasks::Due) => "Set or move a deadline, optionally repeating monthly. Sessions and Day list dates stay put. Due reminders follow the new date.";
     write tasks::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
-    write tasks::complete_task(Edit) => "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions and Day list entries.";
+    write tasks::complete_task(Edit) => "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions, Day list entries and checklist steps as they are.";
     write tasks::reopen_task(Edit) => "Mark a completed task open again without changing its plans.";
-    delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, deadline and associated reminders.";
+    delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, checklist, deadline and associated reminders.";
+    write checklist::create_step(checklist::CreateStep) => "Add one checklist step to a task, at the end or next to an existing step. Steps have no schedule, deadline or reminder of their own.";
+    write checklist::rename_step(checklist::RenameStep) => "Replace the full text of one checklist step. Keeps its position and whether it is checked.";
+    write checklist::complete_step(Edit) => "Check off one checklist step. The task stays open, even after its last step. Use complete_task to finish the task.";
+    write checklist::reopen_step(Edit) => "Uncheck one checklist step without reopening its task.";
+    write checklist::reorder_step(catalog::Position) => "Move a checklist step immediately before or after another step of the same task, or to the end.";
+    delete checklist::delete_step(Edit) => "Permanently remove one checklist step. Keeps its task and the other steps.";
     write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day's untimed list, defaulting to Today. Returns the same entry if already present. Never books time.";
     write schedule::move_day_entry(schedule::MoveDay) => "Move one untimed entry to a new date. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";
     write catalog::reorder_day_entry(catalog::Position) => "Reorder an untimed Day list entry relative to another entry on its date.";

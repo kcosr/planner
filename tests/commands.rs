@@ -11,6 +11,9 @@ use planner::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+#[path = "commands/checklist.rs"]
+mod checklist;
+
 struct Harness {
     _dir: tempfile::TempDir,
     db: Database,
@@ -107,6 +110,12 @@ impl Harness {
                         .items
                         .iter()
                         .flat_map(|i| i.plans.iter().map(|p| (p.id, p.revision))),
+                )
+                .chain(
+                    self.data
+                        .items
+                        .iter()
+                        .flat_map(|i| i.checklist.iter().map(|s| (s.id, s.revision))),
                 )
                 .find(|(uid, _)| *uid == id)
                 .unwrap()

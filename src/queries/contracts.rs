@@ -49,6 +49,12 @@ choices!(Placement {
     NoUpcoming
 });
 choices!(Status { Open, Completed });
+choices!(ChecklistState {
+    None,
+    Any,
+    Incomplete,
+    Complete
+});
 choices!(SessionStatus { Planned, Finished });
 choices!(ViewSource { BuiltIn, Saved });
 choices!(Group {
@@ -112,7 +118,7 @@ pub(super) struct Filter {
     pub tags_none: Vec<String>,
     /// True for items without tags, false for items with at least one.
     pub untagged: Option<bool>,
-    /// All words must occur in the title, notes, URL, labels or other visible fields.
+    /// All words must occur in the title, notes, checklist, URL, labels or other visible fields.
     pub text: Option<String>,
     /// Limit a mixed collection to these result kinds.
     #[serde(default)]
@@ -128,6 +134,8 @@ pub(super) struct Filter {
     pub keep_on_list: Option<bool>,
     /// Completion of the task, independently of its sessions.
     pub status: Option<Status>,
+    /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
+    pub checklist: Option<ChecklistState>,
     /// Only tasks or sessions with a matching timed session on the selected dates.
     pub session_status: Option<SessionStatus>,
     /// Whether a task is incomplete with a deadline before today's local date.
@@ -304,6 +312,22 @@ pub(super) struct Schedule {
     pub carry: Option<String>,
 }
 
+/// One checklist step. Use its own ID and revision with the step commands.
+#[derive(Serialize, JsonSchema)]
+pub(super) struct ChecklistStep {
+    pub id: Uuid,
+    pub revision: i64,
+    pub title: String,
+    pub done: bool,
+}
+
+/// Checked steps out of all steps in the task's checklist.
+#[derive(Serialize, JsonSchema)]
+pub(super) struct Progress {
+    pub completed: usize,
+    pub total: usize,
+}
+
 #[derive(Serialize, JsonSchema)]
 pub(super) struct Trigger {
     pub plan_id: Option<Uuid>,
@@ -316,7 +340,8 @@ pub(super) struct Trigger {
 }
 
 // Optional fields are omitted unless they apply to this kind of row and are
-// authorized. A detail response includes the entire original notes field.
+// authorized. A detail response includes the entire original notes field and
+// every checklist step in order.
 macro_rules! row {
     ($($name:ident : $value:ty),+ $(,)?)=>{
         #[derive(Serialize,JsonSchema)]
@@ -341,6 +366,7 @@ macro_rules! row {
 row!(
     order:i64, color:String, keep_on_list:bool, created_at:DateTime<Utc>, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
+    checklist:Vec<ChecklistStep>, checklist_progress:Progress,
     starred:bool, done:bool, due:NaiveDate, monthly:bool, month_anchor:u32, overdue:bool,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,
 );

@@ -53,6 +53,9 @@ pub fn apply(data: &mut Data, actor: Uuid, mut additions: Data, seq: i64) -> Res
         for plan in &mut item.plans {
             plan.revision = seq;
         }
+        for step in &mut item.checklist {
+            step.revision = seq;
+        }
     }
     let first = data.items.len();
     data.lists.extend(additions.lists);

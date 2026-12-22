@@ -184,11 +184,12 @@ async fn delta(
 ) -> Result<Data> {
     // Range-scan the log once and coalesce IDs before doing indexed point
     // lookups. Presence at H decides delete vs upsert even across Undo. A
-    // placement change always touches its parent, so send the whole item.
+    // placement or checklist change always touches its parent, so send the
+    // whole item.
     let rows = sqlx::query_as::<_, (String, String, Option<String>)>(
         "WITH changed AS (
              SELECT DISTINCT kind, id FROM change_records
-             WHERE seq > ? AND seq <= ? AND kind <> 'plans' ORDER BY seq
+             WHERE seq > ? AND seq <= ? AND kind NOT IN ('plans', 'steps') ORDER BY seq
          )
          SELECT kind, id, CASE kind
              WHEN 'items' THEN (SELECT body FROM items WHERE id=changed.id)

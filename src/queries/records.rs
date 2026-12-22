@@ -350,6 +350,10 @@ impl<'a> Catalog<'a> {
             r.monthly = Some(i.monthly);
             r.month_anchor = i.month_anchor;
             r.overdue = Some(self.overdue(i));
+            r.checklist_progress = (!i.checklist.is_empty()).then(|| Progress {
+                completed: i.checklist.iter().filter(|s| s.done).count(),
+                total: i.checklist.len(),
+            });
             if self.ctx.can("list_reminders") && i.due.is_some() {
                 let at = time::due_minute(self.data);
                 r.due_alert = Some(Timing {
@@ -375,6 +379,17 @@ impl<'a> Catalog<'a> {
         self.source(&mut r, i);
         r.notes = Some(i.notes.clone());
         r.url = Some(i.url.clone());
+        r.checklist = (!i.event).then(|| {
+            i.checklist
+                .iter()
+                .map(|s| ChecklistStep {
+                    id: s.id,
+                    revision: s.revision,
+                    title: s.title.clone(),
+                    done: s.done,
+                })
+                .collect()
+        });
         r.order = Some(i.order);
         r.created_at = i.created_at;
         r.keep_on_list = (!i.event).then_some(i.keep_on_list);

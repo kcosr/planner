@@ -11,14 +11,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 mod actions;
+mod checklist;
 #[cfg(test)]
 mod list_tests;
 mod merge;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod upgrade;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const OVERRIDES: &str = "reminder_overrides";
 
 #[derive(Serialize, Deserialize)]
@@ -253,11 +255,15 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
         };
         return frame(Value::Null, Some(state));
     };
-    if state.version != VERSION {
-        return Err(Error::new(
-            "wrong_format",
-            "Update Planner to read this plan.",
-        ));
+    match state.version {
+        VERSION => {}
+        1 => upgrade::run(&mut state),
+        _ => {
+            return Err(Error::new(
+                "wrong_format",
+                "Update Planner to read this plan.",
+            ));
+        }
     }
     let result = match op.as_str() {
         "status" => return frame(state.status(), None),

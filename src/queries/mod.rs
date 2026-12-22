@@ -45,11 +45,11 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_tasks",
-            "Return one row per task with all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
+            "Return one row per task with its checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
         ),
         Tool::read::<Lookup, Row>(
             "get_task",
-            "Read full task text, URL, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
+            "Read full task text, URL, checklist steps, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "get_day_list",

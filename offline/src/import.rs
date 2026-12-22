@@ -114,6 +114,11 @@ impl Mapping {
                 .chain(data.views.iter().map(|v| v.id))
                 .chain(data.items.iter().map(|i| i.id))
                 .chain(data.items.iter().flat_map(|i| i.plans.iter().map(|p| p.id)))
+                .chain(
+                    data.items
+                        .iter()
+                        .flat_map(|i| i.checklist.iter().map(|s| s.id)),
+                )
                 .collect()
         };
         let mut occupied = all_ids(remote);
@@ -330,6 +335,9 @@ fn same_item(phone: &Item, server: &Item) -> bool {
     candidate.created_at = server.created_at;
     for (p, other) in candidate.plans.iter_mut().zip(&server.plans) {
         p.revision = other.revision;
+    }
+    for (s, other) in candidate.checklist.iter_mut().zip(&server.checklist) {
+        s.revision = other.revision;
     }
     candidate == *server
 }
@@ -606,6 +614,9 @@ fn plan(
         map.translate(&mut item.tags);
         for p in &mut item.plans {
             map.copy_id(&mut p.id);
+        }
+        for step in &mut item.checklist {
+            map.copy_id(&mut step.id);
         }
     }
     if !ignore.is_empty() || !restore.is_empty() || map.choices.is_some_and(|v| !v.is_empty()) {

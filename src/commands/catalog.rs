@@ -40,12 +40,12 @@ pub(super) struct ListKeep {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Position {
-    id: Uuid,
-    expected_revision: i64,
+    pub id: Uuid,
+    pub expected_revision: i64,
     /// Neighbor in the same collection. Omit both neighbors to move to the end.
-    before: Option<Uuid>,
+    pub before: Option<Uuid>,
     /// Set only one neighbor. Hidden rows retain their relative order.
-    after: Option<Uuid>,
+    pub after: Option<Uuid>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -360,7 +360,7 @@ pub(super) fn delete_view(a: Edit, data: &mut Data, _: &Context) -> Result<Chang
     Ok(Change::row(a.id, Kind::View, a.expected_revision).remove())
 }
 
-const GAP: i64 = 1024;
+pub(super) const GAP: i64 = 1024;
 pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -> Result<i64> {
     let (edge, step) = if at_top {
         (values.min(), -GAP)
@@ -373,8 +373,10 @@ pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -
 }
 
 // Fractional positions in an integer gap. Rebalance only when neighbors are
-// adjacent. Absolute order values need not be stable across rebalances.
-fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i64>> {
+// adjacent. Absolute order values need not be stable across rebalances, but the
+// moved row always gets a new one. Its revision and a phone's queued edit both
+// recognize a move by that change.
+pub(super) fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i64>> {
     if a.before.is_some() && a.after.is_some() {
         return Err(Error::invalid("Choose before or after, never both."));
     }
@@ -384,7 +386,7 @@ fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i
         .iter()
         .position(|r| r.1 == a.id)
         .ok_or_else(not_found)?;
-    rows.remove(old);
+    let target = rows.remove(old);
     let pos = if let Some(neighbor) = a.before.or(a.after) {
         rows.iter()
             .position(|r| r.1 == neighbor)
@@ -410,9 +412,15 @@ fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i
     if let Some(v) = gap {
         map.insert(a.id, v);
     } else {
-        rows.insert(pos, (0, a.id));
+        let (order, id) = target;
+        rows.insert(pos, (0, id));
+        let first = if order == (pos as i64 + 1) * GAP {
+            2
+        } else {
+            1
+        };
         for (n, (_, id)) in rows.into_iter().enumerate() {
-            map.insert(id, (n as i64 + 1) * GAP);
+            map.insert(id, (n as i64 + first) * GAP);
         }
     }
     Ok(map)

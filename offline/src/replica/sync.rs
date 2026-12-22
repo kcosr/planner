@@ -112,10 +112,13 @@ impl Pull {
             .data
             .items
             .iter()
-            .flat_map(|i| &i.plans)
-            .any(|p| !(1..=self.seq).contains(&p.revision))
+            .flat_map(|i| {
+                let plans = i.plans.iter().map(|p| p.revision);
+                plans.chain(i.checklist.iter().map(|s| s.revision))
+            })
+            .any(|revision| !(1..=self.seq).contains(&revision))
         {
-            return Err(Error::invalid("Invalid plan revision."));
+            return Err(Error::invalid("Invalid plan or checklist revision."));
         }
         merge!(lists);
         merge!(tags);

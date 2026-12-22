@@ -170,6 +170,28 @@ async fn full_parent_on_plan_edit_alarm_guard_pruning_and_undo() {
 }
 
 #[tokio::test]
+async fn a_step_travels_only_inside_its_task() {
+    let (s, desk, _) = Service::owners().await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let created = ok(s.write(&desk, "ops/create_task", &task(list, "Call"))).await;
+    let first = ok(s.read(&desk, "sync/info")).await;
+    let agenda = op(json!({"task_id":created["id"],"title":"Agenda"}));
+    let agenda = ok(s.write(&desk, "ops/create_step", &agenda)).await;
+    let added = ok(s.read(&desk, &since(&first))).await;
+    assert_eq!(added["items"].as_array().unwrap().len(), 1);
+    assert_eq!(added["items"][0]["checklist"][0]["id"], agenda["id"]);
+    let remove = op(json!({"id":agenda["id"],"expected_revision":agenda["revision"]}));
+    ok(s.write(&desk, "ops/delete_step", &remove)).await;
+    let removed = ok(s.read(&desk, &since(&added))).await;
+    assert_eq!(removed["items"].as_array().unwrap().len(), 1);
+    assert_eq!(removed["items"][0]["checklist"], json!([]));
+    for (kind, ids) in removed["removed"].as_object().unwrap() {
+        assert_eq!(ids, &json!([]), "{kind}");
+    }
+    s.stop().await;
+}
+
+#[tokio::test]
 async fn paired_native_stream_but_no_agent_feed_or_bearer_cookie() {
     let (s, desk, _) = Service::owners().await;
     let p = phone(&s, &desk).await;
