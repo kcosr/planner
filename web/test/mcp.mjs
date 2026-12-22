@@ -487,6 +487,173 @@ async function checkRepeatingDeadline(agent, all) {
   await write('delete_task', edit(stopped))
 }
 
+// Work through a checklist with one step grant at a time. Reading, filters and
+// retries behave alike on every transport.
+async function checkChecklists(agent) {
+  const { token, write, call, grants, unavailable } = agent
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
+  const [tomorrow, due, nextDue] = [1, 3, 10].map(day)
+  const { id: list } = await write('create_list', { name: 'Trips' })
+  const [passport, train] = ['Renew the passport', 'Book the train']
+  const packing = 'Pack **everything** — 荷物 '.repeat(60).trim()
+  const input = {
+    operation_id: randomUUID(),
+    list_id: list,
+    title: 'Plan the trip',
+    due,
+    due_repeat: { every: 'weekly' },
+    checklist: [{ title: passport }, { title: train }],
+  }
+  const browse = ['list_lists', 'list_tasks', 'get_task', 'get_day_list']
+  const names = async (args) => titles(await compare(agent, 'list_tasks', { list, ...args }))
+  const missingStepGrant = async (name, args) =>
+    assert.match((await write(name, args, 'forbidden')).message, /create_step/)
+
+  // Creating a task does not include creating its steps, even in one request.
+  const creating = [...browse, 'create_task', 'set_due_date', 'set_recurrence']
+  await grants('custom', creating)
+  await missingStepGrant('create_task', input)
+  assert.deepEqual(await names({}), [])
+  await write('create_task', { list_id: list, title: 'Buy snacks' })
+  await grants('custom', [...creating, 'create_step', 'add_to_day_list'])
+  const trip = await compare(agent, 'create_task', input)
+  await write('add_to_day_list', { task_id: trip.id, day: tomorrow })
+  await grants('custom', creating)
+  await write('create_task', input, 'grants_changed')
+
+  // Both reads return every step in full and the same progress.
+  async function read(id, expected) {
+    const detail = await compare(agent, 'get_task', { id })
+    const row = (await compare(agent, 'list_tasks', { list })).rows.find((r) => r.id === id)
+    assert.deepEqual(
+      detail.checklist.map((s) => [s.title, s.done]),
+      expected,
+    )
+    const completed = expected.filter(([, done]) => done).length
+    assert.deepEqual(
+      detail.checklist_progress,
+      expected.length ? { completed, total: expected.length } : undefined,
+    )
+    assert.deepEqual([row.checklist, row.checklist_progress], [detail.checklist, detail.checklist_progress])
+    return detail
+  }
+  // What step edits must leave alone. Other returned fields vary with the grants.
+  const kept = ({ title, notes, list, order, done, due, due_repeat, schedules }) => [
+    { title, notes, list, order, done, due, due_repeat },
+    schedules.map((p) => [p.plan_id, p.plan_revision, p.day]),
+  ]
+  const original = await read(trip.id, [
+    [passport, false],
+    [train, false],
+  ])
+  assert.deepEqual([original.due, original.done, original.schedules.length], [due, false, 1])
+  const [first, last] = original.checklist
+  assert.deepEqual(await names({}), ['Buy snacks', 'Plan the trip'])
+  assert.deepEqual(await names({ checklist: 'none' }), ['Buy snacks'])
+  assert.deepEqual(await names({ checklist: 'any' }), ['Plan the trip'])
+  assert.deepEqual(await names({ checklist: 'incomplete' }), ['Plan the trip'])
+  assert.deepEqual(await names({ checklist: 'complete' }), [])
+
+  const start = [passport, false]
+  const end = [train, false]
+  const stages = [
+    ['create_step', () => ({ task_id: trip.id, title: 'Pack', before: last.id }), [start, ['Pack', false], end]],
+    ['rename_step', (step) => ({ ...edit(step), title: packing }), [start, [packing, false], end]],
+    ['complete_step', edit, [start, [packing, true], end]],
+    ['reopen_step', edit, [start, [packing, false], end]],
+    ['reorder_step', (step) => ({ ...edit(step), after: last.id }), [start, end, [packing, false]]],
+    ['delete_step', edit, [start, end]],
+  ]
+  let step = first
+  for (const [name, args, expected] of stages) {
+    await grants('custom', [...browse, name])
+    for (const [other] of stages)
+      if (other !== name) await unavailable(other, { ...edit(step), operation_id: randomUUID() })
+    // The same request over MCP, HTTP and the CLI changes the checklist once.
+    const change = { operation_id: randomUUID(), ...args(step) }
+    const receipt = await compare(agent, name, change)
+    await write(name, { ...change, id: randomUUID() }, 'operation_mismatch')
+    const detail = await read(trip.id, expected)
+    assert.deepEqual([receipt.kind, receipt.item_id], ['step', trip.id])
+    assert.equal(receipt.item_revision, detail.revision)
+    assert.equal(receipt.removed, name === 'delete_step')
+    const saved = detail.checklist.find((s) => s.id === receipt.id)
+    assert.equal(saved?.revision, receipt.removed ? undefined : receipt.revision)
+    // Other steps keep their revisions. The task keeps its state and plans.
+    assert.deepEqual(
+      detail.checklist.filter((s) => s.id !== receipt.id),
+      [first, last],
+    )
+    assert.deepEqual(kept(detail), kept(original))
+    if (name === 'complete_step') await write(name, edit(step), 'conflict')
+    if (name !== 'create_step') assert.equal(receipt.id, step.id)
+    step = receipt
+  }
+
+  // The read/write preset covers every step command except the removal.
+  await grants('write', [], writes)
+  const removal = { ...edit(last), operation_id: randomUUID() }
+  await unavailable('delete_step', removal)
+  await assert.rejects(request('ops/delete_step', removal, token), /returned 403/)
+  await write('rename_step', { ...edit(step), title: 'Gone' }, 'not_found')
+  await write('create_step', { id: step.id, task_id: trip.id, title: 'Again' }, 'conflict')
+  await write('complete_step', edit(first))
+  const { rows: planned } = await compare(agent, 'get_day_list', { list, date: tomorrow })
+  assert.deepEqual(
+    planned.map((r) => r.checklist_progress),
+    [{ completed: 1, total: 2 }],
+  )
+  assert.deepEqual(await names({ checklist: 'incomplete' }), ['Plan the trip'])
+  await write('complete_step', edit(last))
+  assert.deepEqual(await names({ checklist: 'complete', status: 'open' }), ['Plan the trip'])
+  assert.deepEqual(await names({ checklist: 'incomplete' }), [])
+
+  // Finishing one occurrence keeps the task open and its steps checked.
+  const checked = [
+    [passport, true],
+    [train, true],
+  ]
+  const ready = await read(trip.id, checked)
+  assert.deepEqual(kept(ready), kept(original))
+  await write('complete_task', { ...edit(ready), occurrence: due })
+  const source = await read(trip.id, checked)
+  assert.deepEqual([source.due, source.done], [nextDue, false])
+  assert.deepEqual(source.checklist, ready.checklist)
+
+  // A copy starts over with its own steps, which also need their grant.
+  const copying = [...browse, 'create_task', 'duplicate_task']
+  const copyArgs = {
+    ...edit(source),
+    operation_id: randomUUID(),
+    title: 'Next trip',
+    include_tags: false,
+  }
+  await grants('custom', copying)
+  await missingStepGrant('duplicate_task', copyArgs)
+  assert.deepEqual(await names({}), ['Buy snacks', 'Plan the trip'])
+  await grants('custom', [...copying, 'create_step'])
+  const copy = await compare(agent, 'duplicate_task', copyArgs)
+  assert.deepEqual(await names({}), ['Buy snacks', 'Plan the trip', 'Next trip'])
+  const fresh = await read(
+    copy.id,
+    checked.map(([title]) => [title, false]),
+  )
+  assert.ok(fresh.checklist.every((s) => !source.checklist.some((old) => old.id === s.id)))
+  assert.equal((await read(trip.id, checked)).revision, source.revision)
+  await grants('custom', copying)
+  await write('duplicate_task', copyArgs, 'grants_changed')
+
+  // Removing steps never extends to their task.
+  await grants('custom', [...browse, 'delete_step'])
+  await unavailable('delete_task', { ...edit(source), operation_id: randomUUID() })
+  for (const s of source.checklist) assert.ok((await write('delete_step', edit(s))).removed)
+  const empty = await read(trip.id, [])
+  assert.deepEqual(kept(empty), kept(source))
+  assert.deepEqual(await names({ checklist: 'none' }), ['Buy snacks', 'Plan the trip'])
+  assert.equal((await call('get_task', { id: copy.id })).checklist.length, 2)
+  await grants('custom', all)
+}
+
 // Kept tasks, temporary orders and view conditions behave alike on every transport.
 async function checkListRules(agent) {
   const { write, call, grants } = agent
@@ -943,6 +1110,7 @@ async function run() {
   await checkManualOrders(planner)
   await checkLinks(planner, reader, week)
   await checkRepeatingDeadline(planner, all)
+  await checkChecklists(planner)
   // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
   const replacement = await agent('Replacement', { preset: 'write' }, writes)
   const detail = { id: week.brief.id }
