@@ -44,6 +44,31 @@ fn added<'a>(before: &Item, after: &'a Item) -> impl DoubleEndedIterator<Item = 
         .filter(move |c| !known.contains(&c.id))
 }
 
+/// Review must check the same entry that applying the decision would adopt.
+/// Distinct completion dates can only be paired by explicit decision, and
+/// only when there is one candidate on each side.
+fn counterpart<'a>(
+    before: &Item,
+    after: &Item,
+    live: &'a Item,
+    mine: &Completion,
+    reviewed: bool,
+) -> Option<&'a Completion> {
+    if let Some(recorded) = entry(live, mine.id) {
+        return Some(recorded);
+    }
+    let candidates: Vec<_> = added(before, live).filter(|c| c.due == mine.due).collect();
+    if let [only] = candidates.as_slice()
+        && reviewed
+        && added(before, after).filter(|c| c.due == mine.due).count() == 1
+    {
+        return Some(only);
+    }
+    candidates
+        .into_iter()
+        .rfind(|c| c.completed_on == mine.completed_on)
+}
+
 /// Fix the deadline, local date and history ID once, before anything is saved.
 /// Earlier steps in the same save can start a repeat or move the deadline.
 pub(super) fn capture(steps: &mut [Value], data: &Data, now: DateTime<Utc>) {
@@ -156,17 +181,10 @@ impl Action {
             let (Some(before), Some(live)) = (find(&self.before, id), find(current, id)) else {
                 continue;
             };
-            let settled = |item, due| added(before, item).filter(move |c| c.due == due);
             for c in added(before, after) {
-                if live.completions.iter().any(|other| other.id == c.id) {
-                    continue;
-                }
-                let exact =
-                    settled(live, c.due).rfind(|other| other.completed_on == c.completed_on);
-                let alone = reviewed
-                    && settled(after, c.due).count() == 1
-                    && settled(live, c.due).count() == 1;
-                if let Some(other) = exact.or_else(|| settled(live, c.due).find(|_| alone)) {
+                if let Some(other) = counterpart(before, after, live, c, reviewed)
+                    && other.id != c.id
+                {
                     adopted.history.insert((after.id, c.id), other.id);
                 }
             }
@@ -186,7 +204,7 @@ impl Action {
                 |c: &&Completion| entry(before, c.id).is_none() || entry(after, c.id).is_some();
             let latest = live.completions.iter().rfind(kept);
             if added(before, after).any(|c| {
-                entry(live, c.id)
+                counterpart(before, after, live, c, true)
                     .is_some_and(|other| other.next_due != c.next_due && latest != Some(other))
             }) {
                 return Some(Limit::Superseded);

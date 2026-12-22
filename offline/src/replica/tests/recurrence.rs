@@ -1667,3 +1667,28 @@ fn keeping_the_phone_deadline_can_clear_or_restore_its_reminder() {
         assert!(!sent(&mut s).is_empty());
     }
 }
+
+#[test]
+fn a_later_server_completion_limits_review_before_history_ids_are_adopted() {
+    for first_date in ["2026-12-29", "2027-01-01"] {
+        let mut s = paired(json!([monthly("2026-12-31", 40)]));
+        complete(&mut s, json!({}));
+        let mut desktop = repeating("2027-01-14", json!({"every":"weekly"}), 41);
+        desktop["completions"] = json!([
+            completed("2026-12-31", first_date, "2027-01-07"),
+            entry(PLAN, "2027-01-07", "2027-01-01", "2027-01-14")
+        ]);
+        pull(&mut s, 41, json!([desktop]));
+        let status = get(&mut s, "status");
+        assert_eq!(status["conflicts"][0]["limit"], "superseded");
+        let original = s.clone();
+        for choice in ["phone", "edit"] {
+            let arg = json!({"choice":choice,"title":"Keep mine","id":status["conflicts"][0]["id"],
+                "review_seq":status["generation"]});
+            assert_eq!(call(&mut s, "resolve", arg).unwrap_err().code, "conflict");
+            assert_eq!(s, original);
+        }
+        keep(&mut s, "server");
+        assert_eq!(live(&mut s)["completions"], desktop["completions"]);
+    }
+}
