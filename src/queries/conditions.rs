@@ -37,8 +37,12 @@ impl Catalog<'_> {
         !i.done && i.due.is_some_and(|due| due < self.today)
     }
 
+    pub fn done_on(&self, i: &Item, day: NaiveDate) -> bool {
+        i.done || time::settled(i, day)
+    }
+
     pub fn upcoming(&self, i: &Item, p: &Plan, day: NaiveDate) -> bool {
-        !i.done
+        !self.done_on(i, day)
             && !p.finished
             && !time::missed(self.data, i, p, day, self.now)
             && p.start
@@ -49,11 +53,24 @@ impl Catalog<'_> {
         if i.done || p.finished {
             return None;
         }
-        let day = time::next_occurrence(p, self.today)?;
-        if self.upcoming(i, p, day) {
-            Some(day)
-        } else {
-            time::next_occurrence(p, day.succ_opt()?)
+        let mut day = time::next_occurrence(p, self.today)?;
+        // Only today and dates before the deadline can already be dealt with.
+        while !self.upcoming(i, p, day) {
+            day = time::next_occurrence(p, day.succ_opt()?)?;
+        }
+        Some(day)
+    }
+
+    // Earlier dates in a series can be settled when a later one was missed.
+    // Skip each settled stretch at once instead of testing every occurrence.
+    pub fn first_missed(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
+        let mut from = p.day;
+        loop {
+            let day = time::next_occurrence(p, from).filter(|day| *day <= self.today)?;
+            from = time::next_unsettled(i, day)?;
+            if from == day {
+                return time::missed(self.data, i, p, day, self.now).then_some(day);
+            }
         }
     }
 
@@ -73,7 +90,7 @@ impl Catalog<'_> {
             && (v.overdue && self.overdue(i)
                 || v.due_within_days.is_some_and(|days| {
                     let last = self.today + Days::new(days.into());
-                    !time::due_dates(i, self.today, last).is_empty()
+                    time::next_due(i, self.today).is_some_and(|due| due <= last)
                 }))
     }
 
@@ -83,7 +100,7 @@ impl Catalog<'_> {
             && (!view.has_deadline() || self.deadline(view, i))
             && (!view.no_upcoming || !i.event && self.no_upcoming(i))
             && (!view.untagged || i.tags.is_empty())
-            && (!view.recurring || time::recurring(i))
+            && (!view.recurring || i.recurring())
     }
 
     /// A condition reveals the same facts as the matching direct filter.

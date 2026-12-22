@@ -4,6 +4,7 @@
 //! intervals are UTC instants. All public date and trigger ranges are inclusive.
 mod alarms;
 mod checks;
+mod deadlines;
 mod series;
 
 pub use alarms::{
@@ -11,10 +12,11 @@ pub use alarms::{
     reminder_times, restore_overrides, set_override,
 };
 pub use checks::{clock, validate_item, validate_plan, validate_settings, web_link};
-pub use series::{
-    Scope, due_dates, next_month, next_occurrence, occurrences, occurs, recurring,
-    recurring_deadline, split_series,
+pub use deadlines::{
+    Completion, DueRepeat, complete, correct, due_dates, next_due, next_unsettled, recorded,
+    revert, settled,
 };
+pub use series::{Scope, next_occurrence, occurrences, occurs, split_series};
 
 use crate::model::{Data, Item, Plan};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
@@ -69,7 +71,7 @@ pub fn bounds(
 }
 
 pub fn missed(data: &Data, item: &Item, plan: &Plan, day: NaiveDate, now: DateTime<Utc>) -> bool {
-    if item.event || item.done || plan.finished {
+    if item.event || item.done || plan.finished || settled(item, day) {
         return false;
     }
     match plan.start {

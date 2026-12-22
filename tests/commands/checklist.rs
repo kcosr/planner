@@ -146,7 +146,7 @@ async fn completion_scheduling_and_steps_are_independent() {
     let step = h.step(task, "Reconcile").await;
     h.call(
         "set_due_date",
-        json!({"id":task,"expected_revision":h.item(task).revision,"due":"2027-01-31","monthly":true}),
+        json!({"id":task,"expected_revision":h.item(task).revision,"due":"2027-01-31","due_repeat":{"every":"monthly"}}),
     )
     .await;
     h.call("complete_step", h.edit(step)).await;

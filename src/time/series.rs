@@ -1,22 +1,17 @@
-use crate::model::{Error, Item, Plan, Result};
+use crate::model::{Error, Plan, Result};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-fn in_month(day: NaiveDate, anchor: u32) -> Option<NaiveDate> {
+pub(super) fn in_month(day: NaiveDate, anchor: u32) -> Option<NaiveDate> {
     if !(1..=31).contains(&anchor) {
         return None;
     }
     (anchor.min(28)..=anchor)
         .rev()
         .find_map(|n| day.with_day(n))
-}
-
-/// Project from an original day of month, so February does not shift March.
-pub fn next_month(day: NaiveDate, anchor: u32) -> Option<NaiveDate> {
-    in_month(day.checked_add_months(Months::new(1))?, anchor)
 }
 
 /// Compute offsets relative to the root. Never advance one occurrence at a
@@ -74,41 +69,6 @@ pub fn next_occurrence(p: &Plan, from: NaiveDate) -> Option<NaiveDate> {
 
 pub fn occurrences(p: &Plan, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
     between(p, from, to).collect()
-}
-
-/// Dates earlier than the current deadline were already settled.
-pub fn due_dates(item: &Item, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
-    let Some(day) = item.due else {
-        return Vec::new();
-    };
-    if !recurring_deadline(item) {
-        return if (from..=to).contains(&day) {
-            vec![day]
-        } else {
-            Vec::new()
-        };
-    }
-    occurrences(
-        &Plan {
-            day,
-            repeat: Some("monthly".into()),
-            month_anchor: item.month_anchor,
-            ..Plan::default()
-        },
-        from,
-        to,
-    )
-}
-
-/// Does completing this task move its deadline to another date? This and
-/// `due_dates` are the only places that know the kinds of repeating deadline.
-pub fn recurring_deadline(item: &Item) -> bool {
-    item.monthly
-}
-
-/// A repeating deadline or any repeating placement makes an item recurring.
-pub fn recurring(item: &Item) -> bool {
-    recurring_deadline(item) || item.plans.iter().any(|p| p.repeat.is_some())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

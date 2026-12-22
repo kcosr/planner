@@ -1,7 +1,7 @@
 //! Read every planning feature through the same contract checked by HTTP and MCP.
 use chrono::{Duration, NaiveDate};
 use planner::{
-    model::{Data, Item, List, Plan, Result, Tag, View},
+    model::{Data, DueRepeat, Item, List, Plan, Result, Tag, View},
     queries,
     registry::{Context, tool},
     time,
@@ -570,7 +570,7 @@ fn repeats_return_stable_occurrences_and_full_series_definitions() {
         "not_found"
     );
     let mut bill = task(20, "Bill", 2, vec![]);
-    bill.monthly = true;
+    bill.due_repeat = Some(DueRepeat::Monthly { day: 31 });
     bill.due = Some(day("2027-01-31"));
     d.items.push(bill);
     for target in ["2027-02-28", "2027-03-31"] {

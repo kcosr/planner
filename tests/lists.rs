@@ -4,7 +4,7 @@ use chrono::{DateTime, Days, NaiveDate, Utc};
 use planner::{
     changes, commands,
     db::Database,
-    model::{Data, Item, List, Plan, Result, Tag, View},
+    model::{Data, DueRepeat, Item, List, Plan, Result, Tag, View},
     queries,
     registry::{Context, tool},
 };
@@ -287,7 +287,7 @@ fn view_conditions_follow_the_owner_date_and_combine_with_fixed_filters() {
     let mut done = due(16, "Paid", "2027-01-12");
     done.done = true;
     let mut rent = due(17, "Rent", "2026-12-20");
-    rent.monthly = true;
+    rent.due_repeat = Some(DueRepeat::Monthly { day: 20 });
     let mut tagged = due(18, "Poster", "2027-01-15");
     tagged.tags = vec![id(5)];
     let (mut data, ctx) = fixture(vec![
@@ -526,7 +526,7 @@ async fn upgrade_dates_logged_items_and_leaves_phone_imports_unknown() {
     let mut migrations = sqlx::migrate!("./migrations");
     migrations.migrations.to_mut().retain(|m| m.version < 8);
     migrations.run(&mut old).await.unwrap();
-    let body = |n: u128, title: &str| json!({"id":id(n),"revision":3,"title":title,"list":id(1),"plans":[],"due":null,"month_anchor":null});
+    let body = |n: u128, title: &str| json!({"id":id(n),"revision":3,"title":title,"list":id(1),"plans":[],"due":null,"due_repeat":null,"completions":[]});
     let inbox = json!({"id":id(1),"revision":1,"name":"Inbox"});
     for (table, record) in [
         ("lists", inbox),

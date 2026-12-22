@@ -1,5 +1,6 @@
 use super::*;
-use chrono::{DateTime, Datelike, SubsecRound, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
+use recurrence::Repeat;
 use schedule::{Deadline, Frequency, Slot};
 
 #[derive(Deserialize, JsonSchema)]
@@ -28,6 +29,8 @@ pub(super) struct CreateTask {
     checklist: Vec<checklist::NewStep>,
     /// Optional deadline. Requires set_due_date.
     due: Option<NaiveDate>,
+    /// Repeat that deadline. Requires set_recurrence.
+    due_repeat: Option<Repeat>,
     /// Also book a first block. Requires schedule_session.
     session: Option<Slot>,
     /// Echo only after deciding to plan beyond the deadline.
@@ -119,18 +122,6 @@ pub(super) struct Keep {
     keep_on_list: bool,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Due {
-    /// Task ID.
-    id: Uuid,
-    expected_revision: i64,
-    due: NaiveDate,
-    /// Start repeating monthly. Omitting this preserves an existing repeat.
-    #[serde(default)]
-    monthly: bool,
-}
-
 pub(super) fn checked_title(title: String) -> Result<String> {
     if title.trim().is_empty() {
         return Err(Error::invalid("A title is required."));
@@ -198,6 +189,7 @@ fn add(
 }
 
 pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let due_repeat = recurrence::rule(a.due_repeat, a.due, ctx)?;
     let item = Item {
         id: new_id(data, a.id)?,
         list: a.list_id,
@@ -206,6 +198,7 @@ pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Resu
         url: a.url.trim().to_owned(),
         tags: a.tags,
         due: a.due,
+        due_repeat,
         checklist: checklist::build(data, a.checklist)?,
         created_at: capture_time(a.created_at, ctx),
         ..Default::default()
@@ -323,52 +316,6 @@ pub(super) fn set_starred(a: Star, data: &mut Data, ctx: &Context) -> Result<Cha
 pub(super) fn set_keep_on_list(a: Keep, data: &mut Data, ctx: &Context) -> Result<Change> {
     edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
         i.keep_on_list = a.keep_on_list;
-        Ok(())
-    })
-}
-pub(super) fn set_due_date(a: Due, data: &mut Data, ctx: &Context) -> Result<Change> {
-    if a.monthly {
-        ctx.require("set_recurrence")?;
-    }
-    edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
-        i.monthly |= a.monthly;
-        if i.due != Some(a.due) || i.month_anchor.is_none() {
-            i.month_anchor = i.monthly.then(|| a.due.day());
-        }
-        i.due = Some(a.due);
-        Ok(())
-    })
-}
-pub(super) fn clear_due_date(a: Edit, data: &mut Data, ctx: &Context) -> Result<Change> {
-    edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
-        if i.monthly || !i.due_alert.is_empty() {
-            return Err(Error::new(
-                "conflict",
-                "Clear the due reminder and monthly repetition before removing the deadline.",
-            ));
-        }
-        i.due = None;
-        i.month_anchor = None;
-        Ok(())
-    })
-}
-pub(super) fn complete_task(a: Edit, data: &mut Data, ctx: &Context) -> Result<Change> {
-    edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
-        if let Some(day) = i.due.filter(|_| i.monthly) {
-            let anchor = *i.month_anchor.get_or_insert(day.day());
-            i.due = Some(
-                time::next_month(day, anchor)
-                    .ok_or_else(|| Error::invalid("The next deadline exceeds the date range."))?,
-            );
-        } else {
-            i.done = true;
-        }
-        Ok(())
-    })
-}
-pub(super) fn reopen_task(a: Edit, data: &mut Data, ctx: &Context) -> Result<Change> {
-    edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
-        i.done = false;
         Ok(())
     })
 }

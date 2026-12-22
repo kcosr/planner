@@ -1,5 +1,6 @@
 //! Public JSON contracts. Collection rows keep stable source IDs, with occurrence
 //! IDs on schedules so callers can edit a series or one selected date.
+use crate::time::{Completion, DueRepeat};
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,8 @@ choices!(Kind {
     DayEntry,
     Session,
     Event,
-    Reminder
+    Reminder,
+    Completion
 });
 choices!(Layout {
     Tasks,
@@ -134,7 +136,7 @@ pub(super) struct Filter {
     pub starred: Option<bool>,
     /// Whether a task is kept on its list, individually or through the whole list. Calendar's Unscheduled section shows open tasks with placement none and keep_on_list false.
     pub keep_on_list: Option<bool>,
-    /// Completion of the task, independently of its sessions.
+    /// Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date.
     pub status: Option<Status>,
     /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
     pub checklist: Option<ChecklistState>,
@@ -148,13 +150,13 @@ pub(super) struct Filter {
     pub placement: Option<Placement>,
     /// Restrict to tasks with or without a due date.
     pub has_due: Option<bool>,
-    /// Inclusive first due date. A monthly deadline can match a future occurrence.
+    /// Inclusive first due date. A repeating deadline can match a future occurrence. One that repeats after completion only has its current date.
     pub due_from: Option<String>,
     /// Inclusive last due date. Independent of the schedule range.
     pub due_to: Option<String>,
-    /// Restrict to recurring schedules, including monthly deadlines on tasks.
+    /// Restrict to recurring schedules, including repeating deadlines on tasks.
     pub recurring: Option<bool>,
-    /// YYYY-MM-DD, today, yesterday, tomorrow, this_week, last_week or next_week (Monday start). Resolves in Planner's zone.
+    /// YYYY-MM-DD, today, yesterday, tomorrow, this_week, last_week or next_week (Monday start). Resolves in Planner's zone. Applies to the actual completion date in list_completions.
     pub date: Option<String>,
     /// Inclusive start date instead of date. Supply to as well. Up to 366 days per expansion.
     pub from: Option<String>,
@@ -342,8 +344,9 @@ pub(super) struct Trigger {
 }
 
 // Optional fields are omitted unless they apply to this kind of row and are
-// authorized. A detail response includes the entire original notes field and
-// every checklist step in order.
+// authorized. History appears on tasks that have completed an occurrence. A
+// detail response includes the entire original notes field, every checklist step
+// in order and the most recent completions first.
 macro_rules! row {
     ($($name:ident : $value:ty),+ $(,)?)=>{
         #[derive(Serialize,JsonSchema)]
@@ -369,6 +372,7 @@ row!(
     order:i64, color:String, keep_on_list:bool, created_at:DateTime<Utc>, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
     checklist:Vec<ChecklistStep>, checklist_progress:Progress,
-    starred:bool, done:bool, due:NaiveDate, monthly:bool, month_anchor:u32, overdue:bool,
+    starred:bool, done:bool, due:NaiveDate, due_repeat:DueRepeat, overdue:bool,
+    last_completed:NaiveDate, completion_count:usize, completions:Vec<Completion>, completion:Completion,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,
 );
