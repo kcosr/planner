@@ -981,6 +981,66 @@ fn a_card_completes_a_repeating_deadline_only_while_its_alert_stands() {
 }
 
 #[test]
+fn earlier_server_snooze_before_disconnect_keeps_only_the_later_phone_wake() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    let mine = start + 60 * MINUTE;
+    let theirs = start + 12 * MINUTE;
+    let id = row["id"].as_str().unwrap();
+    at(&mut s, start, "alert_action", snooze(&row, mine)).unwrap();
+    let mut remote = feed(Some(40), 41, json!([]));
+    remote["settings"][OVERRIDES] = json!({id:{"at":theirs,"revision":41}});
+    let sync = start + 5 * MINUTE;
+    at(&mut s, sync, "pull", remote).unwrap();
+    assert_eq!(
+        get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+        1
+    );
+
+    // An explicit decision before either time still arms the chosen one.
+    let conflict = get(&mut s, "status")["conflicts"][0].clone();
+    for (choice, expected) in [("server", theirs), ("phone", mine)] {
+        let mut decided = s.clone();
+        let review =
+            json!({"choice":choice,"id":conflict["id"],"review_seq":conflict["review_seq"]});
+        at(&mut decided, sync + MINUTE, "resolve", review).unwrap();
+        assert_eq!(window(&mut decided, sync + MINUTE, &[])[0]["at"], expected);
+    }
+
+    // The retained phone time is already present in a recovered private copy.
+    let mut detached = s.clone();
+    at(&mut detached, sync, "detach", json!({})).unwrap();
+    assert_eq!(window(&mut detached, sync, &[])[0]["at"], mine);
+    assert_eq!(get(&mut detached, "status")["conflicts"], json!([]));
+
+    // No upload, edit or UI interaction. The queue must arm 10:00 on
+    // this phone while the conflicting 09:12 snooze is still in the future.
+    for now in [sync, theirs, mine + 2 * MINUTE] {
+        let alarms = window(&mut s, now, &[]);
+        assert_eq!(alarms.len(), 1);
+        assert_eq!(alarms[0]["at"], mine);
+    }
+    assert!(window(&mut s, mine + 31 * MINUTE, &[]).is_empty());
+
+    // A newer decision on the server can still replace the phone time.
+    for (other, expected) in [
+        (Value::Null, vec![]),
+        (json!(mine + DAY), vec![json!(mine + DAY)]),
+    ] {
+        let mut s = s.clone();
+        let mut remote = feed(Some(41), 42, json!([]));
+        remote["settings"][OVERRIDES] = json!({id:{"at":other,"revision":42}});
+        at(&mut s, sync + MINUTE, "pull", remote).unwrap();
+        let times: Vec<_> = window(&mut s, mine, &[])
+            .iter()
+            .map(|a| a["at"].clone())
+            .collect();
+        assert_eq!(times, expected);
+    }
+}
+
+#[test]
 fn earlier_server_snooze_that_rang_does_not_cancel_the_later_phone_snooze() {
     for review_before_ring in [false, true] {
         let mut s = paired(json!([task(json!([plan(json!({}))]))]));

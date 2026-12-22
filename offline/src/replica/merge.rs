@@ -1017,13 +1017,22 @@ impl Action {
     }
 
     /// A dismissal or a changed trigger has no new time to compare.
-    pub(super) fn competing_snooze(&self, data: &Data) -> Option<i64> {
+    fn snooze_times(&self, data: &Data) -> Option<(i64, i64)> {
         if self.action != "snooze_reminder" || self.conflict.as_ref()?.code != "conflict" {
             return None;
         }
         let id = self.body["id"].as_str()?;
         let at = data.settings.get(OVERRIDES)?.get(id)?["at"].as_i64()?;
-        (at != self.body["until"].as_i64()?).then_some(at)
+        Some((self.body["until"].as_i64()?, at))
+    }
+
+    pub(super) fn competing_snooze(&self, data: &Data) -> Option<i64> {
+        let (mine, other) = self.snooze_times(data)?;
+        (mine != other).then_some(other)
+    }
+
+    pub(super) fn snooze_applied(&self, data: &Data) -> bool {
+        self.snooze_times(data).is_some_and(|(mine, at)| mine == at)
     }
 
     pub(super) fn alarm_body(
@@ -1595,9 +1604,17 @@ impl Action {
         Ok(next)
     }
 
-    /// A new item awaiting a destination stays in the calendar and can
-    /// still ring. Never put the synthetic group in the outgoing command.
+    /// Project pending choices for this phone only. Neither a local alarm
+    /// time nor a synthetic destination belongs in an outgoing command.
     pub(super) fn waiting(&self, data: &mut Data, plan: Uuid, seq: i64) {
+        // Arm just the later snooze now. The phone may stay offline with
+        // no further sync or user action until Android wakes it to ring.
+        if self
+            .snooze_times(data)
+            .is_some_and(|(mine, other)| mine > other)
+        {
+            self.keep(data, seq);
+        }
         if self.action == "preference"
             && self.body["key"] == "enabled"
             && self.body["value"] == false

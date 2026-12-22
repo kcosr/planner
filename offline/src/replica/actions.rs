@@ -424,8 +424,11 @@ impl State {
         if self.base.is_some() {
             self.recovery_origin = self.after.map(|seq| (self.epoch, seq));
             self.recovery = self.base.take();
-            self.queue
-                .retain(|a| a.conflict.is_some() || a.blocked_by.is_some());
+            // The retained phone snooze is already the private copy's
+            // effective time. There is no other device to reconcile with.
+            self.queue.retain(|a| {
+                a.blocked_by.is_some() || (a.conflict.is_some() && !a.snooze_applied(&self.working))
+            });
             for a in &mut self.queue {
                 if a.blocked_by.take().is_some() {
                     a.conflict = Some(conflict(
