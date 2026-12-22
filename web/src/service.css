@@ -87,12 +87,12 @@ dialog > .plannerFault {
   grid-column: 1/-1;
   flex-shrink: 0;
 }
-/* Keep the editor's sticky Save bar inside its own scroll area above the error. */
-dialog[open]:has(> .details):has(> .plannerFault) {
+/* Keep a sticky action bar inside its own scroll area above the error. */
+dialog[open]:has(> :is(.details, .checklistPanel)):has(> .plannerFault) {
   display: flex;
   flex-direction: column;
 }
-dialog:has(> .plannerFault) > .details {
+dialog:has(> .plannerFault) > :is(.details, .checklistPanel) {
   overflow: auto;
 }
 .plannerAlerts {

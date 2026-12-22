@@ -2,15 +2,20 @@ export type Step = { id: string; revision?: number; title: string; done: boolean
 export type RawStep = { id: string; revision: number; title: string; done: boolean; order: number }
 type Command = { name: string; arguments: Record<string, unknown> }
 
-export const checked = (steps: Step[]) => steps.filter((s) => s.done).length
-export const progress = (steps: Step[]) => checked(steps) + '/' + steps.length
-export const progressLabel = (steps: Step[]) => checked(steps) + ' of ' + steps.length + ' done'
+// A row without text is never saved, so it never counts.
+export const written = (steps: Step[]) => steps.filter((s) => s.title.trim())
+export const checked = (steps: Step[]) => written(steps).filter((s) => s.done).length
+export const progress = (steps: Step[]) => checked(steps) + '/' + written(steps).length
+export const progressLabel = (steps: Step[]) => checked(steps) + ' of ' + written(steps).length + ' done'
 
 // A saved step can only be emptied by mistake. An unsaved one is just a row
 // the user has not filled in.
 export const missingText = (steps: Step[]) => steps.some((s) => s.revision && !s.title.trim())
-export const tidy = (steps: Step[]) =>
-  steps.flatMap((s) => (s.title.trim() ? [{ ...s, title: s.title.trim() }] : []))
+/** Trim what the user typed. A step left alone keeps its exact saved text. */
+export function tidy(steps: Step[], saved: Step[]) {
+  const titles = new Map(saved.map((s) => [s.id, s.title]))
+  return written(steps).map((s) => (titles.get(s.id) === s.title ? s : { ...s, title: s.title.trim() }))
+}
 
 export function moveStep(steps: Step[], id: string, to: number) {
   const step = steps.find((s) => s.id === id)

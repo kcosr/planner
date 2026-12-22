@@ -28,7 +28,7 @@
   align-items: start;
   border-radius: var(--radius);
 }
-.step > :is(button, label, svg) {
+.step > :is(button, label) {
   height: 34px;
 }
 .step .stepGrip {
@@ -47,9 +47,9 @@
 .step .stepCheck input {
   margin: 0;
 }
-.step .addStep {
+.step svg.addStep {
   grid-column: 2;
-  justify-self: center;
+  place-self: center;
   color: var(--sub);
 }
 .step .removeStep {
@@ -141,6 +141,9 @@
   clip-path: inset(50%);
 }
 
+dialog > .stack.checklistPanel {
+  padding-bottom: 0;
+}
 .checklistPanel .steps label {
   align-items: flex-start;
   gap: 10px;
@@ -161,9 +164,11 @@
 .checklistPanel .actions {
   position: sticky;
   bottom: 0;
-  padding-block: 12px;
-  margin-bottom: -12px;
+  padding-block: 12px 16px;
   background: var(--paper);
+}
+.checklistPanel .actions > small {
+  margin-right: auto;
 }
 .savedSteps li {
   display: flex;
@@ -205,7 +210,7 @@
   .step {
     grid-template-columns: 34px 34px minmax(0, 1fr) 38px;
   }
-  .step > :is(button, label, svg) {
+  .step > :is(button, label) {
     height: 42px;
   }
   .step .stepCheck input,
@@ -225,6 +230,9 @@
   .checklistPanel .steps label {
     min-height: 44px;
     padding-block: 10px;
+  }
+  .checklistPanel .actions > small {
+    flex-basis: 100%;
   }
   .itemMeta button.stepsLink {
     min-height: 32px;

@@ -18,7 +18,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
-import { missingText, progress, tidy } from './checklist'
+import { missingText, progress, tidy, written } from './checklist'
 import { ChecklistField } from './checklistField'
 import { useDuplicateLinks, type DuplicateActions } from './duplicateLink'
 import { ItemLink, LinkedTitle } from './itemLink'
@@ -464,7 +464,9 @@ export function Details({
   function submit() {
     if (!canSave) return
     save(
-      quick || existingMode ? i : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist) },
+      quick || existingMode
+        ? i
+        : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist, item.checklist) },
       existingMode || quick ? 'Scheduled · Still in ' + i.list : fresh ? 'Added to ' + i.list : 'Changes saved',
       p,
       settings.addToTop ? topTarget : undefined,
@@ -480,7 +482,7 @@ export function Details({
     list: i.list,
     deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.dueRepeat ? ' · ' + repeatSummary(i) : ''),
     notes: i.notes ? 'Notes' : '',
-    checklist: i.checklist.length ? 'Checklist · ' + progress(i.checklist) : '',
+    checklist: written(i.checklist).length ? 'Checklist · ' + progress(i.checklist) : '',
     url: link?.host ?? '',
     tags: i.tags.map((t) => '#' + t).join(' '),
     timing: i.timing ? timingLabel(i.timing) : '',
@@ -1150,7 +1152,7 @@ export function Details({
                 disabled={!canSave || (repeating && !finished)}
                 title={already ? 'Already completed today' : undefined}
                 onClick={() => {
-                  const checklist = tidy(i.checklist)
+                  const checklist = tidy(i.checklist, item.checklist)
                   if (finished) save({ ...finished, checklist }, completedMessage(finished))
                   else save({ ...i, checklist, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
                 }}
