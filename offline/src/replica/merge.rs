@@ -499,6 +499,49 @@ impl Action {
         self.body["key"].as_str().unwrap_or("Reminder").to_owned()
     }
 
+    // A prior phone save can put an entry on a date at a different numeric
+    // position on each replay. Remember that position for a later move, even
+    // after the prior save is acknowledged. Keep explicit reorders strict.
+    pub(super) fn rebase_day_moves(&mut self, base: &Data, replayed: &Data) {
+        let targets = |name: &str| {
+            steps(&self.body)
+                .iter()
+                .filter(|s| s["name"] == name)
+                .filter_map(|s| uuid(&s["arguments"]["id"]).ok())
+                .collect::<BTreeSet<_>>()
+        };
+        let moved = targets("move_day_entry");
+        if moved.is_empty() {
+            return;
+        }
+        let implicit = &moved - &targets("reorder_day_entry");
+        let mut sources: BTreeMap<_, _> = self
+            .before
+            .items
+            .iter_mut()
+            .flat_map(|i| &mut i.plans)
+            .filter(|p| p.start.is_none() && implicit.contains(&p.id))
+            .map(|p| ((p.id, p.day), &mut p.order))
+            .collect();
+        // If the entry was already on that date on the server, a different
+        // order could be a competing edit. Leave it for the normal comparison.
+        for p in base.items.iter().flat_map(|i| &i.plans) {
+            if p.start.is_none() {
+                sources.remove(&(p.id, p.day));
+            }
+        }
+        if sources.is_empty() {
+            return;
+        }
+        for p in replayed.items.iter().flat_map(|i| &i.plans) {
+            if p.start.is_none()
+                && let Some(order) = sources.remove(&(p.id, p.day))
+            {
+                *order = p.order;
+            }
+        }
+    }
+
     fn writes(&self) -> Fields {
         let mut fields = delta(&self.before, &self.proposed);
         if self.action == "batch" {

@@ -1,0 +1,127 @@
+use super::*;
+
+const SOURCE: &str = "2027-04-10";
+const DESTINATION: &str = "2027-04-11";
+
+fn queued_move(at_top: bool) -> Value {
+    let mut s = paired(json!([item("A", "", 40)]));
+    edit(
+        &mut s,
+        "add_to_day_list",
+        json!({"task_id":TASK,"id":PLAN,"day":SOURCE,"at_top":at_top}),
+    );
+    edit(
+        &mut s,
+        "move_day_entry",
+        json!({"id":PLAN,"expected_revision":41,"day":DESTINATION}),
+    );
+    // B reaches the server first. Placing A at either edge now assigns a
+    // different order than it had on the phone's empty Day list.
+    let mut b = item("B", "", 41);
+    b["id"] = json!(OTHER);
+    b["plans"] =
+        json!([{"id":Uuid::new_v4(),"day":SOURCE,"revision":41,"order":1024,"minutes":60}]);
+    call(&mut s, "pull", feed(Some(40), 41, json!([b]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    s
+}
+
+fn accept(s: &mut Value, seq: i64, command: &str) -> Value {
+    let msg = attempt(s);
+    assert_eq!(msg["after"], seq - 1);
+    assert_eq!(msg["body"]["steps"][0]["name"], command);
+    let data = rules::apply(
+        &parse(s["base"].clone()).unwrap(),
+        DEVICE.parse().unwrap(),
+        seq,
+        DateTime::from_timestamp_millis(NOW).unwrap(),
+        "batch",
+        msg["body"].clone(),
+    )
+    .unwrap();
+    ack(s, &msg, seq, true);
+    let task = Uuid::parse_str(TASK).unwrap();
+    json!(data.items.iter().find(|i| i.id == task).unwrap())
+}
+
+#[test]
+fn a_move_follows_the_order_assigned_when_replaying_its_addition() {
+    for at_top in [false, true] {
+        let mut s = queued_move(at_top);
+        let added = accept(&mut s, 42, "add_to_day_list");
+        assert_eq!(added["plans"][0]["order"], if at_top { 0 } else { 2048 });
+        call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
+        let moved = accept(&mut s, 43, "move_day_entry");
+        assert_eq!(moved["plans"][0]["id"], PLAN);
+        assert_eq!(moved["plans"][0]["day"], DESTINATION);
+        assert_eq!(moved["plans"][0]["order"], 1024);
+        call(&mut s, "pull", feed(Some(42), 43, json!([moved]))).unwrap();
+        let status = get(&mut s, "status");
+        assert_eq!(status["pending"], 0);
+        assert_eq!(status["conflicts"], json!([]));
+        assert!(get(&mut s, "attempt").is_null());
+        let snapshot = get(&mut s, "snapshot");
+        let b = snapshot["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == OTHER)
+            .unwrap();
+        assert_eq!(b["plans"][0]["day"], SOURCE);
+    }
+}
+
+#[test]
+fn a_move_with_an_explicit_position_still_needs_its_neighbor() {
+    let mut a = item("A", "", 40);
+    a["plans"] = json!([{"id":PLAN,"day":SOURCE,"revision":40,"order":1024,"minutes":60}]);
+    let mut b = item("B", "", 40);
+    let neighbor = Uuid::new_v4();
+    b["id"] = json!(OTHER);
+    b["plans"] = json!([{"id":neighbor,"day":DESTINATION,"revision":40,"order":1024,"minutes":60}]);
+    let mut s = paired(json!([a, b]));
+    let action = batch(json!([
+        step(
+            "move_day_entry",
+            json!({"id":PLAN,"expected_revision":40,"day":DESTINATION})
+        ),
+        step(
+            "reorder_day_entry",
+            json!({"id":PLAN,"expected_revision":40,"before":neighbor})
+        ),
+    ]));
+    call(&mut s, "edit", action.clone()).unwrap();
+    b["revision"] = json!(41);
+    b["plans"] = json!([]);
+    call(&mut s, "pull", feed(Some(40), 41, json!([b]))).unwrap();
+    assert!(get(&mut s, "attempt").is_null());
+    assert_eq!(
+        get(&mut s, "status")["conflicts"][0]["id"],
+        action["operation_id"]
+    );
+}
+
+#[test]
+fn a_server_change_after_the_addition_still_conflicts_with_the_move() {
+    for change in ["move", "reorder", "reminder", "remove"] {
+        let mut s = queued_move(false);
+        let mut added = accept(&mut s, 42, "add_to_day_list");
+        // The server changed A itself between accepting the add and our pull.
+        added["revision"] = json!(43);
+        let plan = &mut added["plans"][0];
+        plan["revision"] = json!(43);
+        match change {
+            "move" => plan["day"] = json!("2027-04-12"),
+            "reorder" => plan["order"] = json!(0),
+            "reminder" => plan["alert"] = json!("09:00"),
+            _ => added["plans"] = json!([]),
+        }
+        call(&mut s, "pull", feed(Some(41), 43, json!([added]))).unwrap();
+        assert!(get(&mut s, "attempt").is_null(), "{change}");
+        assert_eq!(
+            get(&mut s, "status")["conflicts"][0]["code"],
+            "conflict",
+            "{change}"
+        );
+    }
+}

@@ -231,16 +231,17 @@ impl State {
     /// Replay in save order. Block only the intents that depend on an
     /// unresolved edit. An edit to a different placement can still be sent.
     pub(super) fn replay(&mut self, now: DateTime<Utc>) -> Result<()> {
-        let mut data = self
+        let base = self
             .base
             .as_ref()
-            .ok_or_else(|| Error::invalid("Not paired."))?
-            .clone();
+            .ok_or_else(|| Error::invalid("Not paired."))?;
+        let mut data = base.clone();
         let mut aliases = Aliases::new();
         let mut blocked = Vec::<usize>::new();
         let mut rest = VecDeque::from(std::mem::take(&mut self.queue));
         while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
+            a.rebase_day_moves(base, &data);
             if a.expired(now) {
                 if self.flight.as_ref().is_some_and(|f| f.action_id == a.id) {
                     // Its receipt decides. Show the time it was sent with.
