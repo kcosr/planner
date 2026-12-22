@@ -73,7 +73,6 @@
   @media (max-height: 490px) {
     .app:has(> .plannerFault) .catalog:has(+ .fab) {
       margin-right: calc(var(--fab-size) + var(--fab-inset));
-      margin-bottom: 0;
     }
   }
 }

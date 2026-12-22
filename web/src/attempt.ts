@@ -13,6 +13,8 @@ export type Sent = {
 /** A save that a form can repeat, and what it sent. */
 export type SentEntry = Attempt & {
   content: string
+  title?: string
+  scope?: string
   /** Retry in the error notice, only while the outcome is unknown. */
   retry?: () => void
   /** Whether its task has shown up in the plan. */

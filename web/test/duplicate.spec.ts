@@ -335,3 +335,34 @@ test('a source edit does not turn an unconfirmed Duplicate into a new copy', asy
   expect(items).toHaveLength(2)
   expect(items.find((i) => i.id !== task.id)?.focus).toBe(false)
 })
+
+test('a copied session keeps the fixed Day reminder even with relative reminders off', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const task = await planner.op('create_task', { list_id, title: 'Visit' })
+  const entry = await planner.op('add_to_day_list', { task_id: task.id, day: iso(today() + 1) })
+  const plan = async () => (await planner.state()).items[0].plans[0]
+  await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: entry.revision,
+    source: 'plan',
+    clock: '08:00',
+  })
+  await planner.op('schedule_day_entry', {
+    id: entry.id,
+    expected_revision: (await plan()).revision,
+    start: '10:00',
+  })
+  await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: (await plan()).revision,
+    source: 'plan',
+    off: true,
+  })
+  await openCopy(page, 'Visit')
+  await dialog(page).getByRole('checkbox', { name: 'Include schedule details' }).check()
+  await expect(dialog(page)).toContainText('Relative reminders off')
+  await expect(dialog(page)).toContainText('Fixed reminder at 8 AM')
+})

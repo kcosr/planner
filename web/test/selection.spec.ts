@@ -608,10 +608,12 @@ test('reorder keys do nothing while selecting and movement keys still work', asy
   await expect(listRows(page)).toHaveText(['Alpha', 'Beta', 'Gamma'])
   expect((await planner.state()).seq).toBe(seq)
 
-  // The same key reorders again once the selection ends.
+  // Only Alt+arrow reorders once the selection ends.
   await page.keyboard.press('Escape')
   await listRows(page).nth(1).focus()
   await page.keyboard.press('Alt+End')
+  expect(await order()).toEqual(['Alpha', 'Beta', 'Gamma'])
+  await page.keyboard.press('Alt+ArrowDown')
   await expect(listRows(page)).toHaveText(['Alpha', 'Gamma', 'Beta'])
   await expect.poll(order).toEqual(['Alpha', 'Gamma', 'Beta'])
 })
@@ -825,5 +827,31 @@ test('a group Retry lasts until selection ends, then the empty list keeps keyboa
   await expect(retry).toHaveCount(0)
   await listRows(page).first().press('x')
   await button(bar(page), 'Complete').click()
+  await expect(page.locator('.taskFilters [aria-pressed=true]')).toBeFocused()
+})
+
+test('keyboard access follows the active row, and selection hides its individual actions', async ({
+  page,
+  planner,
+}) => {
+  const tasks = await seed(planner, ['Alpha', 'Beta'])
+  for (const task of tasks) await planner.op('add_to_day_list', { task_id: task.id, day: iso(today()) })
+  await button(page, 'Inbox').click()
+  await listRows(page).last().focus()
+  await page.keyboard.press('Alt+Home')
+  await expect(listRows(page)).toHaveText(['Alpha', 'Beta'])
+  await expect(button(page, 'Remove from Today · Beta')).toHaveJSProperty('tabIndex', 0)
+  await expect(button(page, 'Remove from Today · Alpha')).toHaveJSProperty('tabIndex', -1)
+  await page.keyboard.press('x')
+  await expect(row(page, 'Beta')).toBeChecked()
+  await expect(page.locator('.entries .placement').last()).toHaveJSProperty('inert', true)
+  await page.keyboard.press('Tab')
+  await expect(button(page, 'Stop selecting')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await tab(page, 'Day').click()
+  await button(page, 'Complete Alpha').press('Enter')
+  await expect(dayRows(page)).toHaveText(['Beta'])
+  await expect(dayRows(page)).toBeFocused()
+  await button(page, 'Remove from Today · Beta').press('Enter')
   await expect(page.locator('.taskFilters [aria-pressed=true]')).toBeFocused()
 })

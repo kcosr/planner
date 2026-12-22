@@ -1,26 +1,30 @@
-import { useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type DependencyList } from 'react'
 
 // Tab visits the active row and its controls. Arrows travel the collection
 // without changing state or trapping the user in every row's action buttons.
-export function useRows(row: string, label: string) {
+export function useRows(row: string, label: string, changes?: DependencyList) {
   const ref = useRef<HTMLDivElement>(null)
   const active = useRef<HTMLElement | null>(null)
-  function mark(group: HTMLElement, entry: HTMLElement | null) {
-    for (const line of group.querySelectorAll<HTMLElement>(row)) {
-      for (const b of line.querySelectorAll<HTMLElement>('button, a[href]')) b.tabIndex = line === entry ? 0 : -1
+  function stops(line: HTMLElement, enabled: boolean) {
+    const tab = enabled ? 0 : -1
+    for (const b of line.querySelectorAll<HTMLElement>('button, a[href]')) {
+      if (b.tabIndex !== tab || (b.matches(label) && !b.hasAttribute('tabindex'))) b.tabIndex = tab
     }
-    active.current = entry
   }
   useLayoutEffect(() => {
     const group = ref.current
-    if (group)
-      mark(group, active.current && group.contains(active.current) ? active.current : group.querySelector(row))
-  })
+    if (!group) return
+    if (!active.current || !group.contains(active.current)) active.current = group.querySelector(row)
+    for (const line of group.querySelectorAll<HTMLElement>(row)) stops(line, line === active.current)
+  }, changes)
   return {
     ref,
     onFocus: (e: FocusEvent<HTMLElement>) => {
       const line = (e.target as HTMLElement).closest<HTMLElement>(row)
-      if (line) mark(e.currentTarget, line)
+      if (!line || line === active.current) return
+      if (active.current) stops(active.current, false)
+      stops(line, true)
+      active.current = line
     },
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.nativeEvent.isComposing) return

@@ -1,9 +1,9 @@
 import { ChecklistLink } from './checklistField'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
-import { useFormDraft, useLibrary, type FormDraft } from './store'
-import { nameIssue, nameKey, shortcuts } from './catalogNames'
-import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useFormDraft, useLibrary, useStore, type FormDraft } from './store'
+import { foldText, nameIssue, nameKey, shortcuts } from './catalogNames'
+import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowRight,
@@ -89,6 +89,7 @@ export type TaskFilter = { status: (typeof statuses)[number]; query: string }
 export const openTasks: TaskFilter = { status: 'Open', query: '' }
 export type Organize = {
   // The sort belongs to this visit to a list. Manual order stays in the plan.
+  listKey: string
   listState: { current: TaskFilter & { key: string; top: number; task: string; sort?: Sort } }
   views: View[]
   active: View
@@ -107,6 +108,9 @@ export type Organize = {
   history: (i: Item) => void
   skip: (i: Item) => void
   capture: {
+    key: string
+    entryScope: string
+    identity: string
     view?: View
     lists: string[]
     defaultList?: string
@@ -118,10 +122,9 @@ export type Organize = {
       list: string,
       tag: string | undefined,
       unconfirmed: SentEntry | undefined,
-      settled: (outcome: SaveOutcome, sent: SentEntry) => void,
+      settled: (outcome: SaveOutcome, sent: SentEntry) => boolean,
     ) => Promise<unknown>
-    /** The last entry whose replies were lost, and whether its task has shown up in the plan. */
-    unconfirmed?: { sent: SentEntry; arrived: boolean }
+    pending: { sent: SentEntry; arrived: boolean }[]
     /** Stop offering to repeat an entry. */
     end: (sent: SentEntry) => void
     /** Review several lines, starting with text that replaces the draft in quick entry. */
@@ -195,9 +198,25 @@ export function Browser({
   })
   const query = nameKey(q)
   const lists = query ? o.lists.filter((l) => nameKey(l).includes(query)) : o.lists
-  const tags = tagNames(o.items.filter((i) => !i.event))
+  const { counts, tagCounts, tags } = useMemo(() => {
+    const counts = new Map<string, number>()
+    const tagCounts = new Map<string, number>()
+    function increment(key: string) {
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    for (const i of o.items) {
+      if (i.event) continue
+      for (const t of i.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + (i.done ? 0 : 1))
+      if (i.done) continue
+      increment(i.list)
+      increment('All tasks')
+      if (!i.plans.length) increment('Unscheduled')
+      if (i.focus) increment('Starred')
+    }
+    return { counts, tagCounts, tags: [...tagCounts.keys()].sort() }
+  }, [o.items])
   function row(l: string, icon: ReactNode, src = false) {
-    const count = o.items.filter((x) => listMatch(x, l) && !x.done).length
+    const count = counts.get(l) ?? 0
     const current = o.selected === l && (src || (main === 'Lists' && !o.tag))
     return (
       <button
@@ -357,9 +376,7 @@ export function Browser({
             >
               <Hash />
               <span className="grow clip">{t}</span>
-              <span className="count">
-                {o.items.filter((i) => !i.event && !i.done && i.tags.includes(t)).length}
-              </span>
+              <span className="count">{tagCounts.get(t)}</span>
             </button>
           ))}
         </div>
@@ -374,6 +391,7 @@ function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
     <IconButton
       label={p?.start != null ? action + ' task · ' + i.title + ' · ' + time(p.start) : action + ' ' + i.title}
       className="icon doTask"
+      disabled={o.group.busy}
       onClick={() => o.complete(i, p)}
     >
       {done ? <CheckCircle2 /> : <Circle />}
@@ -411,18 +429,20 @@ function RowTitle({
   )
 }
 function RowAction({
+  busy,
   action,
   task,
   icon,
   onClick,
 }: {
+  busy: boolean
   action: string
   task: Item
   icon: ReactNode
   onClick: () => void
 }) {
   return (
-    <IconButton label={action + ' · ' + task.title} onClick={onClick}>
+    <IconButton disabled={busy} label={action + ' · ' + task.title} onClick={onClick}>
       {icon}
       <span>{action}</span>
     </IconButton>
@@ -481,8 +501,7 @@ function MoreActions({ o, i, placement }: { o: Organize; i: Item; placement?: Pl
     </IconButton>
   )
 }
-function Placements({ o, i }: { o: Organize; i: Item }) {
-  const kept = isKept(i, useKeptLists())
+function Placements({ o, i, kept }: { o: Organize; i: Item; kept: boolean }) {
   const entries = upcomingPlans(i).sort((x, y) => x.day - y.day || (x.start ?? -1) - (y.start ?? -1))
   return (
     <div className="placements">
@@ -494,6 +513,7 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
         return (
           <span
             key={p.id}
+            inert={o.selection.active}
             className={
               'placement ' + (daily ? 'dayBadge' : 'timedBadge') + (p.finished || doneOn(i, p) ? ' wasDone' : '')
             }
@@ -508,6 +528,7 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
                 ' · ' +
                 i.title
               }
+              disabled={o.group.busy}
               onClick={() => o.removeFromRow(i, p)}
             >
               <X />
@@ -518,7 +539,7 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
     </div>
   )
 }
-function ListItem({ i, o, rows, sort }: { i: Item; o: Organize; rows: Item[]; sort?: Sort }) {
+function ListItem({ i, o, rows, sort, kept }: { i: Item; o: Organize; rows: Item[]; sort?: Sort; kept: boolean }) {
   const { settings } = usePreferences()
   const nowEntry = todaysEntry(i)
   const ref = useRef<HTMLDivElement>(null)
@@ -549,7 +570,7 @@ function ListItem({ i, o, rows, sort }: { i: Item; o: Organize; rows: Item[]; so
         <span
           className="reorder"
           title={sort ? 'Drag to move to another list' : 'Drag to reorder or move to another list'}
-          draggable={o.lists.includes(o.selected)}
+          draggable={!o.group.busy && o.lists.includes(o.selected)}
           onDragStart={(e) => {
             ref.current!.dataset.nativeDrag = ''
             e.dataTransfer.effectAllowed = 'move'
@@ -564,10 +585,10 @@ function ListItem({ i, o, rows, sort }: { i: Item; o: Organize; rows: Item[]; so
       </div>
       <div className="taskBody">
         <div className="taskSummary">
-          <LinkedTitle item={i}>
+          <LinkedTitle item={o.selection.active ? { ...i, url: '' } : i}>
             <RowTitle o={o} i={i} selected={selected} />
           </LinkedTitle>
-          <div className="itemMeta">
+          <div className="itemMeta" inert={o.selection.active}>
             {i.notes && (
               <button className="noteIcon" aria-label={'Notes for ' + i.title} onClick={() => o.open(i)}>
                 <NotebookPen />
@@ -580,11 +601,17 @@ function ListItem({ i, o, rows, sort }: { i: Item; o: Organize; rows: Item[]; so
             {sort?.by === 'created' && <span className="dueText">{createdLabel(i.createdAt, settings.zone)}</span>}
           </div>
         </div>
-        <Placements o={o} i={i} />
+        <Placements o={o} i={i} kept={kept} />
       </div>
-      <div className="rowTools">
+      <div className="rowTools" inert={o.selection.active}>
         {!i.done && !nowEntry && (
-          <RowAction action="Add to Today" task={i} icon={<Sun />} onClick={() => o.today(i)} />
+          <RowAction
+            busy={o.group.busy}
+            action="Add to Today"
+            task={i}
+            icon={<Sun />}
+            onClick={() => o.today(i)}
+          />
         )}
         <MoreActions o={o} i={i} />
       </div>
@@ -598,45 +625,64 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   const [preferred, assign] = useState<{ scope?: string; list: string }>()
   const scope = view?.id ?? view?.name
   const [choosing, choose] = useState(false)
-  const [submitting, post] = useState(false)
+  const [submitting, post] = useState<string>()
+  const [queued, queue] = useState<string>()
+  const { busy, fault } = useStore()
   // Adding this draft again repeats a save whose reply was lost. After an
   // answer, the same title is another task. So is one typed into an emptied
   // field once the first task is there to see.
   const [sent, own] = useState<SentEntry>()
-  const unconfirmed = sent && capture.unconfirmed?.sent === sent ? sent : undefined
-  const finished = !!unconfirmed && capture.unconfirmed!.arrived && !text.trim()
+  const pending = capture.pending.find((p) => p.sent === sent)
+  const unconfirmed = pending?.sent
+  const finished = !!pending?.arrived && !text.trim()
   useEffect(() => {
     if (finished) capture.end(unconfirmed!)
   }, [finished])
-  const shown = useRef(false)
-  useLayoutEffect(() => {
-    shown.current = true
-    return () => {
-      shown.current = false
-    }
-  }, [])
   // A list renamed elsewhere stays the destination.
   const { catalog } = useLibrary()
   const chosen = preferred?.scope === scope && catalog.lists.find((l) => l.id === preferred?.list)?.name
   const list = chosen && lists.includes(chosen) ? chosen : defaultList
   const destination = (name: string) => ({ scope, list: catalog.lists.find((l) => l.name === name)!.id })
 
+  const draft = JSON.stringify([capture.identity, text, list && destination(list).list])
+  const live = useRef<string>(undefined)
+  useLayoutEffect(() => {
+    live.current = draft
+    return () => {
+      live.current = undefined
+    }
+  }, [draft])
+
   async function create(choice?: string) {
-    if (!text.trim() || submitting || !list) return
+    if (!text.trim() || !list) return
+    if (busy || submitting) {
+      if (draft !== submitting) queue(draft)
+      return
+    }
     if (!choice && view?.tagsAny && view.tagsAny.length > 1) return choose(true)
     choose(false)
-    post(true)
+    // Keep the submitted title visible for recovery. Typing starts the next
+    // title immediately, even when the previous save takes a while.
+    if (document.activeElement === input.current) input.current?.select()
+    post(draft)
     await capture.add(text.trim(), list, choice, unconfirmed, (outcome, entry) => {
+      const same = live.current === draft
+      if (!same) return false
       own(outcome === 'unknown' ? entry : undefined)
-      // The default can change with a rename or a new order. This draft was for one list.
-      if (outcome === 'unknown') assign((current) => (current === preferred ? destination(list) : current))
-      // Another list or view has its own entry and filters by now.
-      if (outcome !== 'saved' || !shown.current) return
-      set((current) => (current === text ? '' : current))
-      onAdded?.()
+      if (outcome === 'unknown') assign(destination(list))
+      if (outcome === 'saved') {
+        set('')
+        onAdded?.()
+      }
+      return true
     })
-    post(false)
+    post(undefined)
   }
+  useEffect(() => {
+    if (!queued || busy || submitting) return
+    queue(undefined)
+    if (queued === draft) void create()
+  }, [queued, busy, submitting, draft])
 
   const handled = useRef(added)
   useEffect(() => {
@@ -667,6 +713,12 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
           aria-label="New task"
           value={text}
           onChange={(e) => set(e.target.value)}
+          onKeyDown={(e) => {
+            if ((busy || submitting) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void create()
+            }
+          }}
           onPaste={(e) => {
             const { value, selectionStart, selectionEnd } = e.currentTarget
             const pasted = e.clipboardData.getData('text/plain')
@@ -674,7 +726,8 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
             // A single line, even with a trailing break, pastes as usual.
             if (taskLines(next).lines.length < 2) return
             e.preventDefault()
-            capture.several(next, { draft: value, list })
+            const alreadySent = draft === submitting || unconfirmed?.title === value.trim()
+            capture.several(alreadySent ? pasted : next, { draft: value, list })
           }}
           placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
         />
@@ -685,25 +738,47 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
             ))}
           </select>
         )}
-        <button type="submit" disabled={!text.trim() || submitting}>
+        <button type="submit" disabled={!text.trim() || busy || !!submitting}>
           Add
         </button>
       </form>
+      {capture.pending.map(
+        ({ sent, arrived }) =>
+          !arrived &&
+          sent.scope === capture.entryScope &&
+          sent.retry &&
+          sent.retry !== fault?.retry && (
+            <div key={sent.id} className="row">
+              <button className="subtle grow clip" disabled={busy} onClick={sent.retry}>
+                Retry adding {sent.title}
+              </button>
+              <IconButton label={'Dismiss retry for ' + sent.title} onClick={() => capture.end(sent)}>
+                <X />
+              </IconButton>
+            </div>
+          ),
+      )}
       {hidden && <small className="entryHint">{hidden}</small>}
     </>
   )
 }
 
 function taskPredicate({ status, query }: TaskFilter) {
-  const text = query.toLowerCase().trim()
+  const text = nameKey(query)
   // On a dated list, a repeating task is done once its date is settled.
   return (i: Item, p?: Plan) =>
     (i.event || status === 'All' || (status === 'Done') === doneOn(i, p)) &&
     (!text ||
-      [i.title, i.notes, ...i.checklist.map((s) => s.title), i.url, i.list, ...i.tags.map((tag) => '#' + tag)]
-        .join(' ')
-        .toLowerCase()
-        .includes(text))
+      foldText(
+        [
+          i.title,
+          i.notes,
+          ...i.checklist.map((s) => s.title),
+          i.url,
+          i.list,
+          ...i.tags.map((tag) => '#' + tag),
+        ].join(' '),
+      ).includes(text))
 }
 
 function TaskFilters({
@@ -740,8 +815,39 @@ function TaskFilters({
   )
 }
 
+// If an action removes the focused row, continue at its position. A
+// background refresh or a move into another form must not take focus.
+function useTaskFocus(region: React.RefObject<HTMLDivElement | null>, rows: Item[], selecting: boolean) {
+  const pending = useRef<{ index: number; id: string } | undefined>(undefined)
+  useLayoutEffect(() => {
+    const group = region.current
+    const target = pending.current
+    if (!group || !target) return
+    const focused = document.activeElement?.closest<HTMLElement>('[data-task], [data-day-entry]')
+    if (
+      selecting ||
+      (document.activeElement !== document.body &&
+        (focused?.dataset.task ?? focused?.dataset.dayEntry) !== target.id)
+    ) {
+      pending.current = undefined
+      return
+    }
+    if (rows.some((i) => i.id === target.id)) return
+    pending.current = undefined
+    if (document.activeElement !== document.body) return
+    const remaining = group.querySelectorAll<HTMLButtonElement>('.listTitle')
+    const next =
+      remaining[Math.min(target.index, remaining.length - 1)] ??
+      group.closest('.pageBody')?.querySelector<HTMLButtonElement>('.taskFilters [aria-pressed=true]')
+    next?.focus()
+  })
+  return (index: number) => {
+    if (rows[index]) pending.current = { index, id: rows[index].id }
+  }
+}
+
 export function TaskLists({ o }: { o: Organize }) {
-  const viewKey = JSON.stringify([o.selected, o.tag])
+  const viewKey = o.listKey
   const previous = o.listState.current
   const returning = previous.key === viewKey
   const scroll = useRef<HTMLDivElement>(null)
@@ -778,36 +884,31 @@ export function TaskLists({ o }: { o: Organize }) {
   const named = o.lists.includes(o.selected)
   const keptLists = useKeptLists()
   const { settings } = usePreferences()
-  const rows = o.items.filter((x) => listMatch(x, o.selected) && (!o.tag || x.tags.includes(o.tag)))
+  const rows = useMemo(
+    () => o.items.filter((x) => listMatch(x, o.selected) && (!o.tag || x.tags.includes(o.tag))),
+    [o.items, o.selected, o.tag],
+  )
   // Inviting a new task is no help when the view would hide it.
   const emptyInView = !rows.length && o.active.name !== 'Everything' && (named || !!o.capture.hidden)
   const active = rows.filter((x) => !x.done)
-  const matchesTask = taskPredicate(filters)
-  const filtered = sortTasks(
-    rows.filter((i) => matchesTask(i)),
-    sort,
-  )
-  const region = useRef<HTMLDivElement>(null)
-  const drag = useTaskDrag(o.items, JSON.stringify([status, q, sort]))
-  const roving = useRef('')
-  const recover = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    const all = Array.from(region.current!.querySelectorAll<HTMLButtonElement>('.listTitle'))
-    function focusable(n: number) {
-      for (const b of region.current!.querySelectorAll('button')) b.tabIndex = -1
-      if (all[n]) all[n].tabIndex = 0
-    }
-    const index = all.findIndex((x) => x.closest<HTMLElement>('[data-task]')?.dataset.task === roving.current)
-    const fallback = Math.max(0, Math.min(all.length - 1, recover.current ?? 0))
-    focusable(index < 0 ? fallback : index)
-    if (recover.current !== null && index < 0) {
-      if (all[fallback]) all[fallback].focus()
-      else document.querySelector<HTMLElement>('.entryInput input')?.focus()
-    }
-    if (index < 0 || document.activeElement?.closest('[data-task]')?.getAttribute('data-task') !== roving.current)
-      recover.current = null
-  })
+  const filtered = useMemo(() => {
+    const matchesTask = taskPredicate(filters)
+    return sortTasks(
+      rows.filter((i) => matchesTask(i)),
+      sort,
+    )
+  }, [rows, filters, sort])
   const selecting = o.selection.active
+  const entries = useRows('.listTask', '.listTitle', [
+    filtered,
+    selecting,
+    settings.showListNames,
+    settings.showTags,
+    today,
+  ])
+  const region = entries.ref
+  const drag = useTaskDrag(o.items, JSON.stringify([status, q, sort]))
+  const recover = useTaskFocus(region, filtered, selecting)
   const selectable = useSelectable(region, o.selection, filtered, settings.singleKeys)
   // A jump is consumed once. Returning to Lists restores the user's scroll position.
   const revealed = useRef(returning ? jump : undefined)
@@ -873,7 +974,7 @@ export function TaskLists({ o }: { o: Organize }) {
             </small>
           </div>
           <QuickEntry
-            key={o.active.id ?? o.active.name}
+            key={o.capture.key}
             capture={o.capture}
             onAdded={() => setFilters((active) => (active === filters ? openTasks : active))}
           />
@@ -892,20 +993,18 @@ export function TaskLists({ o }: { o: Organize }) {
             }
             ref={region}
             onPointerDown={(e) => {
-              if (named && !sort) drag(e, filtered, o.order)
+              if (named && !sort && !o.group.busy) drag(e, filtered, o.order)
             }}
             onClickCapture={(e) => {
               const el = (e.target as HTMLElement).closest<HTMLElement>('[data-task]')
               if (el && (e.target as HTMLElement).closest('.doTask'))
-                recover.current = filtered.findIndex((x) => x.id === el.dataset.task)
+                recover(filtered.findIndex((x) => x.id === el.dataset.task))
             }}
             onFocus={(e) => {
               const row = e.target.closest<HTMLElement>('[data-task]')
               if (!row) return
-              roving.current = row.dataset.task!
-              o.listState.current.task = roving.current
-              for (const b of e.currentTarget.querySelectorAll<HTMLButtonElement>('.listTitle'))
-                b.tabIndex = row.contains(b) ? 0 : -1
+              o.listState.current.task = row.dataset.task!
+              entries.onFocus(e)
             }}
             onKeyDown={(e) => {
               const key = e.key.toLowerCase()
@@ -920,7 +1019,7 @@ export function TaskLists({ o }: { o: Organize }) {
                 const next = arrow ? index + arrow : key === 'home' ? 0 : filtered.length - 1
                 if (!filtered[next]) return
                 if (e.altKey) {
-                  if (named) o.order(filtered, i, filtered[next])
+                  if (named && arrow && !o.group.busy) o.order(filtered, i, filtered[next])
                 } else e.currentTarget.querySelectorAll<HTMLButtonElement>('.listTitle')[next]?.focus()
                 return
               }
@@ -931,7 +1030,8 @@ export function TaskLists({ o }: { o: Organize }) {
               if (key === ' ' && !(e.target as HTMLElement).matches('.listTitle')) return
               e.preventDefault()
               if (e.repeat) return
-              recover.current = index
+              if (o.group.busy && (key === ' ' || key === 't')) return
+              recover(index)
               if (key === ' ') o.complete(i)
               else if (key === 's') {
                 if (!i.done) o.schedule(i)
@@ -947,7 +1047,7 @@ export function TaskLists({ o }: { o: Organize }) {
             }}
           >
             {filtered.map((i) => (
-              <ListItem key={i.id} i={i} o={o} rows={filtered} sort={sort} />
+              <ListItem key={i.id} i={i} o={o} rows={filtered} sort={sort} kept={isKept(i, keptLists)} />
             ))}
             {!filtered.length && (
               <div className="quietState">
@@ -1078,20 +1178,6 @@ export function DayAgenda({
 }) {
   const entries = useRows('.agendaTask', '.listTitle')
   const agenda = useRows('.agendaRow', '.agendaTitle')
-  const completing = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    // Space can remove the focused row from Open or Done. Keep keyboard
-    // navigation in the list unless the user has moved on during the save.
-    const index = completing.current
-    completing.current = null
-    const group = entries.ref.current
-    if (index === null || !group || document.activeElement !== document.body) return
-    const remaining = group.querySelectorAll<HTMLButtonElement>('.listTitle')
-    const next =
-      remaining[Math.min(index, remaining.length - 1)] ??
-      group.querySelector<HTMLButtonElement>('.taskFilters [aria-pressed=true]')
-    next?.focus()
-  }, [o.items])
   const {
     settings: { singleKeys, showTags },
   } = usePreferences()
@@ -1111,6 +1197,7 @@ export function DayAgenda({
     .filter(({ i, p }) => matchesTask(i, p))
     .sort((a, b) => Number(doneOn(a.i, a.p)) - Number(doneOn(b.i, b.p)) || planOrder(a.p, b.p))
   const rows = daily.map(({ i }) => i)
+  const completing = useTaskFocus(entries.ref, rows, o.selection.active)
   const isDone = (i: Item) => doneOn(i, { day: date })
   const active = rows.filter((i) => !isDone(i))
   const completed = rows.filter(isDone)
@@ -1125,7 +1212,7 @@ export function DayAgenda({
         e.preventDefault()
         const peers = group(i)
         const destination = peers[peers.indexOf(i) + (e.key === 'ArrowUp' ? -1 : 1)]
-        if (!e.repeat && destination) o.order(peers, i, destination)
+        if (!e.repeat && destination && !o.group.busy) o.order(peers, i, destination)
       }
       return
     }
@@ -1133,11 +1220,11 @@ export function DayAgenda({
     if (!singleKeys && key.length === 1 && key !== ' ') return
     if (!['s', 'd', 'm', 't', '.', ' ', 'contextmenu'].includes(key) && !(e.shiftKey && key === 'f10')) return
     e.preventDefault()
-    if (e.repeat) return
+    if (e.repeat || (o.group.busy && (key === ' ' || key === 't'))) return
     if (i.event) o.open(i, p)
     else if (key === ' ') {
       if (p.start !== null) return o.finish(i, p)
-      if (taskFilter.status !== 'All') completing.current = rows.indexOf(i)
+      if (taskFilter.status !== 'All') completing(rows.indexOf(i))
       o.complete(i, p)
     } else if (key === 's' && p.start === null && !i.done) o.schedule(i, p)
     else if (key === 's' || key === 'd') o.open(i, p)
@@ -1164,11 +1251,16 @@ export function DayAgenda({
                   {standalone.length - doneCount} open{doneCount > 0 && ' · ' + doneCount + ' done'}
                 </span>
               </header>
-              <QuickEntry capture={o.capture} />
+              <QuickEntry key={o.capture.key} capture={o.capture} />
               <TaskFilters value={taskFilter} change={setTaskFilter} />
               <div
                 className={'dayEntries' + (selecting ? ' selecting' : '')}
-                onPointerDown={(e) => drag(e, rows, o.order)}
+                onPointerDown={(e) => !o.group.busy && drag(e, rows, o.order)}
+                onClickCapture={(e) => {
+                  const button = (e.target as Element).closest('.doTask, .rowTools button')
+                  const id = button?.closest<HTMLElement>('[data-day-entry]')?.dataset.dayEntry
+                  if (id) completing(rows.findIndex((i) => i.id === id))
+                }}
               >
                 {daily.map(({ i, p }) => (
                   <div
@@ -1193,7 +1285,7 @@ export function DayAgenda({
                       )}
                     </div>
                     <div className="agendaSummary">
-                      <LinkedTitle item={i}>
+                      <LinkedTitle item={o.selection.active ? { ...i, url: '' } : i}>
                         <RowTitle
                           o={o}
                           i={i}
@@ -1207,7 +1299,7 @@ export function DayAgenda({
                         p.alert ||
                         i.due !== null ||
                         i.checklist.length > 0) && (
-                        <div className="itemMeta">
+                        <div className="itemMeta" inert={o.selection.active}>
                           <ChecklistLink i={i} open={() => o.checklist(i)} />
                           {showSource && <Source o={o} i={i} />}
                           {showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
@@ -1215,8 +1307,9 @@ export function DayAgenda({
                         </div>
                       )}
                     </div>
-                    <div className="rowTools">
+                    <div className="rowTools" inert={o.selection.active}>
                       <RowAction
+                        busy={o.group.busy}
                         action={'Remove from ' + label}
                         task={i}
                         icon={<X />}
@@ -1270,7 +1363,7 @@ export function DayAgenda({
                     </div>
                     <div className="itemMeta">
                       <small>
-                        {range(p.start!, p.minutes)}
+                        {range(p.start!, p.minutes, p.day)}
                         {p.finished ? ' · Finished' : isMissed(i, p) ? ' · Missed' : ''}
                       </small>
                       {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
@@ -1280,7 +1373,11 @@ export function DayAgenda({
                         <DayDetails i={i} entry={dayEntries.get(i.id)} />
                       )}
                       <span className="sessionActions">
-                        {!i.event && <button onClick={() => o.removeFromRow(i, p)}>Unschedule</button>}
+                        {!i.event && (
+                          <button disabled={o.group.busy} onClick={() => o.removeFromRow(i, p)}>
+                            Unschedule
+                          </button>
+                        )}
                         <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
                           <ChevronRight />
                         </IconButton>

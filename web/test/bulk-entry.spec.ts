@@ -330,3 +330,16 @@ test('a renamed tag leaves an unconfirmed paste bound to its original request', 
   await expect(several(page)).toHaveCount(0)
   expect((await planner.state()).items.map((i) => i.title)).toEqual(['First', 'Second'])
 })
+
+test('a paste excludes a quick entry still waiting for confirmation', async ({ page, planner }) => {
+  await loseReplies(page)
+  await field(page).fill('Milk')
+  await field(page).press('Enter')
+  await expect(page.locator('.plannerFault')).toBeVisible()
+  await field(page).press('End')
+  await paste(page, '\nEggs\nBread')
+  await expect(preview(page)).toHaveText(['Eggs', 'Bread'])
+  await button(page, 'Add 2 tasks').click()
+  await expect(listRows(page)).toHaveText(['Milk', 'Eggs', 'Bread'])
+  expect((await planner.state()).items).toHaveLength(3)
+})

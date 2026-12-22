@@ -1002,7 +1002,7 @@ dialog .finder {
   .dayPage {
     padding-top: 9px;
   }
-  .catalog:has(.dayPage):has(+ .fab) {
+  .catalog:has(+ .fab) {
     /* Focused controls scroll clear of Add while rows can pass behind it. */
     scroll-padding-bottom: calc(var(--fab-size) + var(--fab-bottom) + 4px);
   }

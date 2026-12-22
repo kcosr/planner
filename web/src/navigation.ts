@@ -80,7 +80,7 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
   const prior = details?.list ?? entry?.list
   const list: ListState =
     prior && saved?.listFilter && name && (!saved.tag || tag)
-      ? { ...prior, key: JSON.stringify([name, tag]) }
+      ? { ...prior, key: JSON.stringify([listFilter, saved.tag]) }
       : emptyList()
   return {
     route,
