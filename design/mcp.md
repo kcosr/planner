@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 21 December 2026.** Planner exposes 66 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 21 December 2026.** Planner exposes 69 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -92,7 +92,7 @@ The read/write preset includes the read column. **Custom** can select a subset o
 | --- | --- | --- |
 | Discovery and attention | `search`, `query_view` using `agenda`, `overdue` or `missed` | Use the specific action for the result below. |
 | Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `set_list_color`, `reorder_list`, `move_task_to_list`, `reorder_task` |
-| Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements | `create_task`, `update_task`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date` |
+| Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements | `create_task`, `update_task`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date`, `duplicate_task`. Use `create_tasks` and `update_tasks` for a group. |
 | Untimed Day lists | `get_day_list` for any date including today, `get_day_entry` | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list`, `defer_plan` |
 | Calendar and work sessions | `get_calendar` for a day, week or range, `find_free_time`, `list_sessions`, `get_session` | `schedule_session`, `reschedule_session`, `schedule_day_entry`, `move_session_to_day_list`, `finish_session`, `reopen_session`, `unschedule_session` |
 | Appointments and meetings | `list_events`, `get_event` | `create_event`, `update_event`, `reschedule_event` |
@@ -102,6 +102,14 @@ The read/write preset includes the read column. **Custom** can select a subset o
 **Explicit deletion only.** The seven deletion permissions are `delete_task`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_tag` and `delete_view`. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Kevin requested independent creation, renaming and deletion of lists and saved views. Refuse deletion of the last list, a nonempty list or one still used by a saved view. Deleting a task permanently removes its placements. There is no agent Undo. See [recovery policy](../DESIGN.md#implementation-decisions).
 
 Use `at_top: true` with `create_task` or `add_to_day_list` to insert a new record first in that list or date. The default is to append. Adding an existing Day entry leaves its order unchanged. Moving existing records still requires the corresponding reorder grant.
+
+**Groups and copies.** `create_tasks` and `update_tasks` save every task or none, in the order given, under one operation ID. `duplicate_task` starts a new open task from an existing one. A grant for one of these tools is never enough by itself. Each effect also needs the grant of its single-task tool, checked on every call and again when a receipt is replayed.
+
+- `create_tasks` needs `create_task`, plus `attach_tag`, `set_starred`, `set_due_date` or `add_to_day_list` for the effects used.
+- `update_tasks` needs `move_task_to_list`, `attach_tag`, `detach_tag`, `set_starred`, `add_to_day_list`, `complete_task` or `reopen_task` for the effects used. It cannot change text or deadlines, move existing plans or delete.
+- `duplicate_task` needs `get_task` and `create_task`. It needs `list_tags` unless `include_tags` is false. With `include_schedule` it needs `list_sessions`, `get_day_list` and `list_reminders`. These reads depend only on the request, so a refusal never reveals what the source contains. It then needs the write grant of each tag, star, deadline, repeat, plan and reminder it copies.
+
+A stale group returns one `conflict` that names every changed and unavailable task. Several plans past their deadlines return one `deadline_warning` with every decision. Neither saves anything. A copy never includes finished work, earlier plans or snoozed and dismissed alerts.
 
 ### How the permissions should work
 

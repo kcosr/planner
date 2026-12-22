@@ -317,13 +317,17 @@ fn amend(body: &mut Value, a: &Action, arg: &Value, data: &Data) -> Result<()> {
             }
             if matches!(
                 name.as_str(),
-                "update_event" | "create_event" | "update_task" | "create_task"
+                "update_event" | "create_event" | "update_task" | "create_task" | "insert_copy"
             ) {
                 args.as_object_mut().unwrap().append(&mut text);
             }
             if matches!(
                 name.as_str(),
-                "update_event" | "create_event" | "create_task" | "move_task_to_list"
+                "update_event"
+                    | "create_event"
+                    | "create_task"
+                    | "move_task_to_list"
+                    | "insert_copy"
             ) && let Some(id) = list.take()
             {
                 args["list_id"] = id.clone();

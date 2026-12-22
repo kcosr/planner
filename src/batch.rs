@@ -48,7 +48,19 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
     }
     let mut labels = vec![];
     for (idx, step) in req.steps.into_iter().enumerate() {
-        let result = commands::run(&step.name, step.arguments, data, ctx);
+        let mut label = step.name;
+        let result = match label.as_str() {
+            // One batch is already atomic. Single-task steps keep the merge,
+            // review and Undo of each task separate on a phone.
+            "create_tasks" | "update_tasks" => {
+                return Err(Error::invalid("List each task as its own step."));
+            }
+            "insert_copy" => {
+                label = "duplicate_task".into();
+                commands::insert_copy(step.arguments, data, ctx)
+            }
+            name => commands::run(name, step.arguments, data, ctx).map(drop),
+        };
         if let Err(mut e) = result {
             if e.code == "deadline_warning" {
                 let details = e.details.get_or_insert(json!({}));
@@ -56,8 +68,8 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
             }
             return Err(e);
         }
-        if !labels.contains(&step.name) {
-            labels.push(step.name)
+        if !labels.contains(&label) {
+            labels.push(label)
         }
     }
     Ok(labels.join(", "))

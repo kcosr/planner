@@ -12,10 +12,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod bulk;
 mod catalog;
+mod duplicate;
 mod reminders;
 mod schedule;
 mod tasks;
+pub(crate) use duplicate::insert_copy;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -235,7 +238,7 @@ fn changed(current: i64, differs: bool, ctx: &Context) -> i64 {
     if differs { ctx.seq + 1 } else { current }
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Edit {
     /// Stable ID of the record being changed.
@@ -245,8 +248,8 @@ pub(super) struct Edit {
 }
 
 macro_rules! commands {
-    ($($access:ident $module:ident::$op:ident($args:ty) => $description:literal;)*) => {
-        crate::registry::command_catalog! { $($access $op($args) => $description;)* }
+    ($($access:ident $module:ident::$op:ident($args:ty) $(-> $out:ty)? => $description:literal;)*) => {
+        crate::registry::command_catalog! { $($access $op($args) $(-> $out)? => $description;)* }
 
         pub fn run(name:&str,args:Value,data:&mut Data,ctx:&Context)->Result<Value>{
             ctx.require(name)?;
@@ -282,6 +285,9 @@ commands! {
     write tasks::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
     write tasks::complete_task(Edit) => "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions and Day list entries.";
     write tasks::reopen_task(Edit) => "Mark a completed task open again without changing its plans.";
+    write bulk::create_tasks(bulk::CreateTasks) -> bulk::TaskChanges => "Create several tasks in one list, all or none, in the given order. Also requires create_task and the permission for each tag, star, deadline or Day list effect.";
+    write bulk::update_tasks(bulk::UpdateTasks) -> bulk::TaskChanges => "Move, tag, star, add to a day, complete or reopen several tasks, all or none. Keeps existing plans. Each effect also requires its own single-task permission.";
+    write duplicate::duplicate_task(duplicate::Duplicate) => "Copy a task as a new open task with its notes, URL, star and tags. Optionally copy its deadline and unfinished plans from today on. Never copies history. Also requires get_task, create_task and the permissions for what it copies.";
     delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, deadline and associated reminders.";
     write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day's untimed list, defaulting to Today. Returns the same entry if already present. Never books time.";
     write schedule::move_day_entry(schedule::MoveDay) => "Move one untimed entry to a new date. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";

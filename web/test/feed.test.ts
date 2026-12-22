@@ -7,7 +7,7 @@ function data(after: number | null, seq: number): Pull {
   return {
     after,
     seq,
-    protocol: 2,
+    protocol: 3,
     device_id: 'abc',
     epoch: 'one',
     format: 6,

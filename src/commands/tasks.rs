@@ -6,29 +6,29 @@ use schedule::{Deadline, Frequency, Slot};
 #[serde(deny_unknown_fields)]
 pub(super) struct CreateTask {
     /// A new UUID if the client needs to know the ID before sending.
-    id: Option<Uuid>,
+    pub(super) id: Option<Uuid>,
     /// Stable UUID of the home list.
-    list_id: Uuid,
+    pub(super) list_id: Uuid,
     /// Insert first in the home list. Defaults to appending at the end.
     #[serde(default)]
-    at_top: bool,
+    pub(super) at_top: bool,
     #[schemars(length(min = 1))]
-    title: String,
+    pub(super) title: String,
     /// Full plain text or Markdown.
     #[serde(default)]
-    notes: String,
+    pub(super) notes: String,
     /// Optional absolute HTTP or HTTPS link.
     #[serde(default)]
-    url: String,
+    pub(super) url: String,
     /// Existing tag IDs. Requires attach_tag.
     #[serde(default)]
-    tags: Vec<Uuid>,
+    pub(super) tags: Vec<Uuid>,
     /// Optional deadline. Requires set_due_date.
-    due: Option<NaiveDate>,
+    pub(super) due: Option<NaiveDate>,
     /// Also book a first block. Requires schedule_session.
-    session: Option<Slot>,
+    pub(super) session: Option<Slot>,
     /// Echo only after deciding to plan beyond the deadline.
-    confirm_past_due: Option<Deadline>,
+    pub(super) confirm_past_due: Option<Deadline>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -89,17 +89,17 @@ pub(super) struct EventEdit {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct MoveList {
-    id: Uuid,
-    expected_revision: i64,
-    list_id: Uuid,
+    pub(super) id: Uuid,
+    pub(super) expected_revision: i64,
+    pub(super) list_id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Star {
-    id: Uuid,
-    expected_revision: i64,
-    starred: bool,
+    pub(super) id: Uuid,
+    pub(super) expected_revision: i64,
+    pub(super) starred: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -114,7 +114,7 @@ pub(super) struct Due {
     monthly: bool,
 }
 
-fn checked_title(title: String) -> Result<String> {
+pub(super) fn checked_title(title: String) -> Result<String> {
     if title.trim().is_empty() {
         return Err(Error::invalid("A title is required."));
     }

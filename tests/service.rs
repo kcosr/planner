@@ -16,6 +16,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[path = "service/bulk.rs"]
+mod bulk;
 #[path = "service/feeds.rs"]
 mod feeds;
 

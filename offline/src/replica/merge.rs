@@ -198,12 +198,53 @@ fn revision(data: &Data, id: &Value) -> Option<i64> {
         .or_else(|| data.views.iter().find(|l| l.id == id).map(|l| l.revision))
 }
 
+/// Replace a request to duplicate with the exact new record it produces here.
+/// The source can change or disappear on the server before this is delivered,
+/// and later phone edits refer to the plan identifiers chosen now.
+fn capture_copy(step: &mut Value, data: &Data, now: DateTime<Utc>) -> Result<()> {
+    let context = Context {
+        now,
+        seq: 0,
+        epoch: Uuid::nil(),
+        grants: None,
+    };
+    let args = step["arguments"].take();
+    let at_top = args["at_top"] == true;
+    let mut scratch = data.clone();
+    let change = commands::run("duplicate_task", args, &mut scratch, &context).map_err(|e| {
+        let Some(mut details) = e.details.clone().filter(|_| e.code == "deadline_warning") else {
+            return e;
+        };
+        details["step"] = json!(0);
+        e.details(details)
+    })?;
+    let id = uuid(&change["id"])?;
+    let copy = scratch
+        .items
+        .iter()
+        .find(|i| i.id == id)
+        .ok_or_else(|| Error::invalid("The task could not be copied."))?;
+    let mut args = json!(copy);
+    let fields = args.as_object_mut().unwrap();
+    let list = fields.remove("list").unwrap();
+    fields.insert("list_id".into(), list);
+    fields.insert("at_top".into(), json!(at_top));
+    *step = json!({"name":"insert_copy","arguments":args});
+    Ok(())
+}
+
 /// Capture every implicit identifier and relative date once. These travel with
 /// the command group through restarts and later edits may refer to them.
 pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Result<()> {
     let steps = body["steps"]
         .as_array_mut()
         .ok_or_else(|| Error::invalid("Missing batch steps."))?;
+    if steps.iter().any(|s| s["name"] == "duplicate_task") {
+        let [step] = steps.as_mut_slice() else {
+            return Err(Error::invalid("Duplicate one task at a time."));
+        };
+        return capture_copy(step, data, now);
+    }
     for step in steps {
         let name = step["name"].as_str().unwrap_or("").to_owned();
         let args = &mut step["arguments"];
@@ -729,7 +770,7 @@ fn remap_args(value: &mut Value, map: &Aliases) {
                     }
                 }
                 "arguments" | "confirm_past_due" | "session" => remap_args(v, map),
-                "guard" | "steps" => {
+                "guard" | "steps" | "plans" => {
                     if let Some(values) = v.as_array_mut() {
                         for item in values {
                             remap_args(item, map);
