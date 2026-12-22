@@ -708,6 +708,22 @@ fn an_early_completion_onto_the_same_date_counts_once() {
     assert_eq!(p.item().completions.len(), 2);
     assert_eq!(p.item().due, Some(day("2027-01-21")));
 
+    // The occurrence alone does not identify the work. January 8 is still the
+    // deadline after January 1, so a later day is more work.
+    let mut p = Plans::with(
+        "2027-01-02T12:00:00Z",
+        repeating("2027-01-08", DueRepeat::AfterCompletion { days: 7 }),
+    );
+    let done = json!({"occurrence":"2027-01-08","completed_on":"2027-01-01"});
+    let first = p.edit("complete_task", done.clone());
+    assert_eq!(first["due"], "2027-01-08");
+    let again = p.edit("complete_task", done);
+    assert_eq!(again["completion_id"], first["completion_id"]);
+    assert_eq!(p.item().completions.len(), 1);
+    let next = p.edit("complete_task", json!({"occurrence":"2027-01-08"}));
+    assert_eq!(next["due"], "2027-01-09");
+    assert_eq!(p.item().completions.len(), 2);
+
     // The deadline can also return to an earlier date through other dates.
     let mut p = Plans::with(
         "2027-01-12T12:00:00Z",

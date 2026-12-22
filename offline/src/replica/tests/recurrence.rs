@@ -653,6 +653,66 @@ fn a_correction_waits_for_the_completion_it_belongs_to() {
 }
 
 #[test]
+fn a_correction_of_a_removed_completion_keeps_a_way_out() {
+    for choice in ["server", "copy"] {
+        let base = twice();
+        let mut s = paired(json!([base]));
+        let args = json!({"id":TASK,"expected_revision":s["working"]["items"][0]["revision"]});
+        let (mut title, mut fix) = (args.clone(), args);
+        title["title"] = json!("Phone title");
+        fix["completion_id"] = json!(PLAN);
+        fix["completed_on"] = json!("2026-12-28");
+        let steps = json!([step("update_task", title), step("update_completion", fix)]);
+        call(&mut s, "edit", batch(steps)).unwrap();
+        let mut desktop = base.clone();
+        desktop["revision"] = json!(41);
+        desktop["completions"] = json!([base["completions"][0]]);
+        pull(&mut s, 41, json!([desktop]));
+        let status = get(&mut s, "status");
+        let conflict = &status["conflicts"][0];
+        assert!(
+            conflict["fields"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(format!("{TASK}/completion/{PLAN}")))
+        );
+        // Applying it has nothing to correct. A refusal keeps the review.
+        for refused in ["phone", "edit"] {
+            let before = s.clone();
+            let arg = json!({"id":conflict["id"],"review_seq":status["generation"],
+                "choice":refused,"title":"Combined"});
+            assert_eq!(call(&mut s, "resolve", arg).unwrap_err().code, "not_found");
+            assert_eq!(s, before);
+        }
+        keep(&mut s, choice);
+        let rows = get(&mut s, "snapshot")["items"].clone();
+        let original = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == TASK)
+            .unwrap();
+        assert_eq!(original["completions"], desktop["completions"]);
+        assert_eq!(original["due"], "2027-02-28");
+        let copies: Vec<_> = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["id"] != TASK)
+            .collect();
+        if choice == "server" {
+            assert!(copies.is_empty());
+            assert_eq!(get(&mut s, "status")["pending"], 0);
+        } else {
+            assert_eq!(copies.len(), 1);
+            assert_eq!(copies[0]["title"], "Phone title");
+            assert_eq!(copies[0]["completions"][1]["completed_on"], "2026-12-28");
+            assert_eq!(copies[0]["due_repeat"], base["due_repeat"]);
+        }
+    }
+}
+
+#[test]
 fn undo_restores_the_deadline_before_and_after_delivery() {
     for delivered in [false, true] {
         let mut base = monthly("2026-12-31", 40);

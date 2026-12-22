@@ -50,9 +50,11 @@ pub(super) struct Complete {
     /// Task ID.
     id: Uuid,
     expected_revision: i64,
-    /// The deadline being settled. An occurrence already in the history changes nothing. Any other date conflicts.
+    /// The deadline you read. If it has moved on, an occurrence already in the history changes nothing and any other date conflicts.
+    /// An early completion can leave an after_completion deadline on the same date. Another completed_on is then new work. To retry, resend
+    /// identical arguments with the same operation_id.
     occurrence: Option<NaiveDate>,
-    /// Repeating tasks only. Actual completion date in Planner's zone, defaulting to today. Cannot be in the future.
+    /// Repeating tasks only. Actual completion date in Planner's zone, defaulting to today. Cannot be in the future. Keep the original date when retrying later.
     completed_on: Option<NaiveDate>,
     /// Repeating tasks only. Optional new UUID for the history entry.
     completion_id: Option<Uuid>,

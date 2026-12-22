@@ -398,6 +398,18 @@ function removed(from: Data, to: Data) {
     return from[key].some((r) => !ids.has(r.id))
   })
 }
+// Only an entry the server still has can be corrected. A completion can't be
+// put back in the middle of its history.
+function lostCompletion({ original, phone, server }: Conflict) {
+  const history = (data: Data, id: string) => data.items.find((i) => i.id === id)?.completions
+  return phone.items.some((i) => {
+    const live = history(server, i.id)
+    const corrected = history(original, i.id)?.filter((c) =>
+      i.completions.some((e) => e.id === c.id && e.completed_on !== c.completed_on),
+    )
+    return !!live && !!corrected?.some((c) => !live.some((e) => e.id === c.id))
+  })
+}
 function fieldName(field: string) {
   const path = field.split('/')
   if (path[0] === 'alarm') return 'Reminder'
@@ -651,7 +663,9 @@ function Review({
   const deletes = removed(c.original, c.phone)
   const deletedOnServer = removed(c.original, c.server) && !deletes
   const canCopy = isImport || !!c.phone.items.length || !!named.length
-  const canEdit = !deletedOnServer && (!!item || name !== undefined)
+  const lost = !deletedOnServer && lostCompletion(c)
+  const canApply = !deletedOnServer && !lost
+  const canEdit = canApply && (!!item || name !== undefined)
   const mayMove =
     item && (!c.original.items.some((i) => i.id === item.id) || c.fields.some((f) => f.endsWith('/list')))
   const target = draft.list_id ?? item?.list
@@ -659,7 +673,7 @@ function Review({
   const dirty = Object.keys(draft).length > 0
   const cancel = () => (dirty ? askDiscard(true) : close())
   const choices: [Choice, string, string][] = []
-  if (!deletedOnServer)
+  if (canApply)
     choices.push([
       'phone',
       isImport ? 'Retry import' : 'Use this phone',
@@ -743,6 +757,12 @@ function Review({
         <div>
           <h3>{c.title}</h3>
           <p>{c.reason}</p>
+          {lost && (
+            <p>
+              The server removed a completion that this change corrects. Keep the server version, or save the
+              phone’s task and history as a copy.
+            </p>
+          )}
           {!isImport && c.phone.items.length > 1 && (
             <p>Your choice applies to all {c.phone.items.length} tasks in this group.</p>
           )}

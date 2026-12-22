@@ -24,7 +24,16 @@ import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
 import { TagChoices } from './views'
 import { DeadlineField } from './recurrence'
-import { complete, completedMessage, recorded, repeatSummary, settled, validRepeat } from './deadlines'
+import {
+  complete,
+  completedMessage,
+  corrected,
+  recorded,
+  repeatSummary,
+  settled,
+  validRepeat,
+  type Correction,
+} from './deadlines'
 import {
   usePreferences,
   type Field,
@@ -293,6 +302,7 @@ export function Details({
     }
   })
   const [draft, setDraft] = useState(proposal)
+  const [correction, typeCorrection] = useState<Correction>()
   const [discard, promptDiscard] = useState(false)
   const { busy } = useStore()
   const [completionId] = useState(uid)
@@ -334,7 +344,8 @@ export function Details({
   const available = matching.filter((task) => !alreadyPlanned(task))
   const picked = available.find((task) => task.id === selection?.taskId)
   const hasTarget = !existingMode || !!picked
-  const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : draft
+  const history = corrected(draft, correction)
+  const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
@@ -362,10 +373,11 @@ export function Details({
   const touched =
     !!picked ||
     (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) ||
+    history.changed ||
     JSON.stringify(initial) !== JSON.stringify(draft)
   // A suggested time is an unsaved change to the plan, but closing its
   // editor should only warn after the user actually changes the proposal.
-  const dirty = touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft))
+  const dirty = touched && (!suggestTime || history.changed || JSON.stringify(proposal) !== JSON.stringify(draft))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -421,7 +433,14 @@ export function Details({
     if (invalidUrl && !expanded && !extra.includes('url')) reveal([...extra, 'url'])
   }, [invalidUrl, expanded, extra])
   const canSave =
-    hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList && validRepeat(i)
+    hasTarget &&
+    !!i.title.trim() &&
+    !invalid &&
+    !invalidUrl &&
+    !needsTag &&
+    !needsList &&
+    validRepeat(i) &&
+    history.valid
   // Completing a repeating task settles only the deadline shown in the form.
   const repeating = !i.done && !!i.dueRepeat && i.due !== null
   const already = repeating && recorded(i, today)
@@ -884,7 +903,16 @@ export function Details({
       ),
       schedule: scheduleForm,
       deadline: (
-        <DeadlineField i={i} saved={item} dueTime={settings.due_time} change={patch} showHistory={showHistory} />
+        <DeadlineField
+          i={i}
+          saved={item}
+          dueTime={settings.due_time}
+          change={patch}
+          showHistory={showHistory}
+          correction={correction}
+          validCorrection={history.valid}
+          type={typeCorrection}
+        />
       ),
     }
     return (
