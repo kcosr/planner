@@ -17,7 +17,7 @@ import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
-import type { List, SaveOptions } from './records'
+import type { Confirmation, List, SaveOptions } from './records'
 import {
   complete as completeOccurrence,
   completedMessage,
@@ -248,27 +248,56 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     finish: () => void,
   ) {
     const current = visit.current
-    // A confirmation can close on submit. Only finish the original form
-    // if a different dialog hasn't opened above it by the time Retry saves.
+    // Shortcuts without a form can still open another dialog while waiting.
+    // An editor tracks its own nested choices, including the date picker.
     const dialogs = () => Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'))
-    const opened = dialogs()
+    const opened = draft ? null : dialogs()
     let retrying = false
     void storeSave(next, message, {
       ...options,
-      settled(outcome, retry) {
+      settled(outcome, retry, confirmed) {
         draft?.remember(outcome === 'unknown' ? retry : undefined)
         if (outcome === 'unknown') retrying = true
         if (outcome !== 'saved' || current !== visit.current) return
         if (
           (draft && !draft.current()) ||
-          (retrying && opened.findLast((d) => d.isConnected && d.open) !== dialogs().at(-1))
+          (retrying && opened && opened.findLast((d) => d.isConnected && d.open) !== dialogs().at(-1))
         ) {
-          draft?.added?.()
+          if (draft && confirmed && !resumeEditor(draft, confirmed))
+            return notify('Earlier changes saved. Copy your new edits before reopening this item.')
           return notify('Earlier changes saved. New edits are still open.')
         }
         finish()
       },
     })
+  }
+  // Advance only to this receipt's revision. A newer remote edit keeps
+  // the usual stale-form protection even when Retry returns success.
+  function resumeEditor(draft: EditorDraft, { seq, library, lists }: Confirmation) {
+    if (original) {
+      const saved = lists.find((l) => l.id === original.id && l.revision === seq)
+      if (!saved) return false
+      setListEditor({ original: saved })
+    } else if (screen === 'view' && builder) {
+      const saved = library.views.find((v) => v.id === builder.id && v.revision === seq)
+      if (!saved) return false
+      configure(saved)
+    } else if (edit && !edit.fresh && draft.item) {
+      const saved = library.items.find((i) => i.id === edit.item.id && i.revision === seq)
+      if (!saved) return false
+      // Keep unchanged repeating plans projected onto the dates being edited.
+      const item = {
+        ...saved,
+        plans: saved.plans.map((p) => {
+          if (!p.repeat) return p
+          const previous = edit.item.plans.find((q) => q.id === p.id && q.revision === p.revision)
+          return previous ?? p
+        }),
+      }
+      if (!editor.current?.resume?.(draft.item, item)) return false
+      setEdit({ ...edit, item })
+    }
+    return true
   }
   const { items, lists, views } = library
   const [question, ask] = useState<ReactNode>(null)
@@ -1684,7 +1713,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         save={(v, draft) => {
           if (builder && !views.some((x) => x.id === builder.id && x.revision === builder.revision))
             return notify('This view changed elsewhere. Reopen it before saving.')
-          const saved = { ...v, id: v.id ?? uid() }
+          const saved = { ...v, id: v.id ?? uid(), revision: builder?.revision }
           const next = builder ? views.map((x) => (x.id === builder.id ? saved : x)) : [...views, saved]
           saveForm({ ...library, views: next }, 'View saved', {}, draft, () => {
             if (!builder) chooseView(saved)

@@ -96,12 +96,12 @@ export function dismissRetry(retry?: () => void) {
  * original draft, even if the same form is still open with different edits. */
 export function useFormDraft(...fields: unknown[]) {
   const shown = useRef<unknown[] | undefined>(undefined)
-  const pendingRetry = useRef<(() => void) | undefined>(undefined)
+  const pendingRetry = useRef<{ retry: () => void; current: () => boolean } | undefined>(undefined)
   useLayoutEffect(() => {
     shown.current = fields
   })
   function discard() {
-    dismissRetry(pendingRetry.current)
+    dismissRetry(pendingRetry.current?.retry)
     pendingRetry.current = undefined
   }
   useLayoutEffect(
@@ -111,15 +111,23 @@ export function useFormDraft(...fields: unknown[]) {
     },
     [],
   )
+  function current() {
+    const live = shown.current
+    return !!live && fields.every((value, i) => Object.is(value, live[i]))
+  }
   return {
     discard,
-    current() {
-      const live = shown.current
-      return !!live && fields.every((value, i) => Object.is(value, live[i]))
+    current,
+    retryUnchanged() {
+      const held = pendingRetry.current
+      if (!held?.current()) return false
+      held.retry()
+      return true
     },
     remember(retry?: () => void) {
-      if (shown.current) pendingRetry.current = retry
-      else dismissRetry(retry)
+      if (pendingRetry.current?.retry !== retry) discard()
+      if (!shown.current) dismissRetry(retry)
+      else if (retry) pendingRetry.current = { retry, current }
     },
   }
 }
@@ -400,7 +408,7 @@ async function change(
   body: Record<string, unknown>,
   { allowLate, conflict, attempt }: Pick<SaveOptions, 'allowLate' | 'conflict' | 'attempt'> = {},
   retry = () => void change(action, body),
-): Promise<SaveOutcome | 'ignored'> {
+): Promise<Receipt | Exclude<SaveOutcome, 'saved'> | 'ignored'> {
   if (state.updated || state.busy || state.status !== 'ready') return 'ignored'
   const current = epoch
   emit({ busy: true, fault: undefined })
@@ -440,7 +448,7 @@ async function change(
     lastUndo = result.undoable ? String(body.operation_id) : undefined
     emit({ canUndo: !!lastUndo })
     await catchUp(result.seq)
-    return current === epoch ? 'saved' : 'ignored'
+    return current === epoch ? result : 'ignored'
   } catch (e) {
     const final = e instanceof ApiError && !e.problem.retryable
     // A refusal means this request never took effect. Build the next one afresh.
@@ -478,9 +486,13 @@ export function useLibrary() {
         const body = { operation_id: attempt?.operation ?? uid(), ...batch, alert: options.alert }
         const retry = () => void send()
         const send = async () => {
-          const outcome = batch.steps.length ? await change('batch', body, options, retry) : 'saved'
-          if (outcome !== 'ignored') options.settled?.(outcome, retry)
-          return outcome === 'saved'
+          const result = batch.steps.length ? await change('batch', body, options, retry) : 'saved'
+          if (typeof result === 'object') {
+            options.settled?.('saved', retry, { seq: result.seq, library: feed.library, lists: feed.raw.lists })
+            return true
+          }
+          if (result !== 'ignored') options.settled?.(result, retry)
+          return result === 'saved'
         }
         return send()
       } catch (e) {
@@ -488,7 +500,8 @@ export function useLibrary() {
         return false
       }
     },
-    undo: async () => !!lastUndo && (await change('undo', { operation_id: uid(), undo_id: lastUndo })) === 'saved',
+    undo: async () =>
+      !!lastUndo && typeof (await change('undo', { operation_id: uid(), undo_id: lastUndo })) === 'object',
   }
 }
 export const useSettingsData = () => useStore().settings

@@ -359,4 +359,10 @@ test('Retry of a missed work shortcut preserves newer edits in the task editor',
   await expect.poll(() => plan(planner, id)).toMatchObject([{ day: day(1) }])
   await expect(dialog(page).locator('form')).toHaveAttribute('aria-busy', 'false')
   await expect(title).toHaveValue('Expenses for January')
+  await button(dialog(page), 'Save').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await planner.state()).items.find((i) => i.id === id)).toMatchObject({
+    title: 'Expenses for January',
+    plans: [{ day: day(1) }],
+  })
 })

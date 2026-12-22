@@ -18,9 +18,9 @@ async function loseSave(page: Page, submit: Locator, commit = true) {
   await submit.click()
   await expect(retry(page)).toBeVisible()
   expect(sent).toEqual([sent[0], sent[0]])
-  return async () => {
+  return async (action = retry(page)) => {
     const response = page.waitForResponse('**/api/batch')
-    await retry(page).click()
+    await action.click()
     expect((await response).ok()).toBeTruthy()
     expect(sent).toEqual([sent[0], sent[0], sent[0]])
     await expect(retry(page)).toHaveCount(0)
@@ -119,6 +119,24 @@ test('Retry confirms the original task without closing or rewriting an edited dr
   await expect(editor).toHaveCount(0)
   expect((await planner.state()).items.map((i) => i.title).sort()).toEqual(['Follow up tomorrow', 'Send invoice'])
 })
+
+for (const revert of [false, true])
+  test(`Add repeats the same request after lost replies with a ${revert ? 'reverted' : 'steady'} title`, async ({
+    page,
+    planner,
+  }) => {
+    const editor = await newTask(page)
+    const add = button(editor, 'Add')
+    const confirm = await loseSave(page, add)
+    if (revert) {
+      const title = editor.getByLabel('Title', { exact: true })
+      await title.fill('Different')
+      await title.fill('Send invoice')
+    }
+    await confirm(add)
+    await expect(editor).toHaveCount(0)
+    expect((await planner.state()).items).toMatchObject([{ title: 'Send invoice' }])
+  })
 
 for (const synced of [true, false])
   test(`Add after lost replies saves the revised task separately ${synced ? 'after' : 'before'} sync`, async ({

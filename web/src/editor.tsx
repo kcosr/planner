@@ -251,7 +251,10 @@ function Note({ value, change, editing }: { value: string; change: (text: string
     </div>
   )
 }
-export type EditorDraft = FormDraft & { added?: () => void }
+export type EditorDraft = FormDraft & {
+  item?: Item
+  resume?: (sent: Item, saved: Item) => boolean
+}
 type Props = {
   ref: Ref<EditorDraft>
   shared?: boolean
@@ -320,7 +323,7 @@ export function Details({
     newSession ? { ...item, plans: [...item.plans, newSession] } : item,
   )
   const [quick, setQuick] = useState(!!newSession)
-  const [proposal] = useState(() => {
+  const [proposal, resetProposal] = useState(() => {
     if (!suggestTime) return initial
     const { start } = suggestSession(items, today)
     return {
@@ -357,7 +360,7 @@ export function Details({
   const [selection, select] = useState<{ taskId: string; plan: Plan }>()
   const [find, filter] = useState('')
   const [existingMode, choose] = useState(false)
-  const [initialPlan, resetPlan] = useState(item.plans[0])
+  const initialPlan = item.plans[0]
   const alreadyPlanned = (task: Item) => {
     // Once the user changes the proposed date or time, a new entry on the
     // original Day list doesn't invalidate that choice.
@@ -381,40 +384,36 @@ export function Details({
   const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates, edited)
   // Shortcuts such as Unschedule can save from the editor or a nested dialog.
   // Capture the same draft for every path that can close this editor.
+  // Undoing a typing change before pressing Add again is still the same
+  // request. Compare fresh drafts by value, including the chosen placement.
   const guard = useFormDraft(
-    draft,
+    fresh ? JSON.stringify(draft) : draft,
     correction,
     existingMode,
-    selection,
+    JSON.stringify(selection),
     anotherDay,
     duplicateLinks.note,
     customize,
   )
   useImperativeHandle(ref, () => ({
     ...guard,
-    // New and Existing task share the initial placement. After either Add
-    // succeeds, renew it everywhere, including the baseline for dirty checks.
-    added: fresh
-      ? () => {
-          const ids = new Map<string, string>()
-          function renew(id: string) {
-            if (!ids.has(id)) ids.set(id, uid())
-            return ids.get(id)!
-          }
-          const copy = (p: Plan) => ({ ...p, id: renew(p.id) })
-          const renewDraft = (live: Item) => ({
-            ...live,
-            id: renew(live.id),
-            plans: live.plans.map(copy),
-            checklist: live.checklist.map((step) => ({ ...step, id: renew(step.id) })),
-          })
-          setDraft(renewDraft)
-          resetInitial(renewDraft)
-          pick((id) => id && renew(id))
-          resetPlan((plan) => plan && copy(plan))
-          select((live) => live && { ...live, plan: copy(live.plan) })
-        }
-      : undefined,
+    item: draft,
+    resume(sent, saved) {
+      // Replay only edits made after the submission. In particular a shortcut
+      // can move the plan without ever changing the original editor draft.
+      if (sent.id !== draft.id || sent.revision !== draft.revision) return false
+      // Don't merge competing edits to the same schedule or checklist.
+      if (draft.plans !== sent.plans && JSON.stringify(saved.plans) !== JSON.stringify(sent.plans)) return false
+      if (draft.checklist !== sent.checklist && JSON.stringify(saved.checklist) !== JSON.stringify(sent.checklist))
+        return false
+      const later = Object.fromEntries(
+        Object.entries(draft).filter(([key, value]) => value !== sent[key as keyof Item]),
+      )
+      resetInitial(saved)
+      resetProposal(saved)
+      setDraft({ ...saved, ...later })
+      return true
+    },
   }))
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
@@ -541,12 +540,31 @@ export function Details({
     !needsList
   function submit() {
     if (!canSave) return
-    save(
+    if (fresh && guard.retryUnchanged()) return
+    let value =
       quick || existingMode
         ? i
-        : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist, item.checklist) },
+        : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist, item.checklist) }
+    let target = p
+    if (fresh) {
+      // IDs in the form are placeholders. Each distinct Add needs its own
+      // IDs even if an earlier request committed and both replies were lost.
+      // When planning an existing task only the new placement is ours.
+      const plans = value.plans.map((entry) => (existingMode && entry !== p ? entry : { ...entry, id: uid() }))
+      target = p && plans[value.plans.indexOf(p)]
+      value = existingMode
+        ? { ...value, plans }
+        : {
+            ...value,
+            id: uid(),
+            plans,
+            checklist: value.checklist.map((step) => ({ ...step, id: uid() })),
+          }
+    }
+    save(
+      value,
       existingMode || quick ? 'Scheduled · Still in ' + i.list : fresh ? 'Added to ' + i.list : 'Changes saved',
-      p,
+      target,
       settings.addToTop ? topTarget : undefined,
     )
   }

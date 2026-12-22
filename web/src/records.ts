@@ -78,9 +78,12 @@ export type Attempt = {
   /** The exact request, including any deadline decision added on the way. */
   batch?: Batch
 }
+/** The receipt and the records visible after catching up to that save.
+ * A later remote change may already have advanced a record past seq. */
+export type Confirmation = { seq: number; library: Library; lists: List[] }
 export type SaveOptions = {
   /** Runs after every attempt that was sent, including Retry from the error notice. */
-  settled?: (outcome: SaveOutcome, retry: () => void) => void
+  settled?: (outcome: SaveOutcome, retry: () => void, confirmed?: Confirmation) => void
   build?: Build
   /** Review the refreshed records instead of showing a general error. */
   conflict?: () => void

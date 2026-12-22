@@ -450,12 +450,15 @@ test('a refused retry unlocks the note for another choice', async ({ page, plann
   await button(panel(page), 'Add note to Article').tap()
   const note = noteDialog(page).getByLabel('Note to add')
   await note.fill('Mine')
-  await loseReplies(page, false)
+  // Keep interception stable while the other writer's update is pulled.
+  // Removing a route mid-pull can strand the browser's refresh.
+  let attempts = 0
+  await page.route('**/api/batch', (route) => (++attempts <= 2 ? route.abort() : route.continue()))
   await button(noteDialog(page), 'Add note').tap()
+  await expect(button(noteDialog(page), 'Try again')).toBeVisible()
   await expect(note).not.toBeEditable()
   // The task now holds a different page. The held note must not land on it.
   await planner.op('update_task', { id: saved.id, expected_revision: saved.revision, url: url + '-moved' })
-  await page.unroute('**/api/batch')
   await button(noteDialog(page), 'Try again').tap()
   await expect(note).toBeEditable()
   await expect(noteDialog(page).getByText('The link on this item changed')).toBeVisible()
