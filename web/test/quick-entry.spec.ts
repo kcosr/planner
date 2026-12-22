@@ -1415,19 +1415,23 @@ test('retrying an undelivered title from the row confirms the save with an empty
   expect((await planner.state()).items).toHaveLength(2)
 })
 
-test('a retry started on another screen confirms the original destination and leaves its new draft alone', async ({
+test('a retry started on another screen confirms the renamed destination and leaves its new draft alone', async ({
   page,
   planner,
 }) => {
+  const work = await planner.op('create_list', { name: 'Work' })
+  await destination(page).selectOption('Work')
   await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
   await field(page).fill('Call dentist')
   await field(page).press('Enter')
   await expect(button(page, 'Retry')).toBeVisible()
   await tab(page, 'Day').click()
   await field(page).fill('Tea')
+  await planner.op('rename_list', { id: work.id, expected_revision: work.revision, name: 'Desk' })
+  await expect(destination(page).locator('option')).toHaveText(['Inbox', 'Desk'])
   await button(page, 'Retry').click()
-  await expect(page.locator('.toast')).toHaveText('Added to Inbox · Unscheduled')
+  await expect(page.locator('.toast')).toHaveText('Added to Desk · Unscheduled')
   await expect(rows(page)).toHaveCount(0)
   await expect(field(page)).toHaveValue('Tea')
-  expect((await planner.state()).items).toMatchObject([{ title: 'Call dentist', plans: [] }])
+  expect((await planner.state()).items).toMatchObject([{ title: 'Call dentist', list: work.id, plans: [] }])
 })

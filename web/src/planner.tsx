@@ -1423,8 +1423,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             // arrives. Still acknowledge the save on the same screen.
             const removed = outcome === 'saved' && !stillSaved(sent.id)
             if (outcome === 'saved' && !removed && confirmationVisit === visit.current) {
-              const replay = unconfirmed.includes(sent) && confirmed?.library.items.find((i) => i.id === sent.id)
-              notify(message(replay || task))
+              // Another device may have renamed the destination since Add.
+              const saved = confirmed?.library.items.find((i) => i.id === sent.id)
+              notify(message(saved ?? task))
             }
             if (sent.ended) return dismissRetry(retry)
             if (removed) {
