@@ -1,4 +1,6 @@
-export type Step = { id: string; revision?: number; title: string; done: boolean }
+// Draft-only intent travels through object spreads, never onto the wire.
+const moved = Symbol('moved step')
+export type Step = { [moved]?: boolean; id: string; revision?: number; title: string; done: boolean }
 export type RawStep = { id: string; revision: number; title: string; done: boolean; order: number }
 type Command = { name: string; arguments: Record<string, unknown> }
 
@@ -21,7 +23,7 @@ export function moveStep(steps: Step[], id: string, to: number) {
   const step = steps.find((s) => s.id === id)
   if (!step) return steps
   const rest = steps.filter((s) => s !== step)
-  rest.splice(to, 0, step)
+  rest.splice(to, 0, { ...step, [moved]: true })
   return rest
 }
 
@@ -29,9 +31,9 @@ export function moveStep(steps: Step[], id: string, to: number) {
  * Enter, a phone keyboard and a pasted list all put line breaks in the text.
  * Each line becomes a step. `end` is the empty row below the last step.
  */
-export function splitStep(steps: Step[], id: string, text: string, end: string, newId: () => string) {
+export function splitStep(steps: Step[], id: string, text: string | string[], end: string, newId: () => string) {
   const at = steps.findIndex((s) => s.id === id)
-  const typed = text.split(/\r\n|[\r\n]/)
+  const typed = typeof text === 'string' ? text.split(/\r\n|[\r\n]/) : text
   const lines = typed.length > 2 ? typed.filter((line) => line.trim()) : typed
   const put = (...rows: Step[]) => [...steps.slice(0, at), ...rows, ...steps.slice(at + 1)]
   const add = (title: string): Step => ({ id: newId(), title, done: false })
@@ -51,7 +53,8 @@ export function readSteps(steps: RawStep[]): Step[] {
 }
 export function writeSteps(steps: Step[], saved: RawStep[] = []): RawStep[] {
   const order = new Map(saved.map((s) => [s.id, s.order]))
-  return steps.map(({ id, revision = 0, title, done }) => ({
+  return steps.map(({ id, revision = 0, title, done, [moved]: dragged }) => ({
+    ...(dragged && { [moved]: true }),
     id,
     revision,
     title,
@@ -60,24 +63,30 @@ export function writeSteps(steps: Step[], saved: RawStep[] = []): RawStep[] {
   }))
 }
 
-// Keep the longest run of steps already in the requested order. Only the
-// others need a move, so an edit elsewhere to a step at rest is undisturbed.
-function atRest(ids: string[], saved: RawStep[]) {
+// Prefer stationary steps as anchors. For inferred rearrangements, use
+// the longest increasing subsequence of original positions in O(n log n).
+function atRest(after: Step[], saved: RawStep[]) {
   const position = new Map(saved.map((s, n) => [s.id, n]))
-  const kept = ids.filter((id) => position.has(id))
-  const length = kept.map(() => 1)
-  const previous = kept.map(() => -1)
-  let last = -1
-  for (let k = 0; k < kept.length; k++) {
-    for (let j = 0; j < k; j++)
-      if (position.get(kept[j])! < position.get(kept[k])! && length[j] >= length[k]) {
-        length[k] = length[j] + 1
-        previous[k] = j
-      }
-    if (last < 0 || length[k] > length[last]) last = k
+  const kept = after.filter((s) => position.has(s.id))
+  const ordered = kept.every((s, k) => !k || position.get(s.id)! > position.get(kept[k - 1].id)!)
+  if (ordered) return new Set(kept.map((s) => s.id))
+  const anchors = kept.filter((s) => !s[moved])
+  const rows = anchors.length ? anchors : kept
+  const tails: number[] = []
+  const previous: number[] = []
+  for (const [k, row] of rows.entries()) {
+    let lo = 0,
+      hi = tails.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (position.get(rows[tails[mid]].id)! < position.get(row.id)!) lo = mid + 1
+      else hi = mid
+    }
+    previous[k] = lo ? tails[lo - 1] : -1
+    tails[lo] = k
   }
   const rest = new Set<string>()
-  for (; last >= 0; last = previous[last]) rest.add(kept[last])
+  for (let k = tails.at(-1) ?? -1; k >= 0; k = previous[k]) rest.add(rows[k].id)
   return rest
 }
 
@@ -85,11 +94,12 @@ function atRest(ids: string[], saved: RawStep[]) {
 export function stepCommands(taskId: string, before: RawStep[], after: Step[]): Command[] {
   const saved = new Map(before.map((s) => [s.id, s]))
   const ids = after.map((s) => s.id)
-  const rest = atRest(ids, before)
+  const present = new Set(ids)
+  const rest = atRest(after, before)
   const first = ids.find((id) => rest.has(id))
   const lastSaved = ids.findLastIndex((id) => saved.has(id))
   const commands: Command[] = before
-    .filter((s) => !ids.includes(s.id))
+    .filter((s) => !present.has(s.id))
     .map((s) => ({ name: 'delete_step', arguments: { id: s.id, expected_revision: s.revision } }))
   after.forEach((step, k) => {
     const { id, title, done } = step

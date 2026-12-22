@@ -6,6 +6,7 @@ import {
   progress,
   progressLabel,
   readSteps,
+  writeSteps,
   splitStep,
   stepCommands,
   tidy,
@@ -125,5 +126,37 @@ test('a step left alone keeps its exact text through an unrelated save', () => {
   assert.deepEqual(stepCommands('task', before, tidy(moveStep(edited, 'C', 0), steps)), [
     { name: 'reorder_step', arguments: { id: 'C', expected_revision: 3, before: 'A' } },
     { name: 'rename_step', arguments: { id: 'B', expected_revision: 2, title: 'b' } },
+  ])
+})
+
+test('an adjacent move identifies the dragged step in both directions', () => {
+  const before = saved('ABCDE')
+  const draft = readSteps(before)
+  for (const [id, index, after] of [
+    ['C', 1, 'A'],
+    ['B', 2, 'C'],
+  ] as const) {
+    const moved = moveStep(draft, id, index)
+    const commands = stepCommands('task', before, writeSteps(moved, before))
+    assert.deepEqual(commands, [
+      { name: 'reorder_step', arguments: { id, expected_revision: id === 'C' ? 3 : 2, after } },
+    ])
+    assert.equal(names(apply(before, commands)), 'ACBDE')
+    assert.deepEqual(stepCommands('task', before, moveStep(moved, id, id === 'C' ? 2 : 1)), [])
+  }
+})
+
+test('a large checklist edit with no moves only sends the modified step', () => {
+  const before = Array.from({ length: 10000 }, (_, k) => ({
+    id: String(k),
+    order: k,
+    revision: 1,
+    done: false,
+    title: 'Step',
+  }))
+  const draft = readSteps(before)
+  draft[8000].done = true
+  assert.deepEqual(stepCommands('task', before, draft), [
+    { name: 'complete_step', arguments: { id: '8000', expected_revision: 1 } },
   ])
 })
