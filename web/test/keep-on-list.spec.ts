@@ -44,7 +44,7 @@ test('a kept task leaves only Unscheduled and its count, and stays easy to find 
   await page.screenshot({ path: info.outputPath('kept-row.png'), animations: 'disabled' })
   await button(page, 'Search').click()
   await page.getByRole('combobox', { name: 'Search everywhere' }).fill('kept on list')
-  await expect(page.getByRole('option', { name: /^Learn sailing/ })).toBeVisible()
+  await expect(page.getByRole('option', { name: /^Learn sailing/ })).toContainText('Kept on list')
   await page.keyboard.press('Escape')
 
   // Scheduling works as usual. Removing the plan leaves the choice in place.

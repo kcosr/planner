@@ -175,3 +175,41 @@ test('the phone keeps the sort control compact and hides grips that cannot reord
     await context.close()
   }
 })
+
+test('a renamed list keeps its sort and filter when returning from Day', async ({ page, planner }) => {
+  await seed(planner)
+  const inbox = (await planner.state()).lists[0]
+  await button(page, 'Inbox').click()
+  await sortBy(page, 'Title')
+  await page.getByRole('searchbox', { name: 'Filter tasks' }).fill('a')
+  await expect(titles(page)).toHaveText(['Archive', 'call home', 'Draft'])
+  await tab(page, 'Day').click()
+  await planner.op('rename_list', { id: inbox.id, expected_revision: inbox.revision, name: 'Project' })
+  await expect(button(page, 'Project')).toBeVisible()
+  await tab(page, 'Lists').click()
+  await expect(status(page)).toContainText('Title · A to Z')
+  await expect(titles(page)).toHaveText(['Archive', 'call home', 'Draft'])
+})
+
+test('search pages and filters use the same folded text without hiding the last task', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const tasks = Array.from({ length: 55 }, (_, n) => ({ title: 'Straße e\u0301cole ' + (n + 1) }))
+  await planner.op('create_tasks', { list_id, tasks })
+  await page.getByRole('searchbox', { name: 'Filter tasks' }).fill('STRASSE ÉCOLE')
+  await expect(titles(page)).toHaveCount(55)
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('combobox', { name: 'Search everywhere' })
+  await search.fill('STRASSE ÉCOLE')
+  const matches = page.locator('#searchHits [role=option]')
+  await expect(matches).toHaveCount(50)
+  await button(page, 'Next').click()
+  await expect(matches).toHaveCount(5)
+  await search.press('Home')
+  await expect(matches).toHaveCount(50)
+  await search.press('End')
+  await expect(matches.last()).toHaveAttribute('aria-selected', 'true')
+  await expect(matches.last()).toContainText('55')
+})
