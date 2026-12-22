@@ -1214,3 +1214,59 @@ test('returning to a list can retry an undelivered title after another save', as
   await expect(listRows(page)).toHaveText(['Call dentist'])
   await expect(button(page, 'Retry adding Call dentist')).toHaveCount(0)
 })
+
+test('a delayed quick entry still offers retry after leaving the list', async ({ page, planner }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let attempts = 0
+  await page.route('**/api/batch', async (route) => {
+    if (++attempts > 2) return route.continue()
+    await held
+    await route.abort()
+  })
+  try {
+    await field(page).fill('Milk')
+    await field(page).press('Enter')
+    await page.keyboard.type('Eggs')
+    await field(page).press('Enter')
+    await tab(page, 'Day').click()
+    await field(page).fill('Tea')
+  } finally {
+    release()
+  }
+  await expect.poll(async () => (await planner.state()).items.map((i) => i.title)).toEqual(['Eggs'])
+  const retry = button(page, 'Retry adding Milk')
+  await expect(retry).toBeVisible()
+  await retry.click()
+  await expect(retry).toHaveCount(0)
+  expect((await planner.state()).items).toMatchObject([
+    { title: 'Eggs', plans: [] },
+    { title: 'Milk', plans: [] },
+  ])
+  await expect(field(page)).toHaveValue('Tea')
+})
+
+test('holding Enter on a completion circle only changes the task once', async ({ page, planner }) => {
+  await planner.op('create_task', { list_id: (await planner.state()).lists[0].id, title: 'Milk' })
+  await status(page, 'All').click()
+  await button(page, 'Complete Milk').focus()
+  const requests: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/batch')) requests.push(r.postData()!)
+  })
+  await page.keyboard.down('Enter')
+  try {
+    const reopen = button(page, 'Reopen Milk')
+    await expect(reopen).toBeFocused()
+    await expect(reopen).toBeEnabled()
+    await page.keyboard.down('Enter')
+    await page.keyboard.down('Enter')
+  } finally {
+    await page.keyboard.up('Enter')
+  }
+  expect(requests).toHaveLength(1)
+  await expect(button(page, 'Reopen Milk')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Complete Milk')).toBeFocused()
+  expect(requests).toHaveLength(2)
+})

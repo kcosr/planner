@@ -780,3 +780,25 @@ test('a repeating time choice returns to the draft if a destination changed', as
   await expect(editor.getByLabel('Starts')).toHaveValue('09:30')
   expect((await planner.state()).items).toMatchObject([{ list: list_id, plans: [{ start: 540 }] }])
 })
+
+test('confirming the same removal after a lost reply reuses the deleted appointment receipt', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const day = new Date().toISOString().slice(0, 10)
+  await planner.op('create_event', { list_id, title: 'Dentist', day, start: '09:00' })
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Calendar').click()
+  await button(page.getByRole('group', { name: 'Calendar range' }), 'Day').click()
+  await page.locator('.blockItem').click()
+  const editor = dialog(page, 'Appointment')
+  await button(editor, 'More options').click()
+  await button(editor, 'Delete appointment').click()
+  const prompt = dialog(page, 'Delete appointment?')
+  const remove = button(prompt, 'Delete appointment')
+  const confirm = await loseSave(page, remove)
+  await expect(page.locator('.blockItem')).toHaveCount(0)
+  await confirm(remove)
+  await expect(editor).toHaveCount(0)
+  expect((await planner.state()).items).toHaveLength(0)
+})

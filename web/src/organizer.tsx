@@ -398,6 +398,9 @@ function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
       className="icon doTask"
       aria-disabled={o.group.busy}
       style={o.group.busy ? { opacity: 0.55, cursor: 'wait' } : undefined}
+      onKeyDown={(e) => {
+        if (e.repeat && e.key === 'Enter') e.preventDefault()
+      }}
       onClick={() => {
         if (!o.group.busy) o.complete(i, p)
       }}
@@ -818,7 +821,6 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
       {capture.pending.map(
         ({ sent, arrived }) =>
           !arrived &&
-          sent.scope === capture.entryScope &&
           sent.retry &&
           sent.retry !== fault?.retry && (
             <div key={sent.id} className="row">
