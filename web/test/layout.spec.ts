@@ -130,6 +130,46 @@ test('Lists and Day use the same task spacing at each theme density on phones an
   }
 })
 
+test.describe('Phone Day list', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 384, height: 780 } })
+
+  test('tasks scroll behind the floating Add button and the last menu clears it', async ({
+    page,
+    planner,
+  }, info) => {
+    const tasks = Array.from({ length: 20 }, (_, n) => ({ title: 'Task ' + (n + 1) }))
+    await planner.op('create_tasks', {
+      list_id: (await planner.state()).lists[0].id,
+      day: new Date().toISOString().slice(0, 10),
+      tasks,
+    })
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).tap()
+    const rows = page.locator('.agendaTask')
+    await expect(rows).toHaveCount(tasks.length)
+    await page.evaluate(() => document.fonts.ready)
+    const add = page.locator('button.fab')
+    const position = (await add.boundingBox())!
+    await page.screenshot({ path: info.outputPath('day-floating-add.png'), animations: 'disabled' })
+    const covered = await add.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      const stack = document.elementsFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      return button.contains(stack[0]) && stack.some((el) => el.matches('.agendaTask'))
+    })
+    expect(covered).toBe(true)
+    const menu = rows.nth(14).getByRole('button', { name: 'Actions for Task 15' })
+    await menu.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    const button = (await menu.boundingBox())!
+    expect(button.y + button.height).toBeLessThanOrEqual(position.y)
+    await page.locator('.catalog').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+    await expect(rows.last()).toBeInViewport({ ratio: 1 })
+    expect(await add.boundingBox()).toEqual(position)
+    const last = (await rows.last().boundingBox())!
+    expect(last.y + last.height).toBeLessThanOrEqual(position.y)
+    await page.getByRole('button', { name: 'Actions for Task 20', exact: true }).tap()
+    await expect(page.getByRole('menuitem', { name: 'Delete task' })).toBeVisible()
+  })
+})
+
 test('Day fits six tasks on a phone and keeps the calendar reachable by scrolling', async ({
   page,
   planner,
@@ -375,11 +415,13 @@ test('lists, week view, Day and phone schedules fit and keep their source tasks'
   const scroll = page.locator('.catalog')
   const content = (await scroll.boundingBox())!
   const add = (await page.locator('button.fab').boundingBox())!
-  expect(content.y + content.height).toBeLessThanOrEqual(add.y)
+  expect(content.y + content.height).toBeCloseTo((await nav.boundingBox())!.y, 0)
   await check('today-320')
   const lastAction = page.getByRole('button', { name: 'Show Collect prints on calendar' })
   await page.locator('.catalog').evaluate((el) => el.scrollTo(0, el.scrollHeight))
   await expect(lastAction).toBeInViewport({ ratio: 1 })
+  const action = (await lastAction.boundingBox())!
+  expect(action.y + action.height).toBeLessThanOrEqual(add.y)
   await lastAction.click({ trial: true })
   await page.locator('.catalog').evaluate((el) => el.scrollTo(0, 0))
   await page.setViewportSize({ width: 390, height: 844 })

@@ -1000,11 +1000,11 @@ dialog .finder {
     font-size: 14px;
   }
   .dayPage {
-    padding-block: 9px 12px;
+    padding-top: 9px;
   }
-  .catalog:has(.dayPage) {
-    /* Keep row menus and drag targets out from behind the floating add button. */
-    margin-bottom: calc(var(--fab-size) + var(--fab-bottom));
+  .catalog:has(.dayPage):has(+ .fab) {
+    /* Focused controls scroll clear of Add while rows can pass behind it. */
+    scroll-padding-bottom: calc(var(--fab-size) + var(--fab-bottom) + 4px);
   }
   .dayPage .catalogHead {
     gap: 6px;

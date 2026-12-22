@@ -163,9 +163,6 @@
   .app:has(.selectionBar) .pageBody {
     padding-bottom: 24px;
   }
-  .app:has(.selectionBar) .catalog:has(.dayPage) {
-    margin-bottom: 0;
-  }
   .app:has(.selectionBar) :is(.listTask, .agendaTask) {
     scroll-margin-bottom: 8px;
   }
