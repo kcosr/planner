@@ -1,10 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fromISO, item, nextOpen, plan, updateClock, type Item, type Plan, type View } from '../src/calendar.ts'
+import {
+  fromISO,
+  isMissed,
+  item,
+  nextOpen,
+  plan,
+  updateClock,
+  type Item,
+  type Plan,
+  type View,
+} from '../src/calendar.ts'
 import type { DueRepeat } from '../src/deadlines.ts'
 import { createdLabel, sortTasks, type SortKey } from '../src/listSort.ts'
 import { commandsFor, library, type Snapshot } from '../src/records.ts'
-import { matches, missedCondition, viewClock, viewSummary } from '../src/viewRules.ts'
+import { excludesTag, hiddenBecause, matches, missedCondition, viewClock, viewSummary } from '../src/viewRules.ts'
+import { instantAt } from '../src/zoneTime.ts'
 
 const zone = 'America/New_York'
 const noon = new Date('2027-01-13T16:00:00Z') // Wednesday, 11:00 in New York
@@ -119,6 +130,47 @@ test('a date that a completion settled is not an upcoming plan', () => {
   assert.equal(next('Next week open'), fromISO('2027-01-20'))
 })
 
+test('a session runs for its elapsed minutes when the clocks change', () => {
+  const spring = task('Spring', { plans: [on('2027-03-14', 105)] })
+  const allDay = task('All day', { plans: [on('2027-03-14', 0, 1440)] })
+  const fall = task('Fall', { plans: [on('2027-11-07', 90)] })
+  const items = [spring, allDay, fall]
+  const view = everything({ noUpcoming: true })
+  // tests/lists.rs checks the server at the same instants.
+  for (const [now, expected] of [
+    ['2027-03-14T07:10:00Z', []],
+    ['2027-03-14T07:44:59Z', []],
+    ['2027-03-14T07:45:00Z', ['Spring']],
+    ['2027-03-15T04:59:00Z', ['Spring']],
+    ['2027-03-15T05:00:00Z', ['Spring', 'All day']],
+    ['2027-11-07T06:29:00Z', ['Spring', 'All day']],
+    ['2027-11-07T06:30:00Z', ['Spring', 'All day', 'Fall']],
+  ] as const) {
+    updateClock(zone, new Date(now))
+    assert.deepEqual(found(items, view), expected, now)
+    const missed = items.filter((i) => isMissed(i, i.plans[0]!)).map((i) => i.title)
+    assert.deepEqual(missed, expected, now)
+  }
+  // The repeated hour shows the same local time twice, and the view still updates.
+  updateClock(zone, new Date('2027-11-07T05:30:00Z'))
+  const first = viewClock(view)
+  updateClock(zone, new Date('2027-11-07T06:30:00Z'))
+  assert.notEqual(viewClock(view), first)
+  const newYork = viewClock(view)
+  updateClock('Europe/London', new Date('2027-11-07T06:30:00Z'))
+  assert.notEqual(viewClock(view), newYork)
+})
+
+test('local times resolve like the server through skipped and repeated hours', () => {
+  const instant = (z: string, day: string, minute: number) =>
+    new Date(instantAt(z, fromISO(day), minute)).toISOString()
+  assert.equal(instant(zone, '2027-01-13', 660), '2027-01-13T16:00:00.000Z')
+  assert.equal(instant(zone, '2027-03-14', 140), '2027-03-14T07:20:00.000Z')
+  assert.equal(instant(zone, '2027-11-07', 90), '2027-11-07T05:30:00.000Z')
+  assert.equal(instant('Australia/Lord_Howe', '2027-10-03', 130), '2027-10-02T15:40:00.000Z')
+  assert.equal(instant('Asia/Kolkata', '2027-06-01', 0), '2027-05-31T18:30:00.000Z')
+})
+
 test('untagged and recurring narrow both kinds of item and every condition is described', () => {
   updateClock(zone, noon)
   const items = [
@@ -153,6 +205,48 @@ test('a new item learns why a condition would hide it', () => {
     'it has a plan',
   )
   assert.equal(missedCondition(task('New'), everything({ tagsAll: ['design'], lists: ['Work'] })), undefined)
+})
+
+test('every rule a draft can break is named, and no tag means nothing to exclude', () => {
+  updateClock(zone, noon)
+  const view = everything({
+    lists: ['Inbox'],
+    focus: true,
+    tagsAll: ['project'],
+    tagsAny: ['calls', 'email'],
+    tagsNone: ['waiting'],
+    dueWithin: 7,
+  })
+  const good = task('Good', { focus: true, tags: ['project', 'email'], due: fromISO('2027-01-15') })
+  assert.equal(hiddenBecause(good, view), undefined)
+  for (const [change, reason] of [
+    [{ list: 'Home' }, 'it’s in Home'],
+    [{ focus: false }, 'it isn’t starred'],
+    [{ tags: ['email'] }, 'it doesn’t have #project'],
+    [{ tags: ['project'] }, 'it doesn’t have #calls or #email'],
+    [{ tags: ['project', 'email', 'waiting'] }, 'it has #waiting'],
+    [{ due: null }, 'it isn’t due within 7 days'],
+  ] as const) {
+    const draft = { ...good, ...change } as Item
+    assert.equal(hiddenBecause(draft, view), reason)
+    assert.equal(matches(draft, view), false)
+  }
+  assert.equal(excludesTag(view, 'waiting'), true)
+  assert.equal(excludesTag(everything({ untagged: true }), 'project'), true)
+  assert.equal(excludesTag(everything({ untagged: true }), ''), false)
+  assert.equal(excludesTag(view, ''), false)
+})
+
+test('titles sort like the server, with spaces kept and letters folded one at a time', () => {
+  // tests/lists.rs expects this order from list_tasks.
+  const titles = ['Apple', '\u{1f600}', '\uff21', 'σασα', 'ΣΑΣ', ' Zebra']
+  assert.deepEqual(
+    sortTasks(
+      titles.map((t) => task(t)),
+      { by: 'title', descending: false },
+    ).map((i) => i.title),
+    [' Zebra', 'Apple', 'ΣΑΣ', 'σασα', '\uff21', '\u{1f600}'],
+  )
 })
 
 test('sorting keeps manual order for ties, puts unknown dates last and never touches the source', () => {

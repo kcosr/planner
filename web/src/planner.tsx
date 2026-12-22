@@ -82,7 +82,7 @@ import { Preferences, usePreferences, Notifications, FieldSettings, type Field }
 import './revision.css'
 import './workspace.css'
 import { ViewEditor } from './views'
-import { excludesTag, initialTags, matches, missedCondition, viewLists } from './viewRules'
+import { excludesTag, hiddenBecause, initialTags, matches, missedCondition, viewLists } from './viewRules'
 import { useMatching } from './viewMatches'
 import { isKept, useKeptLists } from './keepOnList'
 import { Details, toClock } from './editor'
@@ -110,6 +110,7 @@ import {
   suggestSession,
   isMissed,
   item,
+  moment,
   monday,
   name,
   nextMonth,
@@ -182,10 +183,9 @@ export default function App({ notice }: { notice: ReactNode }) {
     function refresh() {
       clearTimeout(timer)
       if (document.hidden) return
-      const previousDay = today,
-        previousTime = now
+      const previous = moment
       updateClock(zone)
-      if (today !== previousDay || now !== previousTime) tick((n) => n + 1)
+      if (moment !== previous) tick((n) => n + 1)
       // The calendar displays minutes. Sleep until the next boundary.
       timer = window.setTimeout(refresh, 60000 - (Date.now() % 60000))
     }
@@ -339,7 +339,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               ),
         )
         .sort((a, b) => planOrder(a.p, b.p)),
-    [tasks, today, now],
+    [tasks, zone, moment],
   )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
@@ -522,10 +522,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       },
     })
   }
-  // Lists, tags and the star are filled in from the view. Its other conditions
-  // may still leave a new item out, so say so before it is saved.
+  // Typed tags take the catalog spelling, which the server uses for existing
+  // tags and saved views.
+  function withCatalogTags(i: Item) {
+    const labels = new Map(catalog.tags.map((t) => [t.name.toLowerCase(), t.name]))
+    return { ...i, tags: i.tags.map((t) => labels.get(t.toLowerCase()) ?? t) }
+  }
+  // Lists, tags and the star are filled in from the view, but a draft can drop
+  // them and a condition may never have been met. Say so before it is saved.
   function hiddenHere(i: Item) {
-    const reason = missedCondition(i, scope)
+    const reason = hiddenBecause(withCatalogTags(i), scope)
     return reason && 'Will be hidden by ' + scope.name + ' because ' + reason + '.'
   }
   function hiddenNote(i: Item) {
@@ -639,10 +645,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     warning(null)
     close()
     if (main === 'Lists' && !edit?.shared) listState.current.task = i.id
-    // The editor normalizes typed tags. Compare them with the catalog spelling
-    // that the server uses for pre-existing tags.
-    const labels = new Map(catalog.tags.map((t) => [t.name.toLowerCase(), t.name]))
-    const savedItem = { ...i, tags: i.tags.map((t) => labels.get(t.toLowerCase()) ?? t) }
+    const savedItem = withCatalogTags(i)
     // Completing work is reason enough for it to leave a view of open tasks. A
     // repeating task stays open and leaves with the deadline it settled.
     const settling =

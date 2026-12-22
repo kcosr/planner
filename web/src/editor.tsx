@@ -478,7 +478,7 @@ export function Details({
   useLayoutEffect(() => {
     if (invalidDeadline && !expanded && !extra.includes('deadline')) reveal([...extra, 'deadline'])
   }, [invalidDeadline, expanded, extra])
-  const hiddenNotice = hasTarget && !needsTag && hiddenHere?.(i)
+  const hiddenNotice = hasTarget && !needsTag && !needsList && hiddenHere?.({ ...i, tags })
   const canSave =
     hasTarget &&
     !!i.title.trim() &&

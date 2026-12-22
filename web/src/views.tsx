@@ -105,12 +105,22 @@ export function ViewEditor({
     .sort((a, b) => a.localeCompare(b))
   // An untagged item can never satisfy a required tag.
   const needsTag = !!(v.tagsAll?.length || v.tagsAny?.length)
-  const enabled = name && !issue && !stale && !missingSource && !conditions.invalid && !pending && !busy
+  const conflict = needsTag && view.untagged
+  const enabled =
+    name && !issue && !stale && !missingSource && !conditions.invalid && !conflict && !pending && !busy
   const results = missingSource || stale || conditions.invalid ? [] : items.filter((i) => matches(i, view))
   function closePicker() {
     find('')
     pick(undefined)
     opener.current?.focus()
+  }
+  function setCondition(...[key, on]: Parameters<typeof conditions.set>) {
+    // An open picker could still add a tag that untagged items never have.
+    if (key === 'untagged' && on && picker && picker !== 'tagsNone') {
+      find('')
+      pick(undefined)
+    }
+    conditions.set(key, on)
   }
   function toggleTag(group: Group, tag: string) {
     const tags = v[group] ?? []
@@ -259,7 +269,7 @@ export function ViewEditor({
           ))}
         </fieldset>
         <ViewConditions
-          conditions={conditions}
+          conditions={{ ...conditions, set: setCondition }}
           needsTag={needsTag}
           starred={!!v.focus}
           setStarred={(focus) => set({ ...v, focus })}

@@ -11,10 +11,11 @@ export function useKeptLists(): ReadonlySet<string> {
 export const isKept = (i: Item, keptLists: ReadonlySet<string>) =>
   !i.event && (i.keepOnList || keptLists.has(i.list))
 
-/** Only offer the choice where it changes something. A list that keeps every
- * task already covers its own, and planned work is never in Unscheduled. */
+/** Only offer the choice where it changes something. While a list keeps every
+ * task, neither answer does. Planned work is never in Unscheduled, but its
+ * choice can still be withdrawn. */
 export function keepAction(i: Item, keptLists: ReadonlySet<string>) {
-  if (i.event || i.done || (!i.keepOnList && (i.plans.length || keptLists.has(i.list)))) return
+  if (i.event || i.done || keptLists.has(i.list) || (!i.keepOnList && i.plans.length)) return
   const next = { ...i, keepOnList: !i.keepOnList }
   return i.keepOnList
     ? { label: 'Don’t keep on list', next, message: 'No longer kept on list' }

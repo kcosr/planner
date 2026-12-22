@@ -2,7 +2,7 @@
 // manual order is intact when the user returns to it. The order matches the
 // sort and descending options of list_tasks.
 import { at as dateAt, today, type Item } from './calendar.ts'
-import { nameKey } from './catalogNames.ts'
+import { foldText } from './catalogNames.ts'
 import { compareIds } from './records.ts'
 
 export type SortKey = 'due' | 'title' | 'starred' | 'created'
@@ -35,15 +35,22 @@ export function createdLabel(at: number | null, zone: string) {
   )
 }
 
+/** The server compares titles by code point. UTF-16 order differs past U+FFFF. */
+function compareText(a: string, b: string) {
+  for (let n = 0; n < a.length && n < b.length; n++)
+    if (a.charCodeAt(n) !== b.charCodeAt(n)) return a.codePointAt(n)! - b.codePointAt(n)!
+  return a.length - b.length
+}
+
 /** Rows arrive in manual order and sorting is stable, so ties keep it. */
 export function sortTasks(rows: Item[], sort?: Sort) {
   if (!sort) return rows
   const sign = sort.descending ? -1 : 1
   if (sort.by === 'title') {
-    const keys = new Map(rows.map((i) => [i.id, nameKey(i.title).toLowerCase()]))
+    const keys = new Map(rows.map((i) => [i.id, foldText(i.title)]))
     return rows
       .slice()
-      .sort((a, b) => sign * (compareIds(keys.get(a.id)!, keys.get(b.id)!) || compareIds(a.id, b.id)))
+      .sort((a, b) => sign * (compareText(keys.get(a.id)!, keys.get(b.id)!) || compareIds(a.id, b.id)))
   }
   const value = (i: Item) => (sort.by === 'due' ? i.due : sort.by === 'created' ? i.createdAt : Number(!i.focus))
   return rows.slice().sort((a, b) => {

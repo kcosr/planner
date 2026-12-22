@@ -53,8 +53,10 @@ impl Catalog<'_> {
         if i.done || p.finished {
             return None;
         }
-        let mut day = time::next_occurrence(p, self.today)?;
-        // Only today and dates before the deadline can already be dealt with.
+        // Yesterday's session can still be running when the clocks change. Only
+        // it, today and dates before the deadline can already be dealt with.
+        let from = self.today.pred_opt().unwrap_or(self.today);
+        let mut day = time::next_occurrence(p, from)?;
         while !self.upcoming(i, p, day) {
             day = time::next_occurrence(p, day.succ_opt()?)?;
         }

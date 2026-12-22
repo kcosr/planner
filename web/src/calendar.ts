@@ -1,5 +1,6 @@
 import type { Step } from './checklist.ts'
 import { settled, type Completion, type DueRepeat } from './deadlines.ts'
+import { instantAt } from './zoneTime.ts'
 
 export const at = (d: number) => new Date(d * 86400000)
 export const iso = (d: number) => at(d).toISOString().slice(0, 10)
@@ -133,13 +134,14 @@ export function item(title: string, list: string, plans: Plan[], options: Partia
   }
 }
 export function isMissed(i: Item, p: Plan) {
-  return (
-    !i.done &&
-    !i.event &&
-    !p.finished &&
-    !settled(i, p.day) &&
-    (p.day < today || (p.day === today && p.start !== null && p.start + p.minutes <= now))
-  )
+  const passed = p.start === null ? p.day < today : ended(p)
+  return !i.done && !i.event && !p.finished && passed && !settled(i, p.day)
+}
+/** A session lasts its advertised minutes even when the clocks change, so one
+ * that began yesterday can still be running after midnight. */
+export function ended(p: Plan) {
+  if (p.start === null || p.day > today) return false
+  return p.day < today - 1 || instantAt(clockZone, p.day, p.start) + p.minutes * 60000 <= moment * 60000
 }
 export const overdue = (i: Item) => !i.done && i.due !== null && i.due < today
 export type Entry = { i: Item; p?: Plan }
@@ -207,8 +209,8 @@ export function occurrences(p: Plan, from: number, to: number): Plan[] {
 export function plansFor(items: Item[], from: number, to: number) {
   return items.flatMap((i) => i.plans.flatMap((p) => occurrences(p, from, to).map((p) => ({ i, p }))))
 }
-/** The first occurrence from a date on, today at the earliest, that no
- * completion has settled. The same rule as next_open in the service. */
+/** The first occurrence from a date on, yesterday at the earliest, that no
+ * completion has settled. */
 export function nextOpen(i: Item, p: Plan, from: number): Plan | undefined {
   const start = Math.max(p.day, from)
   // Past today, only a deadline in the history can be settled. Each date that
@@ -332,7 +334,10 @@ export function alertTimes(p: Plan, i: Item, defaults: string) {
     : [...new Set(value.split(',').map(Number))].filter(Number.isFinite).sort((a, b) => b - a)
 }
 export let today = 0,
-  now = 0
+  now = 0,
+  /** Whole minutes since 1970. Unlike `now`, it never repeats or skips. */
+  moment = 0
+export let clockZone = 'UTC'
 export function readClock(zone: string, instant = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: zone,
@@ -353,6 +358,8 @@ export function updateClock(zone: string, instant = new Date()) {
   const clock = readClock(zone, instant)
   today = clock.day
   now = clock.minute
+  moment = Math.floor(instant.getTime() / 60000)
+  clockZone = zone
 }
 updateClock('UTC')
 
