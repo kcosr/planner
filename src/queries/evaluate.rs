@@ -720,11 +720,19 @@ impl Hit<'_> {
         } else {
             q.sort
         };
+        let alert = |r: &Row| {
+            r.reminder
+                .as_ref()
+                .map_or(i64::MAX, |a| a.at.timestamp_millis())
+        };
         let manual = || {
             let order = match self {
                 Self::Item(i) => i.order,
                 Self::Plan(_, p, _) => p.order,
-                Self::Alarm(i, _) => i.order,
+                // A task's position belongs to the task. Without that grant the
+                // alert time, which this reader can see, settles ties instead.
+                Self::Alarm(i, _) if c.ctx.can("list_tasks") => i.order,
+                Self::Alarm(_, r) => alert(r),
                 Self::Other(r) => r.order.unwrap_or_default(),
             };
             let list = if c.ctx.can("list_lists") {
@@ -755,10 +763,7 @@ impl Hit<'_> {
                 item.and_then(|i| i.created_at)
                     .map(|at| at.timestamp_millis()),
             ),
-            _ if let Self::Alarm(_, r) = self => {
-                let at = r.reminder.as_ref().map(|a| a.at.timestamp_millis());
-                SortValue::Time(at.unwrap_or(i64::MAX), false, 0)
-            }
+            _ if let Self::Alarm(_, r) = self => SortValue::Time(alert(r), false, 0),
             _ => {
                 let plan = p.or_else(|| {
                     item.filter(|i| {

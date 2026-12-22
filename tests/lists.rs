@@ -572,6 +572,38 @@ fn reminders_sort_by_the_item_they_belong_to() {
 }
 
 #[test]
+fn a_reminder_reader_cannot_learn_the_order_of_tasks() {
+    // The later alert has the lower plan ID, so neither ID nor manual order can
+    // pass for the alert time.
+    let mut rows = vec![task(11, "Later"), task(12, "Earlier")];
+    rows[0].plans = vec![plan(31, "2027-01-14", Some(660))];
+    rows[1].plans = vec![plan(32, "2027-01-14", Some(600))];
+    (rows[0].order, rows[1].order) = (1, 2);
+    let (data, ctx) = fixture(rows);
+    let mut swapped = data.clone();
+    (swapped.items[0].order, swapped.items[1].order) = (2, 1);
+    let alerts = allow(&ctx, &["list_reminders", "list_sessions", "list_lists"]);
+    for sort in ["manual", "starred"] {
+        for descending in [false, true] {
+            let args = json!({"date":"2027-01-14","sort":sort,"descending":descending});
+            let order = |data: &Data, ctx: &Context| {
+                titles(read(data, ctx, "list_reminders", args.clone()).unwrap())
+            };
+            let restricted = order(&data, &alerts);
+            assert_eq!(restricted, order(&swapped, &alerts), "{args}");
+            let expected = if sort == "manual" && descending {
+                ["Later", "Earlier"]
+            } else {
+                ["Earlier", "Later"]
+            };
+            assert_eq!(restricted, expected, "{args}");
+            // A reader of tasks still gets their manual order.
+            assert_ne!(order(&data, &ctx), order(&swapped, &ctx), "{args}");
+        }
+    }
+}
+
+#[test]
 fn the_overdue_layout_publishes_the_order_it_uses() {
     let mut rows = vec![task(11, "Later in list"), task(12, "Earlier in list")];
     for row in &mut rows {

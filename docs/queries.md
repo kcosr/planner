@@ -91,7 +91,7 @@ Calendar's **Unscheduled** sidebar shows open tasks without placements and leave
 
 ### Sort a list
 
-Sorting changes only the returned order. The stored manual order stays as it was. `due` starts with the earliest deadline, `starred` puts starred tasks first and `created` starts with the oldest. `descending` reverses the values. Reminders sort by the task or appointment they belong to. Tasks without a deadline or a known creation date come last in both directions, and equal values follow the manual order. `title` ignores case and orders equal titles by ID.
+Sorting changes only the returned order. The stored manual order stays as it was. `due` starts with the earliest deadline, `starred` puts starred tasks first and `created` starts with the oldest. `descending` reverses the values. Reminders sort by the task or appointment they belong to. Without `list_tasks`, equal reminders follow their alert time instead of the task order. Tasks without a deadline or a known creation date come last in both directions, and equal values follow the manual order. `title` ignores case and orders equal titles by ID.
 
 Task and appointment rows leave out `created_at` when Planner does not know when the item was created, for example after an import from a file that has no dates. Planner never substitutes an estimate.
 
