@@ -45,6 +45,7 @@ import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
 import { Finder } from './finder'
 import { copyOf, createTasks, duplicateTask } from './bulk'
+import { BulkEntry } from './bulkEntry'
 import { DuplicateTask } from './duplicate'
 import { useSelection } from './selection'
 import { counted } from './taskReview'
@@ -289,7 +290,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }, [today])
   // Tasks chosen in one list or on one date. Another view starts over.
   const selection = useSelection(
-    JSON.stringify([main, activeId, main === 'Day' ? [agendaDay, activeList] : [selectedId, tag]]),
+    JSON.stringify([
+      main,
+      activeId,
+      main === 'Day' ? [agendaDay, activeList && selectedId] : [selectedId, tag && filterId],
+    ]),
   )
   const [toast, notify] = useState('')
   const [screen, setScreen] = useState<Popup>(null)
@@ -303,7 +308,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [rescheduling, setRescheduling] = useState<(Entry & { day: number }) | null>(null)
   const [reminder, remind] = useState<{ alarm: Alarm; pick: boolean } | null>(null)
   const [duplicating, setDuplicating] = useState<string | null>(null)
-  const [severalText, setSeveral] = useState<string | null>(null)
+  const [several, setSeveral] = useState<{ text: string; draft?: string; list?: string } | null>(null)
+  const [added, setAdded] = useState<{ draft?: string }>()
   const [warn, warning] = useState<Update | null>(null)
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
   const [builder, configure] = useState<View | null>(null)
@@ -532,11 +538,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
   }
   const captureDay = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
-  function enterSeveral(text: string | null) {
+  function enterSeveral(text: string, from?: { draft: string; list: string }) {
     close()
-    if (text !== null && !defaultList)
-      return notify('This view excludes every list. Edit the view or create a list first.')
-    setSeveral(text)
+    if (!defaultList) return notify('This view excludes every list. Edit the view or create a list first.')
+    setSeveral({ text, draft: from?.draft, list: listIdFor(from?.list) })
   }
   function newTask() {
     if (main === 'Calendar') return add(day, calendarPane === 'Schedule' ? 540 : null)
@@ -1144,30 +1149,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         }
         return ok
       },
-      several: {
-        text: severalText,
-        enter: enterSeveral,
-        when: captureDay,
-        add: async (titles, list, choice, { operation, newId }) => {
-          const draft = draftTask('', list, choice)
-          const message =
-            counted(titles.length) +
-            ' added to ' +
-            list +
-            ' · ' +
-            captureDay +
-            (missedCondition(draft, scope) ? ' · Hidden by ' + scope.name : '')
-          const build = createTasks(titles, draft, settings.addToTop, newId)
-          if (!(await persist(library, message, { build, operation }))) return false
-          if (main === 'Day') setDayFilter(openTasks)
-          close()
-          notify(message)
-          return true
-        },
-      },
+      several: enterSeveral,
+      added,
     },
     selection,
-    group: { items, lists, zone, busy, save: saveGroup },
+    group: { items, zone, busy, save: saveGroup },
     select: (i) => {
       close()
       selection.start(i.id)
@@ -1493,20 +1479,53 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         <TaskActions o={{ ...organizer, lists }} {...menu} close={close} />
       )
   }
+  // Outside the lists and dates below, so a change elsewhere can't reset the text.
+  if (several)
+    modal = (
+      <BulkEntry
+        text={several.text}
+        lists={catalog.lists.filter((l) => eligible.includes(l.name))}
+        preferred={[several.list, listIdFor(defaultList)].map((id) => catalog.lists.find((l) => l.id === id))}
+        tags={taskView?.tagsAny}
+        when={captureDay}
+        hidden={organizer.capture.hidden}
+        close={close}
+        add={async (titles, list, choice, attempt) => {
+          const { addToTop } = settings
+          const draft = draftTask('', list.name, choice)
+          const message =
+            counted(titles.length) +
+            ' added to ' +
+            list.name +
+            ' · ' +
+            captureDay +
+            (missedCondition(draft, scope) ? ' · Hidden by ' + scope.name : '')
+          const saved = await persist(library, message, {
+            build: createTasks(titles, draft, addToTop, uid),
+            attempt: attempt(titles, list.id, draft.tags, draft.focus, draft.plans[0]?.day, addToTop),
+          })
+          if (!saved) return
+          if (main === 'Day') setDayFilter(openTasks)
+          close()
+          setAdded({ draft: several.draft })
+          notify(message)
+        }}
+      />
+    )
   if (duplicating)
     modal = (
       <DuplicateTask
         item={items.find((i) => i.id === duplicating && !i.event)}
         hiddenHere={hiddenHere}
         close={close}
-        save={async (i, { title, schedule, allowLate }, { operation, newId }, conflict) => {
-          const id = newId()
+        save={async (i, { title, schedule, allowLate }, attempt, conflict) => {
+          const { id } = attempt
           const copy = copyOf(i, { title, schedule })
           const shown = matches(copy, scope)
           const message =
             'Duplicated in ' + i.list + (schedule ? '' : ' · Unscheduled') + (shown ? '' : hiddenNote(copy))
           const build = duplicateTask(i, { id, title, schedule, top: settings.addToTop })
-          if (!(await persist(library, message, { build, operation, allowLate, conflict }))) return
+          if (!(await persist(library, message, { build, attempt, allowLate, conflict }))) return
           if (main === 'Lists' && shown && listMatch(copy, selected) && (!tag || i.tags.includes(tag)))
             browse(selected, tag, id)
           else close()
@@ -1775,7 +1794,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {sidebar.separator}
         <main className="planner">
           {main === 'Lists' ? (
-            <TaskLists key={JSON.stringify([selected, tag, jump?.key])} o={organizer} />
+            <TaskLists key={JSON.stringify([selectedId, tag && filterId, jump?.key])} o={organizer} />
           ) : main === 'Day' ? (
             <DayAgenda
               o={{ ...organizer, items: tasks }}

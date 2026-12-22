@@ -1,19 +1,16 @@
 import { useRef } from 'react'
 import { uid } from './calendar'
+import type { Attempt } from './records'
 
 /**
- * New tasks have no revision to protect them from a second submission. Saving
- * the same content again repeats the original request, so a lost reply can't
- * add everything twice. Changed content starts over with new identifiers.
+ * Saving the same content again repeats the original request, so a lost reply
+ * can't add or change anything twice. Changed content is a new request.
  */
 export function useAttempt() {
-  const last = useRef<{ key: string; operation: string; ids: string[] } | undefined>(undefined)
-  return (...content: unknown[]) => {
+  const last = useRef<{ key: string; attempt: Attempt } | undefined>(undefined)
+  return (...content: unknown[]): Attempt => {
     const key = JSON.stringify(content)
-    if (last.current?.key !== key) last.current = { key, operation: uid(), ids: [] }
-    const { operation, ids } = last.current
-    let next = 0
-    return { operation, newId: () => (ids[next++] ??= uid()) }
+    if (last.current?.key !== key) last.current = { key, attempt: { operation: uid(), id: uid() } }
+    return last.current.attempt
   }
 }
-export type Attempt = ReturnType<ReturnType<typeof useAttempt>>

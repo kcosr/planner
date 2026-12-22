@@ -11,10 +11,11 @@ import {
 } from 'react'
 import { Check, CheckCheck, CheckCircle2, FolderInput, Hash, Sun, Undo2, X } from 'lucide-react'
 import { IconButton } from './app/ui'
+import { useAttempt } from './attempt'
 import { finishedAs, finishTasks } from './bulk'
 import type { Item } from './calendar'
 import { doneOn } from './deadlines'
-import { CompleteTasks, counted, MoveTasks, PlanTasks, TagTasks, type SaveGroup } from './taskReview'
+import { CompleteTasks, counted, MoveTasks, PlanTasks, TagTasks, version, type SaveGroup } from './taskReview'
 import './selection.css'
 
 type Panel = 'day' | 'move' | 'tags' | 'complete' | 'reopen'
@@ -204,7 +205,6 @@ export function SelectionBar({
   selection,
   rows,
   items,
-  lists,
   day,
   zone,
   busy,
@@ -213,7 +213,6 @@ export function SelectionBar({
   selection: Selection
   rows: Item[]
   items: Item[]
-  lists: string[]
   /** The date on screen in Day, where the selected entries can also move. */
   day?: number
   zone: string
@@ -229,6 +228,7 @@ export function SelectionBar({
   const reopen = count > 0 && tasks.every(isDone)
   const all = count === rows.length
   const [conflicted, setConflicted] = useState(false)
+  const attempt = useAttempt()
   const close = () => {
     setConflicted(false)
     selection.show()
@@ -240,6 +240,7 @@ export function SelectionBar({
     const changed = tasks.filter((i) => finishedAs(i, !reopen, day))
     await save(counted(changed.length) + (reopen ? ' reopened' : ' completed'), {
       build: finishTasks(changed, !reopen, day),
+      attempt: attempt(panel, day, changed.map(version)),
       conflict: () => {
         setConflicted(true)
         selection.show(panel)
@@ -287,7 +288,7 @@ export function SelectionBar({
         </div>
       </div>
       {selection.panel === 'day' && <PlanTasks {...shared} day={day} zone={zone} />}
-      {selection.panel === 'move' && <MoveTasks {...shared} lists={lists} />}
+      {selection.panel === 'move' && <MoveTasks {...shared} />}
       {selection.panel === 'tags' && <TagTasks {...shared} />}
       {(selection.panel === 'complete' || selection.panel === 'reopen') && (
         <CompleteTasks {...shared} day={day} done={selection.panel === 'complete'} changed={conflicted} />

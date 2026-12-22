@@ -358,6 +358,45 @@ test('a copy of repeating work leaves out settled dates, history and check marks
   expect(Date.now() - Date.parse(added.created_at!)).toBeLessThan(60000)
 })
 
+test('a group of repeating work whose replies were lost records each completion once', async ({
+  page,
+  planner,
+}) => {
+  await create(planner, 'Replace filter', { due: day(-2), due_repeat: { every: 'after_completion', days: 90 } })
+  await create(planner, 'Empty bins', { due: day(-2), due_repeat: { every: 'daily' } })
+  await create(planner, 'Buy milk')
+  await page.reload()
+  await tab(page, 'Lists').click()
+  await rows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await button(bar(page), 'Complete').click()
+  const complete = page.getByRole('dialog', { name: 'Complete tasks', exact: true })
+  // The service saves the first request. This window hears nothing until it asks again.
+  const sent: { steps: { arguments: Record<string, unknown> }[] }[] = []
+  await page.route('**/api/sync/pull*', (route) => (sent.length < 3 ? route.abort() : route.continue()))
+  await page.route('**/api/batch', async (route) => {
+    sent.push(route.request().postDataJSON())
+    const response = await route.fetch()
+    if (sent.length < 3) await route.abort()
+    else await route.fulfill({ response })
+  })
+  await button(complete, 'Complete 3').click()
+  await expect(complete.getByRole('alert')).toBeVisible()
+  const saved = (await planner.state()).items
+  await button(complete, 'Complete 3').click()
+  await expect(toast(page)).toHaveText('3 tasks completed')
+  expect(sent).toHaveLength(3)
+  expect(sent[2]).toEqual(sent[0])
+  expect(sent[0].steps[0].arguments).toMatchObject({ occurrence: day(-2), completed_on: day(0) })
+  expect((await planner.state()).items).toEqual(saved)
+  expect(await named(planner, 'Replace filter')).toMatchObject({ due: day(90), completions: [{ due: day(-2) }] })
+  expect(await named(planner, 'Empty bins')).toMatchObject({ due: day(-1), completions: [{ due: day(-2) }] })
+  await button(page, 'Undo last change').click()
+  await expect.poll(async () => (await named(planner, 'Empty bins')).due).toBe(day(-2))
+  expect(await named(planner, 'Replace filter')).toMatchObject({ due: day(-2), completions: [] })
+})
+
 test('completing repeating work in a deadline view moves it out without calling it hidden', async ({
   page,
   planner,

@@ -212,7 +212,7 @@ test('an edit elsewhere is reviewed before anything in the group is saved', asyn
   await planner.op('update_task', { id: a.id, expected_revision: a.revision, title: 'Alpha revised' })
   await planner.op('delete_task', { id: b.id, expected_revision: b.revision })
   const latest = await planner.state()
-  await expect(move.getByRole('alert')).toContainText('Some of these tasks changed elsewhere.')
+  await expect(move.getByRole('alert')).toContainText('Some of these tasks changed.')
   await expect(button(move, 'Move 3 to Work')).toBeDisabled()
   await page.screenshot({ path: info.outputPath('desktop-conflict.png'), animations: 'disabled' })
   expect(await planner.state()).toEqual(latest)
@@ -244,6 +244,91 @@ test('an edit elsewhere is reviewed before anything in the group is saved', asyn
   await button(review, 'Complete 2').click()
   await expect(page.locator('.toast')).toHaveText('2 tasks completed')
   expect((await planner.state()).items.every((i) => i.done)).toBe(true)
+})
+
+test('chosen tags and lists follow a rename on another device', async ({ page, planner }) => {
+  await seed(planner, ['Alpha', 'Beta'])
+  const errands = await planner.op('create_tag', { name: 'errands' })
+  const work = await planner.op('create_list', { name: 'Work' })
+  await button(page, 'Inbox').click()
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await button(bar(page), 'Tags').click()
+  const tags = dialog(page, 'Change tags')
+  await tags.getByRole('checkbox', { name: '#errands' }).check()
+  const { lists } = await planner.state()
+  const shopping = await planner.op('rename_tag', {
+    id: errands.id,
+    expected_revision: errands.revision,
+    name: 'shopping',
+  })
+  // Renaming the list on screen keeps this review open too.
+  await planner.op('rename_list', { id: lists[0].id, expected_revision: lists[0].revision, name: 'Personal' })
+  await expect(page.getByRole('heading', { name: 'Personal' })).toBeAttached()
+  await expect(tags.getByRole('checkbox', { name: '#shopping' })).toBeChecked()
+  await expect(tags.getByRole('checkbox')).toHaveCount(1)
+  // A second rename reaches the server just before this change does.
+  await page.route(
+    '**/api/batch',
+    async (route) => {
+      await planner.op('rename_tag', { id: errands.id, expected_revision: shopping.revision, name: 'shops' })
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  await button(tags, 'Update 2 tasks').click()
+  await expect(bar(page)).toHaveCount(0)
+  let state = await planner.state()
+  expect(state.tags.map((t) => [t.id, t.name])).toEqual([[errands.id, 'shops']])
+  expect(state.items.map((i) => i.tags)).toEqual([[errands.id], [errands.id]])
+
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('m')
+  const move = dialog(page, 'Move tasks')
+  await move.getByLabel('Move to list').selectOption('Work')
+  await planner.op('rename_list', { id: work.id, expected_revision: work.revision, name: 'Office' })
+  await button(move, 'Move 1 to Office').click()
+  await expect(page.locator('.toast')).toHaveText('1 task moved to Office')
+  state = await planner.state()
+  expect(state.items.find((i) => i.title === 'Alpha')!.list).toBe(work.id)
+})
+
+test('a group whose replies were lost is applied once and never reported as unsaved', async ({
+  page,
+  planner,
+}) => {
+  await seed(planner, ['Alpha', 'Beta'])
+  await planner.op('create_list', { name: 'Work' })
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('t')
+  const plan = dialog(page, 'Add to day')
+  // The server saves the first request, both of its replies are lost, and this
+  // window sees no update until the same request is sent again.
+  const sent: unknown[] = []
+  await page.route('**/api/sync/pull*', (route) => (sent.length < 3 ? route.abort() : route.continue()))
+  await page.route('**/api/batch', async (route) => {
+    sent.push(route.request().postDataJSON())
+    const response = await route.fetch()
+    if (sent.length < 3) await route.abort()
+    else await route.fulfill({ response })
+  })
+  await button(plan, 'Add 2 to Today').click()
+  await expect(plan.getByRole('alert')).toBeVisible()
+  await expect(plan).not.toContainText('othing was saved')
+  const saved = (await planner.state()).items
+  expect(saved.map((i) => i.plans.length)).toEqual([1, 1])
+  await button(plan, 'Add 2 to Today').click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks added to Today')
+  await expect(bar(page)).toHaveCount(0)
+  expect(sent).toHaveLength(3)
+  expect(sent[2]).toEqual(sent[0])
+  expect((await planner.state()).items).toEqual(saved)
+  await button(page, 'Undo last change').click()
+  await expect(page.locator('.dayBadge')).toHaveCount(0)
 })
 
 test('repeating deadlines are reviewed before a group is completed', async ({ page, planner }) => {

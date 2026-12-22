@@ -70,14 +70,21 @@ export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => B
 // After an unknown outcome the change may have been saved. Only the identical
 // request is safe to repeat, so hold the text behind it until that settles.
 export type SaveOutcome = 'saved' | 'rejected' | 'unknown'
+/** One save that can be repeated when its outcome is unknown. */
+export type Attempt = {
+  operation: string
+  /** For a record that this save creates. */
+  id: string
+  /** The exact request, including any deadline decision added on the way. */
+  batch?: Batch
+}
 export type SaveOptions = {
   /** Runs after every attempt that was sent, including Retry from the error notice. */
   settled?: (outcome: SaveOutcome, retry: () => void) => void
   build?: Build
   /** Review the refreshed records instead of showing a general error. */
   conflict?: () => void
-  /** Repeat an unconfirmed save under its original identity. */
-  operation?: string
+  attempt?: Attempt
   item?: { id: string; value: Item | null }
   appendNote?: { id: string; text: string; url: string }
   addToTop?: 'task' | 'day_entry'

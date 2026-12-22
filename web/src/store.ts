@@ -359,7 +359,7 @@ async function write(action: Action, data: Record<string, unknown>): Promise<Rec
 async function change(
   action: Action,
   body: Record<string, unknown>,
-  { allowLate, conflict }: Pick<SaveOptions, 'allowLate' | 'conflict'> = {},
+  { allowLate, conflict, attempt }: Pick<SaveOptions, 'allowLate' | 'conflict' | 'attempt'> = {},
   retry = () => void change(action, body),
 ): Promise<SaveOutcome | 'ignored'> {
   if (state.updated || state.busy || state.status !== 'ready') return 'ignored'
@@ -403,6 +403,9 @@ async function change(
     await catchUp(result.seq)
     return current === epoch ? 'saved' : 'ignored'
   } catch (e) {
+    const final = e instanceof ApiError && !e.problem.retryable
+    // A refusal means this request never took effect. Build the next one afresh.
+    if (attempt && final) attempt.batch = undefined
     if (current !== epoch) return 'ignored'
     const stale = e instanceof ApiError && e.problem.code === 'conflict'
     if (stale && conflict) {
@@ -411,7 +414,6 @@ async function change(
       return 'rejected'
     }
     if (stale) void recover()
-    const final = e instanceof ApiError && !e.problem.retryable
     fail(e, final ? undefined : retry)
     return final ? 'rejected' : 'unknown'
   } finally {
@@ -430,9 +432,11 @@ export function useLibrary() {
     save: async (next: Library, _message: string, options: SaveOptions = {}) => {
       try {
         if (current !== epoch) return false
-        const batch = commandsFor(base, next, options, byId)
+        const { attempt } = options
+        const batch = attempt?.batch ?? commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
-        const body = { operation_id: options.operation ?? uid(), ...batch }
+        if (attempt) attempt.batch = batch
+        const body = { operation_id: attempt?.operation ?? uid(), ...batch }
         const retry = () => void send()
         const send = async () => {
           const outcome = await change('batch', body, options, retry)
