@@ -347,14 +347,12 @@ impl State {
                     Err(problem) => a.conflict = Some(problem),
                 }
             }
-            // A later dismissal of this phone's snooze is the final
-            // decision. Let it replay against the current server revision
-            // instead of asking about an intermediate time and rearming it.
+            // Only the phone's final choice belongs in review. A later
+            // snooze or dismissal replaces the time it was made against.
             if a.snooze_conflict()
                 && self.flight.as_ref().is_none_or(|f| f.action_id != a.id)
-                && a.dismissed_later(rest.iter())
+                && alerts::relink(&a, rest.make_contiguous(), &data)
             {
-                alerts::relink(&a, rest.make_contiguous(), &data);
                 continue;
             }
             // This is the plan a review of the change would start from.

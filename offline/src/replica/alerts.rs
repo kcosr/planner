@@ -361,34 +361,6 @@ impl Action {
             .then(|| self.body["id"].as_str())?
     }
 
-    /// Follow the phone's own choices for this trigger. A dismissal of
-    /// the last snooze supersedes those intermediate times. A different
-    /// trigger or a later choice based on another time cannot do that.
-    pub(super) fn dismissed_later<'a>(&self, rest: impl Iterator<Item = &'a Action>) -> bool {
-        let Some(id) = self.alarm_id() else {
-            return false;
-        };
-        let mut shown = &self.body["until"];
-        for next in rest.filter(|a| a.alarm_id() == Some(id)) {
-            if next.conflict.is_some()
-                || next
-                    .before
-                    .settings
-                    .get(OVERRIDES)
-                    .and_then(|v| v.get(id))
-                    .map(|v| &v["at"])
-                    != Some(shown)
-            {
-                return false;
-            }
-            if next.action == "dismiss_reminder" {
-                return true;
-            }
-            shown = &next.body["until"];
-        }
-        false
-    }
-
     /// The server also refuses a snooze that ran out while it was in transit.
     /// Nothing is left to decide.
     pub(super) fn expired(&self, now: DateTime<Utc>) -> bool {
@@ -419,38 +391,41 @@ impl Action {
     }
 }
 
-/// An offline phone can snooze the same alert several times. Once an earlier
-/// step expires unsent, the next one starts from what the server last had.
-pub(super) fn relink(retired: &Action, rest: &mut [Action], server: &Data) {
-    let Some(id) = retired.alarm_id() else {
-        return;
+/// Retire an intermediate snooze only when the next choice for this same
+/// trigger was made from the exact time it produced. Repeating this step
+/// leaves the last snooze or dismissal based on the original trigger.
+pub(super) fn relink(retired: &Action, rest: &mut [Action], server: &Data) -> bool {
+    let (Some(id), Some(skipped)) = (retired.alarm_id(), retired.body["until"].as_i64()) else {
+        return false;
     };
-    let at = |data: &Data| {
-        let entry = data.settings.get(OVERRIDES)?.get(id)?;
-        Some((entry["at"].clone(), entry.clone()))
-    };
-    let time = |data: &Data| at(data).map(|(at, _)| at);
+    let time = |data: &Data| data.settings.get(OVERRIDES)?.get(id)?["at"].as_i64();
     // Another device can have chosen the same time. Then nothing was skipped.
-    let skipped = time(&retired.proposed);
-    if time(server) == skipped {
-        return;
+    if time(server) == Some(skipped) {
+        return false;
     }
     let Some(next) = rest
         .iter_mut()
         .find(|a| a.alarm_id() == Some(id))
-        .filter(|a| time(&a.before) == skipped)
+        .filter(|a| a.conflict.is_none() && time(&a.before) == Some(skipped))
     else {
-        return;
+        return false;
     };
-    let entries = next
+    let Some(entries) = next
         .before
         .settings
-        .entry(OVERRIDES.into())
-        .or_insert_with(|| json!({}));
-    if let Some(entries) = entries.as_object_mut() {
-        match at(&retired.before) {
-            Some((_, entry)) => entries.insert(id.to_owned(), entry),
-            None => entries.remove(id),
-        };
-    }
+        .get_mut(OVERRIDES)
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    match retired
+        .before
+        .settings
+        .get(OVERRIDES)
+        .and_then(|v| v.get(id))
+    {
+        Some(entry) => entries.insert(id.to_owned(), entry.clone()),
+        None => entries.remove(id),
+    };
+    true
 }

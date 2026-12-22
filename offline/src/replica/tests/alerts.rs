@@ -408,7 +408,7 @@ fn a_conflicting_snooze_stops_asking_once_its_time_passes() {
 }
 
 #[test]
-fn an_expired_conflict_releases_the_snooze_that_followed_it() {
+fn review_keeps_the_last_snooze_across_the_intermediate_times_expiry() {
     let mut s = paired(json!([task(json!([plan(json!({}))]))]));
     let row = rows(&mut s, NOW)[0].clone();
     let start = row["at"].as_i64().unwrap();
@@ -428,10 +428,14 @@ fn an_expired_conflict_releases_the_snooze_that_followed_it() {
             status["conflicts"].as_array().unwrap().len(),
             &status["blocked"]
         ),
-        (1, &json!(1))
+        (1, &json!(0))
     );
-    // The first choice expires. The second now differs from the server by
-    // itself, so it is the one to review.
+    assert_eq!(
+        status["conflicts"][0]["phone"]["settings"][OVERRIDES][id]["at"],
+        last
+    );
+    assert_eq!(rows(&mut s, start + 6 * MINUTE)[0]["at"], last);
+    // The first choice expires while the final choice remains up for review.
     at(&mut s, first, "pull", feed(Some(41), 41, json!([]))).unwrap();
     let status = get(&mut s, "status");
     assert_eq!(
@@ -1344,4 +1348,125 @@ fn dismissing_a_different_lead_keeps_the_genuine_snooze_review() {
         get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
         1
     );
+}
+
+#[test]
+fn review_and_resolution_use_the_last_snooze_before_disconnect() {
+    let mut phone = paired(json!([task(json!([plan(json!({}))]))]));
+    let original = rows(&mut phone, NOW)[0].clone();
+    let id = original["id"].as_str().unwrap();
+    let start = original["at"].as_i64().unwrap();
+    let sync = start + 5 * MINUTE;
+    let mine = start + 120 * MINUTE;
+    for (step, minutes) in [60, 120].into_iter().enumerate() {
+        let alarm = rows(&mut phone, start)[0].clone();
+        at(
+            &mut phone,
+            start + step as i64 * MINUTE,
+            "alert_action",
+            snooze(&alarm, start + minutes * MINUTE),
+        )
+        .unwrap();
+    }
+    for delta in [30, 90, 180] {
+        let mut s = phone.clone();
+        let theirs = start + delta * MINUTE;
+        let mut remote = feed(Some(40), 41, json!([]));
+        remote["settings"][OVERRIDES] = json!({id:{"at":theirs,"revision":41}});
+        at(&mut s, sync, "pull", remote).unwrap();
+        for now in [sync, start + 60 * MINUTE, mine] {
+            let mut offline = s.clone();
+            let schedule = window(&mut offline, now, &[]);
+            assert_eq!(schedule.len(), 1);
+            assert_eq!(schedule[0]["at"], mine.max(theirs));
+        }
+        let status = get(&mut s, "status");
+        assert_eq!(status["blocked"], 0);
+        assert_eq!(status["pending"], 1);
+        let review = &status["conflicts"][0];
+        assert_eq!(review["phone"]["settings"][OVERRIDES][id]["at"], mine);
+        assert_eq!(
+            review["later_snooze"],
+            json!((theirs > mine).then_some(theirs))
+        );
+        for (choice, expected) in [("server", theirs), ("phone", mine)] {
+            let mut decision = s.clone();
+            let args = json!({"choice":choice,"id":review["id"],"review_seq":review["review_seq"]});
+            let saved = at(&mut decision, sync, "resolve", args);
+            if choice == "phone" && theirs > mine {
+                assert!(saved.is_err());
+                assert_eq!(s, decision);
+                continue;
+            }
+            saved.unwrap();
+            assert_eq!(window(&mut decision, sync, &[])[0]["at"], expected);
+            assert_eq!(get(&mut decision, "status")["conflicts"], json!([]));
+            let sent = at(&mut decision, sync, "attempt", json!({})).unwrap();
+            if choice == "server" {
+                assert!(sent.is_null());
+            } else {
+                let msg: Value = serde_json::from_str(sent.as_str().unwrap()).unwrap();
+                assert_eq!(msg["body"]["until"], mine);
+                assert_eq!(msg["body"]["expected_revision"], 41);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_second_snooze_keeps_the_first_receipt_until_the_server_answers() {
+    let mut phone = paired(json!([task(json!([plan(json!({}))]))]));
+    let original = rows(&mut phone, NOW)[0].clone();
+    let id = original["id"].as_str().unwrap();
+    let start = original["at"].as_i64().unwrap();
+    let first = start + 60 * MINUTE;
+    let last = start + 120 * MINUTE;
+    let sync = start + 5 * MINUTE;
+    at(&mut phone, start, "alert_action", snooze(&original, first)).unwrap();
+    let sent = at(&mut phone, start, "attempt", json!({})).unwrap();
+    let first_msg: Value = serde_json::from_str(sent.as_str().unwrap()).unwrap();
+    let current = rows(&mut phone, start)[0].clone();
+    at(
+        &mut phone,
+        start + MINUTE,
+        "alert_action",
+        snooze(&current, last),
+    )
+    .unwrap();
+    assert_eq!(at(&mut phone, sync, "attempt", json!({})).unwrap(), sent);
+    assert_eq!(window(&mut phone, sync, &[])[0]["at"], last);
+
+    for accepted in [true, false] {
+        let mut s = phone.clone();
+        let mut remote = feed(Some(40), 41, json!([]));
+        let mut reply = json!({"operation_id":first_msg["operation_id"]});
+        let theirs = if accepted {
+            reply["receipt"] = json!({"seq":41,"undoable":false});
+            first
+        } else {
+            reply["error"] = json!({"code":"stale_head","message":"Pull again.","retryable":false});
+            start + 30 * MINUTE
+        };
+        at(&mut s, sync, "receipt", reply).unwrap();
+        remote["settings"][OVERRIDES] = json!({id:{"at":theirs,"revision":41}});
+        at(&mut s, sync, "pull", remote).unwrap();
+        assert_eq!(window(&mut s, sync, &[])[0]["at"], last);
+        let status = get(&mut s, "status");
+        assert_eq!(status["pending"], 1);
+        assert_eq!(status["blocked"], 0);
+        if accepted {
+            assert_eq!(status["conflicts"], json!([]));
+            let next = at(&mut s, sync, "attempt", json!({})).unwrap();
+            let next_msg: Value = serde_json::from_str(next.as_str().unwrap()).unwrap();
+            assert_ne!(next_msg["operation_id"], first_msg["operation_id"]);
+            assert_eq!(next_msg["body"]["until"], last);
+            assert_eq!(next_msg["body"]["expected_revision"], 41);
+        } else {
+            assert_eq!(
+                status["conflicts"][0]["phone"]["settings"][OVERRIDES][id]["at"],
+                last
+            );
+            assert!(at(&mut s, sync, "attempt", json!({})).unwrap().is_null());
+        }
+    }
 }

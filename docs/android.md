@@ -137,7 +137,8 @@ A background notification has up to three buttons. They work offline and use the
 
 - Swiping a notification away clears it from this phone only. **Dismiss reminder** also removes it from your other devices after a sync.
 - A notification updates in place when you edit its title or time. **When it starts** goes away once the start passes. The notification disappears when the alert is handled, moved or paused, including on another device after this phone syncs.
-- If you snooze offline and the phone wakes late, the alert still rings within the usual 30 minutes, even if a sync ran first. Dismissing the alert or snoozing it to a later time on another device takes its place. If another device snoozed it to an earlier time, this phone still rings once at the time you chose here. Dismissing that snooze on this phone cancels it even while offline.
+- If you snooze offline and the phone wakes late, the alert still rings within the usual 30 minutes, even if a sync ran first. Dismissing the alert or snoozing it to a later time on another device takes its place. If another device snoozed it to an earlier time, this phone still rings once at the last time you chose here.
+- Dismissing a snooze on this phone before syncing cancels it, even offline. If the snooze is already under review, resolve the difference in **Sync details** first, then dismiss the reminder.
 - If you tap a button just as the alert changes, Planner saves nothing and says that the reminder changed.
 - If the phone's registration is rejected or you replace its plan, Planner removes the notifications. Their buttons can no longer change anything.
 - Alerts delivered before the first complete download only open Planner.
