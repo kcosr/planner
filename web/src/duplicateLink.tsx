@@ -118,12 +118,8 @@ function AppendNote({
 // the active view. The draft holds one unfinished note. It follows the user to
 // another match, and stays in the draft if every match goes away.
 export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean, edited: boolean) {
-  const { id, url } = draft
-  // Saving the draft adds it to the plan just before the editor closes.
-  const matches = useMemo(
-    () => (enabled ? linkMatches(items, url).filter((i) => i.id !== id) : []),
-    [enabled, items, url, id],
-  )
+  const { url } = draft
+  const matches = useMemo(() => (enabled ? linkMatches(items, url) : []), [enabled, items, url])
   const [expanded, expand] = useState(false)
   const [target, choose] = useState<Item | null>(null)
   const [note, type] = useState<string | null>(null)

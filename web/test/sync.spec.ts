@@ -199,6 +199,27 @@ test('saving a task after a remote tag rename never recreates the old tag', asyn
   expect(state.items[0]).toMatchObject({ title: 'Edited', tags: [label.id] })
 })
 
+test('an open task can be saved to its renamed list even if the old name was reused', async ({
+  page,
+  planner,
+}) => {
+  const list = (await planner.state()).lists[0]
+  await planner.op('create_task', { list_id: list.id, title: 'First' })
+  await page.locator('.listTitle').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Title', { exact: true }).fill('Edited')
+  await planner.op('rename_list', { id: list.id, expected_revision: list.revision, name: 'Errands' })
+  await planner.op('create_list', { name: list.name })
+  const destination = dialog.getByLabel('List', { exact: true })
+  const save = dialog.getByRole('button', { name: 'Save', exact: true })
+  await expect(destination.locator('option')).toContainText(['Choose a list', 'Errands', list.name])
+  await expect(save).toBeDisabled()
+  await destination.selectOption('Errands')
+  await save.click()
+  await expect(dialog).toHaveCount(0)
+  expect((await planner.state()).items[0]).toMatchObject({ title: 'Edited', list: list.id })
+})
+
 test('a valid cookie bootstraps again on rollback and a protocol change asks for an explicit reload', async ({
   page,
   planner,
