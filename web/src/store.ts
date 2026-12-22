@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
 import { bundled, onChange, request } from './offline'
-import { Coordinator, PlannerUpdated, applyPull, snapshot, syncProtocol, type Feed, type Pull } from './feed'
+import { Coordinator, PlannerUpdated, applyPull, phoneSnapshot, syncProtocol, type Feed, type Pull } from './feed'
 import { commandsFor, type Library, type SaveOptions, type SaveOutcome, type Snapshot } from './records'
 export type { Library, Snapshot }
 
@@ -269,7 +269,7 @@ async function readPhone(previous?: Feed) {
     void start()
     return
   }
-  const next = snapshot({ ...local, format: 1 })
+  const next = phoneSnapshot({ ...local, format: 1 }, previous)
   lastUndo = local.undo_id ?? undefined
   undoSeq = local.seq
   return next

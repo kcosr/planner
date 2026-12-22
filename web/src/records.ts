@@ -1,4 +1,4 @@
-import { builtInViews } from './catalogNames.ts'
+import { builtInViews, nameKey } from './catalogNames.ts'
 import { readSteps, stepCommands, writeSteps, type RawStep } from './checklist.ts'
 import { fromISO, iso, seriesKey, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
 import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type RawCompletion } from './deadlines.ts'
@@ -64,7 +64,12 @@ export type Snapshot = {
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type Step = { name: string; arguments: Record<string, unknown> }
-export type Batch = { steps: Step[]; guard: { id: string; revision: number }[] }
+export type Batch = {
+  steps: Step[]
+  guard: { id: string; revision: number }[]
+  /** Saved view in which these tasks were reviewed. */
+  group?: { id: string; revision: number }
+}
 /** Commands for a change that isn't an edited form, built from the latest confirmed records. */
 export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => Batch
 // After an unknown outcome the change may have been saved. Only the identical
@@ -82,6 +87,7 @@ export type Attempt = {
  * A later remote change may already have advanced a record past seq. */
 export type Confirmation = { seq: number; library: Library; lists: List[] }
 export type SaveOptions = {
+  group?: Batch['group']
   /** Runs after every attempt that was sent, including Retry from the error notice. */
   settled?: (outcome: SaveOutcome, retry: () => void, confirmed?: Confirmation) => void
   build?: Build
@@ -136,7 +142,8 @@ function writePlan(p: Plan): RawPlan {
     skip: p.repeat ? (p.skip ?? []).map(iso) : [],
   }
 }
-const readDeadline = (i: Pick<RawItem, 'due' | 'due_repeat' | 'completions'>) => ({
+const readDeadline = (i: Pick<RawItem, 'done' | 'due' | 'due_repeat' | 'completions'>) => ({
+  done: i.done,
   due: i.due ? fromISO(i.due) : null,
   dueRepeat: i.due_repeat ?? undefined,
   completions: i.completions.map(readCompletion),
@@ -148,7 +155,7 @@ function names(arr: Label[]) {
 }
 // UUIDs are lowercase ASCII, so code-unit ordering matches the database.
 export const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-export function library(state: Snapshot): Library {
+export function library(state: Snapshot, reuse?: ReadonlyMap<string, Item>): Library {
   const list = names(state.lists),
     tag = names(state.tags)
   const lists = state.lists.map((x) => x.name)
@@ -175,29 +182,31 @@ export function library(state: Snapshot): Library {
   const items = state.items
     .slice()
     .sort((a, b) => sort.get(a.list)! - sort.get(b.list)! || a.order - b.order || compareIds(a.id, b.id))
-    .map((i) => ({
-      id: i.id,
-      revision: i.revision,
-      title: i.title,
-      list: list(i.list),
-      order: i.order,
-      tags: i.tags.map(tag),
-      plans: i.plans.map(readPlan),
-      event: i.event,
-      done: i.done,
-      focus: i.focus,
-      ...readDeadline(i),
-      dueAlert: i.due_alert,
-      notes: i.notes,
-      url: i.url,
-      timing: i.timing,
-      checklist: readSteps(i.checklist),
-      keepOnList: i.keep_on_list,
-      createdAt: i.created_at === null ? null : Date.parse(i.created_at),
-    }))
+    .map(
+      (i) =>
+        reuse?.get(i.id) ?? {
+          id: i.id,
+          revision: i.revision,
+          title: i.title,
+          list: list(i.list),
+          order: i.order,
+          tags: i.tags.map(tag),
+          plans: i.plans.map(readPlan),
+          event: i.event,
+          focus: i.focus,
+          ...readDeadline(i),
+          dueAlert: i.due_alert,
+          notes: i.notes,
+          url: i.url,
+          timing: i.timing,
+          checklist: readSteps(i.checklist),
+          keepOnList: i.keep_on_list,
+          createdAt: i.created_at === null ? null : Date.parse(i.created_at),
+        },
+    )
   return { lists, views, items }
 }
-function equivalent(a: unknown, b: unknown): boolean {
+export function equivalent(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => equivalent(v, b[i]))
   if (a && b && typeof a === 'object' && typeof b === 'object') {
@@ -240,14 +249,14 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
     return id
   }
   const tags = state.tags.slice()
-  const labels = new Map(tags.map((t) => [t.name.toLowerCase(), t.id]))
+  const labels = new Map(tags.map((t) => [nameKey(t.name), t.id]))
   function resolveTag(label: string) {
     const name = label.trim().replace(/^#/, '')
-    const found = labels.get(name.toLowerCase())
+    const found = labels.get(nameKey(name))
     if (found) return found
     const id = uid()
     tags.push({ id, name, revision: 0 })
-    labels.set(name.toLowerCase(), id)
+    labels.set(nameKey(name), id)
     return id
   }
   const views = lib.views
@@ -330,7 +339,11 @@ export function commandsFor(
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
 ): Batch {
-  if (options.build) return options.build(state, index)
+  if (options.build) {
+    const batch = options.build(state, index)
+    if (options.group) batch.group = options.group
+    return batch
+  }
   if (options.appendNote) {
     // The server adds to its latest notes, so this needs no revision guard.
     // The link chose this task, so it must still be there when the note lands.
@@ -390,7 +403,7 @@ export function commandsFor(
       }
       first = id
     }
-    return { steps, guard }
+    return { steps, guard, group: options.group }
   }
   // Send the selected row and its visible neighbor. Only the database can
   // decide if a rebalance is needed, including hidden rows and tied keys.

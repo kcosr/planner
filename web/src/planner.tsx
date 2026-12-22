@@ -11,7 +11,7 @@ import {
   type Destination,
 } from './organizer'
 import { ChecklistDialog } from './checklistField'
-import { shortcuts } from './catalogNames'
+import { nameKey, shortcuts } from './catalogNames'
 import type { DuplicateActions } from './duplicateLink'
 import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
@@ -121,7 +121,7 @@ import {
   datedLabel,
   freeTime,
   suggestSession,
-  isMissed,
+  missedBetween,
   item,
   moment,
   monday,
@@ -427,22 +427,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const blocks = useMemo(() => plansFor(tasks, days[0]!, days.at(-1)!), [tasks, days[0], days.at(-1)])
   // Tasks arrive in list and manual order, which settles equal deadlines.
   const late = useMemo(() => tasks.filter(overdue).sort((a, b) => a.due! - b.due!), [tasks, today])
+  const olderMissed = useMemo(() => missedBetween(tasks, -Infinity, today - 2), [tasks, today])
   const missed = useMemo(
-    () =>
-      tasks
-        .flatMap((i) =>
-          i.done || i.event
-            ? []
-            : i.plans.flatMap((p) =>
-                p.finished
-                  ? []
-                  : occurrences(p, p.day, today)
-                      .filter((x) => isMissed(i, x))
-                      .map((x) => ({ i, p: x })),
-              ),
-        )
-        .sort((a, b) => planOrder(a.p, b.p)),
-    [tasks, zone, moment],
+    () => olderMissed.concat(missedBetween(tasks, today - 1, today)),
+    [olderMissed, tasks, zone, moment],
   )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
@@ -642,8 +630,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   // Typed tags take the catalog spelling, which the server uses for existing
   // tags and saved views.
   function withCatalogTags(i: Item) {
-    const labels = new Map(catalog.tags.map((t) => [t.name.toLowerCase(), t.name]))
-    return { ...i, tags: i.tags.map((t) => labels.get(t.toLowerCase()) ?? t) }
+    const labels = new Map(catalog.tags.map((t) => [nameKey(t.name), t.name]))
+    return { ...i, tags: i.tags.map((t) => labels.get(nameKey(t)) ?? t) }
   }
   // Lists, tags and the star are filled in from the view, but a draft can drop
   // them and a condition may never have been met. Say so before it is saved.
@@ -655,27 +643,37 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const reason = missedCondition(i, scope)
     return ' · Hidden by ' + scope.name + (reason ? ' because ' + reason : '')
   }
+  // A rename changes the label, but repeating this draft still means the same tags.
+  const entryTags = (i: Item) => i.tags.map((name) => tagId(name) ?? name).sort()
   function draftTask(title: string, list: string, choice?: string) {
     return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
       tags: initialTags(taskView, choice),
       focus: !!taskView?.focus || (main === 'Lists' && selected === 'Starred'),
     })
   }
-  // The last quick entry whose replies were lost. Repeating it is safe until an
-  // answer arrives, and useless once its task was added and then deleted.
-  const [unconfirmed, hold] = useState<SentEntry>()
-  const arrived = !!unconfirmed && items.some((i) => i.id === unconfirmed.id)
+  // An unrelated save can replace the error notice. Keep outstanding
+  // quick entries available in the list or day that submitted them.
+  const listKey = JSON.stringify([selectedId, tag && filterId])
+  const captureKey = JSON.stringify([main, activeId, main === 'Day' ? activeList && selectedId : listKey])
+  const entryScope = JSON.stringify([captureKey, main === 'Day' && agendaDay])
+  const [pendingEntries, hold] = useState<SentEntry[]>([])
   function endEntry(sent: SentEntry) {
     sent.ended = true
-    hold((current) => (current === sent ? undefined : current))
+    hold((pending) => pending.filter((entry) => entry !== sent))
     dismissRetry(sent.retry)
     sent.retry = undefined
   }
+  const outstanding = useMemo(() => {
+    if (!pendingEntries.length) return []
+    const ids = new Set(items.map((i) => i.id))
+    return pendingEntries.map((sent) => ({ sent, arrived: ids.has(sent.id) }))
+  }, [pendingEntries, items])
   useEffect(() => {
-    if (!unconfirmed) return
-    if (arrived) unconfirmed.arrived = true
-    else if (unconfirmed.arrived) endEntry(unconfirmed)
-  }, [unconfirmed, arrived])
+    for (const { sent, arrived } of outstanding) {
+      if (arrived) sent.arrived = true
+      else if (sent.arrived) endEntry(sent)
+    }
+  }, [outstanding])
   const captureDay = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
   function enterSeveral(text: string, from?: { draft: string; list: string }) {
     close()
@@ -1197,8 +1195,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   /** Save one change to a group. It has a single Undo and ends the selection
    * with its review. Anything else opened before a Retry stays open. */
   function saveGroup(message: string, options: SaveOptions, sent: Sent) {
-    // The selection owns this action even after closing its choices.
-    saveDraft(message, options, { attempt: sent.attempt, current: sent.current }, selection.clear)
+    const group = scope.id ? { id: scope.id, revision: scope.revision! } : undefined
+    saveDraft(message, { ...options, group }, sent, selection.clear)
   }
   // Rows that a menu or command can start selecting from. A timed session on
   // Day isn't in the Day list, and a filter can hide the task altogether.
@@ -1288,6 +1286,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     active: scope,
     chooseView,
     items: matching,
+    listKey,
     listState,
     lists: visibleLists,
     selected,
@@ -1306,13 +1305,30 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       lists: eligible,
       defaultList,
       hidden: defaultList && hiddenHere(draftTask('', defaultList, taskView.tagsAny?.[0])),
-      unconfirmed: unconfirmed && { sent: unconfirmed, arrived },
+      key: captureKey,
+      entryScope,
+      pending: outstanding,
+      // Stable destinations keep a draft through list and tag renames.
+      identity: JSON.stringify([
+        entryScope,
+        taskView.tagsAll?.map(tagId),
+        taskView.tagsAny?.map(tagId),
+        !!taskView.focus,
+        settings.addToTop,
+      ]),
       end: endEntry,
       add: (title, list, choice, unconfirmed, settled) => {
         const task = draftTask(title, list, choice)
-        // Lists and tags can be renamed elsewhere before this is repeated.
-        const tags = task.tags.map((name) => tagId(name) ?? name).sort()
-        const sent = entryAttempt(unconfirmed, title, listIdFor(list), tags, task.focus, task.plans[0]?.day)
+        const sent = entryAttempt(
+          unconfirmed,
+          entryScope,
+          title,
+          listIdFor(list),
+          entryTags(task),
+          task.focus,
+          task.plans[0]?.day,
+          settings.addToTop,
+        )
         const message =
           'Added to ' +
           list +
@@ -1332,12 +1348,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               return notify('This task was added, then deleted elsewhere. Add it again if you still need it.')
             }
             sent.retry = outcome === 'unknown' ? retry : undefined
-            hold(outcome === 'unknown' ? sent : undefined)
-            // Clear successfully submitted text even if the user has moved to another date.
-            settled(outcome, sent)
+            sent.scope = entryScope
+            sent.title = title
+            hold((entries) => {
+              const others = entries.filter((e) => e !== sent)
+              return outcome === 'unknown' ? [...others, sent] : others
+            })
+            const sameDraft = settled(outcome, sent)
             if (outcome !== 'saved') return
             if (current !== visit.current) return
-            if (main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
+            if (sameDraft && main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
             notify(message)
           },
         })
@@ -1732,7 +1752,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             captureDay +
             (missedCondition(draft, scope) ? ' · Hidden by ' + scope.name : '')
           const build = createTasks(titles, draft, addToTop, uid)
-          const sent = attempt(titles, list.id, draft.tags, draft.focus, draft.plans[0]?.day, addToTop)
+          const sent = attempt(titles, list.id, entryTags(draft), draft.focus, draft.plans[0]?.day, addToTop)
           saveDraft(message, { build }, sent, () => {
             if (main === 'Day') setDayFilter(openTasks)
             close()
@@ -2027,7 +2047,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {sidebar.separator}
         <main className="planner">
           {main === 'Lists' ? (
-            <TaskLists key={JSON.stringify([selectedId, tag && filterId])} o={organizer} />
+            <TaskLists key={listKey} o={organizer} />
           ) : main === 'Day' ? (
             <DayAgenda
               o={{ ...organizer, items: tasks }}
