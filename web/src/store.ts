@@ -479,6 +479,8 @@ const preferenceLabels: Record<string, string> = {
   desktop: 'Desktop layout',
   phone: 'Phone layout',
   singleKeys: 'Keyboard shortcuts',
+  showListNames: 'Show list names',
+  showTags: 'Show tags',
   addToTop: 'Add to top',
   confirmDayRemoval: 'Day list removal confirmation',
   confirmUnschedule: 'Unscheduling confirmation',

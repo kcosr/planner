@@ -69,6 +69,8 @@ type Prefs = {
   defaults: string
   calendarPane: (typeof calendarPanes)[number]
   compact: boolean
+  showListNames: boolean
+  showTags: boolean
   singleKeys: boolean
   addToTop: boolean
   confirmDayRemoval: boolean
@@ -84,6 +86,8 @@ const initial: Prefs = {
   defaults: '0',
   calendarPane: 'Both',
   compact: false,
+  showListNames: true,
+  showTags: true,
   singleKeys: true,
   addToTop: false,
   confirmDayRemoval: confirmTaps,
@@ -625,6 +629,7 @@ function ServerBackup() {
 }
 
 type SettingLink = 'fields' | 'shortcuts' | 'appearance' | 'access' | 'reminders'
+const deviceToggles = ['compact', 'showListNames', 'showTags', 'singleKeys', 'addToTop'] as const
 export function PlanningPreferences({ close, open }: { close: () => void; open: (key: SettingLink) => void }) {
   const { settings, patch } = usePreferences()
   const [invalid, explain] = useState(false)
@@ -636,7 +641,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
     patch(Object.fromEntries(keys.map((key) => [key, initial[key]])))
   }
   const local = (
-    key: 'compact' | 'singleKeys' | 'addToTop' | 'confirmDayRemoval' | 'confirmUnschedule',
+    key: (typeof deviceToggles)[number] | 'confirmDayRemoval' | 'confirmUnschedule',
     label: string,
   ) => (
     <div className="row">
@@ -725,9 +730,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         )}
         <div className="row">
           <h3 className="grow">This device</h3>
-          <button onClick={() => reset(['compact', 'calendarPane', 'singleKeys', 'addToTop'])}>
-            Reset controls
-          </button>
+          <button onClick={() => reset(['calendarPane', ...deviceToggles])}>Reset controls</button>
         </div>
         <div className="row">
           <label className="grow">
@@ -750,6 +753,9 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
           </IconButton>
         </div>
         {local('compact', 'Hide empty hours')}
+        {local('showListNames', 'Show list names')}
+        {local('showTags', 'Show tags')}
+        <small>Both apply to Lists and Day. List names stay hidden when you filter to one list.</small>
         {local('addToTop', 'Add to top')}
         <small>
           Remember this choice for new tasks, quick entry and Add to Today. Timed entries stay in time order.

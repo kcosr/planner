@@ -1866,7 +1866,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               o={{ ...organizer, items: tasks }}
               date={agendaDay}
               chooseDay={chooseDay}
-              showSource={!activeList}
+              showSource={settings.showListNames && !activeList}
               taskFilter={dayFilter}
               setTaskFilter={setDayFilter}
               attention={attention}

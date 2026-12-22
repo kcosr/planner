@@ -440,6 +440,36 @@ function Source({ o, i }: { o: Organize; i: Item }) {
     </button>
   )
 }
+function TaskTags({ o, i }: { o: Organize; i: Item }) {
+  const { device } = usePreferences()
+  const [expanded, expand] = useState(false)
+  const more = device === 'phone' ? i.tags.length - 2 : 0
+  const tags = more > 0 && !expanded ? i.tags.slice(0, 2) : i.tags
+  return (
+    <>
+      {tags.map((t) => (
+        <button
+          key={t}
+          className="tagLink"
+          title={'Filter all lists by #' + t}
+          onClick={() => o.browse('All tasks', t)}
+        >
+          #{t}
+        </button>
+      ))}
+      {more > 0 && (
+        <button
+          className="tagMore"
+          aria-expanded={expanded}
+          aria-label={expanded ? 'Show fewer tags' : 'Show ' + more + ' more ' + (more === 1 ? 'tag' : 'tags')}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded ? 'Show fewer' : '+' + more}
+        </button>
+      )}
+    </>
+  )
+}
 function MoreActions({ o, i, placement }: { o: Organize; i: Item; placement?: Plan }) {
   return (
     <IconButton
@@ -544,17 +574,8 @@ function ListItem({ i, o, rows, sort }: { i: Item; o: Organize; rows: Item[]; so
               </button>
             )}
             <ChecklistLink i={i} open={() => o.checklist(i)} />
-            {o.selected !== i.list && <Source o={o} i={i} />}
-            {i.tags.map((t) => (
-              <button
-                key={t}
-                className="tagLink"
-                title={'Filter all lists by #' + t}
-                onClick={() => o.browse('All tasks', t)}
-              >
-                #{t}
-              </button>
-            ))}
+            {settings.showListNames && o.selected !== i.list && <Source o={o} i={i} />}
+            {settings.showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
             <DueDate i={i} />
             {sort?.by === 'created' && <span className="dueText">{createdLabel(i.createdAt, settings.zone)}</span>}
           </div>
@@ -1072,7 +1093,7 @@ export function DayAgenda({
     next?.focus()
   }, [o.items])
   const {
-    settings: { singleKeys },
+    settings: { singleKeys, showTags },
   } = usePreferences()
   const all = plansFor(o.items, date, date)
   const matchesTask = taskPredicate(taskFilter)
@@ -1181,10 +1202,15 @@ export function DayAgenda({
                           selected={selecting ? o.selection.ids.has(i.id) : undefined}
                         />
                       </LinkedTitle>
-                      {(showSource || p.alert || i.due !== null || i.checklist.length > 0) && (
+                      {(showSource ||
+                        (showTags && i.tags.length > 0) ||
+                        p.alert ||
+                        i.due !== null ||
+                        i.checklist.length > 0) && (
                         <div className="itemMeta">
                           <ChecklistLink i={i} open={() => o.checklist(i)} />
                           {showSource && <Source o={o} i={i} />}
+                          {showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
                           <DayDetails i={i} entry={p} />
                         </div>
                       )}
@@ -1249,6 +1275,7 @@ export function DayAgenda({
                       </small>
                       {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
                       {!i.event && <ChecklistLink i={i} open={() => o.checklist(i)} />}
+                      {!i.event && showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
                       {!i.event && firstSession.get(i.id) === p && (
                         <DayDetails i={i} entry={dayEntries.get(i.id)} />
                       )}

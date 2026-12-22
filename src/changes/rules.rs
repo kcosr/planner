@@ -23,7 +23,13 @@ pub(crate) fn conflict() -> Error {
 fn local_toggle(key: &str) -> bool {
     matches!(
         key,
-        "singleKeys" | "compact" | "confirmDayRemoval" | "confirmUnschedule" | "addToTop"
+        "singleKeys"
+            | "compact"
+            | "confirmDayRemoval"
+            | "confirmUnschedule"
+            | "addToTop"
+            | "showListNames"
+            | "showTags"
     )
 }
 pub(crate) fn local(key: &str) -> bool {

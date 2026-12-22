@@ -1306,6 +1306,8 @@ mod stored_reads {
             ("confirmDayRemoval", json!("false")),
             ("confirmUnschedule", json!(1)),
             ("addToTop", json!("true")),
+            ("showListNames", json!(0)),
+            ("showTags", json!("false")),
         ] {
             let patch =
                 json!({"operation_id":Uuid::new_v4(),"key":key,"previous":null,"value":invalid});
@@ -1324,6 +1326,8 @@ mod stored_reads {
             ("confirmDayRemoval", json!(true)),
             ("confirmUnschedule", json!(false)),
             ("addToTop", json!(true)),
+            ("showListNames", json!(false)),
+            ("showTags", json!(false)),
             ("calendarPane", json!("Day list")),
             ("compact", json!(true)),
         ] {
@@ -1343,7 +1347,14 @@ mod stored_reads {
                 changes::settings_for(&snapshot.data, actor.id)[name],
                 &value
             );
-            if matches!(name, "confirmDayRemoval" | "confirmUnschedule" | "addToTop") {
+            if matches!(
+                name,
+                "confirmDayRemoval"
+                    | "confirmUnschedule"
+                    | "addToTop"
+                    | "showListNames"
+                    | "showTags"
+            ) {
                 assert!(!changes::settings_for(&snapshot.data, Uuid::new_v4()).contains_key(name));
             }
             let page = operations::run(&second, &owner, "list_views", args.clone())

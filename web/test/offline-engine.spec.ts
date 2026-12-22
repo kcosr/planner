@@ -22,6 +22,28 @@ async function rename(p: Page, title: string) {
   await expect(p.locator('.listTitle')).toHaveText(title)
 }
 
+test('phone-only row preferences survive offline reload and reset', async ({ phone }) => {
+  await phone.open()
+  const p = phone.page
+  await capture(p, 'Call')
+  await expect(p.locator('.listTask .source')).toHaveText('Inbox')
+  await button(p, 'Settings').click()
+  for (const name of ['Show list names', 'Show tags']) {
+    await p.getByRole('checkbox', { name }).uncheck()
+  }
+  await expect.poll(() => phone.snapshot.settings).toMatchObject({ showListNames: false, showTags: false })
+  await p.reload()
+  await expect(p.locator('.listTitle')).toHaveText('Call')
+  await expect(p.locator('.listTask .source')).toHaveCount(0)
+  await button(p, 'Settings').click()
+  await expect(p.getByRole('checkbox', { name: 'Show tags' })).not.toBeChecked()
+  await button(p, 'Reset controls').click()
+  await expect.poll(() => phone.snapshot.settings).toMatchObject({ showListNames: true, showTags: true })
+  await p.keyboard.press('Escape')
+  await expect(p.locator('.listTask .source')).toHaveText('Inbox')
+  expect(phone.network).toEqual([])
+})
+
 test('phone-only editor, Day placement, scheduling, preferences and Undo survive Rust engine restarts', async ({
   phone,
   planner,
