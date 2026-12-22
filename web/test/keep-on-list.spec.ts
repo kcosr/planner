@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test } from './fixture'
+import { expect, test, sidebarButton } from './fixture'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const tab = (page: Page, name: string) => button(page.getByRole('navigation', { name: 'Main' }), name)
@@ -128,4 +128,46 @@ test('the phone editor offers the choice under More options and explains the lis
   await page.locator('.listTitle', { hasText: 'Sort photos' }).click()
   await expect(keep).toBeChecked()
   await page.keyboard.press('Escape')
+})
+
+test('a list that keeps every task leaves no individual action that would do nothing', async ({
+  page,
+  planner,
+}) => {
+  const [{ id: list_id, revision }] = (await planner.state()).lists
+  const { id, revision: first } = await planner.op('create_task', { title: 'Learn chess', list_id })
+  await planner.op('set_keep_on_list', { id, expected_revision: first, keep_on_list: true })
+  const actions = button(page, 'Actions for Learn chess')
+  const search = page.getByRole('combobox', { name: 'Search everywhere' })
+  const command = page.getByRole('option', { name: /^(Keep|Don’t keep) on list/ })
+  // Search offers commands for the task that has focus.
+  async function find(text: string) {
+    await page.locator('.listTitle', { hasText: 'Learn chess' }).focus()
+    await page.keyboard.press('Control+k')
+    await search.fill(text)
+  }
+  await actions.click()
+  await expect(item(page, 'Don’t keep on list')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await find('keep on list')
+  await expect(command).toHaveCount(1)
+  await page.keyboard.press('Escape')
+
+  await planner.op('set_list_keep_on_list', { id: list_id, expected_revision: revision, keep_on_list: true })
+  await (await sidebarButton(page, 'Inbox')).click()
+  await expect(page.locator('.catalogHead small')).toContainText('Kept on list')
+  await actions.click()
+  await expect(item(page, 'Move to list')).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: /keep on list/i })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await find('keep on list')
+  await expect(command).toHaveCount(0)
+  await search.fill('move to list')
+  await expect(page.getByRole('option', { name: /^Move to list/ })).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  // The editor still shows the task's own choice and what the list does.
+  await page.locator('.listTitle', { hasText: 'Learn chess' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('Keep on list')).toBeChecked()
+  await expect(dialog).toContainText('Inbox keeps all of its tasks out of Unscheduled in Calendar.')
 })

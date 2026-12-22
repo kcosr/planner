@@ -59,6 +59,26 @@ test('each temporary order matches the agent query and leaves the manual order a
   expect((await planner.state()).seq).toBe(before)
 })
 
+test('titles with leading spaces and other scripts sort the same for an agent', async ({ page, planner }) => {
+  const list = (await planner.state()).lists[0].id
+  for (const title of [
+    'Apple',
+    '\u{1f600} party',
+    '\uff21 wide',
+    'σασα',
+    'ΣΑΣ',
+    ' Zebra',
+    'Straße 2',
+    'STRASSE 1',
+  ])
+    await planner.op('create_task', { title, list_id: list })
+  await (await sidebarButton(page, 'Inbox')).click()
+  await sortBy(page, 'Title')
+  const { rows } = await planner.op('list_tasks', { list, sort: 'title' })
+  expect(rows[0].title).toBe(' Zebra')
+  await expect(titles(page)).toHaveText(rows.map((r: { title: string }) => r.title.trim()))
+})
+
 test('a sorted list refuses to reorder, still moves tasks to another list, and survives a visit elsewhere', async ({
   page,
   planner,

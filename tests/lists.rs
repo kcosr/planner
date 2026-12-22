@@ -187,6 +187,61 @@ fn keeping_a_task_or_list_only_changes_the_calendar_backlog_query() {
 }
 
 #[test]
+fn a_session_stays_upcoming_for_its_elapsed_minutes_across_dst() {
+    let with = |n, title: &str, p: Plan| Item {
+        plans: vec![p],
+        ..task(n, title)
+    };
+    let (mut data, mut ctx) = fixture(vec![
+        with(11, "Spring", plan(31, "2027-03-14", Some(105))),
+        with(
+            12,
+            "All day",
+            Plan {
+                minutes: 1440,
+                ..plan(32, "2027-03-14", Some(0))
+            },
+        ),
+        with(13, "Fall", plan(33, "2027-11-07", Some(90))),
+    ]);
+    data.views = vec![view(40, "To plan", |v| v.no_upcoming = true)];
+    for (now, expected) in [
+        // 01:45 plus an hour ends at 03:45, because 02:00 to 03:00 is skipped.
+        ("2027-03-14T07:10:00Z", vec![]),
+        ("2027-03-14T07:44:59Z", vec![]),
+        ("2027-03-14T07:45:00Z", vec!["Spring"]),
+        // The 23-hour day leaves the last hour of a full-day session to run
+        // after midnight.
+        ("2027-03-15T04:59:00Z", vec!["Spring"]),
+        ("2027-03-15T05:00:00Z", vec!["Spring", "All day"]),
+        // The first 01:30 plus an hour is the second 01:30.
+        ("2027-11-07T06:29:00Z", vec!["Spring", "All day"]),
+        ("2027-11-07T06:30:00Z", vec!["Spring", "All day", "Fall"]),
+    ] {
+        ctx.now = at(now);
+        for args in [
+            json!({"view":"To plan"}),
+            json!({"placement":"no_upcoming"}),
+        ] {
+            assert_eq!(tasks(&data, &ctx, args), expected, "{now}");
+        }
+        let upcoming = tasks(&data, &ctx, json!({"placement":"upcoming"}));
+        assert_eq!(upcoming.len(), 3 - expected.len(), "{now}");
+    }
+}
+
+#[test]
+fn title_order_folds_letters_and_keeps_leading_spaces() {
+    let titles = ["Apple", "\u{1f600}", "\u{ff21}", "σασα", "ΣΑΣ", " Zebra"];
+    let rows = titles.iter().zip(11..).map(|(t, n)| task(n, t)).collect();
+    let (data, ctx) = fixture(rows);
+    assert_eq!(
+        tasks(&data, &ctx, json!({"sort":"title"})),
+        [" Zebra", "Apple", "ΣΑΣ", "σασα", "\u{ff21}", "\u{1f600}"]
+    );
+}
+
+#[test]
 fn sorting_keeps_manual_order_for_ties_and_puts_missing_values_last() {
     let mut rows = vec![
         task(11, "banana"),

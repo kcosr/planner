@@ -180,3 +180,117 @@ test('a due view changes at midnight in the Planner zone without a save', async 
   await dialog.locator('.viewConditions').evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await page.screenshot({ path: info.outputPath('conditions-phone.png'), animations: 'disabled' })
 })
+
+test('an untagged view stays on through Lists shortcuts and saves', async ({ page, planner }) => {
+  await seed(planner)
+  await planner.op('create_view', { name: 'Loose ends', all_lists: true, untagged: true })
+  await chooseView(page, 'Loose ends')
+  const active = page.locator('.activeView')
+  const side = page.getByRole('complementary')
+  const rent = titles(page).filter({ hasText: 'Pay rent' })
+  for (const [name, count] of [
+    ['Unscheduled', 4],
+    ['Starred', 0],
+    ['All tasks', 6],
+    ['Inbox', 6],
+  ] as const) {
+    await button(side, name).click()
+    await expect(active).toHaveText('Loose ends')
+    await expect(titles(page)).toHaveCount(count)
+    await expect(rent).toHaveCount(0)
+  }
+  await button(side, 'All tasks').click()
+  await page.getByLabel('New task', { exact: true }).fill('Buy stamps')
+  await page.keyboard.press('Enter')
+  await expect(titles(page)).toHaveCount(7)
+  await button(page, 'New task').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Title', { exact: true }).fill('Post letter')
+  await button(dialog, 'Add').click()
+  await expect(titles(page).filter({ hasText: 'Post letter' })).toBeVisible()
+  await titles(page).filter({ hasText: 'Buy stamps' }).click()
+  await dialog.getByLabel('Title', { exact: true }).fill('Buy more stamps')
+  await button(dialog, 'Save').click()
+  await expect(titles(page).filter({ hasText: 'Buy more stamps' })).toBeVisible()
+  await expect(active).toHaveText('Loose ends')
+  await expect(rent).toHaveCount(0)
+  // A tag this view can never show still opens in Everything.
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'Search everywhere' }).fill('#home')
+  await page.getByRole('option', { name: /^#home/ }).click()
+  await expect(active).toHaveCount(0)
+  await expect(titles(page)).toHaveText(['Pay rent'])
+})
+
+test('turning on Untagged closes a picker for required tags', async ({ page, planner }) => {
+  await seed(planner)
+  await button(page, 'Save a view').click()
+  const form = editor(page)
+  await form.getByLabel('View name').fill('Loose ends')
+  const untagged = form.getByLabel('Untagged')
+  for (const group of ['All of', 'Any of']) {
+    await button(form, 'Add tag to ' + group).click()
+    const find = form.getByLabel('Find tag for ' + group)
+    await find.fill('ho')
+    await expect(button(form, '#home')).toBeVisible()
+    await untagged.check()
+    await expect(untagged).toBeFocused()
+    await expect(find).toHaveCount(0)
+    await expect(button(form, '#home')).toHaveCount(0)
+    await expect(button(form, 'Save view')).toBeEnabled()
+    await untagged.uncheck()
+  }
+  // Excluding a tag is compatible, so that picker stays open.
+  await button(form, 'Add tag to None of').click()
+  await untagged.check()
+  await button(form, '#home').click()
+  await button(form, 'Save view').click()
+  await expect(page.locator('.activeView')).toHaveText('Loose ends')
+  const [view] = (await planner.state()).views
+  expect(view).toMatchObject({ untagged: true, tags_all: [], tags_any: [] })
+})
+
+test('a draft that drops a star or tag is warned before it leaves the view', async ({ page, planner }) => {
+  const op = async (name: string) => (await planner.op('create_tag', { name })).id as string
+  const [project, waiting] = [await op('Project'), await op('waiting')]
+  await planner.op('create_view', { name: 'Replies', all_lists: true, tags_all: [project], tags_none: [waiting] })
+  await planner.op('create_view', { name: 'Loose ends', all_lists: true, untagged: true })
+  const dialog = page.getByRole('dialog')
+  const hint = dialog.getByRole('status').filter({ hasText: 'Will be hidden' })
+  const tags = dialog.getByLabel('Tags', { exact: true })
+  async function draft(view: string, title: string) {
+    await chooseView(page, view)
+    await button(page, 'New task').click()
+    await dialog.getByLabel('Title', { exact: true }).fill(title)
+    await expect(hint).toHaveCount(0)
+  }
+  await draft('Focus', 'Plain')
+  await button(dialog, 'Remove from Focus').click()
+  await expect(hint).toHaveText('Will be hidden by Focus because it isn’t starred.')
+  await button(dialog, 'Add to Focus').click()
+  await expect(hint).toHaveCount(0)
+  await button(dialog, 'Remove from Focus').click()
+  await button(dialog, 'Add').click()
+  await expect(page.locator('.toast')).toContainText('Hidden by Focus')
+
+  await draft('Replies', 'Answer Sam')
+  if (!(await tags.isVisible())) await button(dialog, 'More options').click()
+  await tags.fill('')
+  await expect(hint).toHaveText('Will be hidden by Replies because it doesn’t have #Project.')
+  await tags.fill('project, WAITING')
+  await expect(hint).toHaveText('Will be hidden by Replies because it has #waiting.')
+  // Typed tags are compared the way they will be saved.
+  await tags.fill(' #PROJECT ,')
+  await expect(hint).toHaveCount(0)
+  await button(dialog, 'Add').click()
+  await expect(titles(page)).toHaveText(['Answer Sam'])
+
+  await draft('Loose ends', 'Sort mail')
+  if (!(await tags.isVisible())) await button(dialog, 'More options').click()
+  await tags.fill('home')
+  await expect(hint).toHaveText('Will be hidden by Loose ends because it has a tag.')
+  await tags.fill('')
+  await expect(hint).toHaveCount(0)
+  await button(dialog, 'Add').click()
+  await expect(titles(page)).toHaveText(['Plain', 'Sort mail'])
+})

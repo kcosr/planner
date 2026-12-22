@@ -421,7 +421,7 @@ export function Details({
   useLayoutEffect(() => {
     if (invalidUrl && !expanded && !extra.includes('url')) reveal([...extra, 'url'])
   }, [invalidUrl, expanded, extra])
-  const hiddenNotice = hasTarget && !needsTag && hiddenHere?.(i)
+  const hiddenNotice = hasTarget && !needsTag && !needsList && hiddenHere?.({ ...i, tags })
   const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {

@@ -41,7 +41,7 @@ Tasks with the same date or star keep your manual order. Sorting changes only wh
 
 ### Keep tasks out of Unscheduled
 
-Calendar’s **Unscheduled** section shows open tasks waiting for a plan. For a task that can stay on its list indefinitely, choose **⋯ → Keep on list** or check **Keep on list** in the task editor under **More options**. To cover a whole list, open it, tap the pencil and turn on **Keep tasks on this list**. New tasks in that list are covered too.
+Calendar’s **Unscheduled** section shows open tasks waiting for a plan. For a task that can stay on its list indefinitely, choose **⋯ → Keep on list** or check **Keep on list** in the task editor under **More options**. To cover a whole list, open it, tap the pencil and turn on **Keep tasks on this list**. New tasks in that list are covered too, so their menus leave out **Keep on list**.
 
 This changes that Calendar section and its count only. **Lists → Unscheduled** still includes these tasks and labels them **Kept on list**. They also stay in their lists, search, saved views and overdue counts. You can plan them as usual, and their plans, deadlines and reminders appear everywhere. Moving a task out of a kept list ends the list’s effect. A task you kept individually stays kept wherever it goes.
 
@@ -51,13 +51,13 @@ Conditions are checked continuously, so a view stays current as dates pass. Date
 
 - **Due within** matches deadlines from today through the chosen number of days. Enter 0 for today only. 7 reaches the same weekday next week.
 - **Overdue** matches open tasks past their deadline. With **Due within** also selected, either deadline matches.
-- **No upcoming plan** matches tasks with nothing planned from now on. That includes tasks whose plans are all past or finished. An untimed entry for today and a session in progress count as upcoming.
+- **No upcoming plan** matches tasks with nothing planned from now on. That includes tasks whose plans are all past or finished. An untimed entry for today and a session in progress count as upcoming. A session runs for its full number of minutes even when the clocks change.
 - **Recurring** matches tasks and appointments with a repeating plan or deadline.
 - **Untagged** matches items with no tags. It can’t be combined with **All of** or **Any of**.
 
 Every other condition narrows the results. **Due within**, **Overdue** and **No upcoming plan** show open tasks only, so completed tasks and appointments stay out of those views. Calendar hides them too while such a view is active. Choose **Everything** to see the full schedule. Free-time checks and reminders always use everything.
 
-If you add something the active view would hide, Planner says why before you save. For example, a new task has no deadline yet, so a **Due within** view hides it. The task is still saved in its list.
+If you add something the active view would hide, Planner says why before you save. For example, a new task has no deadline yet, so a **Due within** view hides it. The same goes for a star or tag you remove from the draft. The task is still saved in its list.
 
 ### Calendar actions and scheduling fields
 

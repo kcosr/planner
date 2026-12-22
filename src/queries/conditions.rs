@@ -49,12 +49,13 @@ impl Catalog<'_> {
         if i.done || p.finished {
             return None;
         }
-        let day = time::next_occurrence(p, self.today)?;
-        if self.upcoming(i, p, day) {
-            Some(day)
-        } else {
-            time::next_occurrence(p, day.succ_opt()?)
+        // Yesterday's session can still be running when the clocks change.
+        let from = self.today.pred_opt().unwrap_or(self.today);
+        let mut day = time::next_occurrence(p, from)?;
+        while !self.upcoming(i, p, day) {
+            day = time::next_occurrence(p, day.succ_opt()?)?;
         }
+        Some(day)
     }
 
     pub fn no_upcoming(&self, i: &Item) -> bool {

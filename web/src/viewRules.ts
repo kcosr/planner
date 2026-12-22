@@ -1,7 +1,17 @@
 // Saved view rules. Conditions that depend on today's date or the current plan
 // are evaluated on every read and never stored as results.
 // src/queries/conditions.rs applies the same rules for agents.
-import { now, occurrences, overdue, today, type Item, type Plan, type View } from './calendar.ts'
+import {
+  clockZone,
+  ended,
+  moment,
+  occurrences,
+  overdue,
+  today,
+  type Item,
+  type Plan,
+  type View,
+} from './calendar.ts'
 
 export const maxDueWithin = 366
 
@@ -33,10 +43,11 @@ function next(p: Plan, from: number) {
   return occurrences(p, start, start + 32 * ((p.skip?.length ?? 0) + 2))[0]
 }
 function upcoming(p: Plan) {
-  const first = next(p, today)
-  if (!first || p.finished) return false
-  const ended = first.day === today && first.start !== null && first.start + first.minutes <= now
-  return !ended || !!next(p, today + 1)
+  if (p.finished) return false
+  // Yesterday's session can still be running when the clocks change.
+  let first = next(p, today - 1)
+  while (first && (first.start === null ? first.day < today : ended(first))) first = next(p, first.day + 1)
+  return !!first
 }
 
 const hasDeadline = (v: View) => !!v.overdue || v.dueWithin != null
@@ -52,10 +63,11 @@ function includesList(view: View, list: string) {
 }
 export const viewLists = (view: View | undefined, lists: string[]) =>
   view ? lists.filter((list) => includesList(view, list)) : lists
-export const excludesTag = (v: View, tag: string) => !!v.untagged || !!v.tagsNone?.includes(tag)
+/** Without a tag there is nothing to exclude. */
+export const excludesTag = (v: View, tag: string) => !!tag && (!!v.untagged || !!v.tagsNone?.includes(tag))
 
-/** Why an item falls outside the conditions of a view. Lists, tags and the
- * star are filled in when creating, but a date must never be invented. */
+/** Why an item falls outside the conditions of a view. A date must never be
+ * invented to make it fit. */
 export function missedCondition(i: Item, v: View) {
   if (openTasksOnly(v)) {
     if (i.event) return 'it is an appointment'
@@ -66,17 +78,23 @@ export function missedCondition(i: Item, v: View) {
   if (v.untagged && i.tags.length) return 'it has a tag'
   if (v.recurring && !recurring(i)) return 'it doesn’t repeat'
 }
-export const matches = (i: Item, v: View) =>
-  includesList(v, i.list) &&
-  (!v.focus || i.focus) &&
-  (!v.tagsAll || v.tagsAll.every((tag) => i.tags.includes(tag))) &&
-  (!v.tagsAny?.length || v.tagsAny.some((tag) => i.tags.includes(tag))) &&
-  !v.tagsNone?.some((tag) => i.tags.includes(tag)) &&
-  !missedCondition(i, v)
+/** Why an item falls outside a view, from any of its rules. */
+export function hiddenBecause(i: Item, v: View) {
+  if (!includesList(v, i.list)) return 'it’s in ' + i.list
+  if (v.focus && !i.focus) return 'it isn’t starred'
+  const missing = v.tagsAll?.find((tag) => !i.tags.includes(tag))
+  if (missing) return 'it doesn’t have #' + missing
+  if (v.tagsAny?.length && !v.tagsAny.some((tag) => i.tags.includes(tag)))
+    return 'it doesn’t have ' + v.tagsAny.map((tag) => '#' + tag).join(' or ')
+  const excluded = v.tagsNone?.find((tag) => i.tags.includes(tag))
+  if (excluded) return 'it has #' + excluded
+  return missedCondition(i, v)
+}
+export const matches = (i: Item, v: View) => !hiddenBecause(i, v)
 
 /** The part of the clock that can change what this view matches. */
 export const viewClock = (v: View) =>
-  v.noUpcoming ? today * 1440 + now : hasDeadline(v) ? today * 1440 : undefined
+  v.noUpcoming ? clockZone + ' ' + moment : hasDeadline(v) ? today * 1440 : undefined
 
 export function dueLabel(days: number) {
   return days === 0 ? 'Due today' : 'Due within ' + days + (days === 1 ? ' day' : ' days')
