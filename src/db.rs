@@ -160,6 +160,49 @@ impl Database {
             cache: Arc::default(),
         })
     }
+    // CLI maintenance can run alongside an older service. It must never
+    // initialize or upgrade that service's database under its cached plan.
+    pub async fn maintenance(path: &Path, backup: bool) -> Result<Self> {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(backup)
+            .busy_timeout(Duration::from_secs(8));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?;
+        let applied: Vec<(i64, Vec<u8>)> = sqlx::query_as(
+            "SELECT version, checksum FROM _sqlx_migrations WHERE success=1 ORDER BY version",
+        )
+        .fetch_all(&pool)
+        .await?;
+        if applied.is_empty()
+            || sqlx::query("SELECT epoch,seq FROM meta WHERE singleton=1")
+                .fetch_optional(&pool)
+                .await?
+                .is_none()
+        {
+            return Err(Error::invalid("Expected a Planner database."));
+        }
+        if !backup
+            && !sqlx::migrate!("./migrations")
+                .iter()
+                .map(|m| (m.version, m.checksum.as_ref()))
+                .eq(applied
+                    .iter()
+                    .map(|(v, checksum)| (*v, checksum.as_slice())))
+        {
+            return Err(Error::new(
+                "migration_error",
+                "Use the pairing command from the running Planner version. Only start a new version after stopping the old service.",
+            ));
+        }
+        Ok(Self {
+            pool,
+            changed: watch::channel(0).0,
+            cache: Arc::default(),
+        })
+    }
     pub async fn write(&self) -> Result<Tx<'static>> {
         Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }

@@ -58,6 +58,8 @@ planner restore /backups/planner-sunday.sqlite --database /data/planner-restored
 planner serve --database /data/planner-restored.sqlite
 ```
 
+Before upgrading, back up with the running version, check the backup and stop the old server. Replace the executable and start the new service. Only one version should serve the database. The backup command preserves the source schema, even if run with a newer binary. Use the pairing command from the running release. Pairing refuses a different schema so it cannot start an upgrade.
+
 The backup is a consistent SQLite snapshot taken with `VACUUM INTO`, even while the service is running. Use fresh destination filenames. Restore from a Planner backup into a new file, never directly over a running server. Stop the old instance before switching the service to the new path. Restore checks the database, migrates it, changes the database epoch, invalidates previously issued codes and revokes existing device and agent credentials. It preserves tasks, placements, history and shared preferences. Pair again and issue fresh agent credentials.
 
 Keep backups secure and test a restore periodically. A backup contains personal information and the records needed to validate device and agent credentials. It is unencrypted.
