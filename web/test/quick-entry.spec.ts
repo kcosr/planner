@@ -623,6 +623,46 @@ test('a changed or confirmed draft after lost replies is a new task', async ({ p
   expect((await titled('Ask Kim')).flatMap((i) => i.tags).sort()).toEqual(tags.map((t) => t.id).sort())
 })
 
+for (const variant of ['tag', 'list'])
+  test(`switching back to the first ${variant} repeats the matching unanswered quick entry`, async ({
+    page,
+    planner,
+  }) => {
+    const byTag = variant === 'tag'
+    if (byTag) {
+      const call = await planner.op('create_tag', { name: 'call' })
+      const email = await planner.op('create_tag', { name: 'email' })
+      await planner.op('create_view', { name: 'Contact', all_lists: true, tags_any: [call.id, email.id] })
+      await chooseView(page, 'Contact')
+    } else await planner.op('create_list', { name: 'Errands' })
+    const submit = async (second = false) => {
+      const target = second ? 'Errands' : 'Inbox'
+      if (!byTag && (await destination(page).inputValue()) !== target) await destination(page).selectOption(target)
+      await field(page).press('Enter')
+      if (byTag)
+        await page
+          .getByRole('dialog', { name: 'Choose a tag' })
+          .getByRole('button', { name: second ? '#email' : '#call' })
+          .click()
+    }
+    const { sent, lose } = await losses(page)
+    await lose('Ask Sam', () => submit())
+    await lose('Ask Sam', () => submit(true))
+    await submit()
+    await expect(field(page)).toHaveValue('')
+    expect(sent).toHaveLength(5)
+    expect(sent[2]).not.toBe(sent[0])
+    expect(sent[4]).toBe(sent[0])
+    expect((await planner.state()).items).toHaveLength(2)
+
+    // A successful save empties the field and releases both arrived attempts.
+    await field(page).fill('Ask Sam')
+    await submit(true)
+    await expect(field(page)).toHaveValue('')
+    expect(sent[5]).not.toBe(sent[2])
+    expect((await planner.state()).items).toHaveLength(3)
+  })
+
 for (const [before, after] of [
   ['call', undefined],
   [undefined, 'call'],

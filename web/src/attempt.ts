@@ -14,6 +14,8 @@ export type Sent = {
 export type SentEntry = Attempt & {
   content: string
   matchingTags: string[]
+  matchingLists: (string | undefined)[]
+  field?: symbol
   title?: string
   scope?: string
   /** Retry in the error notice, only while the outcome is unknown. */
@@ -24,21 +26,32 @@ export type SentEntry = Attempt & {
   ended?: boolean
 }
 
-/**
- * The request for a form that stays open, where the same content can be added
- * twice on purpose. Pass the last one only while its outcome is unknown.
+/** Look through all unanswered versions of the draft, newest first.
+ * A remote edit can change the default list or remove the tag chooser.
+ * An explicit choice can also return to a formerly automatic destination.
  */
 export function entryAttempt(
-  unconfirmed: SentEntry | undefined,
-  { choice, tags }: { choice: string | undefined; tags: string[] },
+  unconfirmed: SentEntry[],
+  { choice, tags, list, selectedList }: { choice?: string; tags: string[]; list: string; selectedList?: string },
   ...sending: unknown[]
 ): SentEntry {
   const content = JSON.stringify(sending)
-  // A remote view edit can add or remove the chooser. Only picking a
-  // different tag changes the pending task, even when the first tag was automatic.
-  if (unconfirmed?.content === content && (!choice || unconfirmed.matchingTags.includes(choice)))
-    return unconfirmed
-  return { content, operation: uid(), id: uid(), matchingTags: choice ? [choice] : tags }
+  const previous = unconfirmed.findLast(
+    (entry) =>
+      !entry.ended &&
+      entry.content === content &&
+      entry.matchingLists.includes(selectedList) &&
+      (!choice || entry.matchingTags.includes(choice)),
+  )
+  return (
+    previous ?? {
+      content,
+      operation: uid(),
+      id: uid(),
+      matchingTags: choice ? [choice] : tags,
+      matchingLists: [selectedList, list],
+    }
+  )
 }
 
 /**

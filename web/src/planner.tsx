@@ -1392,10 +1392,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         // batch unless the person changed a choice in this draft.
         const sent = entryAttempt(
           unconfirmed,
-          { choice: choice && tagId(choice), tags: entryTags(task) },
+          { choice: choice && tagId(choice), tags: entryTags(task), list: listIdFor(list)!, selectedList },
           entryScope,
           title,
-          selectedList,
           settings.addToTop,
         )
         const message = (saved: Item) =>
@@ -1427,7 +1426,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             if (outcome !== 'saved') return
             if (current !== visit.current) return
             if (sameDraft && main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
-            const replay = sent === unconfirmed && confirmed?.library.items.find((i) => i.id === sent.id)
+            const replay = unconfirmed.includes(sent) && confirmed?.library.items.find((i) => i.id === sent.id)
             notify(message(replay || task))
           },
         })

@@ -119,13 +119,13 @@ export type Organize = {
     defaultList?: string
     /** Why the active view would hide a task entered here. */
     hidden?: string
-    /** Pass the unconfirmed entry if this draft sent it, so the same task repeats that request. */
+    /** Reuse an unanswered request only for its matching draft. */
     add: (
       title: string,
       list: string,
       selectedList: string | undefined,
       tag: string | undefined,
-      unconfirmed: SentEntry | undefined,
+      unconfirmed: SentEntry[],
       settled: (outcome: SaveOutcome, sent: SentEntry) => boolean,
     ) => Promise<unknown>
     pending: { sent: SentEntry; arrived: boolean }[]
@@ -685,16 +685,19 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   const scope = view?.id ?? view?.name
   const [choosing, choose] = useState(false)
   const { busy, fault } = useStore()
-  // Adding this draft again repeats a save whose reply was lost. After an
-  // answer, the same title is another task. So is one typed into an emptied
-  // field once the first task is there to see.
-  const [sent, own] = useState<SentEntry>()
-  const pending = capture.pending.find((p) => p.sent === sent)
-  const unconfirmed = pending?.sent
-  const finished = !!pending?.arrived && !text.trim()
+  // Unanswered saves that have arrived can still be repeated from this
+  // field until it clears. A replacement field starts fresh, but leaves
+  // the global Retry available for the last save.
+  const [field] = useState(() => Symbol())
+  const empty = !text.trim()
   useEffect(() => {
-    if (finished) capture.end(unconfirmed!)
-  }, [finished])
+    for (const { sent, arrived } of capture.pending) {
+      if (arrived && (sent.field === field ? empty : sent.retry !== fault?.retry)) capture.end(sent)
+    }
+  }, [capture.pending, field, empty, fault?.retry])
+  const unconfirmed = capture.pending
+    .filter(({ sent, arrived }) => sent.scope === capture.entryScope && (!arrived || sent.field === field))
+    .map(({ sent }) => sent)
   // A list renamed elsewhere stays the destination.
   const { catalog } = useLibrary()
   const chosen = preferred?.scope === scope && catalog.lists.find((l) => l.id === preferred?.list)?.name
@@ -723,17 +726,12 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     // text selected for recovery so typing immediately starts the next title.
     input.current?.select()
     const target = destination(list)
-    const previous =
-      unconfirmed ??
-      capture.pending.find(
-        ({ sent, arrived }) => !arrived && sent.scope === capture.entryScope && sent.title === title,
-      )?.sent
     const send = async () => {
       let unknown = false
-      const saved = await add(title, list, selectedList, choice, previous, (outcome, entry) => {
+      const saved = await add(title, list, selectedList, choice, unconfirmed, (outcome, entry) => {
         unknown = outcome === 'unknown'
+        if (unknown) entry.field = field
         if (live.current !== draft) return false
-        own(unknown ? entry : undefined)
         if (unknown) assign({ ...target, explicit: selectedList })
         if (outcome === 'saved') {
           set('')
@@ -789,7 +787,7 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
             // A single line, even with a trailing break, pastes as usual.
             if (taskLines(next).lines.length < 2) return
             e.preventDefault()
-            const alreadySent = submitted || unconfirmed?.title === value.trim()
+            const alreadySent = submitted || unconfirmed.some((entry) => entry.title === value.trim())
             capture.several(alreadySent ? pasted : next, { draft: value, list })
           }}
           placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
