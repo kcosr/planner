@@ -1,10 +1,10 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::America::New_York;
 use planner::{
-    model::{Data, Item, Plan},
+    model::{Data, DueRepeat, Item, Plan},
     time::{
-        self, Scope, alarm, alarms, bounds, due_dates, missed, next_month, next_occurrence,
-        occurrences, occurs, overlaps, prune_overrides, reminder_times, resolve, restore_overrides,
+        self, Scope, alarm, alarms, bounds, due_dates, missed, next_occurrence, occurrences,
+        occurs, overlaps, prune_overrides, reminder_times, resolve, restore_overrides,
         set_override, split_series, validate_item, validate_plan, validate_settings,
     },
 };
@@ -51,12 +51,7 @@ fn series(d: &str, rule: &str) -> Plan {
 #[test]
 fn monthly_preserves_end_of_month_in_leap_and_regular_years() {
     let first = day("2024-01-31");
-    let second = next_month(first, 31).unwrap();
-    assert_eq!(second, day("2024-02-29"));
-    assert_eq!(next_month(second, 31), Some(day("2024-03-31")));
-    assert_eq!(next_month(day("2025-01-31"), 31), Some(day("2025-02-28")));
-    assert!(next_month(first, 0).is_none());
-    assert!(next_month(first, 32).is_none());
+    let second = day("2024-02-29");
     let p = series("2024-01-31", "monthly");
     assert_eq!(
         occurrences(&p, first, day("2024-04-30")),
@@ -67,9 +62,8 @@ fn monthly_preserves_end_of_month_in_leap_and_regular_years() {
         Some(day("2024-03-31"))
     );
     let bill = Item {
-        monthly: true,
         due: Some(second),
-        month_anchor: Some(31),
+        due_repeat: Some(DueRepeat::Monthly { day: 31 }),
         ..Item::default()
     };
     assert_eq!(
@@ -429,7 +423,7 @@ fn repeating_bills_and_clock_alerts_stay_independent_of_time_blocks() {
         },
     ]);
     d.items[0].due = Some(day("2027-01-31"));
-    d.items[0].monthly = true;
+    d.items[0].due_repeat = Some(DueRepeat::Monthly { day: 31 });
     d.items[0].due_alert = "before".into();
     d.settings.insert("defaults".into(), json!("off"));
     d.settings.insert("due_time".into(), json!("09:35"));

@@ -760,7 +760,7 @@ async fn calendar_overlap_and_event_permissions() {
 async fn recurrence_end_and_monthly_deadline_anchor() {
     let mut h = Harness::new().await;
     let task = h.task("Monthly bill").await;
-    h.call("set_due_date",json!({"id":task,"expected_revision":h.item(task).revision,"due":"2027-01-31","monthly":true})).await;
+    h.call("set_due_date",json!({"id":task,"expected_revision":h.item(task).revision,"due":"2027-01-31","due_repeat":{"every":"monthly"}})).await;
     for expected in ["2027-02-28", "2027-03-31"] {
         h.call(
             "complete_task",
@@ -780,7 +780,7 @@ async fn recurrence_end_and_monthly_deadline_anchor() {
         json!({"id":task,"expected_revision":h.item(task).revision}),
     )
     .await;
-    assert!(!h.item(task).monthly);
+    assert!(h.item(task).due_repeat.is_none());
     let plan = id(&h
         .call(
             "schedule_session",

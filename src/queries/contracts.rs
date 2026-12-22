@@ -1,5 +1,6 @@
 //! Public JSON contracts. Collection rows keep stable source IDs, with occurrence
 //! IDs on schedules so callers can edit a series or one selected date.
+use crate::time::{Completion, DueRepeat};
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,8 @@ choices!(Kind {
     DayEntry,
     Session,
     Event,
-    Reminder
+    Reminder,
+    Completion
 });
 choices!(Layout {
     Tasks,
@@ -122,7 +124,7 @@ pub(super) struct Filter {
     /// Restrict matches to one Day list entry, series or session UUID.
     pub plan_id: Option<Uuid>,
     pub starred: Option<bool>,
-    /// Completion of the task, independently of its sessions.
+    /// Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date.
     pub status: Option<Status>,
     /// Only tasks or sessions with a matching timed session on the selected dates.
     pub session_status: Option<SessionStatus>,
@@ -134,13 +136,13 @@ pub(super) struct Filter {
     pub placement: Option<Placement>,
     /// Restrict to tasks with or without a due date.
     pub has_due: Option<bool>,
-    /// Inclusive first due date. A monthly deadline can match a future occurrence.
+    /// Inclusive first due date. A repeating deadline can match a future occurrence. One that repeats after completion only has its current date.
     pub due_from: Option<String>,
     /// Inclusive last due date. Independent of the schedule range.
     pub due_to: Option<String>,
-    /// Restrict to recurring schedules, including monthly deadlines on tasks.
+    /// Restrict to recurring schedules, including repeating deadlines on tasks.
     pub recurring: Option<bool>,
-    /// YYYY-MM-DD, today, yesterday, tomorrow, this_week, last_week or next_week (Monday start). Resolves in Planner's zone.
+    /// YYYY-MM-DD, today, yesterday, tomorrow, this_week, last_week or next_week (Monday start). Resolves in Planner's zone. Applies to the actual completion date in list_completions.
     pub date: Option<String>,
     /// Inclusive start date instead of date. Supply to as well. Up to 366 days per expansion.
     pub from: Option<String>,
@@ -301,7 +303,8 @@ pub(super) struct Trigger {
 }
 
 // Optional fields are omitted unless they apply to this kind of row and are
-// authorized. A detail response includes the entire original notes field.
+// authorized. History appears on tasks that have completed an occurrence, with
+// the most recent entries first in a detail response. A detail response includes the entire original notes field.
 macro_rules! row {
     ($($name:ident : $value:ty),+ $(,)?)=>{
         #[derive(Serialize,JsonSchema)]
@@ -326,6 +329,7 @@ macro_rules! row {
 row!(
     order:i64, color:String, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
-    starred:bool, done:bool, due:NaiveDate, monthly:bool, month_anchor:u32, overdue:bool,
+    starred:bool, done:bool, due:NaiveDate, due_repeat:DueRepeat, overdue:bool,
+    last_completed:NaiveDate, completion_count:usize, completions:Vec<Completion>, completion:Completion,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,
 );

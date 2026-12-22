@@ -6,8 +6,10 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-// Earlier replicas reject plans with a list and a saved view of the same name.
-pub(crate) const SYNC_PROTOCOL: i64 = 2;
+pub use crate::time::{Completion, DueRepeat};
+
+// Earlier replicas reject repeating deadlines and their completion history.
+pub(crate) const SYNC_PROTOCOL: i64 = 3;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -79,10 +81,20 @@ record!(Item {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub title:String,pub list:Uuid,
     #[serde(default)]pub order:i64,#[serde(default)]pub tags:Vec<Uuid>,#[serde(default)]pub plans:Vec<Plan>,
     #[serde(default)]pub event:bool,#[serde(default)]pub done:bool,#[serde(default)]pub focus:bool,
-    pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,#[serde(default)]pub monthly:bool,
-    pub month_anchor:Option<u32>,#[serde(default)]pub notes:String,#[serde(default)]pub url:String,
+    pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,
+    /// Repeat rule for the deadline. Sessions and appointments repeat separately.
+    pub due_repeat:Option<DueRepeat>,
+    /// Settled occurrences in the order they were completed. Kept if the rule is removed.
+    #[serde(default)]pub completions:Vec<Completion>,
+    #[serde(default)]pub notes:String,#[serde(default)]pub url:String,
     #[serde(default)]pub timing:String,
 });
+impl Item {
+    /// A repeating deadline or any repeating session or appointment.
+    pub fn recurring(&self) -> bool {
+        self.due_repeat.is_some() || self.plans.iter().any(|p| p.repeat.is_some())
+    }
+}
 record!(Plan {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,
     #[serde(default)]pub order:i64,#[serde(default)]pub finished:bool,#[serde(default)]pub alert:String,pub carry:Option<String>,

@@ -280,7 +280,7 @@ pub(super) struct Recurrence {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ClearRecurrence {
-    /// Plan ID for timed recurrence or task ID for a monthly deadline.
+    /// Plan ID for timed recurrence or task ID for a repeating deadline.
     id: Uuid,
     expected_revision: i64,
 }
@@ -756,12 +756,11 @@ pub(super) fn delete_recurrence(
     ctx: &Context,
 ) -> Result<Change> {
     if let Ok(i) = item_index(data, a.id) {
-        if !data.items[i].monthly {
+        if data.items[i].due_repeat.is_none() {
             return Err(not_found());
         }
         return tasks::edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
-            i.monthly = false;
-            i.month_anchor = None;
+            i.due_repeat = None;
             Ok(())
         });
     }

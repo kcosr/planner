@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    model::{Item, List, Plan, Tag, View},
+    model::{Completion, Item, List, Plan, Tag, View},
     time::{self, Alarm},
 };
 use serde_json::json;
@@ -8,8 +8,12 @@ use std::collections::HashMap;
 use uuid::Uuid;
 use window::clock;
 
+/// A daily task can collect thousands of completions. list_completions pages
+/// through all of them.
+const RECENT: usize = 20;
+
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Self::List,
         Self::Tag,
         Self::View,
@@ -18,6 +22,7 @@ impl Kind {
         Self::Session,
         Self::Event,
         Self::Reminder,
+        Self::Completion,
     ];
     pub fn grant(self) -> &'static str {
         match self {
@@ -29,6 +34,7 @@ impl Kind {
             Self::Session => "list_sessions",
             Self::DayEntry => "get_day_list",
             Self::Reminder => "list_reminders",
+            Self::Completion => "list_completions",
         }
     }
     pub fn of(item: &Item, p: &Plan) -> Self {
@@ -268,7 +274,19 @@ impl<'a> Catalog<'a> {
                         .filter(|i| i.event == event)
                         .map(|i| (i.id, i.title.as_str())),
                 )?;
-                Ok(self.item(self.items[&item_id]))
+                let item = self.items[&item_id];
+                let mut row = self.item(item);
+                if !item.completions.is_empty() && self.ctx.can("list_completions") {
+                    row.completions = Some(
+                        item.completions
+                            .iter()
+                            .rev()
+                            .take(RECENT)
+                            .cloned()
+                            .collect(),
+                    );
+                }
+                Ok(row)
             }
             "get_session" | "get_day_entry" => {
                 let (uuid, day) = if let Some((uuid, d)) = id.split_once('@') {
@@ -343,8 +361,11 @@ impl<'a> Catalog<'a> {
         if !i.event && (r.kind == Kind::Task || self.ctx.can("list_tasks")) {
             r.done = Some(i.done);
             r.due = i.due;
-            r.monthly = Some(i.monthly);
-            r.month_anchor = i.month_anchor;
+            r.due_repeat = i.due_repeat;
+            if !i.completions.is_empty() && self.ctx.can("list_completions") {
+                r.completion_count = Some(i.completions.len());
+                r.last_completed = i.completions.iter().map(|c| c.completed_on).max();
+            }
             r.overdue = Some(self.overdue(i));
             if self.ctx.can("list_reminders") && i.due.is_some() {
                 let at = time::due_minute(self.data);
@@ -442,7 +463,19 @@ impl<'a> Catalog<'a> {
             Row::new(Kind::of(i, p), p.id, &i.title, p.revision)
         };
         self.source(&mut r, i);
+        if r.done == Some(false)
+            && (occurrence.is_some() || p.repeat.is_none())
+            && time::settled(i, occurrence.unwrap_or(p.day))
+        {
+            r.done = Some(true);
+        }
         r.schedule = Some(self.schedule(i, p, occurrence));
+        r
+    }
+    pub fn completion(&self, i: &Item, c: &Completion) -> Row {
+        let mut r = Row::new(Kind::Completion, c.id, &i.title, i.revision);
+        self.source(&mut r, i);
+        r.completion = Some(c.clone());
         r
     }
 }

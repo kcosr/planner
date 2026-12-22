@@ -181,8 +181,8 @@ fn schedule_changed(old: &Data, new: &Data, seq: i64, inverse: &[changes::Edit])
             || before.done != after.done
             || before.due != after.due
             || before.due_alert != after.due_alert
-            || before.monthly != after.monthly
-            || before.month_anchor != after.month_anchor
+            || before.due_repeat != after.due_repeat
+            || before.completions != after.completions
             || before.timing != after.timing
             || before.plans != after.plans
         {

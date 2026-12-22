@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod catalog;
+mod recurrence;
 mod reminders;
 mod schedule;
 mod tasks;
@@ -80,6 +81,10 @@ struct Change {
     /// Local start as HH:MM. An untimed Day list entry has no start.
     start: Option<String>,
     minutes: Option<i32>,
+    /// Deadline after setting it, completing or reopening a repeating task, or correcting its history.
+    due: Option<NaiveDate>,
+    /// The affected entry in a repeating task's history.
+    completion_id: Option<Uuid>,
     /// Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.
     overlaps: Option<Vec<Overlap>>,
     /// Trigger affected by dismiss_reminder or snooze_reminder.
@@ -106,6 +111,8 @@ impl Change {
             day: None,
             start: None,
             minutes: None,
+            due: None,
+            completion_id: None,
             overlaps: None,
             alarm_id: None,
             alarm_revision: None,
@@ -273,15 +280,17 @@ commands! {
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
     write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions and focus clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
-    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.";
+    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline, deadline repeat or first session. Extra actions need their own permissions.";
     write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
     write tasks::move_task_to_list(tasks::MoveList) => "Change one task’s home list, preserving its tags, deadline and all placements.";
     write catalog::reorder_task(catalog::Position) => "Move a task immediately before or after a task in its own list, or to the end.";
     write tasks::set_starred(tasks::Star) => "Add a task or event to Focus or remove the star. Its home list stays the same.";
-    write tasks::set_due_date(tasks::Due) => "Set or move a deadline, optionally repeating monthly. Sessions and Day list dates stay put. Due reminders follow the new date.";
-    write tasks::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
-    write tasks::complete_task(Edit) => "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions and Day list entries.";
-    write tasks::reopen_task(Edit) => "Mark a completed task open again without changing its plans.";
+    write recurrence::set_due_date(recurrence::Due) => "Set or move a deadline, optionally repeating daily, weekly, monthly, yearly or a number of days after completion. Sessions and Day list dates stay put. Due reminders follow the new date.";
+    write recurrence::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
+    write recurrence::complete_task(recurrence::Complete) => "Complete a task everywhere. A repeating task instead records one completion and moves its deadline to the next occurrence, staying open. Pass occurrence to settle only the deadline you read. Keeps sessions and Day list entries.";
+    write recurrence::reopen_task(Edit) => "Mark a completed task open again without changing its plans. For a repeating task, remove the latest completion and restore the deadline it settled.";
+    write recurrence::update_completion(recurrence::Correct) => "Correct the actual completion date in a repeating task's history. If the current deadline was counted from that completion, it moves too and requires set_due_date.";
+    delete recurrence::delete_completion(recurrence::Forget) => "Remove one entry from a repeating task's history. Leaves the task and its current deadline alone. Use reopen_task to undo the latest completion.";
     delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, deadline and associated reminders.";
     write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day's untimed list, defaulting to Today. Returns the same entry if already present. Never books time.";
     write schedule::move_day_entry(schedule::MoveDay) => "Move one untimed entry to a new date. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";
@@ -303,6 +312,6 @@ commands! {
     delete reminders::delete_reminder(reminders::ClearReminder) => "Remove an explicit reminder. Timed plans return to inherited settings. Other schedules and deadlines are unchanged.";
     write reminders::dismiss_reminder(reminders::Dismiss) => "Dismiss one generated alarm by reminder ID. Future occurrences and reminder rules remain scheduled.";
     write reminders::snooze_reminder(reminders::Snooze) => "Move one generated alert to a future instant. Does not move a session or deadline.";
-    write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a timed plan. Set an inclusive end date to stop, or omit it to resume indefinitely.";
-    delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a timed plan or monthly deadline. Keeps the first available occurrence or the current due date.";
+    write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a timed plan. Use set_due_date to repeat a deadline. Set an inclusive end date to stop, or omit it to resume indefinitely.";
+    delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a timed plan or a task's deadline. Keeps the first available occurrence, or the current due date and completion history.";
 }

@@ -1,4 +1,4 @@
-use super::{clock, due_dates, occurrences, occurs, resolve};
+use super::{clock, due_dates, occurrences, occurs, resolve, settled};
 use crate::model::{Data, Error, Item, Plan, Result};
 use chrono::{DateTime, Days, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -85,6 +85,12 @@ fn due_trigger(data: &Data, item: &Item) -> Option<Trigger> {
         "before" => Some(Trigger::Clock(due_minute(data) - 1440)),
         _ => None,
     }
+}
+
+// A Day list entry asks for the task itself. Booked time keeps its reminder
+// after an early completion because each session is finished separately.
+fn quiet(item: &Item, plan: &Plan, day: NaiveDate) -> bool {
+    plan.start.is_none() && settled(item, day)
 }
 
 impl Trigger {
@@ -207,6 +213,9 @@ impl AlarmKey {
                 .plans
                 .iter()
                 .find(|p| p.id == plan_id && !p.finished && occurs(p, self.day))?;
+            if quiet(item, p, self.day) {
+                return None;
+            }
             (Some(p), triggers(p, item, data.defaults()))
         } else {
             if due_dates(item, self.day, self.day).is_empty() {
@@ -408,7 +417,7 @@ pub fn alarms_with_active(
                 let Some(instant) = trigger.instant(zone, day, plan.and_then(|p| p.start)) else {
                     continue;
                 };
-                if instant < now || instant > through {
+                if instant < now || instant > through || plan.is_some_and(|p| quiet(item, p, day)) {
                     continue;
                 }
                 let alert = build(item, plan, day, instant.timestamp_millis(), trigger);
