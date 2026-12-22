@@ -44,6 +44,40 @@ test('phone-only row preferences survive offline reload and reset', async ({ pho
   expect(phone.network).toEqual([])
 })
 
+test('paired phone syncs row visibility without changing the desktop', async ({ page, planner, phone }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const tags = []
+  for (const name of ['home', 'red', 'weekend']) tags.push((await planner.op('create_tag', { name })).id)
+  await planner.op('create_task', { list_id, title: 'Paint shelf', tags })
+  const p = phone.page
+  await p.setViewportSize({ width: 360, height: 780 })
+  await phone.open(true)
+  const row = p.locator('.listTask')
+  await expect(row.locator('.source')).toHaveText('Inbox')
+  await expect(row.locator('.tagLink')).toHaveCount(2)
+  await button(p, 'Show 1 more tag').click()
+  await expect(row.locator('.tagLink')).toHaveCount(3)
+  await button(p, 'Show fewer tags').click()
+  await expect(row.locator('.tagLink')).toHaveCount(2)
+  await button(p, 'Toggle sidebar').click()
+  await button(p, 'Settings').click()
+  for (const name of ['Show list names', 'Show tags']) await p.getByRole('checkbox', { name }).uncheck()
+  const hidden = { showListNames: false, showTags: false }
+  await expect.poll(() => phone.snapshot.settings).toMatchObject(hidden)
+  await p.reload()
+  await expect(row.locator('.listTitle')).toHaveText('Paint shelf')
+  await expect(row.locator('.source, .tagLink, .tagMore')).toHaveCount(0)
+  expect(phone.status.pending).toBe(2)
+  await phone.settleLostReply()
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  expect(phone.snapshot.settings).toMatchObject(hidden)
+  await page.reload()
+  await expect(page.locator('.listTask .tagLink')).toHaveCount(3)
+  await expect(page.locator('.listTask .source')).toHaveText('Inbox')
+  expect(phone.network).toEqual([])
+})
+
 test('phone-only editor, Day placement, scheduling, preferences and Undo survive Rust engine restarts', async ({
   phone,
   planner,
