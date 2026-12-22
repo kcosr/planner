@@ -623,6 +623,44 @@ test('a changed or confirmed draft after lost replies is a new task', async ({ p
   expect((await titled('Ask Kim')).flatMap((i) => i.tags).sort()).toEqual(tags.map((t) => t.id).sort())
 })
 
+for (const [before, after] of [
+  ['call', undefined],
+  [undefined, 'call'],
+  [undefined, 'email'],
+] as const)
+  test(`a remote tag chooser change from ${before ?? 'automatic'} to ${after ?? 'automatic'} keeps only the intended tasks`, async ({
+    page,
+    planner,
+  }) => {
+    const list_id = (await planner.state()).lists[0].id
+    const call = (await planner.op('create_tag', { name: 'call' })).id
+    const email = (await planner.op('create_tag', { name: 'email' })).id
+    await planner.op('create_task', { list_id, title: 'Email only', tags: [email] })
+    const matching = (chooser?: string) => ({ all_lists: true, tags_any: chooser ? [call, email] : [call] })
+    const view = await planner.op('create_view', { name: 'Contact', ...matching(before) })
+    await chooseView(page, 'Contact')
+    const marker = listRows(page).filter({ hasText: 'Email only' })
+    await expect(marker).toHaveCount(before ? 1 : 0)
+    const submit = async (choice?: string) => {
+      await field(page).press('Enter')
+      if (choice)
+        await page
+          .getByRole('dialog', { name: 'Choose a tag' })
+          .getByRole('button', { name: '#' + choice })
+          .click()
+    }
+    const { sent, lose } = await losses(page)
+    await lose('Ask Sam', () => submit(before))
+    await planner.op('update_view', { id: view.id, expected_revision: view.revision, ...matching(after) })
+    await expect(marker).toHaveCount(after ? 1 : 0)
+    await submit(after)
+    await expect(field(page)).toHaveValue('')
+    const tasks = (await planner.state()).items.filter((i) => i.title === 'Ask Sam')
+    expect(sent).toHaveLength(3)
+    expect(new Set(sent).size).toBe(after === 'email' ? 2 : 1)
+    expect(tasks.map((i) => i.tags)).toEqual(after === 'email' ? [[call], [email]] : [[call]])
+  })
+
 test('an unconfirmed title is added once after its list or tag is renamed elsewhere', async ({
   page,
   planner,
@@ -1269,4 +1307,20 @@ test('holding Enter on a completion circle only changes the task once', async ({
   await page.keyboard.press('Enter')
   await expect(button(page, 'Complete Milk')).toBeFocused()
   expect(requests).toHaveLength(2)
+})
+
+test('holding Enter when a completed row leaves Open does not edit the next task', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  for (const title of ['Milk', 'Eggs']) await planner.op('create_task', { list_id, title })
+  await button(page, 'Complete Milk').focus()
+  await page.keyboard.down('Enter')
+  try {
+    await expect(button(page, 'Eggs')).toBeFocused()
+    await page.keyboard.down('Enter')
+  } finally {
+    await page.keyboard.up('Enter')
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toHaveValue('Eggs')
 })

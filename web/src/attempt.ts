@@ -13,6 +13,7 @@ export type Sent = {
 /** A save that a form can repeat, and what it sent. */
 export type SentEntry = Attempt & {
   content: string
+  matchingTags: string[]
   title?: string
   scope?: string
   /** Retry in the error notice, only while the outcome is unknown. */
@@ -27,9 +28,17 @@ export type SentEntry = Attempt & {
  * The request for a form that stays open, where the same content can be added
  * twice on purpose. Pass the last one only while its outcome is unknown.
  */
-export function entryAttempt(unconfirmed: SentEntry | undefined, ...sending: unknown[]): SentEntry {
+export function entryAttempt(
+  unconfirmed: SentEntry | undefined,
+  { choice, tags }: { choice: string | undefined; tags: string[] },
+  ...sending: unknown[]
+): SentEntry {
   const content = JSON.stringify(sending)
-  return unconfirmed?.content === content ? unconfirmed : { content, operation: uid(), id: uid() }
+  // A remote view edit can add or remove the chooser. Only picking a
+  // different tag changes the pending task, even when the first tag was automatic.
+  if (unconfirmed?.content === content && (!choice || unconfirmed.matchingTags.includes(choice)))
+    return unconfirmed
+  return { content, operation: uid(), id: uid(), matchingTags: choice ? [choice] : tags }
 }
 
 /**

@@ -704,7 +704,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
   }
   // An unrelated save can replace the error notice. Keep outstanding
-  // quick entries available in the list or day that submitted them.
+  // quick entries available from both Lists and Day with their original destinations.
   const listKey = JSON.stringify([selectedId, tag && filterId])
   const captureKey = JSON.stringify([main, activeId, main === 'Day' ? activeList && selectedId : listKey])
   const entryScope = JSON.stringify([captureKey, main === 'Day' && agendaDay])
@@ -1392,10 +1392,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         // batch unless the person changed a choice in this draft.
         const sent = entryAttempt(
           unconfirmed,
+          { choice: choice && tagId(choice), tags: entryTags(task) },
           entryScope,
           title,
           selectedList,
-          choice && tagId(choice),
           settings.addToTop,
         )
         const message = (saved: Item) =>

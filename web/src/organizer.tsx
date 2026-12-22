@@ -389,6 +389,12 @@ export function Browser({
     </div>
   )
 }
+// Completing a row can leave focus on its circle or move it to the next
+// title. A held key should activate neither a second time.
+function preventRepeatedEnter(e: React.KeyboardEvent) {
+  if (e.repeat && e.key === 'Enter') e.preventDefault()
+}
+
 function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
   const done = doneOn(i, p)
   const action = done ? 'Reopen' : 'Complete'
@@ -398,9 +404,7 @@ function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
       className="icon doTask"
       aria-disabled={o.group.busy}
       style={o.group.busy ? { opacity: 0.55, cursor: 'wait' } : undefined}
-      onKeyDown={(e) => {
-        if (e.repeat && e.key === 'Enter') e.preventDefault()
-      }}
+      onKeyDown={preventRepeatedEnter}
       onClick={() => {
         if (!o.group.busy) o.complete(i, p)
       }}
@@ -430,6 +434,7 @@ function RowTitle({
       role={selected === undefined ? undefined : 'checkbox'}
       aria-checked={selected}
       aria-description={i.focus ? 'Starred' : undefined}
+      onKeyDownCapture={preventRepeatedEnter}
       onKeyDown={onKeyDown}
       onClick={() => o.open(i, placement, { showPlan: timed })}
     >
