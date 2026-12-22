@@ -351,6 +351,71 @@ fn view_conditions_follow_the_owner_date_and_combine_with_fixed_filters() {
 }
 
 #[test]
+fn deadline_conditions_follow_every_repeat_rule_as_it_advances() {
+    let every = |n, title: &str, date: &str, rule| Item {
+        due: Some(day(date)),
+        due_repeat: Some(rule),
+        ..task(n, title)
+    };
+    // A finished repeat that stopped is history, not a repeating task.
+    let mut stopped = every(16, "Stopped", "2027-01-12", DueRepeat::Daily {});
+    stopped.due_repeat = None;
+    let (mut data, ctx) = fixture(vec![
+        every(11, "Daily", "2027-01-12", DueRepeat::Daily {}),
+        every(12, "Weekly", "2027-01-08", DueRepeat::Weekly {}),
+        every(13, "Monthly", "2026-12-31", DueRepeat::Monthly { day: 31 }),
+        every(14, "Yearly", "2027-01-14", DueRepeat::Yearly { day: 14 }),
+        every(
+            15,
+            "After",
+            "2027-01-12",
+            DueRepeat::AfterCompletion { days: 7 },
+        ),
+        stopped,
+    ]);
+    data.views = vec![
+        view(40, "Repeats", |v| v.recurring = true),
+        view(41, "Late", |v| v.overdue = true),
+        view(42, "Soon", |v| v.due_within_days = Some(6)),
+        view(43, "Late or soon", |v| {
+            v.overdue = true;
+            v.due_within_days = Some(6);
+        }),
+    ];
+    let names = |data: &Data, view: &str| tasks(data, &ctx, json!({"view":view}));
+    let repeats = ["Daily", "Weekly", "Monthly", "Yearly", "After"];
+    let late = ["Daily", "Weekly", "Monthly", "After", "Stopped"];
+    assert_eq!(names(&data, "Repeats"), repeats);
+    assert_eq!(names(&data, "Late"), late);
+    // The next date counted from a completion is unknown until it happens.
+    assert_eq!(names(&data, "Soon"), ["Daily", "Weekly", "Yearly"]);
+    assert_eq!(
+        names(&data, "Late or soon"),
+        ["Daily", "Weekly", "Monthly", "Yearly", "After", "Stopped"]
+    );
+
+    for n in 11..=16 {
+        let args = json!({"id":id(n),"expected_revision":1});
+        write(&mut data, &ctx, "complete_task", args).unwrap();
+    }
+    let due: Vec<_> = data.items.iter().map(|i| json!(i.due)).collect();
+    assert_eq!(
+        due,
+        [
+            "2027-01-13",
+            "2027-01-15",
+            "2027-01-31",
+            "2028-01-14",
+            "2027-01-20",
+            "2027-01-12"
+        ]
+    );
+    assert_eq!(names(&data, "Repeats"), repeats);
+    assert!(names(&data, "Late").is_empty());
+    assert_eq!(names(&data, "Soon"), ["Daily", "Weekly"]);
+}
+
+#[test]
 fn no_upcoming_plan_tracks_the_clock_and_agrees_with_the_placement_filter() {
     let with = |n, title: &str, plans: Vec<Plan>| Item {
         plans,

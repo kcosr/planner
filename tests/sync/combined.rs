@@ -1,8 +1,10 @@
-//! One task can hold a saved link, a checklist and a keep choice. A change to
-//! one of them must leave the others alone through sync, Undo and queries.
+//! One task can hold a saved link, a checklist, a repeating deadline and a keep
+//! choice. A change to one of them must leave the others alone through sync,
+//! Undo and queries.
 use super::*;
 use planner::{
-    model::{Data, Item},
+    commands,
+    model::{Data, DueRepeat, Item},
     queries,
     registry::{Context, tool},
 };
@@ -161,4 +163,139 @@ async fn agents_combine_link_checklist_and_keep_filters_with_the_grants_of_each(
     )
     .unwrap_err();
     assert_eq!(error.code, "forbidden");
+}
+
+#[tokio::test]
+async fn completing_and_reopening_a_repeat_leaves_the_checklist_and_keep_choice() {
+    let p = Plan::new().await;
+    let [task, first, second] = saved(&p).await;
+    let current = async || p.snapshot().await.data.items[0].clone();
+    let repeat = json!({"id":task,"expected_revision":2,"due":"2027-01-31","due_repeat":{"every":"monthly"}});
+    p.push(&p.batch(2, "set_due_date", repeat)).await.unwrap();
+    let original = content(&current().await);
+    assert_eq!(original.due_repeat, Some(DueRepeat::Monthly { day: 31 }));
+
+    // Both kinds of progress can travel in one save.
+    let completion = Uuid::new_v4();
+    let save = p.attempt(
+        3,
+        "batch",
+        json!({"steps":[
+            {"name":"complete_step","arguments":{"id":second,"expected_revision":2}},
+            {"name":"complete_task","arguments":{"id":task,"expected_revision":3,
+                "occurrence":"2027-01-31","completed_on":"2026-12-01","completion_id":completion}}
+        ]}),
+    );
+    p.push(&save).await.unwrap();
+    let saved = current().await;
+    assert_eq!(json!(saved.due), "2027-02-28");
+    assert!(!saved.done);
+    assert_eq!(saved.completions.len(), 1);
+    let mut expected = original.clone();
+    expected.checklist[1].done = true;
+    let mut rest = content(&saved);
+    rest.due = expected.due;
+    rest.completions.clear();
+    assert_eq!(
+        rest, expected,
+        "the next occurrence keeps every checked step"
+    );
+
+    // Unchecking a step is not a reopen, and reopening does not uncheck one.
+    let uncheck = json!({"id":first,"expected_revision":2});
+    p.push(&p.batch(4, "reopen_step", uncheck)).await.unwrap();
+    let saved = current().await;
+    assert_eq!(saved.completions[0].id, completion);
+    expected.checklist[0].done = false;
+    let reopen = json!({"id":task,"expected_revision":saved.revision});
+
+    // Reopening removes the history entry, so an agent needs that grant too.
+    let s = p.snapshot().await;
+    let agent = |grants: &[&str]| Context {
+        now: "2027-01-13T12:00:00Z".parse().unwrap(),
+        seq: s.seq,
+        epoch: s.epoch,
+        grants: Some(grants.iter().map(|g| g.to_string()).collect()),
+    };
+    for (grants, allowed) in [
+        (&["reopen_task"][..], false),
+        (&["reopen_task", "delete_step", "reopen_step"], false),
+        (&["reopen_task", "delete_completion"], true),
+    ] {
+        let mut data = Data::clone(&s.data);
+        let result = commands::run("reopen_task", reopen.clone(), &mut data, &agent(grants));
+        if allowed {
+            result.unwrap();
+            assert_eq!(content(&data.items[0]), expected);
+        } else {
+            assert_eq!(result.unwrap_err().code, "forbidden");
+            assert_eq!(data, *s.data);
+        }
+    }
+    let undoable = p.batch(5, "reopen_task", reopen);
+    p.push(&undoable).await.unwrap();
+    assert_eq!(content(&current().await), expected);
+    p.push(&p.attempt(6, "undo", json!({"undo_id":undoable["operation_id"]})))
+        .await
+        .unwrap();
+    assert_eq!(content(&current().await), content(&saved));
+}
+
+#[tokio::test]
+async fn history_is_filtered_by_its_tasks_link_and_checklist_only_with_task_access() {
+    let p = Plan::new().await;
+    let [task, ..] = saved(&p).await;
+    let save = p.attempt(
+        2,
+        "batch",
+        json!({"steps":[
+            {"name":"set_due_date","arguments":{"id":task,"expected_revision":2,"due":"2026-12-01",
+                "due_repeat":{"every":"after_completion","days":30}}},
+            {"name":"complete_task","arguments":{"id":task,"expected_revision":2,"completed_on":"2026-12-03"}}
+        ]}),
+    );
+    p.push(&save).await.unwrap();
+    let s = p.snapshot().await;
+    let read = |grants: &[&str], name: &str, args: Value| {
+        let ctx = Context {
+            now: "2026-12-05T12:00:00Z".parse().unwrap(),
+            seq: s.seq,
+            epoch: s.epoch,
+            grants: Some(grants.iter().map(|g| g.to_string()).collect()),
+        };
+        let schema = tool(name).unwrap();
+        schema.validate_input(&args).unwrap();
+        let out = queries::run(name, args, &s.data, &ctx)?;
+        schema.validate_output(&out).unwrap();
+        Ok::<_, planner::model::Error>(out)
+    };
+    let history = ["list_completions"];
+    let both = ["list_completions", "list_tasks"];
+    for (filter, expected) in [
+        (json!({"url":LINK}), 1),
+        (json!({"url":"https://example.test/other"}), 0),
+        (json!({"checklist":"incomplete"}), 1),
+        (json!({"checklist":"complete"}), 0),
+    ] {
+        let error = read(&history, "list_completions", filter.clone()).unwrap_err();
+        assert_eq!(error.code, "forbidden", "{filter}");
+        let page = read(&both, "list_completions", filter.clone()).unwrap();
+        assert_eq!(page["rows"].as_array().unwrap().len(), expected, "{filter}");
+    }
+    let page = read(&history, "list_completions", json!({})).unwrap();
+    assert!(page["rows"][0].get("url").is_none());
+    assert!(page["rows"][0].get("checklist").is_none());
+
+    // Progress belongs to the task. When it was done before is its history.
+    let row = read(&["get_task"], "get_task", json!({"id":task})).unwrap();
+    assert!(row.get("completion_count").is_none());
+    let row = read(
+        &["get_task", "list_completions"],
+        "get_task",
+        json!({"id":task}),
+    )
+    .unwrap();
+    assert_eq!(row["due"], "2027-01-02");
+    assert_eq!(row["completion_count"], 1);
+    assert_eq!(row["checklist_progress"], json!({"completed":1,"total":2}));
 }

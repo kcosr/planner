@@ -1,22 +1,22 @@
 //! Completions recorded offline, then delivered late or alongside others.
 use super::*;
 
-fn repeating(due: &str, rule: Value, revision: i64) -> Value {
+pub(super) fn repeating(due: &str, rule: Value, revision: i64) -> Value {
     let mut item = item("Filter", "", revision);
     item["due"] = json!(due);
     item["due_repeat"] = rule;
     item
 }
 
-fn monthly(due: &str, revision: i64) -> Value {
+pub(super) fn monthly(due: &str, revision: i64) -> Value {
     repeating(due, json!({"every":"monthly","day":31}), revision)
 }
 
-fn completed(due: &str, on: &str, next: &str) -> Value {
+pub(super) fn completed(due: &str, on: &str, next: &str) -> Value {
     json!({"id":OTHER,"due":due,"completed_on":on,"next_due":next})
 }
 
-fn complete(s: &mut Value, extra: Value) -> Value {
+pub(super) fn complete(s: &mut Value, extra: Value) -> Value {
     let mut args = json!({"id":TASK,"expected_revision":s["working"]["items"][0]["revision"]});
     args.as_object_mut()
         .unwrap()
@@ -384,7 +384,7 @@ fn history_survives_a_first_import_and_a_saved_copy() {
 }
 
 /// A saved plan exactly as the previous version wrote it.
-fn previous() -> Value {
+pub(super) fn previous() -> Value {
     let old = |due: &str, monthly: bool, anchor: Value, revision: i64| {
         json!({"id":TASK,"revision":revision,"title":"Rent","list":LIST,"order":0,"tags":[],
             "plans":[{"id":PLAN,"revision":revision,"day":"2027-01-31","start":540,"minutes":30,
