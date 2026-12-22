@@ -243,7 +243,15 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
         let [step] = steps.as_mut_slice() else {
             return Err(Error::invalid("Duplicate one task at a time."));
         };
-        return capture_copy(step, data, now);
+        capture_copy(step, data, now)?;
+        // The source was current when the copy was taken. The saved record
+        // stands on its own, so later changes to the source cannot block it.
+        if let Some(guard) = body.get_mut("guard") {
+            let rows: Vec<batch::Guard> = parse(guard.take())?;
+            batch::check_guard(data, &rows)?;
+            *guard = json!([]);
+        }
+        return Ok(());
     }
     for step in steps {
         let name = step["name"].as_str().unwrap_or("").to_owned();

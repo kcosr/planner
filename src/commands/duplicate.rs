@@ -37,7 +37,8 @@ pub(super) struct Duplicate {
 
 // Name every field of Item and Plan in the functions below, never `..`. A new
 // field then needs a decision here on whether it belongs to a copy.
-fn copy_plan(plan: &Plan, today: NaiveDate) -> Result<Option<Plan>> {
+/// The new plan and the source plan it came from.
+fn copy_plan(plan: &Plan, today: NaiveDate) -> Result<Option<(Uuid, Plan)>> {
     if plan.finished {
         return Ok(None);
     }
@@ -70,7 +71,7 @@ fn copy_plan(plan: &Plan, today: NaiveDate) -> Result<Option<Plan>> {
         until,
         skip,
     } = rest;
-    Ok(Some(Plan {
+    let copy = Plan {
         id: Uuid::new_v4(),
         revision: 0,
         day,
@@ -84,10 +85,16 @@ fn copy_plan(plan: &Plan, today: NaiveDate) -> Result<Option<Plan>> {
         month_anchor,
         until,
         skip,
-    }))
+    };
+    Ok(Some((plan.id, copy)))
 }
 
-fn copy_task(a: &Duplicate, id: Uuid, source: &Item, today: NaiveDate) -> Result<Item> {
+fn copy_task(
+    a: &Duplicate,
+    id: Uuid,
+    source: &Item,
+    today: NaiveDate,
+) -> Result<(Item, Vec<Uuid>)> {
     let Item {
         id: _,
         revision: _,
@@ -126,6 +133,7 @@ fn copy_task(a: &Duplicate, id: Uuid, source: &Item, today: NaiveDate) -> Result
         url,
         timing: String::new(),
     };
+    let mut sources = Vec::new();
     if a.include_schedule {
         copy.due = due;
         copy.due_alert = due_alert;
@@ -133,10 +141,13 @@ fn copy_task(a: &Duplicate, id: Uuid, source: &Item, today: NaiveDate) -> Result
         copy.month_anchor = month_anchor;
         copy.timing = timing;
         for plan in &plans {
-            copy.plans.extend(copy_plan(plan, today)?);
+            if let Some((source, plan)) = copy_plan(plan, today)? {
+                sources.push(source);
+                copy.plans.push(plan);
+            }
         }
     }
-    Ok(copy)
+    Ok((copy, sources))
 }
 
 /// Every effect needs the permission that would create it on its own.
@@ -184,11 +195,14 @@ pub(super) fn duplicate_task(a: Duplicate, data: &mut Data, ctx: &Context) -> Re
         return Err(not_found());
     }
     check_revision(source.revision, a.expected_revision)?;
-    let copy = copy_task(&a, new_id(data, a.new_id)?, source, data.today(ctx.now))?;
+    let (copy, sources) = copy_task(&a, new_id(data, a.new_id)?, source, data.today(ctx.now))?;
     authorize(&copy, ctx)?;
     let mut decisions = Decisions::new(a.confirm_past_due);
-    for plan in &copy.plans {
-        decisions.plan(|ack| schedule::deadline(&copy, plan, ack, ctx))?;
+    for (plan, source) in copy.plans.iter().zip(sources) {
+        decisions.plan(
+            |decision| decision.source_plan_id = Some(source),
+            |ack| schedule::deadline(&copy, plan, ack, ctx),
+        )?;
     }
     decisions.finish()?;
     insert(copy, a.at_top, data, ctx)
@@ -207,7 +221,13 @@ fn insert(mut copy: Item, at_top: bool, data: &mut Data, ctx: &Context) -> Resul
         plan.order = schedule::day_order(data, plan.day, at_top)?;
     }
     time::validate_item(&copy)?;
-    let change = Change::item(&copy, ctx.seq + 1);
+    let mut change = Change::item(&copy, ctx.seq + 1);
+    // A copied session starts at the same time as its source.
+    for plan in &copy.plans {
+        if let Some(start) = plan.start {
+            change = change.advisory(data, ctx, plan.day, start, plan.minutes);
+        }
+    }
     data.items.push(copy);
     Ok(change)
 }

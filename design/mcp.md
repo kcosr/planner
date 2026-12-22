@@ -109,7 +109,7 @@ Use `at_top: true` with `create_task` or `add_to_day_list` to insert a new recor
 - `update_tasks` needs `move_task_to_list`, `attach_tag`, `detach_tag`, `set_starred`, `add_to_day_list`, `complete_task` or `reopen_task` for the effects used. It cannot change text or deadlines, move existing plans or delete.
 - `duplicate_task` needs `get_task` and `create_task`. It needs `list_tags` unless `include_tags` is false. With `include_schedule` it needs `list_sessions`, `get_day_list` and `list_reminders`. These reads depend only on the request, so a refusal never reveals what the source contains. It then needs the write grant of each tag, star, deadline, repeat, plan and reminder it copies.
 
-A stale group returns one `conflict` that names every changed and unavailable task. Several plans past their deadlines return one `deadline_warning` with every decision. Neither saves anything. A copy never includes finished work, earlier plans or snoozed and dismissed alerts.
+A stale group returns one `conflict` that names every changed and unavailable task. Several plans past their deadlines return one `deadline_warning` with a separate decision for each, even when two proposals are identical. Neither saves anything. A copied session overlaps its source, so the receipt includes the usual overlap advisory for callers with both calendar reads. A copy never includes finished work, earlier plans or snoozed and dismissed alerts.
 
 ### How the permissions should work
 

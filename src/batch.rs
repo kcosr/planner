@@ -18,7 +18,7 @@ struct Request {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Guard {
+pub(crate) struct Guard {
     id: Uuid,
     revision: i64,
 }
@@ -29,23 +29,27 @@ struct Step {
     arguments: Value,
 }
 
+pub(crate) fn check_guard(data: &Data, guard: &[Guard]) -> Result<()> {
+    let current = |g: &Guard| {
+        data.items
+            .iter()
+            .any(|i| i.id == g.id && i.revision == g.revision)
+    };
+    if guard.iter().all(current) {
+        return Ok(());
+    }
+    Err(Error::new(
+        "conflict",
+        "This item changed. Reopen it to see the new version.",
+    ))
+}
+
 pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
     if ctx.grants.is_some() {
         return Err(crate::registry::forbidden());
     }
     let req: Request = input(args)?;
-    for guard in req.guard {
-        if !data
-            .items
-            .iter()
-            .any(|i| i.id == guard.id && i.revision == guard.revision)
-        {
-            return Err(Error::new(
-                "conflict",
-                "This item changed. Reopen it to see the new version.",
-            ));
-        }
-    }
+    check_guard(data, &req.guard)?;
     let mut labels = vec![];
     for (idx, step) in req.steps.into_iter().enumerate() {
         let mut label = step.name;

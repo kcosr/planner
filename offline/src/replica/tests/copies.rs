@@ -21,7 +21,10 @@ fn duplicate(s: &mut Value, extra: Value) -> Result<Value> {
     args.as_object_mut()
         .unwrap()
         .append(&mut extra.as_object().unwrap().clone());
-    let action = batch(json!([step("duplicate_task", args)]));
+    let args_revision = args["expected_revision"].clone();
+    // The source is guarded like any other edit made from an open task.
+    let mut action = batch(json!([step("duplicate_task", args)]));
+    action["body"]["guard"] = json!([{"id":TASK,"revision":args_revision}]);
     call(s, "edit", action.clone())?;
     Ok(action["operation_id"].clone())
 }
@@ -73,6 +76,7 @@ fn the_shown_copy_is_delivered_after_its_source_changed_or_disappeared() {
         assert_eq!(copy(&mut s)["plans"][0]["day"], "2027-01-15");
 
         let sent = attempt(&mut s);
+        assert_eq!(sent["body"]["guard"], json!([]), "the copy stands alone");
         let steps = sent["body"]["steps"].as_array().unwrap();
         assert_eq!(steps.len(), 1);
         assert_eq!(steps[0]["name"], "insert_copy");
@@ -190,4 +194,17 @@ fn a_batch_lists_tasks_one_by_one_and_copies_one_at_a_time() {
         assert_eq!(error.code, "invalid_input");
     }
     assert_eq!(get(&mut s, "status")["pending"], 0);
+}
+
+#[test]
+fn a_stale_guard_or_revision_is_refused_before_a_copy_is_taken() {
+    let copy = json!({"id":TASK,"expected_revision":40});
+    let stale = json!({"id":TASK,"expected_revision":39});
+    for (args, guard) in [(copy, 39), (stale, 40)] {
+        let mut s = paired(json!([source()]));
+        let mut action = batch(json!([step("duplicate_task", args)]));
+        action["body"]["guard"] = json!([{"id":TASK,"revision":guard}]);
+        assert_eq!(call(&mut s, "edit", action).unwrap_err().code, "conflict");
+        assert_eq!(get(&mut s, "status")["pending"], 0);
+    }
 }

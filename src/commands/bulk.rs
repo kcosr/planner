@@ -128,15 +128,6 @@ fn check_current(data: &Data, tasks: &[Edit]) -> Result<()> {
     .details(json!({"changed":changed,"missing":missing})))
 }
 
-fn ordered<T>(rows: &[T], at_top: bool) -> Box<dyn Iterator<Item = &T> + '_> {
-    // Repeatedly inserting first reverses the group, so start with its end.
-    if at_top {
-        Box::new(rows.iter().rev())
-    } else {
-        Box::new(rows.iter())
-    }
-}
-
 fn add_to_day(
     data: &mut Data,
     ctx: &Context,
@@ -146,20 +137,29 @@ fn add_to_day(
     decisions: &mut Decisions,
 ) -> Result<HashMap<Uuid, (Uuid, i64)>> {
     let mut entries = HashMap::new();
-    for &task_id in ordered(tasks, at_top) {
-        let entry = decisions.plan(|confirm_past_due| {
-            schedule::add_to_day_list(
-                schedule::AddDay {
-                    id: None,
-                    task_id,
-                    day: Some(day),
-                    at_top,
-                    confirm_past_due,
-                },
-                data,
-                ctx,
-            )
-        })?;
+    let mut rows: Vec<_> = (0u32..).zip(tasks.iter().copied()).collect();
+    // Repeatedly inserting first reverses the group, so start with its end.
+    if at_top {
+        rows.reverse();
+    }
+    for (row, task_id) in rows {
+        let entry = decisions.plan(
+            // An existing task is already identified by its ID and revision.
+            |decision| decision.row = decision.task_id.is_none().then_some(row),
+            |confirm_past_due| {
+                schedule::add_to_day_list(
+                    schedule::AddDay {
+                        id: None,
+                        task_id,
+                        day: Some(day),
+                        at_top,
+                        confirm_past_due,
+                    },
+                    data,
+                    ctx,
+                )
+            },
+        )?;
         if let Some(entry) = entry {
             entries.insert(task_id, (entry.id, entry.revision));
         }

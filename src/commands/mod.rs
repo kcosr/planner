@@ -83,7 +83,7 @@ struct Change {
     /// Local start as HH:MM. An untimed Day list entry has no start.
     start: Option<String>,
     minutes: Option<i32>,
-    /// Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.
+    /// Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.
     overlaps: Option<Vec<Overlap>>,
     /// Trigger affected by dismiss_reminder or snooze_reminder.
     alarm_id: Option<String>,
@@ -164,12 +164,16 @@ impl Change {
         minutes: i32,
     ) -> Self {
         if ctx.can_all(&["list_events", "list_sessions"]) {
-            self.overlaps = Some(
-                time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)))
-                    .into_iter()
-                    .map(Overlap::from)
-                    .collect(),
-            );
+            let found = time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)));
+            let rows = self.overlaps.get_or_insert_default();
+            for o in found.into_iter().map(Overlap::from) {
+                if !rows
+                    .iter()
+                    .any(|r| r.plan_id == o.plan_id && r.day == o.day)
+                {
+                    rows.push(o);
+                }
+            }
         }
         self
     }

@@ -16500,7 +16500,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -16753,7 +16753,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -17007,7 +17007,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -17272,7 +17272,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -17523,7 +17523,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -17774,7 +17774,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -18027,7 +18027,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -18282,7 +18282,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -18537,7 +18537,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -18788,7 +18788,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -19093,7 +19093,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -19346,7 +19346,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -19650,7 +19650,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -19901,7 +19901,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -20022,6 +20022,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -20335,7 +20352,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -20604,7 +20621,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -20858,7 +20875,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -21123,7 +21140,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -21376,7 +21393,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -21636,7 +21653,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -21887,7 +21904,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -22138,7 +22155,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -22389,7 +22406,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -22510,6 +22527,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -22788,6 +22822,23 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "start": {
                 "type": [
                   "string",
@@ -23052,6 +23103,23 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "start": {
                 "type": [
                   "string",
@@ -23286,7 +23354,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -23537,7 +23605,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -23658,6 +23726,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -23870,7 +23955,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -23991,6 +24076,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -24194,7 +24296,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -24459,7 +24561,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -24710,7 +24812,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -24831,6 +24933,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -25078,7 +25197,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -25199,6 +25318,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -25420,7 +25556,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -25541,6 +25677,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -25775,7 +25928,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -25896,6 +26049,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -26226,7 +26396,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -26491,7 +26661,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -26756,7 +26926,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -27045,7 +27215,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -27166,6 +27336,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -27391,7 +27578,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -27723,7 +27910,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -27999,7 +28186,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -28120,6 +28307,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -28450,7 +28654,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -28748,7 +28952,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -29117,7 +29321,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -29442,7 +29646,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -29692,7 +29896,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -29947,7 +30151,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -30068,6 +30272,23 @@
               "revision": {
                 "format": "int64",
                 "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Plan of the source task that duplicate_task copies.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "start": {
                 "type": [
@@ -30332,7 +30553,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },
@@ -30582,7 +30803,7 @@
                 ]
               },
               "overlaps": {
-                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
                 "items": {
                   "$ref": "#/$defs/Overlap"
                 },

@@ -429,6 +429,51 @@ async fn deadline_decisions_are_collected_and_stay_bound_to_each_task() {
     h.reject("update_tasks", args, "forbidden");
 }
 
+#[tokio::test]
+async fn new_tasks_with_the_same_deadline_each_need_their_own_decision() {
+    let mut h = Harness::new().await;
+    let mut args = json!({
+        "list_id":h.inbox,"day":"2027-01-20","at_top":true,"day_at_top":true,
+        "tasks":[
+            {"title":"A","due":"2027-01-14"},
+            {"title":"Any time"},
+            {"title":"B","due":"2027-01-14"}
+        ]
+    });
+    let error = h.reject("create_tasks", args.clone(), "deadline_warning");
+    let warnings = error.details.unwrap()["confirm_past_due"].clone();
+    let rows: Vec<_> = warnings
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| &w["row"])
+        .collect();
+    assert_eq!(rows, [&json!(0), &json!(2)], "both plans, in request order");
+    for (given, left) in [(0, 1), (1, 0)] {
+        args["confirm_past_due"] = json!([warnings[given]]);
+        let error = h.reject("create_tasks", args.clone(), "deadline_warning");
+        let details = error.details.unwrap();
+        assert_eq!(details["confirm_past_due"], json!([warnings[left]]));
+    }
+    // A decision without its row, or repeated, does not stand for another.
+    let mut loose = warnings[0].clone();
+    loose.as_object_mut().unwrap().remove("row");
+    args["confirm_past_due"] = json!([loose, warnings[0], warnings[0]]);
+    h.reject("create_tasks", args.clone(), "deadline_warning");
+    args["confirm_past_due"] = warnings;
+    h.call("create_tasks", args).await;
+    assert_eq!(h.on_day("2027-01-20"), ["A", "Any time", "B"]);
+
+    // The single-task command keeps its own shape without either identity.
+    let args = json!({
+        "list_id":h.inbox,"title":"One","due":"2027-01-14",
+        "session":{"day":"2027-01-20","start":"09:00"}
+    });
+    let error = h.reject("create_task", args, "deadline_warning");
+    let warning = error.details.unwrap()["confirm_past_due"].clone();
+    assert!(warning.get("row").is_none() && warning.get("source_plan_id").is_none());
+}
+
 fn plan(date: &str, start: Option<i32>) -> Plan {
     Plan {
         day: day(date),
@@ -662,11 +707,16 @@ async fn copying_needs_the_read_and_write_permission_of_everything_copied() {
 #[tokio::test]
 async fn a_copy_past_its_deadline_waits_for_one_decision_per_plan() {
     let mut h = Harness::new().await;
+    // Two of the sessions are identical in every detail except their ID.
     let source = h
         .seed(Item {
             title: "Late".into(),
             due: Some(day("2027-01-14")),
-            plans: vec![plan("2027-01-20", None), plan("2027-01-21", Some(600))],
+            plans: vec![
+                plan("2027-01-20", None),
+                plan("2027-01-21", Some(600)),
+                plan("2027-01-21", Some(600)),
+            ],
             ..Default::default()
         })
         .await;
@@ -674,14 +724,97 @@ async fn a_copy_past_its_deadline_waits_for_one_decision_per_plan() {
         json!({"id":source,"expected_revision":h.item(source).revision,"include_schedule":true});
     let error = h.reject("duplicate_task", args.clone(), "deadline_warning");
     let warnings = error.details.unwrap()["confirm_past_due"].clone();
-    assert_eq!(warnings.as_array().unwrap().len(), 2);
+    let named: BTreeSet<_> = warnings
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["source_plan_id"].as_str().unwrap().to_owned())
+        .collect();
+    let plans = &h.item(source).plans;
+    assert_eq!(named, plans.iter().map(|p| p.id.to_string()).collect());
     assert!(
         warnings[0]["task_id"].is_null(),
         "the copy does not exist yet"
     );
+    args["confirm_past_due"] = json!([warnings[0], warnings[1]]);
+    let error = h.reject("duplicate_task", args.clone(), "deadline_warning");
+    let details = error.details.unwrap();
+    assert_eq!(details["confirm_past_due"], json!([warnings[2]]));
     args["confirm_past_due"] = warnings;
     let result = h.call("duplicate_task", args).await;
-    assert_eq!(h.item(id(&result)).plans.len(), 2);
+    assert_eq!(h.item(id(&result)).plans.len(), 3);
+}
+
+#[tokio::test]
+async fn a_scheduled_copy_reports_overlaps_only_with_both_calendar_grants() {
+    let mut h = Harness::new().await;
+    let source = h
+        .seed(Item {
+            title: "Focus work".into(),
+            plans: vec![
+                plan("2027-01-14", Some(600)),
+                plan("2027-01-14", Some(615)),
+                plan("2027-01-15", None),
+            ],
+            ..Default::default()
+        })
+        .await;
+    let args =
+        json!({"list_id":h.inbox,"title":"Meet","day":"2027-01-14","start":"10:20","minutes":30});
+    let event = h.call("create_event", args).await;
+    let args = |h: &Harness, schedule: bool| {
+        let revision = h.item(source).revision;
+        json!({"id":source,"expected_revision":revision,"include_schedule":schedule})
+    };
+    let sessions: Vec<_> = h
+        .item(source)
+        .plans
+        .iter()
+        .filter(|p| p.start.is_some())
+        .map(|p| p.id)
+        .collect();
+    let mut grants = vec![
+        "duplicate_task",
+        "create_task",
+        "get_task",
+        "list_tags",
+        "list_sessions",
+        "get_day_list",
+        "list_reminders",
+        "schedule_session",
+        "add_to_day_list",
+    ];
+    // Without events the check is incomplete, so it reports nothing at all.
+    h.allow(&grants);
+    let (limited, used) = h.used("duplicate_task", args(&h, true)).await;
+    assert!(limited["overlaps"].is_null());
+    assert!(!used.contains("list_events"));
+    let copy = id(&limited);
+    h.ctx.grants = None;
+    let args_delete = json!({"id":copy,"expected_revision":h.item(copy).revision});
+    h.call("delete_task", args_delete).await;
+
+    grants.push("list_events");
+    h.allow(&grants);
+    let (plain, used) = h.used("duplicate_task", args(&h, false)).await;
+    assert!(plain["overlaps"].is_null(), "nothing was scheduled");
+    assert!(!used.contains("list_events"));
+    let (full, used) = h.used("duplicate_task", args(&h, true)).await;
+    assert!(used.contains("list_events"));
+    let found: BTreeSet<_> = full["overlaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["plan_id"].as_str().unwrap().to_owned())
+        .collect();
+    let mut expected: BTreeSet<_> = sessions.iter().map(ToString::to_string).collect();
+    expected.insert(event["plan_id"].as_str().unwrap().into());
+    assert_eq!(found, expected);
+    assert_eq!(
+        full["overlaps"].as_array().unwrap().len(),
+        3,
+        "each block once"
+    );
 }
 
 #[test]
