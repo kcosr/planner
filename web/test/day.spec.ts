@@ -691,3 +691,39 @@ test('Day follows the calendar zone until a specific date is chosen', async ({ p
   await changeZone(zone)
   await expect(heading(page)).toContainText(name(changed))
 })
+
+test('Day orders sessions by resolved start and shows Day details on the first real session', async ({
+  page,
+  planner,
+}) => {
+  const day = '2027-03-14'
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { list_id, title: 'Early shift' })
+  const entry = await planner.op('add_to_day_list', { task_id: id, day })
+  await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: entry.revision,
+    source: 'plan',
+    clock: '08:15',
+  })
+  const session = (start: string) =>
+    planner.op('schedule_session', { task_id: id, day, start, minutes: 10 })
+  const skipped = await session('02:20')
+  const earlier = await session('03:05')
+  const changed = await page.request.post(planner.origin + '/api/preference', {
+    headers: { 'X-Planner': '1' },
+    data: { operation_id: randomUUID(), key: 'zone', previous: 'UTC', value: 'America/New_York' },
+  })
+  expect(changed.ok()).toBeTruthy()
+  await page.clock.setFixedTime(new Date(day + 'T06:00:00Z'))
+  await page.reload()
+  await nav(page, 'Day')
+  const rows = page.locator('.agendaRow')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toHaveAttribute('data-placement', earlier.id)
+  await expect(rows.first()).toContainText('3:05 – 3:15 AM')
+  await expect(rows.first().getByTitle('Day list reminder')).toHaveText('8:15 AM')
+  await expect(rows.last()).toHaveAttribute('data-placement', skipped.id)
+  await expect(rows.last()).toContainText('3:20 – 3:30 AM')
+  await expect(rows.last().getByTitle('Day list reminder')).toHaveCount(0)
+})

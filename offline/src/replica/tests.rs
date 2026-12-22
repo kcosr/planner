@@ -96,6 +96,37 @@ pub(super) fn undo(s: &mut Value, id: Value) -> Result<Value> {
 }
 
 #[test]
+fn a_filtered_group_is_checked_at_local_capture_only() {
+    let mut s = paired(json!([item("Pack", "", 40)]));
+    let mut action = batch(json!([step(
+        "complete_task",
+        json!({"id":TASK,"expected_revision":40})
+    )]));
+    action["body"]["guard"] = json!([{"id":TASK,"revision":40}]);
+    action["body"]["group"] = json!({"labels":[{"id":LIST,"revision":1}]});
+
+    // After a local save, a later list rename must not invalidate the task.
+    let mut rename = feed(Some(40), 41, json!([]));
+    rename["lists"] = json!([{"id":LIST,"name":"Home","revision":41,"order":0}]);
+    let mut late = s.clone();
+    call(&mut s, "edit", action.clone()).unwrap();
+    call(&mut s, "pull", rename.clone()).unwrap();
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["done"], true);
+    let sent = attempt(&mut s);
+    assert!(sent["body"].get("group").is_none());
+    assert_eq!(sent["body"]["steps"][0]["name"], "complete_task");
+
+    // A rename that arrived first must prevent capture of the stale group.
+    call(&mut late, "pull", rename).unwrap();
+    assert_eq!(
+        call(&mut late, "edit", action).unwrap_err().code,
+        "conflict"
+    );
+    assert_eq!(get(&mut late, "snapshot")["items"][0]["done"], false);
+    assert_eq!(get(&mut late, "status")["pending"], 0);
+}
+
+#[test]
 fn private_first_launch_atomic_batches_and_duplicate_submissions() {
     let mut s = Value::Null;
     call(&mut s, "init", json!({"zone":"America/New_York"})).unwrap();

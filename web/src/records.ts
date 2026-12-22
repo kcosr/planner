@@ -1,4 +1,4 @@
-import { builtInViews, nameKey } from './catalogNames.ts'
+import { builtInViews, foldText, nameKey } from './catalogNames.ts'
 import { readSteps, stepCommands, writeSteps, type RawStep } from './checklist.ts'
 import { fromISO, iso, seriesKey, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
 import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type RawCompletion } from './deadlines.ts'
@@ -67,8 +67,8 @@ export type Step = { name: string; arguments: Record<string, unknown> }
 export type Batch = {
   steps: Step[]
   guard: { id: string; revision: number }[]
-  /** Saved view in which these tasks were reviewed. */
-  group?: { id: string; revision: number }
+  /** The saved view and list or tag names needed to keep the tasks visible. */
+  group?: { view?: Entity; labels: Entity[] }
 }
 /** Commands for a change that isn't an edited form, built from the latest confirmed records. */
 export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => Batch
@@ -87,7 +87,8 @@ export type Attempt = {
  * A later remote change may already have advanced a record past seq. */
 export type Confirmation = { seq: number; library: Library; lists: List[] }
 export type SaveOptions = {
-  group?: Batch['group']
+  /** The folded filter is used only locally to identify matching labels. */
+  group?: { view?: Entity; text: string }
   /** Runs after every attempt that was sent, including Retry from the error notice. */
   settled?: (outcome: SaveOutcome, retry: () => void, confirmed?: Confirmation) => void
   build?: Build
@@ -340,17 +341,57 @@ function slot(p: RawPlan) {
 function leads(value: string) {
   return value === 'off' ? { off: true } : { minutes_before: value.split(',').map(Number) }
 }
+
+/** Match the same fields on Lists and Day. On save, report the names used by
+ * the first match, which may span a list and several tags. Work in folded
+ * offsets throughout because one letter can expand to several. */
+export function matchesTaskText(i: Item, text: string, matched?: (kind: 'lists' | 'tags', name: string) => void) {
+  const own = foldText([i.title, i.notes, ...i.checklist.map((s) => s.title), i.url].join(' '))
+  if (own.includes(text)) return true
+  const labels = [foldText(i.list), ...i.tags.map((tag) => '#' + foldText(tag))]
+  const start = [own, ...labels].join(' ').indexOf(text)
+  if (start < 0) return false
+  if (matched) {
+    let offset = own.length + 1
+    for (let n = 0; n < labels.length && offset < start + text.length; n++) {
+      offset += labels[n].length
+      if (offset > start) matched(n ? 'tags' : 'lists', n ? i.tags[n - 1] : i.list)
+      offset++
+    }
+  }
+  return true
+}
+
 export function commandsFor(
   state: Snapshot,
   lib: Library,
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
 ): Batch {
-  if (options.build) {
-    const batch = options.build(state, index)
-    if (options.group) batch.group = options.group
+  function reviewed(batch: Batch) {
+    if (!options.group) return batch
+    const { view, text } = options.group
+    const labels = new Map<string, Entity>()
+    if (text) {
+      const touched = new Set(batch.guard.map((g) => g.id))
+      const names = {
+        lists: new Map(state.lists.map((l) => [l.name, l])),
+        tags: new Map(state.tags.map((t) => [t.name, t])),
+      }
+      for (const item of lib.items) {
+        if (!touched.has(item.id)) continue
+        const visible = matchesTaskText(item, text, (kind, name) => {
+          const label = names[kind].get(name)
+          if (!label) throw Error('The list or tag changed. Review the tasks again.')
+          labels.set(label.id, { id: label.id, revision: label.revision })
+        })
+        if (!visible) throw Error('These tasks changed. Review the latest list.')
+      }
+    }
+    if (view || labels.size) batch.group = { view, labels: [...labels.values()] }
     return batch
   }
+  if (options.build) return reviewed(options.build(state, index))
   if (options.appendNote) {
     // The server adds to its latest notes, so this needs no revision guard.
     // The link chose this task, so it must still be there when the note lands.
@@ -410,7 +451,7 @@ export function commandsFor(
       }
       first = id
     }
-    return { steps, guard, group: options.group }
+    return reviewed({ steps, guard })
   }
   // Send the selected row and its visible neighbor. Only the database can
   // decide if a rebalance is needed, including hidden rows and tied keys.

@@ -888,3 +888,43 @@ test('adding or moving selected tasks skips dates already settled by an early co
   expect((await named(planner, 'Walk')).plans.map((p) => p.day)).toEqual([iso(today())])
   expect((await named(planner, 'Call')).plans.map((p) => p.day)).toEqual([tomorrow])
 })
+
+for (const source of ['tag', 'list'] as const) {
+  test(
+    'a ' + source + ' rename cannot hide tasks while a filtered group is on the way to the server',
+    async ({ page, planner }) => {
+      const day = source === 'list'
+      const label = day ? (await planner.state()).lists[0] : await planner.op('create_tag', { name: 'urgent' })
+      const tasks = await seed(planner, ['Alpha', 'Beta'], day ? {} : { tags: [label.id] })
+      if (day) {
+        for (const task of tasks) await planner.op('add_to_day_list', { task_id: task.id, day: iso(today()) })
+        await planner.op('create_view', { name: 'Current', all_lists: true })
+        await chooseView(page, 'Current')
+        await tab(page, 'Day').click()
+      } else {
+        await button(page, 'All tasks').click()
+      }
+      const rows = day ? dayRows(page) : listRows(page)
+      await page.getByRole('searchbox', { name: 'Filter tasks' }).fill(day ? 'Inbox' : '#urgent')
+      await expect(rows).toHaveText(['Alpha', 'Beta'])
+      await rows.first().focus()
+      await page.keyboard.press('x')
+      await page.keyboard.press('Control+a')
+      await expect(bar(page)).toContainText('2 selected')
+      await page.route(
+        '**/api/batch',
+        async (route) => {
+          await planner.op('rename_' + source, { id: label.id, expected_revision: label.revision, name: 'Later' })
+          await route.continue()
+        },
+        { times: 1 },
+      )
+      const response = page.waitForResponse('**/api/batch')
+      await button(bar(page), 'Complete').click()
+      expect((await response).status()).toBe(409)
+      expect((await planner.state()).items.some((i) => i.done)).toBe(false)
+      await expect(rows).toHaveCount(0)
+      await expect(bar(page)).toContainText('0 selected')
+    },
+  )
+}

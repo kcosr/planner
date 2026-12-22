@@ -17,13 +17,21 @@ struct Request {
     #[serde(default)]
     guard: Vec<Guard>,
     alert: Option<Shown>,
-    group: Option<Guard>,
+    group: Option<Group>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Guard {
     id: Uuid,
     revision: i64,
+}
+/// Only IDs and revisions travel with the selection. A matching list or
+/// tag can be renamed without changing any task or saved view revision.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Group {
+    view: Option<Guard>,
+    labels: Vec<Guard>,
 }
 /// The alert that offered this change. A dismissal or snooze elsewhere leaves
 /// the item's revision alone, so its guard cannot notice one.
@@ -57,12 +65,30 @@ pub(crate) fn check_guard(data: &Data, guard: &[Guard]) -> Result<()> {
 
 /// Revision guards cover the fixed list, tag and star filters. Dates and
 /// upcoming plans can stop matching even when neither record has changed.
-fn check_group(data: &Data, ctx: &Context, group: &Guard, guard: &[Guard]) -> Result<()> {
+fn check_group(data: &Data, ctx: &Context, group: &Group, guard: &[Guard]) -> Result<()> {
     let stale = || Error::new("conflict", "The view changed. Review the tasks again.");
+    if !group.labels.is_empty() {
+        let mut missing: std::collections::HashSet<_> =
+            group.labels.iter().map(|g| (g.id, g.revision)).collect();
+        for current in data
+            .lists
+            .iter()
+            .map(|l| (l.id, l.revision))
+            .chain(data.tags.iter().map(|t| (t.id, t.revision)))
+        {
+            missing.remove(&current);
+        }
+        if !missing.is_empty() {
+            return Err(stale());
+        }
+    }
+    let Some(saved) = &group.view else {
+        return Ok(());
+    };
     let view = data
         .views
         .iter()
-        .find(|v| v.id == group.id && v.revision == group.revision)
+        .find(|v| v.id == saved.id && v.revision == saved.revision)
         .ok_or_else(stale)?;
     if !view.has_deadline() && !view.no_upcoming {
         return Ok(());
@@ -139,6 +165,79 @@ mod tests {
     use chrono::{DateTime, Duration, Utc};
 
     #[test]
+    fn group_checks_only_the_names_used_in_the_filter_before_writing() {
+        let ctx = Context {
+            now: DateTime::<Utc>::UNIX_EPOCH,
+            seq: 10,
+            epoch: Uuid::nil(),
+            grants: None,
+        };
+        let (task, list, tag, other, view) = (
+            Uuid::from_u128(1),
+            Uuid::from_u128(2),
+            Uuid::from_u128(3),
+            Uuid::from_u128(4),
+            Uuid::from_u128(5),
+        );
+        let mut data = Data {
+            lists: vec![List {
+                id: list,
+                name: "Work".into(),
+                revision: 2,
+                ..Default::default()
+            }],
+            tags: vec![
+                Tag {
+                    id: tag,
+                    name: "urgent".into(),
+                    revision: 3,
+                },
+                Tag {
+                    id: other,
+                    name: "other".into(),
+                    revision: 4,
+                },
+            ],
+            views: vec![View {
+                id: view,
+                revision: 5,
+                ..Default::default()
+            }],
+            items: vec![Item {
+                id: task,
+                list,
+                tags: vec![tag, other],
+                revision: 1,
+                ..Default::default()
+            }],
+            ..Data::default()
+        };
+        let args = json!({
+            "guard":[{"id":task,"revision":1}],
+            "group":{"view":{"id":view,"revision":5},"labels":[{"id":list,"revision":2},{"id":tag,"revision":3}]},
+            "steps":[{"name":"complete_task","arguments":{"id":task,"expected_revision":1}}]
+        });
+        for source in [list, tag, view] {
+            let mut changed = data.clone();
+            if source == list {
+                changed.lists[0].revision += 1;
+            } else if source == tag {
+                changed.tags[0].revision += 1;
+            } else {
+                changed.views[0].revision += 1;
+            }
+            assert_eq!(
+                run(&mut changed, &ctx, args.clone()).unwrap_err().code,
+                "conflict"
+            );
+            assert!(!changed.items[0].done);
+        }
+        data.tags[1].revision += 1;
+        run(&mut data, &ctx, args).unwrap();
+        assert!(data.items[0].done);
+    }
+
+    #[test]
     fn group_uses_current_clock_even_when_revisions_are_unchanged() {
         let mut ctx = Context {
             now: DateTime::<Utc>::UNIX_EPOCH,
@@ -159,7 +258,7 @@ mod tests {
             ..Data::default()
         };
         let g = json!({"id": Uuid::nil(), "revision": 0});
-        let args = json!({"guard":[g], "group":g, "steps":[]});
+        let args = json!({"guard":[g], "group":{"view":g,"labels":[]}, "steps":[]});
         run(&mut data, &ctx, args.clone()).unwrap();
         ctx.now += Duration::days(1);
         assert_eq!(

@@ -152,3 +152,43 @@ test('a UTC leap second can be displayed and sorted without rewriting the captur
   )
   assert.deepEqual(commandsFor(raw, ui, {}), { steps: [], guard: [] })
 })
+
+test('task filters guard only the matching names used by changes, without sending the query', () => {
+  const raw = data()
+  raw.lists[0].name = 'Straße'
+  raw.tags = ['urgent', 'Café', 'other'].map((name, n) => ({ id: 'tag' + n, name, revision: n + 10 }))
+  raw.items[0].tags = ['tag0', 'tag1', 'tag2']
+  raw.items[1].tags = ['tag0', 'tag1']
+  raw.items[1].title = 'Check #urgent'
+  raw.items[2].list = 'b'
+  const ui = library(raw)
+  const view = { id: 'v', revision: 4 }
+  const guard = raw.items.slice(0, 2).map(({ id, revision }) => ({ id, revision }))
+  const urgent = { id: 'tag0', revision: 10 }
+  const group = (text: string, rows = guard) =>
+    commandsFor(raw, ui, {
+      build: () => ({ guard: rows, steps: [] }),
+      group: { text, view },
+    }).group
+  // A title already contains the filter. The tag could change without hiding it.
+  assert.deepEqual(group('#urgent', [guard[1]]), { view, labels: [] })
+  assert.deepEqual(group('#urgent'), { view, labels: [urgent] })
+  // First match spans fields and a folded letter expands from one to two.
+  assert.deepEqual(group('sse #urgent #caf', [guard[0]]), {
+    view,
+    labels: [{ id: 'a', revision: 2 }, urgent, { id: 'tag1', revision: 11 }],
+  })
+  assert.deepEqual(group('#café #other', [guard[0]]), {
+    view,
+    labels: [
+      { id: 'tag1', revision: 11 },
+      { id: 'tag2', revision: 12 },
+    ],
+  })
+  const day = commandsFor(raw, ui, {
+    group: { text: '#urgent' },
+    dayList: { day: 20000, tasks: ui.items.slice(0, 2).map((i) => ({ i })) },
+  })
+  assert.deepEqual(day.group?.labels, [urgent])
+  assert.equal(JSON.stringify(day).includes('urgent'), false)
+})

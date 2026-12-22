@@ -1268,8 +1268,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   /** Save one change to a group. It has a single Undo and ends the selection
    * with its review. Anything else opened before a Retry stays open. */
   function saveGroup(message: string, options: SaveOptions, sent: Sent) {
-    const group = scope.id ? { id: scope.id, revision: scope.revision! } : undefined
-    saveDraft(message, { ...options, group }, sent, selection.clear)
+    const view = scope.id ? { id: scope.id, revision: scope.revision! } : undefined
+    const text = nameKey((main === 'Day' ? dayFilter : listState.current).query)
+    saveDraft(message, { ...options, group: { view, text } }, sent, selection.clear)
   }
   // Rows that a menu or command can start selecting from. A timed session on
   // Day isn't in the Day list, and a filter can hide the task altogether.

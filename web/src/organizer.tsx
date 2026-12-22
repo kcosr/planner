@@ -2,7 +2,7 @@ import { ChecklistLink } from './checklistField'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
 import { useFormDraft, useLibrary, useStore, type FormDraft } from './store'
-import { foldText, nameIssue, nameKey, shortcuts } from './catalogNames'
+import { nameIssue, nameKey, shortcuts } from './catalogNames'
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDown,
@@ -36,6 +36,7 @@ import {
 import { Dialog, IconButton } from './app/ui'
 import {
   at,
+  clockZone,
   nextMonth,
   plansFor,
   planOrder,
@@ -56,9 +57,10 @@ import {
   type Plan,
 } from './calendar'
 import { ListColorPicker, ListDot, Origin } from './listMarker'
-import type { List, SaveOutcome } from './records'
+import { matchesTaskText, type List, type SaveOutcome } from './records'
 import type { SentEntry } from './attempt'
 import { doneOn } from './deadlines'
+import { instantAt } from './zoneTime'
 import { DueDate } from './recurrence'
 import { validColor } from './themes/presets'
 import { Month } from './schedule'
@@ -838,18 +840,7 @@ function taskPredicate({ status, query }: TaskFilter) {
   const text = nameKey(query)
   // On a dated list, a repeating task is done once its date is settled.
   return (i: Item, p?: Plan) =>
-    (i.event || status === 'All' || (status === 'Done') === doneOn(i, p)) &&
-    (!text ||
-      foldText(
-        [
-          i.title,
-          i.notes,
-          ...i.checklist.map((s) => s.title),
-          i.url,
-          i.list,
-          ...i.tags.map((tag) => '#' + tag),
-        ].join(' '),
-      ).includes(text))
+    (i.event || status === 'All' || (status === 'Done') === doneOn(i, p)) && (!text || matchesTaskText(i, text))
 }
 
 function TaskFilters({
@@ -1254,7 +1245,12 @@ export function DayAgenda({
   } = usePreferences()
   const all = plansFor(o.items, date, date)
   const matchesTask = taskPredicate(taskFilter)
-  const timed = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
+  // A skipped clock time can resolve after a later wall time. Use the same
+  // order for the displayed rows and the session carrying the Day details.
+  const timed = all
+    .filter((x) => x.p.start !== null)
+    .map(({ i, p }) => ({ i, p, at: instantAt(clockZone, p.day, p.start!) }))
+    .sort((a, b) => a.at - b.at || planOrder(a.p, b.p))
   const blocks = timed.filter(({ i, p }) => matchesTask(i, p))
   // Keep the stored Day list intact. Only a session visible on this date
   // takes its task out of the untimed section of the agenda.
