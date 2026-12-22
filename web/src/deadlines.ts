@@ -274,7 +274,10 @@ export function deadlineSteps(ref: { id: string; expected_revision: number }, ol
       if (now.due !== null) send('clear_due_date')
     } else {
       const same = sameRule(now.dueRepeat && anchored(now.dueRepeat, due), rule)
-      if (now.due !== due || !same) send('set_due_date', { due: iso(due), ...(same ? {} : { due_repeat: rule }) })
+      // A stored move to February 28 must say whether to follow leap years,
+      // even if the phone and server were updated at different times.
+      if (now.due !== due || !same)
+        send('set_due_date', { due: iso(due), ...(!same || rule?.every === 'yearly' ? { due_repeat: rule } : {}) })
     }
     now = { ...now, due, dueRepeat: rule }
   }

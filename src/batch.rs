@@ -116,14 +116,30 @@ fn check_group(data: &Data, ctx: &Context, group: &Group, guard: &[Guard]) -> Re
     Ok(())
 }
 
-/// An owner save may have been recorded offline before delivery. Apply the
-/// same month-end rule as for saved items to a copy of the step, leaving
-/// the original request and its operation identity unchanged.
-pub(crate) fn canonical_yearly(name: &str, args: &mut Value) {
-    if matches!(name, "create_task" | "set_due_date")
-        && args["due_repeat"]["every"] == "yearly"
-        && let Some(due) = args["due"].as_str().and_then(|v| v.parse().ok())
-        && let Ok(rule) = serde_json::from_value::<DueRepeat>(args["due_repeat"].clone())
+/// An owner batch records the calendar chosen in the editor. A queued move
+/// can leave the yearly day implicit, keeping the prior day clipped to the
+/// end of the new month. Resolve it against the task at this step, before
+/// a completion in the same save advances the deadline. The original
+/// request and its operation identity stay unchanged.
+pub(crate) fn canonical_yearly(name: &str, args: &mut Value, data: &Data) {
+    if !matches!(name, "create_task" | "set_due_date") {
+        return;
+    }
+    let Some(due) = args["due"].as_str().and_then(|v| v.parse().ok()) else {
+        return;
+    };
+    let rule = if name == "set_due_date" && args["due_repeat"].is_null() {
+        args["id"]
+            .as_str()
+            .and_then(|s| s.parse::<Uuid>().ok())
+            .and_then(|id| data.items.iter().find(|i| i.id == id))
+            .and_then(|i| i.due_repeat)
+    } else if args["due_repeat"]["every"] == "yearly" {
+        serde_json::from_value(args["due_repeat"].clone()).ok()
+    } else {
+        None
+    };
+    if let Some(rule) = rule
         && let canonical = rule.canonical(due)
         && rule != canonical
     {
@@ -148,7 +164,7 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
     let mut labels = vec![];
     for (idx, mut step) in req.steps.into_iter().enumerate() {
         let mut label = step.name;
-        canonical_yearly(&label, &mut step.arguments);
+        canonical_yearly(&label, &mut step.arguments, data);
         let result = match label.as_str() {
             // One batch is already atomic. Single-task steps keep the merge,
             // review and Undo of each task separate on a phone.

@@ -80,6 +80,7 @@ pub(super) fn capture(steps: &mut [Value], data: &Data, now: DateTime<Utc>) {
     for step in steps {
         let name = step["name"].as_str().unwrap_or("").to_owned();
         let args = &mut step["arguments"];
+        batch::canonical_yearly(&name, args, &scratch);
         if name == "complete_task"
             && let Some(item) = find(&scratch, uuid(&args["id"]).ok())
             && item.due_repeat.is_some()
@@ -247,13 +248,13 @@ impl Action {
     ) -> Result<()> {
         let mut sides = BTreeMap::new();
         for mut step in take(steps) {
-            if let Some(name) = step["name"].as_str().map(str::to_owned) {
-                batch::canonical_yearly(&name, &mut step["arguments"]);
-            }
             let id = uuid(&step["arguments"]["id"]).ok();
             let (Some(name), Some(old), Some(live)) =
                 (deadline_step(&step), find(&self.before, id), find(data, id))
             else {
+                if step["name"] == "create_task" {
+                    batch::canonical_yearly("create_task", &mut step["arguments"], &self.before);
+                }
                 steps.push(step);
                 continue;
             };
@@ -269,19 +270,7 @@ impl Action {
                 continue;
             }
             let before = mine.item().clone();
-            // A move that omitted the repeat still saved a specific calendar
-            // projection. Carry the recorded leap day across a later replay.
-            if name == "set_due_date"
-                && step["arguments"]["due_repeat"].is_null()
-                && let Some(saved) = find(&self.proposed, id)
-                && let (Some(due), Some(rule @ DueRepeat::Yearly { .. })) =
-                    (saved.due, before.due_repeat)
-                && step["arguments"]["due"] == json!(due)
-                && saved.due_repeat == Some(rule.canonical(due))
-                && saved.due_repeat != Some(rule.anchored(due))
-            {
-                step["arguments"]["due_repeat"] = json!(saved.due_repeat);
-            }
+            batch::canonical_yearly(name, &mut step["arguments"], &mine.data);
             let understood = mine.run(&step);
             let after = mine.item();
             let mut out = Outgoing { theirs, steps };

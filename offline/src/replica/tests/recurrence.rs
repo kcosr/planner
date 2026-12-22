@@ -1936,3 +1936,79 @@ fn queued_yearly_moves_keep_their_saved_leap_day_when_rebuilt() {
         assert_eq!(sent(&mut s), msg);
     }
 }
+
+#[test]
+fn a_queued_yearly_move_and_completion_preserve_the_leap_day_after_upgrade() {
+    for in_flight in [false, true] {
+        let start = repeating("2026-01-31", json!({"every":"yearly","day":31}), 40);
+        let mut s = paired(json!([start]));
+        let save = batch(json!([
+            step(
+                "set_due_date",
+                json!({"id":TASK,"expected_revision":40,"due":"2026-02-28"})
+            ),
+            step(
+                "complete_task",
+                json!({"id":TASK,"expected_revision":40,"completion_id":OTHER,"completed_on":"2026-02-28"})
+            ),
+        ]));
+        call(&mut s, "edit", save).unwrap();
+        // The older editor omitted the rule, clipping January 31 to the last
+        // day of February. Both schedules agree in 2027, then diverge in 2028.
+        let omit_rule = |batch: &mut Value| {
+            batch["steps"][0]["arguments"]
+                .as_object_mut()
+                .unwrap()
+                .remove("due_repeat");
+        };
+        let old = in_flight.then(|| {
+            let mut msg = attempt(&mut s);
+            omit_rule(&mut msg["body"]);
+            s["flight"]["bytes"] = json!(msg.to_string());
+            msg
+        });
+        omit_rule(&mut s["queue"][0]["body"]);
+        omit_rule(&mut s["undo"]["action"]["body"]);
+        s["working"]["items"][0]["due_repeat"]["day"] = json!(31);
+        s["queue"][0]["proposed"]["items"][0]["due_repeat"]["day"] = json!(31);
+        s["undo"]["action"]["proposed"]["items"][0]["due_repeat"]["day"] = json!(31);
+        if let Some(msg) = &old {
+            assert_eq!(attempt(&mut s), *msg);
+            let refused = json!({"operation_id":msg["operation_id"],"error":Error::new("wrong_format","Update")});
+            call(&mut s, "receipt", refused).unwrap();
+        }
+        let mut full = feed(None, 41, json!([start]));
+        full["format"] = json!(10);
+        call(&mut s, "pull", full).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        let row = live(&mut s);
+        assert_eq!(row["due"], "2027-02-28");
+        assert_eq!(row["due_repeat"]["day"], 29);
+        let msg = attempt(&mut s);
+        assert_eq!(
+            msg["body"]["steps"][0]["arguments"]["due_repeat"]["day"],
+            29
+        );
+        if let Some(old) = old {
+            assert_ne!(old["operation_id"], msg["operation_id"]);
+        }
+        let data = rules::apply(
+            &parse(s["base"].clone()).unwrap(),
+            DEVICE.parse().unwrap(),
+            42,
+            DateTime::from_timestamp_millis(NOW).unwrap(),
+            "batch",
+            msg["body"].clone(),
+        )
+        .unwrap();
+        let item = &data.items[0];
+        assert_eq!(
+            json!(item.completions),
+            json!([completed("2026-02-28", "2026-02-28", "2027-02-28")])
+        );
+        assert_eq!(
+            json!(time::next_due(item, "2028-01-01".parse().unwrap())),
+            "2028-02-29"
+        );
+    }
+}

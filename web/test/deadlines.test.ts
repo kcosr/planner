@@ -348,3 +348,14 @@ test('correcting a deadline with a coincidental new interval preserves the date 
     /identifier/,
   )
 })
+
+test('a yearly move records the February day chosen in the editor, even when completing it now', () => {
+  const start = repeating('2026-01-31', { every: 'yearly', day: 31 })
+  for (const anchor of [28, 29]) {
+    const goal = repeating('2026-02-28', { every: 'yearly', day: anchor })
+    for (const next of [goal, finish(goal, '2026-02-28')]) {
+      const { edits } = deadlineSteps(ref, start, next)
+      assert.deepEqual(edits[0]!.arguments, { ...ref, due: '2026-02-28', due_repeat: goal.dueRepeat })
+    }
+  }
+})

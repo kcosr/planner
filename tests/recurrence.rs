@@ -1180,3 +1180,27 @@ fn a_recorded_owner_batch_uses_the_same_yearly_month_end_as_saved_items() {
         }
     }
 }
+
+#[test]
+fn a_delayed_phone_move_keeps_its_calendar_even_if_the_server_updated_first() {
+    for (anchor, expected) in [(None, 29), (Some(28), 28), (Some(29), 29)] {
+        let mut p = Plans::with(
+            "2027-01-01T00:00:00Z",
+            repeating("2027-01-31", DueRepeat::Yearly { day: 31 }),
+        );
+        let mut args = json!({"id":TASK,"expected_revision":5,"due":"2027-02-28"});
+        if let Some(day) = anchor {
+            args["due_repeat"] = json!({"every":"yearly","day":day});
+        }
+        let batch = json!({"steps":[{"name":"set_due_date","arguments":args}]});
+        planner::batch::run(&mut p.data, &p.ctx, batch).unwrap();
+        assert_eq!(
+            p.item().due_repeat,
+            Some(DueRepeat::Yearly { day: expected })
+        );
+        assert_eq!(
+            time::next_due(p.item(), day("2028-01-01")),
+            Some(day(&format!("2028-02-{expected}")))
+        );
+    }
+}
