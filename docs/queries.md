@@ -44,7 +44,7 @@ Supply a built-in or saved view name or ID in `view`. Everything includes all li
 | `agenda` | Today’s Day list with open tasks first, then timed sessions and events by start |
 | `calendar` | Today’s Day list in manual order and timed commitments by start |
 | `day_list` | Just today’s untimed entries |
-| `overdue` | Open tasks past their deadline, earliest deadline first |
+| `overdue` | Open tasks past their deadline, earliest deadline first, then in list and task order |
 | `missed` | Unfinished earlier Day list entries and sessions that ended unfinished, through today |
 
 To match **Day → All** for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. For **Open** or **Done**, keep all event rows and the task placements whose `done` value is `false` or `true`, respectively. Reading the parent task’s status requires `list_tasks`. Passing `status` directly returns only task rows and placements, excluding appointments. The UI’s status and text selections stay in that window.
@@ -79,11 +79,11 @@ Use `text` for case-insensitive, Unicode-normalized word matching. All words mus
 | --- | --- |
 | `due_within_days` | Open tasks with a deadline from today through that many days later. `0` means today and `7` reaches the same weekday next week. A repeating deadline matches on any date in the range. |
 | `overdue` | Open tasks past their deadline. Together with `due_within_days`, a task matching either one is included. |
-| `no_upcoming` | Open tasks with no plan left: nothing scheduled, or only past and finished plans. A task planned for today or in progress has an upcoming plan. |
+| `no_upcoming` | Open tasks with no plan left: nothing scheduled, or only past and finished plans. An untimed entry for today and a session in progress still count as upcoming. |
 | `untagged` | Tasks and appointments with no labels. |
 | `recurring` | Repeating schedules and tasks with a repeating deadline. |
 
-All other conditions narrow the view. The two deadline conditions and `no_upcoming` leave out appointments. A view with `no_upcoming` needs both placement grants, `get_day_list` and `list_sessions`, so a restricted agent cannot mistake a hidden plan for an unplanned task. The equivalent query filters are `due_from` and `due_to`, `overdue`, `"placement":"no_upcoming"`, `untagged` and `recurring`.
+All other conditions narrow the view. The two deadline conditions and `no_upcoming` leave out appointments. A view with `no_upcoming` needs `list_tasks` and both placement grants, `get_day_list` and `list_sessions`. A restricted agent then cannot mistake a hidden plan for an unplanned task, or learn that a task is complete. The same grants apply to the `upcoming` and `no_upcoming` placement filters. The equivalent query filters are `due_from` and `due_to`, `overdue`, `"placement":"no_upcoming"`, `untagged` and `recurring`. Add `"status":"open"` to leave out completed tasks as a view does.
 
 ### Match the Unscheduled sidebar
 
@@ -91,9 +91,9 @@ Calendar's **Unscheduled** sidebar shows open tasks without placements and leave
 
 ### Sort a list
 
-Sorting changes only the returned order. The stored manual order stays as it was. `due` starts with the earliest deadline, `starred` puts starred tasks first and `created` starts with the oldest. `descending` reverses the values. Tasks without a deadline or a known creation date come last in both directions, and ties follow the manual order.
+Sorting changes only the returned order. The stored manual order stays as it was. `due` starts with the earliest deadline, `starred` puts starred tasks first and `created` starts with the oldest. `descending` reverses the values. Reminders sort by the task or appointment they belong to. Tasks without a deadline or a known creation date come last in both directions, and equal values follow the manual order. `title` ignores case and orders equal titles by ID.
 
-`created_at` is `null` when Planner does not know when an item was created, for example after an import from a file that has no dates. Planner never substitutes an estimate.
+Task and appointment rows leave out `created_at` when Planner does not know when the item was created, for example after an import from a file that has no dates. Planner never substitutes an estimate.
 
 ## Schedules and reminders
 

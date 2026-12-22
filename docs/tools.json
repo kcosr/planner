@@ -21363,7 +21363,7 @@
             "description": "Echo only after deciding to plan beyond the deadline."
           },
           "created_at": {
-            "description": "When the task was first captured, if that was earlier than this request. Defaults to now. A future time is recorded as now.",
+            "description": "When the task was first captured, if that was earlier than this request. Leave it out for now. Null records that the time is unknown. A future time is recorded as now.",
             "format": "date-time",
             "type": [
               "string",
@@ -28091,7 +28091,7 @@
         "additionalProperties": false,
         "properties": {
           "created_at": {
-            "description": "When the appointment was first captured, if earlier than this request. Defaults to now. A future time is recorded as now.",
+            "description": "When the appointment was first captured, if earlier than this request. Leave it out for now. Null records that the time is unknown. A future time is recorded as now.",
             "format": "date-time",
             "type": [
               "string",

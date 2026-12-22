@@ -11,14 +11,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 mod actions;
+mod capture_times;
 #[cfg(test)]
 mod list_tests;
 mod merge;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod upgrade;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const OVERRIDES: &str = "reminder_overrides";
 
 #[derive(Serialize, Deserialize)]
@@ -194,6 +196,32 @@ struct Request {
     arg: Value,
 }
 
+// Only a plan from an earlier version is converted through a JSON tree. It
+// stays as saved until the next change is written.
+fn request(bytes: &[u8]) -> Result<Request> {
+    let unreadable = |_| {
+        Error::new(
+            "invalid_record",
+            "Cannot read this plan. Keep the original and check the app version.",
+        )
+    };
+    let current = serde_json::from_slice::<Request>(bytes);
+    if let Ok(request) = &current
+        && request
+            .state
+            .as_ref()
+            .is_none_or(|s| s.version != upgrade::FROM)
+    {
+        return current.map_err(unreadable);
+    }
+    let mut saved: Value = serde_json::from_slice(bytes).map_err(unreadable)?;
+    if saved["state"]["version"] != upgrade::FROM {
+        return current.map_err(unreadable);
+    }
+    upgrade::state(&mut saved["state"]);
+    serde_json::from_value(saved).map_err(unreadable)
+}
+
 #[derive(Serialize)]
 struct Header<T> {
     result: T,
@@ -234,12 +262,7 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
         op,
         now,
         mut arg,
-    } = serde_json::from_slice(bytes).map_err(|_| {
-        Error::new(
-            "invalid_record",
-            "Cannot read this plan. Keep the original and check the app version.",
-        )
-    })?;
+    } = request(bytes)?;
     let now =
         DateTime::from_timestamp_millis(now).ok_or_else(|| Error::invalid("Invalid time."))?;
     if !arg.is_object() {

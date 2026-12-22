@@ -27,13 +27,20 @@ impl Layout {
                 };
                 (vec![Kind::Task], groups, Sort::Manual, order, Unfiltered)
             }
-            Self::Overdue => (
-                vec![Kind::Task],
-                vec![Group::Deadline],
-                Sort::Due,
-                vec![Due, Id],
-                Unfiltered,
-            ),
+            Self::Overdue => {
+                let order = if combined_lists {
+                    vec![Due, ListOrder, TaskOrder, Id]
+                } else {
+                    vec![Due, TaskOrder, Id]
+                };
+                (
+                    vec![Kind::Task],
+                    vec![Group::Deadline],
+                    Sort::Due,
+                    order,
+                    Unfiltered,
+                )
+            }
             Self::DayList => (
                 vec![Kind::DayEntry],
                 vec![Group::Day],
