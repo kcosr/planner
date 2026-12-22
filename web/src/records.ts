@@ -1,6 +1,8 @@
 import { builtInViews } from './catalogNames.ts'
 import { fromISO, iso, seriesKey, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
 
+import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type RawCompletion } from './deadlines.ts'
+
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
 export type List = Label & { order: number; color: string }
@@ -36,8 +38,8 @@ type RawItem = Entity & {
   focus: boolean
   due: string | null
   due_alert: string
-  monthly: boolean
-  month_anchor: number | null
+  due_repeat: DueRepeat | null
+  completions: RawCompletion[]
   notes: string
   url: string
   timing: string
@@ -58,7 +60,6 @@ export type SaveOptions = {
   addToTop?: 'task' | 'day_entry'
   dayList?: { day: number; tasks: Entry[] }
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
-  completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
   editList?: Pick<List, 'id' | 'name' | 'color'>
   allowLate?: boolean
@@ -100,6 +101,12 @@ function writePlan(p: Plan): RawPlan {
     skip: p.repeat ? (p.skip ?? []).map(iso) : [],
   }
 }
+const readDeadline = (i: Pick<RawItem, 'due' | 'due_repeat' | 'completions'>) => ({
+  due: i.due ? fromISO(i.due) : null,
+  dueRepeat: i.due_repeat ?? undefined,
+  completions: i.completions.map(readCompletion),
+})
+const noDeadline = { due: null, dueRepeat: undefined, completions: [] }
 function names(arr: Label[]) {
   const byId = new Map(arr.map((x) => [x.id, x.name]))
   return (id: string) => byId.get(id)!
@@ -139,10 +146,8 @@ export function library(state: Snapshot): Library {
       event: i.event,
       done: i.done,
       focus: i.focus,
-      due: i.due ? fromISO(i.due) : null,
+      ...readDeadline(i),
       dueAlert: i.due_alert,
-      monthly: i.monthly,
-      monthAnchor: i.month_anchor ?? undefined,
       notes: i.notes,
       url: i.url,
       timing: i.timing,
@@ -235,8 +240,8 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       focus: i.focus,
       due: i.due === null ? null : iso(i.due),
       due_alert: i.dueAlert,
-      monthly: i.monthly,
-      month_anchor: i.monthly ? (i.monthAnchor ?? null) : null,
+      due_repeat: i.dueRepeat ?? null,
+      completions: i.completions.map(writeCompletion),
       notes: i.notes ?? '',
       url: i.url ?? '',
       timing: i.timing ?? '',
@@ -457,14 +462,12 @@ export function commandsFor(
     if ((old?.focus ?? false) !== i.focus) add('set_starred', { ...ref, starred: i.focus })
     if ((old?.timing ?? '') !== i.timing) adjust('item', ref, i.timing)
     if (!i.event) {
+      const { edits, completing } = deadlineSteps(ref, old ? readDeadline(old) : noDeadline, readDeadline(i))
       if (old?.due_alert && !i.due_alert) adjust('deadline', ref, '')
-      if (old?.monthly && !i.monthly) add('delete_recurrence', ref)
-      if (i.due && (old?.due !== i.due || (!old?.monthly && i.monthly)))
-        add('set_due_date', { ...ref, due: i.due, monthly: i.monthly })
-      if (!i.due && old?.due) add('clear_due_date', ref)
+      steps.push(...edits)
       if (i.due_alert && old?.due_alert !== i.due_alert) adjust('deadline', ref, i.due_alert)
-      if ((old?.done ?? false) !== i.done || options.completeMonthly === id)
-        add(i.done ? 'complete_task' : 'reopen_task', ref)
+      steps.push(...completing)
+      if ((old?.done ?? false) !== i.done) add(i.done ? 'complete_task' : 'reopen_task', ref)
     }
     const handled = new Set<string>()
     for (const p of old?.plans ?? []) {

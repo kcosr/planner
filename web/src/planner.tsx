@@ -16,6 +16,16 @@ import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
 import { compareIds, type List, type SaveOptions } from './records'
+import {
+  complete as completeOccurrence,
+  completedMessage,
+  doneOn,
+  historyChanged,
+  recorded,
+  reopenedOn,
+  skipTo,
+  skipped,
+} from './deadlines'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
@@ -76,6 +86,7 @@ import {
   clock,
   clockLabel,
   dateLabel,
+  datedLabel,
   freeTime,
   suggestSession,
   isMissed,
@@ -117,6 +128,7 @@ type Editing = {
   newSession?: Plan
   suggestTime?: boolean
   showPlan?: boolean
+  showHistory?: boolean
   source?: Plan
   item: Item
   selected?: string
@@ -481,16 +493,17 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       newSession,
       suggestTime,
       showPlan = !!p,
-    }: { newSession?: Plan; suggestTime?: boolean; showPlan?: boolean } = {},
+      showHistory,
+    }: { newSession?: Plan; suggestTime?: boolean; showPlan?: boolean; showHistory?: boolean } = {},
   ) {
     close()
-    const source = p?.repeat && !p.series ? upcoming(p) : p
+    const source = p?.repeat && !p.series ? upcoming(p, i) : p
     // A detached first occurrence can make the original start date an exception.
     // Anchor each field to a real remaining occurrence, including secondary schedules.
     const current = {
       ...i,
       plans: i.plans.map((x) =>
-        x.repeat ? { ...x, day: source?.series === x.id ? source.day : upcoming(x).day } : x,
+        x.repeat ? { ...x, day: source?.series === x.id ? source.day : upcoming(x, i).day } : x,
       ),
     }
     setEdit({
@@ -499,6 +512,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       source,
       fresh: false,
       showPlan: showPlan || !!newSession,
+      showHistory,
       newSession,
       suggestTime,
     })
@@ -529,13 +543,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       (opened.list !== existing.list || opened.tags.some((tag, n) => tag !== existing.tags[n]))
     if (renamed || i.revision !== existing?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
-    let completeMonthly: string | undefined
-    if (i.done && i.monthly && !existing?.done && i.due !== null) {
-      const monthAnchor = i.monthAnchor ?? at(i.due).getUTCDate()
-      const next = nextMonth(i.due, 1, monthAnchor)
-      completeMonthly = i.id
-      message = 'Completed · Next due ' + dateLabel(next)
-    }
     let next = library
     let value: Item | null = i.event && !i.plans.length ? null : i
     if (value && target?.start === null) {
@@ -545,7 +552,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       next = { ...library, items: ordered }
       value = ordered.find((x) => x.id === i.id)!
     }
-    const options = { item: { id: i.id, value }, allowLate: !!why, series, completeMonthly, addToTop }
+    const options = { item: { id: i.id, value }, allowLate: !!why, series, addToTop }
     if (!(await persist(next, message, options))) return
     if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
     warning(null)
@@ -667,8 +674,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const { i } = update
     const old = items.find((x) => x.id === i.id)
     const deadline = i.due
+    // Completing or reversing an occurrence moves the deadline around existing plans.
     const conflict =
-      deadline == null || i.done
+      deadline == null || i.done || (old && historyChanged(i, old))
         ? undefined
         : i.plans
             .flatMap((p) => {
@@ -695,8 +703,28 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       })
     else commit(update)
   }
-  function complete(i: Item) {
-    save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
+  function complete(i: Item, p?: Plan) {
+    if (!i.done && p && doneOn(i, p)) {
+      const reopened = reopenedOn(i, p.day)
+      if (!reopened) return history(i)
+      return save(
+        reopened,
+        'Completion removed' + (reopened.due === null ? '' : ' · Due ' + datedLabel(reopened.due)),
+      )
+    }
+    if (i.done || !i.dueRepeat) return save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
+    if (recorded(i, today)) return notify('Already completed today · Due ' + datedLabel(i.due!))
+    const next = completeOccurrence(i, uid(), today)
+    if (!next) return notify('The next deadline is outside the supported dates.')
+    save(next, completedMessage(next))
+  }
+  function history(i: Item) {
+    open(i, undefined, { showHistory: true })
+  }
+  function skip(i: Item) {
+    const due = skipTo(i)
+    if (due === undefined) return
+    save(skipped(i, due), 'Skipped missed dates · Due ' + (due === today ? 'today' : datedLabel(due)))
   }
   function move(
     i: Item,
@@ -797,6 +825,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   const shortcutsForWork: Shortcuts = {
     busy,
+    skip,
     defaults: settings.defaults,
     day(entry, day) {
       const { i } = entry
@@ -980,6 +1009,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     calendar,
     save,
     complete,
+    history,
+    skip,
     open,
     capture: {
       view: taskView,
@@ -1029,7 +1060,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     order: async (rows, i, dest) => {
       if (!rows.includes(i) || !rows.includes(dest) || i === dest) return
       const dated = main === 'Day'
-      if (dated ? i.done !== dest.done : main !== 'Lists' || !lists.includes(selected)) return
+      const day = dated ? { day: agendaDay } : undefined
+      if (dated ? doneOn(i, day) !== doneOn(dest, day) : main !== 'Lists' || !lists.includes(selected)) return
       if ([i, dest].some((row) => items.find((x) => x.id === row.id)?.revision !== row.revision)) {
         close()
         return notify('The list changed. Check the order and try again.')

@@ -1,0 +1,88 @@
+.dueText .dueRepeat {
+  margin-inline-start: 1px;
+  opacity: 0.85;
+}
+/* Date inputs are taller than selects. Keep each pair level. */
+.deadlineField .fields > label > :is(input, select) {
+  min-height: 39px;
+}
+.deadlineField .skipMissed {
+  gap: 10px;
+}
+.completionHistory {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.completionHistory > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 550;
+  list-style: none;
+}
+.completionHistory > summary::-webkit-details-marker {
+  display: none;
+}
+.completionHistory > summary svg.lucide {
+  width: 16px;
+  height: 16px;
+  color: var(--sub);
+}
+.completionHistory > summary .count {
+  color: var(--sub);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.completionHistory[open] > summary .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+.completionHistory > small {
+  display: block;
+  padding: 2px 12px 8px;
+}
+.completionHistory ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.completionHistory li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 6px 6px 6px 12px;
+  border-top: 1px solid var(--line);
+}
+.completionHistory li > .grow {
+  min-width: 0;
+}
+.completionHistory li b,
+.completionHistory li small {
+  display: block;
+}
+.completionHistory li b {
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.completionHistory li .icon {
+  flex: none;
+  color: var(--sub);
+}
+.completionHistory > .subtle {
+  width: 100%;
+  min-height: 40px;
+  border-top: 1px solid var(--line);
+  color: var(--sub);
+}
+.reminderRow > .skipMissed {
+  margin-top: 6px;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .completionHistory li .icon {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

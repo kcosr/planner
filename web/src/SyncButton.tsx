@@ -12,8 +12,9 @@ import {
 } from 'lucide-react'
 import { ApiError } from './api'
 import { Confirm, Dialog, IconButton } from './app/ui'
-import { clock } from './calendar'
+import { clock, fromISO } from './calendar'
 import { nameIssue } from './catalogNames'
+import { repeatLabel } from './deadlines'
 import { bundled, onChange, request, serverOrigin } from './offline'
 import type { Snapshot } from './records'
 import { useLibrary, useSettingsData } from './store'
@@ -70,7 +71,10 @@ function validData(data: Data) {
         strings([item.id, item.title, item.list, item.notes, item.url, item.due_alert, item.timing]) &&
         (item.due === null || typeof item.due === 'string') &&
         strings(item.tags) &&
-        [item.done, item.event, item.monthly, item.focus].every((value) => typeof value === 'boolean') &&
+        [item.done, item.event, item.focus].every((value) => typeof value === 'boolean') &&
+        (item.due_repeat === null || (object(item.due_repeat) && typeof item.due_repeat.every === 'string')) &&
+        Array.isArray(item.completions) &&
+        item.completions.every((c) => c && strings([c.id, c.due, c.completed_on, c.next_due])) &&
         Array.isArray(item.plans) &&
         item.plans.every(
           (p) =>
@@ -402,6 +406,7 @@ function fieldName(field: string) {
   if (path[1] === 'tag') return 'Tags'
   if (path[1] === 'focus') return 'Star'
   if (path[1] === 'deadline') return 'Deadline or completion'
+  if (path[1] === 'completion') return 'Completion history'
   if (path.length === 1 && field.length === 36) return 'Whole record'
   const label = (path[1] || field).replaceAll('_', ' ')
   return label.charAt(0).toUpperCase() + label.slice(1)
@@ -432,6 +437,27 @@ function Notes({ notes, label }: { notes: string; label: string }) {
       </div>
       <textarea ref={field} aria-label={'Notes · ' + label} readOnly rows={3} value={notes} />
     </div>
+  )
+}
+
+// A long history is mostly identical. Show the entries the versions disagree on.
+function SyncHistory({ item, conflict }: { item: Data['items'][number]; conflict: Conflict }) {
+  if (!item.completions.length) return null
+  const versions = [conflict.original, conflict.phone, conflict.server].map(
+    (data) => data.items.find((i) => i.id === item.id)?.completions ?? [],
+  )
+  const differs = item.completions.filter(
+    (c) => !versions.every((entries) => entries.some((e) => e.id === c.id && e.completed_on === c.completed_on)),
+  )
+  return (
+    <p>
+      {item.completions.length === 1 ? 'Completed once' : 'Completed ' + item.completions.length + ' times'}
+      {differs.slice(-5).map((c) => (
+        <small key={c.id}>
+          Completed {c.completed_on} · Due {c.due}
+        </small>
+      ))}
+    </p>
   )
 }
 
@@ -482,7 +508,7 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
             {item.due && (
               <p>
                 Due {item.due}
-                {item.monthly && ' · Monthly'}
+                {item.due_repeat && ' · ' + repeatLabel(item.due_repeat, fromISO(item.due))}
                 <small>
                   {item.due_alert
                     ? 'Reminder at ' +
@@ -492,6 +518,7 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
                 </small>
               </p>
             )}
+            <SyncHistory item={item} conflict={conflict} />
             {item.plans.map((p) => {
               const lead = p.alert || item.timing || defaults
               const reminder =

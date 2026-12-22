@@ -16,7 +16,6 @@ import {
   Circle,
   Clock3,
   Ellipsis,
-  Flag,
   GripVertical,
   Hash,
   Inbox,
@@ -39,7 +38,7 @@ import {
   nextMonth,
   plansFor,
   planOrder,
-  upcoming,
+  upcomingPlans,
   viewSummary,
   type View,
   clockLabel,
@@ -50,7 +49,6 @@ import {
   isMissed,
   lastDate,
   name,
-  overdue,
   range,
   time,
   today,
@@ -59,6 +57,8 @@ import {
 } from './calendar'
 import { ListColorPicker, ListDot, Origin } from './listMarker'
 import type { List } from './records'
+import { doneOn } from './deadlines'
+import { DueDate } from './recurrence'
 import { validColor } from './themes/presets'
 import { Month } from './schedule'
 import { usePreferences } from './preferences'
@@ -93,7 +93,9 @@ export type Organize = {
   browse: (list: string, tag?: string, id?: string) => void
   newList: (list?: string) => void
   open: (i: Item, p?: Plan, options?: { showPlan: boolean }) => void
-  complete: (i: Item) => void
+  complete: (i: Item, p?: Plan) => void
+  history: (i: Item) => void
+  skip: (i: Item) => void
   capture: {
     view?: View
     lists: string[]
@@ -333,19 +335,16 @@ export function Browser({
     </div>
   )
 }
-function CheckTask({ o, i, session }: { o: Organize; i: Item; session?: Plan }) {
-  const action = i.done ? 'Reopen' : 'Complete'
+function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
+  const done = doneOn(i, p)
+  const action = done ? 'Reopen' : 'Complete'
   return (
     <IconButton
-      label={
-        session?.start != null
-          ? action + ' task · ' + i.title + ' · ' + time(session.start)
-          : action + ' ' + i.title
-      }
+      label={p?.start != null ? action + ' task · ' + i.title + ' · ' + time(p.start) : action + ' ' + i.title}
       className="icon doTask"
-      onClick={() => o.complete(i)}
+      onClick={() => o.complete(i, p)}
     >
-      {i.done ? <CheckCircle2 /> : <Circle />}
+      {done ? <CheckCircle2 /> : <Circle />}
     </IconButton>
   )
 }
@@ -416,7 +415,7 @@ function MoreActions({ o, i, placement }: { o: Organize; i: Item; placement?: Pl
   )
 }
 function Placements({ o, i }: { o: Organize; i: Item }) {
-  const entries = i.plans.map(upcoming).sort((x, y) => x.day - y.day || (x.start ?? -1) - (y.start ?? -1))
+  const entries = upcomingPlans(i).sort((x, y) => x.day - y.day || (x.start ?? -1) - (y.start ?? -1))
   return (
     <div className="placements">
       {!entries.length && <span className="idle">Unscheduled</span>}
@@ -427,7 +426,9 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
         return (
           <span
             key={p.id}
-            className={'placement ' + (daily ? 'dayBadge' : 'timedBadge') + (p.finished ? ' wasDone' : '')}
+            className={
+              'placement ' + (daily ? 'dayBadge' : 'timedBadge') + (p.finished || doneOn(i, p) ? ' wasDone' : '')
+            }
           >
             <button title={'Show ' + name(p.day) + ' on calendar'} onClick={() => o.calendar(i, p)}>
               {daily ? <Sun /> : p.repeat ? <Repeat /> : <Clock3 />}
@@ -512,12 +513,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
                 #{t}
               </button>
             ))}
-            {i.due !== null && (
-              <span className={'dueText' + (overdue(i) ? ' overdue' : '')}>
-                <Flag />
-                Due {dateLabel(i.due)}
-              </span>
-            )}
+            <DueDate i={i} />
           </div>
         </div>
         <Placements o={o} i={i} />
@@ -594,8 +590,9 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
 
 function taskPredicate({ status, query }: TaskFilter) {
   const text = query.toLowerCase().trim()
-  return (i: Item) =>
-    (i.event || status === 'All' || (status === 'Done') === i.done) &&
+  // On a dated list, a repeating task is done once its date is settled.
+  return (i: Item, p?: Plan) =>
+    (i.event || status === 'All' || (status === 'Done') === doneOn(i, p)) &&
     (!text ||
       [i.title, i.notes, i.url, i.list, ...i.tags.map((tag) => '#' + tag)].join(' ').toLowerCase().includes(text))
 }
@@ -655,7 +652,8 @@ export function TaskLists({ o }: { o: Organize }) {
   const rows = o.items.filter((x) => listMatch(x, o.selected) && (!o.tag || x.tags.includes(o.tag)))
   const emptyInView = named && !rows.length && o.active.name !== 'Everything'
   const active = rows.filter((x) => !x.done)
-  const filtered = rows.filter(taskPredicate(filters))
+  const matchesTask = taskPredicate(filters)
+  const filtered = rows.filter((i) => matchesTask(i))
   const region = useRef<HTMLDivElement>(null)
   const drag = useTaskDrag(o.items, status + q)
   const roving = useRef('')
@@ -797,9 +795,8 @@ export function TaskLists({ o }: { o: Organize }) {
             } else if (key === 't') {
               if (!i.done && !todaysEntry(i)) o.today(i)
             } else if (key === 'd' && !i.done) {
-              const p = i.plans
+              const p = upcomingPlans(i)
                 .filter((p) => !p.finished)
-                .map(upcoming)
                 .sort((a, b) => a.day - b.day)[0]
               if (p) o.open(i, p)
               else o.more(i)
@@ -912,12 +909,7 @@ function DayDetails({ i, entry }: { i: Item; entry?: Plan }) {
           {clockLabel(entry.alert)}
         </span>
       )}
-      {i.due !== null && (
-        <span className={'dueText' + (overdue(i) ? ' overdue' : '')}>
-          <Flag />
-          Due {dateLabel(i.due)}
-        </span>
-      )}
+      <DueDate i={i} />
     </>
   )
 }
@@ -961,7 +953,7 @@ export function DayAgenda({
   const all = plansFor(o.items, date, date)
   const matchesTask = taskPredicate(taskFilter)
   const timed = all.filter((x) => x.p.start !== null).sort((a, b) => planOrder(a.p, b.p))
-  const blocks = timed.filter(({ i }) => matchesTask(i))
+  const blocks = timed.filter(({ i, p }) => matchesTask(i, p))
   // Keep the stored Day list intact. Only a session visible on this date
   // takes its task out of the untimed section of the agenda.
   const firstSession = new Map<string, Plan>()
@@ -969,14 +961,15 @@ export function DayAgenda({
   const untimed = all.filter((x) => x.p.start === null)
   const dayEntries = new Map(untimed.map(({ i, p }) => [i.id, p]))
   const standalone = untimed.filter(({ i }) => !firstSession.has(i.id))
-  const doneCount = standalone.filter(({ i }) => i.done).length
+  const doneCount = standalone.filter(({ i, p }) => doneOn(i, p)).length
   const daily = standalone
-    .filter(({ i }) => matchesTask(i))
-    .sort((a, b) => Number(a.i.done) - Number(b.i.done) || planOrder(a.p, b.p))
+    .filter(({ i, p }) => matchesTask(i, p))
+    .sort((a, b) => Number(doneOn(a.i, a.p)) - Number(doneOn(b.i, b.p)) || planOrder(a.p, b.p))
   const rows = daily.map(({ i }) => i)
-  const active = rows.filter((i) => !i.done)
-  const completed = rows.filter((i) => i.done)
-  const group = (i: Item) => (i.done ? completed : active)
+  const isDone = (i: Item) => doneOn(i, { day: date })
+  const active = rows.filter((i) => !isDone(i))
+  const completed = rows.filter(isDone)
+  const group = (i: Item) => (isDone(i) ? completed : active)
   const drag = useTaskDrag(o.items, JSON.stringify([date, taskFilter.status, taskFilter.query]))
   const noTasks = !daily.length && !blocks.some(({ i }) => !i.event)
   const label = date === today ? 'Today' : name(date)
@@ -1000,7 +993,7 @@ export function DayAgenda({
     else if (key === ' ') {
       if (p.start !== null) return o.finish(i, p)
       if (taskFilter.status !== 'All') completing.current = rows.indexOf(i)
-      o.complete(i)
+      o.complete(i, p)
     } else if (key === 's' && p.start === null && !i.done) o.schedule(i, p)
     else if (key === 's' || key === 'd') o.open(i, p)
     else if (key === 't') {
@@ -1033,7 +1026,7 @@ export function DayAgenda({
                   data-placement={p.id}
                   data-day-entry={i.id}
                   data-source={i.list}
-                  className={'agendaTask ' + (i.done ? 'checked' : '')}
+                  className={'agendaTask ' + (doneOn(i, p) ? 'checked' : '')}
                 >
                   <div className="taskInfo">
                     {group(i).length > 1 && (
@@ -1041,7 +1034,7 @@ export function DayAgenda({
                         <GripVertical />
                       </span>
                     )}
-                    <CheckTask o={o} i={i} />
+                    <CheckTask o={o} i={i} p={p} />
                   </div>
                   <div className="agendaSummary">
                     <LinkedTitle item={i}>
@@ -1098,11 +1091,11 @@ export function DayAgenda({
                   className={
                     'agendaRow ' +
                     (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') +
-                    (i.done ? ' checked' : '')
+                    (doneOn(i, p) ? ' checked' : '')
                   }
                 >
                   <div className="row sessionHeading">
-                    {!i.event && <CheckTask o={o} i={i} session={p} />}
+                    {!i.event && <CheckTask o={o} i={i} p={p} />}
                     <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
                     <ItemLink item={i} />
                     {!i.event && <MoreActions o={o} i={i} placement={p} />}

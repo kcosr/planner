@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { test, expect, scheduleTask, type Planner } from './fixture'
-import { iso, fromISO, nextMonth } from '../src/calendar'
+import { at, iso, fromISO, nextMonth } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -437,7 +437,7 @@ test('deadline and plans stay independent through defer, explicit due changes an
   const deadline = nextMonth(today(), 2)
   await dialog(page).getByLabel('Due date').fill(iso(deadline))
   await dialog(page).getByLabel('Due reminder').selectOption('before')
-  await dialog(page).getByLabel('Repeat monthly').check()
+  await dialog(page).getByLabel('Repeat deadline').selectOption('monthly')
   await button(page, 'Save').click()
   await expect(dialog(page)).toHaveCount(0)
   await button(page, 'Reminders').click()
@@ -446,7 +446,7 @@ test('deadline and plans stay independent through defer, explicit due changes an
   expect((await planner.state()).items[0]).toMatchObject({
     due: iso(deadline),
     due_alert: 'before',
-    monthly: true,
+    due_repeat: { every: 'monthly', day: at(deadline).getUTCDate() },
   })
   await button(page, 'Resume').click()
   await expect.poll(async () => (await planner.state()).settings.enabled).toBe(true)

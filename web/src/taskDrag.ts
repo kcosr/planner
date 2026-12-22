@@ -72,7 +72,7 @@ function startTaskDrag(e: ReactPointerEvent, rows: Item[], order: Organize['orde
               row !== source &&
               row instanceof HTMLElement &&
               row.dataset[key] !== undefined &&
-              (!day || row.classList.contains('checked') === rows[from].done),
+              (!day || row.classList.contains('checked') === source.classList.contains('checked')),
           )
       : undefined
     if (target !== next) {

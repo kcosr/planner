@@ -7,10 +7,10 @@ function data(after: number | null, seq: number): Pull {
   return {
     after,
     seq,
-    protocol: 2,
+    protocol: 3,
     device_id: 'abc',
     epoch: 'one',
-    format: 6,
+    format: 7,
     alarm_seq: 1,
     complete: true,
     removed: { items: [], lists: [], tags: [], views: [], settings: [] },
@@ -51,8 +51,8 @@ function initial() {
     done: false,
     due: null,
     due_alert: '',
-    monthly: false,
-    month_anchor: null,
+    due_repeat: null,
+    completions: [],
     notes: '',
     url: '',
     timing: '',
@@ -111,7 +111,7 @@ test('identity, format and completeness precede the equal-cursor fast path', () 
   for (const patch of [
     { device_id: 'other' },
     { epoch: 'other' },
-    { format: 7 },
+    { format: 8 },
     { complete: false },
     { protocol: 1 },
     { after: 2 },
@@ -121,7 +121,7 @@ test('identity, format and completeness precede the equal-cursor fast path', () 
   const full = {
     ...old.raw,
     ...data(null, 3),
-    format: 7,
+    format: 8,
     lists: old.raw.lists,
     settings: { zone: 'Europe/London' },
   }

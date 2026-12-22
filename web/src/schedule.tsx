@@ -51,6 +51,7 @@ import {
   type Item,
   type Plan,
 } from './calendar'
+import { doneOn } from './deadlines'
 import { Origin } from './listMarker'
 
 export function Month({
@@ -114,7 +115,7 @@ type Interact = {
   today: (i: Item) => void
   edit: (i: Item, p?: Plan) => void
   finish: (i: Item, p: Plan) => void
-  complete: (i: Item) => void
+  complete: (i: Item, p?: Plan) => void
   move: (i: Item, p: Plan | undefined, day: number, start: number | null, before?: string) => void
   add: (d: number, t: number | null) => void
 }
@@ -404,10 +405,11 @@ export function Backlog({
 
 function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Interact; full?: boolean }) {
   const late = overdue(i)
+  const done = doneOn(i, p)
   const { settings } = usePreferences()
   return (
     <div
-      className={'task ' + (i.done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
+      className={'task ' + (done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
       onContextMenu={calendarContext(actions, i, p)}
       data-before={p?.id}
       data-owner={i.id}
@@ -416,10 +418,10 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
     >
       <button
         className="checkTask"
-        aria-label={(i.done ? 'Reopen ' : 'Complete ') + i.title}
-        onClick={() => actions.complete(i)}
+        aria-label={(done ? 'Reopen ' : 'Complete ') + i.title}
+        onClick={() => actions.complete(i, p)}
       >
-        {i.done ? <CheckCircle2 /> : <Circle />}
+        {done ? <CheckCircle2 /> : <Circle />}
       </button>
       <ItemLink item={i} />
       <button
@@ -442,7 +444,7 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
           ) {
             e.preventDefault()
             if (e.repeat) return
-            if (key === ' ') actions.complete(i)
+            if (key === ' ') actions.complete(i, p)
             else if (key === 't') actions.today(i)
             else if (key === 'm') actions.pickList(i)
             else if (key === 'd' && p) actions.edit(i, p)
@@ -459,7 +461,7 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
             <Flag />
             {full && 'Due ' + dateLabel(i.due!)}
           </span>
-        ) : i.monthly ? (
+        ) : i.dueRepeat ? (
           <Repeat />
         ) : p?.alert ? (
           <Bell />
@@ -526,7 +528,7 @@ function TimeBlock({
   const timed = i.plans.filter((x) => x.start !== null).sort((a, b) => a.day - b.day || a.start! - b.start!)
   const summary = p.minutes < 60,
     small = p.minutes < 40
-  const ended = i.done || p.finished
+  const ended = doneOn(i, p) || p.finished
   const scale = full ? 'full' : ''
   const bounds = {
     top: position(p.start!) + '%',
@@ -818,7 +820,7 @@ export function Schedule({
         </div>
         {showList && (
           <span className="count">
-            {days.reduce((n, d) => n + daily(d).filter(({ i }) => !i.done).length, 0)} open
+            {days.reduce((n, d) => n + daily(d).filter(({ i, p }) => !doneOn(i, p)).length, 0)} open
           </span>
         )}
         {full && showList && (

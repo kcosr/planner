@@ -40,9 +40,9 @@ function data(): Snapshot {
       focus: false,
       done: false,
       due: null,
-      monthly: false,
+      due_repeat: null,
+      completions: [],
       due_alert: '',
-      month_anchor: null,
       timing: '',
     })),
   }
@@ -99,9 +99,13 @@ test('a dynamic view retains its exclusions and tag groups when a list is rename
 })
 test('deadline removal clears its own reminder and recurrence in the same guarded form', () => {
   const raw = data()
-  Object.assign(raw.items[0], { due: '2028-01-31', monthly: true, month_anchor: 31, due_alert: 'before' })
+  Object.assign(raw.items[0], {
+    due: '2028-01-31',
+    due_repeat: { every: 'monthly', day: 31 },
+    due_alert: 'before',
+  })
   const ui = library(raw)
-  Object.assign(ui.items[0], { due: null, monthly: false, monthAnchor: undefined, dueAlert: '' })
+  Object.assign(ui.items[0], { due: null, dueRepeat: undefined, dueAlert: '' })
   const { guard, steps } = commandsFor(raw, ui, { item: { id: 'first', value: ui.items[0] } })
   assert.deepEqual(guard, [{ id: 'first', revision: 5 }])
   assert.deepEqual(

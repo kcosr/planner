@@ -88,7 +88,7 @@ test('changing one repeating work session keeps other sessions and dates', () =>
   assert.deepEqual(reviseSeries(series!, d, undefined, 'future'), [])
   assert.deepEqual(reviseSeries(series!, d, undefined, 'all'), [])
   updateClock('UTC', new Date('2028-01-01'))
-  assert.equal(upcoming(series!).day, d + 21)
+  assert.equal(upcoming(series!, item('Series', 'Work', [series!])).day, d + 21)
 })
 
 test('availability spans contexts, respects intervals and distinguishes overdue and missed', () => {

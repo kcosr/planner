@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 6)
+assert.equal(catalog.version, 7)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')
@@ -406,6 +406,63 @@ async function checkSavedFilters(agent, { atlas, home }) {
   assert.equal((await compare(agent, 'get_task', { id: b.id })).list.id, added.id)
 }
 
+// One task keeps a deadline that repeats and the history of its completions.
+async function checkRepeatingDeadline(agent, all) {
+  const { write, call, grants } = agent
+  const list = await write('create_list', { name: 'Household' })
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+  const task = await write('create_task', {
+    title: 'Replace water filter',
+    list_id: list.id,
+    due: day(-3),
+    due_repeat: { every: 'after_completion', days: 90 },
+  })
+  const request = { ...edit(task), occurrence: day(-3), completed_on: day(-2) }
+  const done = await write('complete_task', request)
+  assert.deepEqual([done.id, done.due], [task.id, day(88)])
+  // A second request for that occurrence never reaches the next one.
+  const again = await write('complete_task', { ...request, ...edit(done), completed_on: day(-1) })
+  assert.deepEqual([again.completion_id, again.due], [done.completion_id, day(88)])
+  await write('complete_task', { ...edit(again), occurrence: day(-9) }, 'conflict')
+  const completion = { id: done.completion_id, due: day(-3), completed_on: day(-2), next_due: day(88) }
+  const history = await compare(agent, 'list_completions', { item_id: task.id })
+  assert.deepEqual(
+    history.rows.map((r) => r.completion),
+    [completion],
+  )
+  assert.deepEqual((await compare(agent, 'get_task', { id: task.id })).completions, [completion])
+  assert.deepEqual(ids(await compare(agent, 'list_tasks', { list: list.id, recurring: true, status: 'open' })), [
+    task.id,
+  ])
+  const corrected = await write('update_completion', {
+    ...edit(again),
+    completion_id: done.completion_id,
+    completed_on: day(-1),
+  })
+  assert.equal(corrected.due, day(89))
+  // Undoing a completion removes history, so a write grant alone is refused.
+  await grants(
+    'custom',
+    all.filter((name) => name !== 'delete_completion'),
+  )
+  await write('reopen_task', edit(corrected), 'forbidden')
+  await grants('custom', all)
+  const undone = await write('reopen_task', edit(corrected))
+  assert.deepEqual([undone.id, undone.due], [task.id, day(-3)])
+  const monthly = await write('set_due_date', {
+    ...edit(undone),
+    due: '2027-02-28',
+    due_repeat: { every: 'monthly', day: 31 },
+  })
+  const paid = await write('complete_task', edit(monthly))
+  assert.equal(paid.due, '2027-03-31')
+  const removed = await write('delete_completion', { ...edit(paid), completion_id: paid.completion_id })
+  const stopped = await write('delete_recurrence', edit(removed))
+  const detail = await call('get_task', { id: task.id })
+  assert.deepEqual([detail.due, detail.due_repeat, detail.done], ['2027-03-31', undefined, false])
+  await write('delete_task', edit(stopped))
+}
+
 async function checkDelete(agent, { work, atlas, brief, home }) {
   const { write, call, unavailable, grants } = agent
   const detail = await call('get_task', { id: brief.id })
@@ -557,6 +614,7 @@ async function run() {
   await planner.grants('custom', all)
   await checkSavedFilters(planner, week)
   await checkManualOrders(planner)
+  await checkRepeatingDeadline(planner, all)
   // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
   const replacement = await agent('Replacement', { preset: 'write' }, writes)
   const detail = { id: week.brief.id }

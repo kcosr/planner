@@ -5,6 +5,8 @@ import {
   CalendarMinus,
   Clock3,
   Check,
+  FastForward,
+  History,
   ChevronRight,
   FolderInput,
   ListTodo,
@@ -15,7 +17,18 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { isMissed, name, planOrder, time, today, upcoming, type Item, type Plan } from './calendar'
+import {
+  datedLabel,
+  isMissed,
+  name,
+  planOrder,
+  time,
+  today,
+  upcomingPlans,
+  type Item,
+  type Plan,
+} from './calendar'
+import { doneOn, skipTo } from './deadlines'
 import { todaysEntry, type Organize } from './organizer'
 import { usePreferences } from './preferences'
 
@@ -47,7 +60,7 @@ export function CalendarActions({
   close: () => void
   showList: () => void
 }) {
-  const active = !i.done && !p.finished
+  const active = !doneOn(i, p) && !p.finished
   const missed = isMissed(i, p)
   return (
     <Dialog title={i.title} close={close} menu={{ anchor }}>
@@ -110,6 +123,7 @@ export function TaskActions({
   const [to, set] = useState(i.list)
   const showKeys = usePreferences().device === 'desktop'
   const selector = useRef<HTMLSelectElement>(null)
+  const next = skipTo(i)
   const entry = placement && i.plans.find((p) => p.start === null && p.day === placement.day)
   const back = () => (moveOnly ? close() : show('actions'))
   useEffect(() => {
@@ -151,8 +165,7 @@ export function TaskActions({
       <Dialog key="plans" title="Planned work" close={close} onBack={back} dismissOnBackdrop>
         <div className="stack taskPlans">
           <b>{i.title}</b>
-          {i.plans
-            .map(upcoming)
+          {upcomingPlans(i)
             .sort(planOrder)
             .map((p) => (
               <div className="row wrap" key={p.id}>
@@ -210,6 +223,16 @@ export function TaskActions({
         {placement?.start != null && entry && (
           <button role="menuitem" onClick={() => o.remove(i, entry)}>
             <CalendarMinus /> Remove from {dayLabel(entry)}
+          </button>
+        )}
+        {next !== undefined && (
+          <button role="menuitem" onClick={() => o.skip(i)}>
+            <FastForward /> Skip to {next === today ? 'today' : datedLabel(next)}
+          </button>
+        )}
+        {i.completions.length > 0 && (
+          <button role="menuitem" onClick={() => o.history(i)}>
+            <History /> Completion history ({i.completions.length})
           </button>
         )}
         {i.plans.length > 0 && (
