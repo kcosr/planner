@@ -410,3 +410,83 @@ test('the checklist waits for an in-flight Retry before allowing discard', async
   await expect(button(page, 'Retry')).toHaveCount(0)
   expect(await steps(planner)).toEqual(['Pack'])
 })
+
+test('checking independent steps commutes and Try again confirms the original check', async ({
+  page,
+  planner,
+}) => {
+  await seed(planner, ['Pack', 'Book'])
+  await badge(page).click()
+  const [pack, book] = (await planner.state()).items[0].checklist
+  const sent: string[] = []
+  await page.route('**/api/batch', async (route) => {
+    sent.push(route.request().postData()!)
+    if (sent.length > 2) return route.continue()
+    if (sent.length === 1) await planner.op('complete_step', { id: book.id, expected_revision: book.revision })
+    expect((await route.fetch()).ok()).toBe(true)
+    await route.abort()
+  })
+  await dialog(page).getByLabel('Pack').check()
+  await expect(dialog(page).getByLabel('Book')).toBeChecked()
+  await button(page, 'Try again').click()
+  await expect(button(page, 'Try again')).toHaveCount(0)
+  expect(sent).toEqual([sent[0], sent[0], sent[0]])
+  expect(JSON.parse(sent[0])).toMatchObject({
+    guard: [],
+    steps: [{ name: 'complete_step', arguments: { id: pack.id, expected_revision: pack.revision } }],
+  })
+  await dialog(page).getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await button(page, 'Undo last change').click()
+  await expect.poll(() => steps(planner)).toEqual(['Pack', '*Book'])
+})
+
+test('a queued uncheck survives a failed refresh after the check was saved', async ({ page, planner }) => {
+  await seed(planner, ['Pack'])
+  await badge(page).click()
+  let offline = true
+  await page.route('**/api/sync/pull*', (route) => (offline ? route.abort() : route.continue()))
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const commands: string[] = []
+  await page.route('**/api/batch', async (route) => {
+    commands.push(route.request().postDataJSON().steps[0].name)
+    await held
+    await route.continue()
+  })
+  const box = dialog(page).getByLabel('Pack')
+  try {
+    await box.check()
+    await expect.poll(() => commands.length).toBe(1)
+    await box.uncheck()
+    await dialog(page).getByRole('button', { name: 'Done', exact: true }).click()
+  } finally {
+    release()
+  }
+  await expect(dialog(page)).toContainText('Refresh to finish')
+  await expect(box).not.toBeChecked()
+  expect(await steps(planner)).toEqual(['*Pack'])
+  offline = false
+  await button(page, 'Try again').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect(commands).toEqual(['complete_step', 'reopen_step'])
+  expect(await steps(planner)).toEqual(['Pack'])
+})
+
+test('typing in a saved multiline step preserves the checked row and its identity', async ({ page, planner }) => {
+  await seed(planner, ['Buy\nmilk'])
+  const [first] = (await planner.state()).items[0].checklist
+  await planner.op('complete_step', { id: first.id, expected_revision: first.revision })
+  await expect(badge(page)).toHaveText('1/1')
+  await badge(page).click()
+  await button(page, 'Edit checklist').click()
+  const text = dialog(page).getByLabel('Step 1')
+  await text.press('Control+End')
+  await page.keyboard.type('!')
+  await expect(text).toHaveValue('Buy\nmilk!')
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect((await planner.state()).items[0].checklist).toMatchObject([
+    { id: first.id, done: true, title: 'Buy\nmilk!' },
+  ])
+})

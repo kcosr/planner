@@ -128,6 +128,8 @@ test('a proposed note keeps shared text that the saved task lacks and repeats no
   assert.equal(note('New headline', url + '\nA quote'), 'New headline\n\nA quote')
   assert.equal(note('', 'A quote ' + url), 'A quote ' + url)
   assert.equal(note('', url + '\nRead by Friday'), '')
+  assert.equal(note('Article', url + '\napproved', { ...task, notes: 'unapproved' }), 'approved')
+  assert.equal(note('Article', url + '\napproved', { ...task, notes: 'First\r\napproved\r\nLast' }), '')
   const long = 'x'.repeat(130)
   assert.equal(note('', long + '\n' + url), long)
 })

@@ -49,43 +49,53 @@ test('Retry finishes the new task once', async ({ page, planner }) => {
   expect((await planner.state()).items).toMatchObject([{ title: 'Send invoice' }])
 })
 
-test('Retry finishes creating the list and opens it', async ({ page, planner }) => {
-  await button(page, 'New list').click()
-  const editor = dialog(page, 'New list')
-  await editor.getByLabel('List name').fill('Clients')
-  const confirm = await loseSave(page, button(editor, 'Create list'))
-  await confirm()
-  await expect(editor).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()
-  expect((await planner.state()).lists.map((l) => l.name)).toEqual(['Inbox', 'Clients'])
-})
+for (const action of ['Retry', 'Resubmit']) {
+  test(action + ' finishes creating the list and opens it', async ({ page, planner }) => {
+    await button(page, 'New list').click()
+    const editor = dialog(page, 'New list')
+    await editor.getByLabel('List name').fill('Clients')
+    const save = button(editor, 'Create list')
+    const confirm = await loseSave(page, save)
+    await confirm(action === 'Retry' ? retry(page) : save)
+    await expect(editor).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Clients', exact: true })).toBeVisible()
+    expect((await planner.state()).lists.map((l) => l.name)).toEqual(['Inbox', 'Clients'])
+  })
 
-test('Retry finishes saving the view and selects it', async ({ page, planner }) => {
-  await button(page, 'Save a view').click()
-  const editor = dialog(page, 'Save a view')
-  await editor.getByLabel('View name').fill('Work')
-  const confirm = await loseSave(page, button(editor, 'Save view'))
-  await confirm()
-  await expect(editor).toHaveCount(0)
-  await expect(page.locator('.activeView')).toHaveText('Work')
-  expect((await planner.state()).views).toMatchObject([{ name: 'Work' }])
-})
+  test(action + ' finishes saving the view and selects it', async ({ page, planner }) => {
+    await button(page, 'Save a view').click()
+    const editor = dialog(page, 'Save a view')
+    await editor.getByLabel('View name').fill('Work')
+    const save = button(editor, 'Save view')
+    const confirm = await loseSave(page, save)
+    await confirm(action === 'Retry' ? retry(page) : save)
+    await expect(editor).toHaveCount(0)
+    await expect(page.locator('.activeView')).toHaveText('Work')
+    expect((await planner.state()).views).toMatchObject([{ name: 'Work' }])
+  })
 
-test('Retry finishes planning multiple tasks with one Day entry each', async ({ page, planner }) => {
-  const list_id = (await planner.state()).lists[0].id
-  for (const title of ['Send invoice', 'Check payment'])
-    await planner.op('create_task', { list_id, title, due: '2024-01-01' })
-  await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
-  await button(page, '2 overdue').click()
-  await button(dialog(page, 'Needs attention'), 'Plan multiple tasks').click()
-  const editor = dialog(page, 'Plan multiple tasks')
-  const today = new Date().toISOString().slice(0, 10)
-  const confirm = await loseSave(page, button(editor, 'Bring 2 to Today'))
-  await confirm()
-  await expect(editor).toHaveCount(0)
-  const entry = { day: today, start: null }
-  expect((await planner.state()).items).toMatchObject([{ plans: [entry] }, { plans: [entry] }])
-})
+  test(action + ' finishes planning multiple tasks with one Day entry each', async ({ page, planner }) => {
+    const list_id = (await planner.state()).lists[0].id
+    for (const title of ['Send invoice', 'Check payment'])
+      await planner.op('create_task', { list_id, title, due: '2024-01-01' })
+    await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+    await button(page, '2 overdue').click()
+    await button(dialog(page, 'Needs attention'), 'Plan multiple tasks').click()
+    const editor = dialog(page, 'Plan multiple tasks')
+    const today = new Date().toISOString().slice(0, 10)
+    const save = button(editor, 'Bring 2 to Today')
+    const confirm = await loseSave(page, save)
+    if (action === 'Resubmit') {
+      const first = editor.getByRole('checkbox', { name: 'Send invoice' })
+      await first.uncheck()
+      await first.check()
+    }
+    await confirm(action === 'Retry' ? retry(page) : save)
+    await expect(editor).toHaveCount(0)
+    const entry = { day: today, start: null }
+    expect((await planner.state()).items).toMatchObject([{ plans: [entry] }, { plans: [entry] }])
+  })
+}
 
 test('a remote change cannot bring Retry back for a discarded new task', async ({ page, planner }) => {
   const editor = await newTask(page)
@@ -347,3 +357,206 @@ for (const [from, to] of [
     expect(plans[0].id).not.toBe(plans[1].id)
   })
 }
+
+for (const removeEarlier of [true, false])
+  test(`Retry keeps the just-confirmed occurrence when ${removeEarlier ? 'deleting earlier history' : 'completing the next date'}`, async ({
+    page,
+    planner,
+  }) => {
+    const day = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+    const list_id = (await planner.state()).lists[0].id
+    const { id, revision } = await planner.op('create_task', {
+      list_id,
+      title: 'Daily',
+      due: day(-1),
+      due_repeat: { every: 'daily' },
+    })
+    if (removeEarlier)
+      await planner.op('complete_task', { id, expected_revision: revision, completed_on: day(-1) })
+    await page.locator('.entries .listTitle').click()
+    const editor = dialog(page, 'Unscheduled task')
+    const complete = editor.getByRole('button', { name: /^Complete · Due/ })
+    const confirm = await loseSave(page, complete)
+    await expect(button(editor, 'Save')).toBeDisabled()
+    const { completions } = (await planner.state()).items[0]
+    expect(completions).toHaveLength(removeEarlier ? 2 : 1)
+    const confirmed = completions.at(-1)!
+    if (removeEarlier) {
+      await editor.locator('.completionHistory summary').click()
+      await editor.getByRole('button', { name: /^Remove from history/ }).click()
+    } else await editor.getByLabel('Title', { exact: true }).fill('Revised')
+    await confirm()
+    await expect(editor.getByLabel('Due date')).toHaveValue(day(removeEarlier ? 1 : 0))
+    await (removeEarlier ? button(editor, 'Save') : complete).click()
+    await expect(editor).toHaveCount(0)
+    const [saved] = (await planner.state()).items
+    expect(saved.due).toBe(day(1))
+    expect(saved.completions[0]).toEqual(confirmed)
+    if (removeEarlier) expect(saved.completions).toHaveLength(1)
+    else {
+      expect(saved.title).toBe('Revised')
+      expect(saved.completions).toHaveLength(2)
+      expect(saved.completions[1]).toMatchObject({ due: day(0), next_due: day(1) })
+      expect(saved.completions[1].id).not.toBe(confirmed.id)
+    }
+  })
+
+test('Save on an existing task repeats its own edit even after the change stream delivers it', async ({
+  page,
+  planner,
+}) => {
+  const { editor, save } = await editTask(page, planner)
+  const confirm = await loseSave(page, save)
+  await expect(page.locator('.entries .listTitle')).toHaveText('First edit')
+  await expect(button(editor, 'Complete task')).toBeDisabled()
+  await confirm(save)
+  await expect(editor).toHaveCount(0)
+})
+
+test('saving a reverted title checks the unconfirmed edit before reporting success', async ({ page, planner }) => {
+  const { editor, save, title } = await editTask(page, planner)
+  let hold = true
+  await page.route('**/api/sync/pull*', (route) => (hold ? route.abort() : route.continue()))
+  const confirm = await loseSave(page, save)
+  await title.fill('Original')
+  hold = false
+  await save.click()
+  await expect(editor).toContainText('Check the earlier save')
+  await confirm()
+  await expect(title).toHaveValue('Original')
+  await save.click()
+  await expect(editor).toHaveCount(0)
+  expect((await planner.state()).items[0].title).toBe('Original')
+})
+
+test('midnight keeps the open Add and the same request behind a gateway timeout', async ({ page, planner }) => {
+  await page.clock.install({ time: new Date('2030-01-01T23:58:30Z') })
+  await page.reload()
+  const editor = await newTask(page)
+  const sent: string[] = []
+  await page.route('**/api/batch', async (route) => {
+    sent.push(route.request().postData()!)
+    if (sent.length > 2) return route.continue()
+    await route.fetch()
+    await route.fulfill({ status: 504, body: 'Gateway Timeout' })
+  })
+  await button(editor, 'Add').click()
+  await expect(retry(page)).toBeVisible()
+  await page.clock.runFor(120000)
+  await button(editor, 'Add').click()
+  await expect(editor).toHaveCount(0)
+  expect(sent).toEqual([sent[0], sent[0], sent[0]])
+  expect((await planner.state()).items).toHaveLength(1)
+})
+
+test('leaving during Complete keeps a late failure visible without an orphaned Retry', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Complete me' })
+  await page.locator('.entries .listTitle').click()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/batch', async (route) => {
+    await held
+    await route.abort()
+  })
+  try {
+    await button(page.getByRole('dialog'), 'Complete task').click()
+    await page.keyboard.press('Escape')
+    await button(dialog(page, 'Leave while saving?'), 'Leave editor').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(page.locator('.plannerFault')).toContainText('Could not confirm the save')
+  await expect(retry(page)).toHaveCount(0)
+  expect((await planner.state()).items[0].done).toBe(false)
+})
+
+test('an earlier receipt cannot replace Undo for a newer deletion', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { title: 'Keep me', list_id })
+  const quick = page.getByRole('textbox', { name: 'New task', exact: true })
+  await quick.fill('Add once')
+  await loseSave(page, button(page.getByRole('main'), 'Add'))
+  await button(page, 'Actions for Keep me').click()
+  await page.getByRole('menuitem', { name: 'Delete task' }).click()
+  await button(dialog(page, 'Delete task?'), 'Delete task').click()
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Add once'])
+  await quick.press('Enter')
+  await expect(quick).toHaveValue('')
+  await button(page, 'Undo last change').click()
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Keep me', 'Add once'])
+})
+
+test('a reused list or tag name cannot silently replace the chosen destination', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const list = await planner.op('create_list', { name: 'Work' })
+  const tag = await planner.op('create_tag', { name: 'Straße' })
+  await planner.op('create_task', { title: 'Review', list_id })
+  await page.locator('.entries .listTitle').click()
+  const editor = dialog(page, 'Unscheduled task')
+  const destination = editor.getByLabel('List', { exact: true })
+  await destination.selectOption('Work')
+  await button(editor, 'More options').click()
+  const tags = editor.getByLabel('Tags', { exact: true })
+  await tags.fill('STRASSE')
+  await planner.op('rename_list', { id: list.id, expected_revision: list.revision, name: 'Desk' })
+  await planner.op('rename_tag', { id: tag.id, expected_revision: tag.revision, name: 'Road' })
+  await planner.op('create_list', { name: 'Work' })
+  await planner.op('create_tag', { name: 'Straße' })
+  await expect(destination.locator('option')).toContainText(['Choose a list', 'Inbox', 'Desk', 'Work'])
+  await expect(destination).toHaveValue('')
+  await expect(editor).toContainText('A selected tag changed')
+  await expect(button(editor, 'Save')).toBeDisabled()
+  await destination.selectOption('Desk')
+  await tags.fill('Road')
+  await button(editor, 'Save').click()
+  await expect(editor).toHaveCount(0)
+  expect((await planner.state()).items[0]).toMatchObject({ list: list.id, tags: [tag.id] })
+})
+
+test('Move task Retry preserves a later choice and advances its revision', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const work = await planner.op('create_list', { name: 'Work' })
+  const home = await planner.op('create_list', { name: 'Home' })
+  await planner.op('create_task', { title: 'Move me', list_id })
+  await button(page, 'Actions for Move me').click()
+  await page.getByRole('menuitem', { name: 'Move to list' }).click()
+  const move = dialog(page, 'Move task')
+  const target = move.getByLabel('Move to list')
+  await target.selectOption('Work')
+  const confirm = await loseSave(page, button(move, 'Move'), false)
+  await target.selectOption('Home')
+  await confirm()
+  await expect(target).toHaveValue('Home')
+  expect((await planner.state()).items[0].list).toBe(work.id)
+  await button(move, 'Move').click()
+  await expect(move).toHaveCount(0)
+  expect((await planner.state()).items[0].list).toBe(home.id)
+})
+
+for (const action of ['Move up', 'Delete list', 'Delete view'])
+  test(`${action} finishes its dialog through Retry`, async ({ page, planner }) => {
+    const view = action === 'Delete view'
+    if (view) await planner.op('create_view', { name: 'Work', all_lists: true })
+    else {
+      await planner.op('create_list', { name: 'Work' })
+      await button(page, 'Work').click()
+    }
+    await button(page, view ? 'Edit Work view' : 'Edit list').click()
+    const editor = dialog(page, view ? 'Edit view' : 'Edit list')
+    let submit = button(editor, action)
+    if (action !== 'Move up') {
+      await submit.click()
+      submit = button(dialog(page, action + '?'), action)
+    }
+    const confirm = await loseSave(page, submit, false)
+    await confirm()
+    await expect(editor).toHaveCount(0)
+    const state = await planner.state()
+    if (view) expect(state.views).toEqual([])
+    else expect(state.lists.map((l) => l.name)).toEqual(action === 'Move up' ? ['Work', 'Inbox'] : ['Inbox'])
+  })

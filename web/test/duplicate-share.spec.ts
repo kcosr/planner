@@ -562,3 +562,77 @@ for (const revise of [false, true])
       ])
     },
   )
+
+test('saving an unfinished note does not settle or repeat an unconfirmed separate task', async ({
+  page,
+  planner,
+}) => {
+  const saved = await save(planner, 'Article')
+  await android(page, planner, { subject: 'Separate', text: url })
+  await button(panel(page), 'Add note to Article').tap()
+  await noteDialog(page).getByLabel('Note to add').fill('My note')
+  await button(noteDialog(page), 'Back').tap()
+  const separate = button(editor(page), 'Add separate task')
+  await separate.tap()
+  const requests = await loseReplies(page, true)
+  await button(question(page, 'Add without this note?'), 'Add without note').tap()
+  await expect(button(editor(page), 'Retry')).toBeVisible()
+  await page.unroute('**/api/batch')
+  await back(page)
+  const discard = question(page, 'Discard changes?')
+  await expect(discard).toContainText('could not be confirmed')
+  await button(discard, 'Cancel').tap()
+  await button(panel(page), 'Add note to Article').tap()
+  await button(noteDialog(page), 'Add note').tap()
+  await expect(noteDialog(page)).toHaveCount(0)
+  await expect(editor(page)).toBeVisible()
+  await expect(button(editor(page), 'Retry')).toBeVisible()
+  const repeated = page.waitForRequest('**/api/batch')
+  await separate.tap()
+  expect((await repeated).postData()).toBe(requests[0])
+  await expect(editor(page)).toHaveCount(0)
+  expect((await planner.state()).items).toMatchObject([
+    { id: saved.id, notes: 'My note' },
+    { title: 'Separate', notes: '' },
+  ])
+  await button(page, 'Undo last change').tap()
+  await expect.poll(async () => (await find(planner, saved.id)).notes).toBe('')
+})
+
+test('an unedited share asks before leaving an in-flight or unconfirmed Add', async ({ page, planner }) => {
+  await android(page, planner, { subject: 'Article', text: url })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/batch', async (route) => {
+    await held
+    await route.abort()
+  })
+  try {
+    await button(editor(page), 'Add').tap()
+    expect(await back(page)).toBe(true)
+    await button(question(page, 'Leave while saving?'), 'Cancel').tap()
+  } finally {
+    release()
+  }
+  await expect(button(editor(page), 'Retry')).toBeVisible()
+  expect(await back(page)).toBe(true)
+  await button(question(page, 'Discard changes?'), 'Cancel').tap()
+  await expect(button(editor(page), 'Retry')).toBeVisible()
+  expect((await planner.state()).items).toHaveLength(0)
+})
+
+test('an invalid shared title cannot prompt to leave out an unfinished note', async ({ page, planner }) => {
+  await save(planner, 'Article')
+  await android(page, planner, { subject: 'Separate', text: url })
+  await button(panel(page), 'Add note to Article').tap()
+  await noteDialog(page).getByLabel('Note to add').fill('Keep this')
+  await button(noteDialog(page), 'Back').tap()
+  await editor(page).getByLabel('Title', { exact: true }).fill('   ')
+  await expect(button(editor(page), 'Add separate task')).toBeDisabled()
+  // Trigger form submission even when a browser suppresses implicit Enter on a disabled button.
+  await editor(page)
+    .locator('form')
+    .evaluate((form) => (form as HTMLFormElement).requestSubmit())
+  await expect(question(page, 'Add without this note?')).toHaveCount(0)
+  await expect(unfinished(page).getByLabel('Unfinished note')).toHaveValue('Keep this')
+})
