@@ -146,7 +146,7 @@ Use a repeating deadline for one job that comes back, such as a bill or a filter
 
 Fixed dates follow the calendar however late you finish. Each completion settles one date, so a late one never skips a deadline. After several missed dates choose **Skip to…** in the task, its **⋯** menu or **Needs attention** to move to the first date that is today or later. Skipping adds nothing to the history, and Planner never skips by itself.
 
-**Completion history** in the task shows each completion with the deadline it settled. The dates use Planner's time zone. A phone keeps the date you finished even if it syncs days later.
+**Completion history** in the task shows each completion with the deadline it settled. The dates use Planner's time zone. A phone keeps the date you finished even if it syncs days later. Completing leaves checked steps checked, so clear them yourself for the next round.
 
 - **Undo completion** on the latest entry removes it and restores its deadline. **Undo** in the message after completing does the same.
 - **Change completion date** corrects a mistake. If the current deadline was counted from that completion, it moves too.

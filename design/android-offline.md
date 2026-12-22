@@ -207,7 +207,7 @@ Each command names one step, so most simultaneous edits need no decision. Both d
 
 - **Position.** Store what each save was placed beside. If that neighbor is gone, use the nearest surviving step from the order the phone showed. A move elsewhere in the list leaves the others alone.
 - **Both removed it.** The removal is already done. Send the rest of the save.
-- **One removed a step the other changed.** Ask once per step, even when several saves changed it. **Use this phone** creates the step again with its saved text, check mark and place. The server retires a removed ID, so the step gets a new one and later saves follow it. **Use server** keeps it removed.
+- **One removed a step the other changed.** A paired phone asks about one saved change at a time and holds later changes to that step. **Use this phone** creates the step again with the text, check mark and place from that save. The server retires a removed ID, so the step gets a new one and later saves follow it without another question. **Use server** keeps the step removed and drops that change alone. A later change to the same step then asks its own question. A detached copy holds nothing back and offers each change as a separate decision.
 - **Moves around that step.** Hold a later save when it adds or moves steps across the missing step’s place, or when an earlier save that rearranged the same checklist is waiting too. Send unrelated changes to the checklist meanwhile. A decision then releases the held saves in order.
 - **Removals in separate pulls.** Remember the order in which each missing step was last seen. A later pull adds to that order and never replaces it.
 
