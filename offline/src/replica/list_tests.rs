@@ -128,7 +128,7 @@ fn learning_an_older_capture_time_is_not_a_conflict() {
     let mut dated = item("Paint", "", 40);
     dated["created_at"] = json!("2026-11-02T09:00:00Z");
     let mut full = feed(None, 41, json!([dated]));
-    full["format"] = json!(8);
+    full["format"] = json!(9);
     call(&mut s, "pull", full).unwrap();
     let snapshot = get(&mut s, "snapshot");
     assert_eq!(snapshot["items"][0]["notes"], "Blue");
@@ -248,7 +248,7 @@ fn strip(v: &mut Value, key: &str) {
 }
 fn upgraded_feed(seq: i64, items: Value) -> Value {
     let mut full = feed(None, seq, items);
-    full["format"] = json!(8);
+    full["format"] = json!(9);
     full
 }
 
@@ -341,4 +341,94 @@ fn only_the_previous_version_is_converted() {
             "wrong_format"
         );
     }
+}
+
+#[test]
+fn moving_a_task_to_a_list_or_dragging_it_twice_rebases_the_second_drag() {
+    for moving in [true, false] {
+        let mut a = item("A", "", 40);
+        let mut w = item("W", "", 40);
+        w["id"] = json!(OTHER);
+        w["list"] = json!(PLAN);
+        w["order"] = json!(1024);
+        if !moving {
+            a["list"] = json!(PLAN);
+        }
+        let mut start = feed(None, 40, json!([a, w]));
+        start["lists"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":PLAN,"name":"Work","revision":40,"order":1024}));
+        let mut s = Value::Null;
+        call(&mut s, "pull", start).unwrap();
+        if moving {
+            edit(
+                &mut s,
+                "move_task_to_list",
+                json!({"id":TASK,"list_id":PLAN,"expected_revision":40}),
+            );
+        } else {
+            edit(
+                &mut s,
+                "reorder_task",
+                json!({"id":TASK,"after":OTHER,"expected_revision":40}),
+            );
+        }
+        edit(
+            &mut s,
+            "reorder_task",
+            json!({"id":TASK,"before":OTHER,"expected_revision":41}),
+        );
+        let mut b = item("B", "", 41);
+        b["id"] = json!(Uuid::new_v4());
+        b["list"] = json!(PLAN);
+        b["order"] = json!(2048);
+        call(&mut s, "pull", feed(Some(40), 41, json!([b]))).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        assert_eq!(get(&mut s, "snapshot")["items"][0]["id"], TASK);
+    }
+}
+
+#[test]
+fn a_new_list_can_be_dragged_after_a_concurrent_addition() {
+    let mut s = paired(json!([]));
+    edit(&mut s, "create_list", json!({"id":OTHER,"name":"Home"}));
+    edit(
+        &mut s,
+        "reorder_list",
+        json!({"id":OTHER,"before":LIST,"expected_revision":41}),
+    );
+    let mut change = feed(Some(40), 41, json!([]));
+    change["lists"] = json!([{"id":TASK,"name":"Work","order":1024,"revision":41}]);
+    call(&mut s, "pull", change).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(get(&mut s, "snapshot")["lists"][0]["id"], OTHER);
+}
+
+#[test]
+fn session_confirmation_survives_replaying_a_capture_with_a_new_list_rank() {
+    let mut s = paired(json!([]));
+    let save = batch(json!([
+        step("create_task", json!({"id":TASK,"title":"A","list_id":LIST})),
+        step(
+            "set_due_date",
+            json!({"id":TASK,"expected_revision":0,"due":"2027-01-01"})
+        )
+    ]));
+    call(&mut s, "edit", save).unwrap();
+    let mut schedule = batch(json!([step(
+        "schedule_session",
+        json!({"id":PLAN,"task_id":TASK,
+        "day":"2027-01-02","start":"10:00"})
+    )]));
+    let warning = call(&mut s, "edit", schedule.clone()).unwrap_err();
+    assert_eq!(warning.code, "deadline_warning");
+    schedule["body"]["steps"][0]["arguments"]["confirm_past_due"] =
+        warning.details.unwrap()["confirm_past_due"].clone();
+    call(&mut s, "edit", schedule).unwrap();
+    let mut b = item("B", "", 41);
+    b["id"] = json!(OTHER);
+    b["order"] = json!(1024);
+    call(&mut s, "pull", feed(Some(40), 41, json!([b]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
 }

@@ -487,3 +487,115 @@ fn a_server_change_after_the_addition_still_conflicts_with_the_move() {
         );
     }
 }
+
+fn two_day_captures(top: bool, server: &[&str]) -> Value {
+    let a = item("A", "", 40);
+    let mut b = item("B", "", 40);
+    b["id"] = json!(OTHER);
+    let mut s = paired(json!([a, b]));
+    let mut commands = Vec::new();
+    for task in [TASK, OTHER] {
+        let add = step(
+            "add_to_day_list",
+            json!({"id":Uuid::new_v4(),"task_id":task,"day":SOURCE,"at_top":top}),
+        );
+        if top {
+            commands.insert(0, add);
+        } else {
+            commands.push(add);
+        }
+    }
+    call(&mut s, "edit", batch(json!(commands))).unwrap();
+    let rows = server
+        .iter()
+        .enumerate()
+        .map(|(n, id)| {
+            on_source(
+                id,
+                if *id == TASK { PLAN } else { NEIGHBOR },
+                (n as i64 + 1) * 1024,
+                41,
+            )
+        })
+        .collect::<Vec<_>>();
+    call(&mut s, "pull", feed(Some(40), 41, json!(rows))).unwrap();
+    s
+}
+
+fn order_on_source(d: &Data) -> Vec<Uuid> {
+    let mut rows = d
+        .items
+        .iter()
+        .flat_map(|i| i.plans.iter().map(move |p| (p.order, i.id)))
+        .collect::<Vec<_>>();
+    rows.sort_unstable();
+    rows.into_iter().map(|(_, id)| id).collect()
+}
+
+#[test]
+fn a_day_group_matches_existing_members_as_a_group_at_either_edge() {
+    let expected = [TASK, OTHER].map(|id| Uuid::parse_str(id).unwrap());
+    for top in [false, true] {
+        for server in [
+            vec![TASK],
+            vec![OTHER],
+            vec![TASK, OTHER],
+            vec![OTHER, TASK],
+        ] {
+            let mut s = two_day_captures(top, &server);
+            let divergent = server == [OTHER, TASK];
+            let label = format!("top={top}, server={server:?}");
+            let status = get(&mut s, "status");
+            assert_eq!(
+                status["conflicts"].as_array().unwrap().len(),
+                usize::from(divergent),
+                "{label}"
+            );
+            if divergent {
+                resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            }
+            let working: Data = parse(s["working"].clone()).unwrap();
+            assert_eq!(order_on_source(&working), expected, "{label}");
+            if server == [TASK, OTHER] {
+                assert_eq!(get(&mut s, "status")["pending"], 0);
+            } else {
+                let data = accept_rows(
+                    &mut s,
+                    42,
+                    if divergent {
+                        "reorder_day_entry"
+                    } else {
+                        "add_to_day_list"
+                    },
+                );
+                assert_eq!(order_on_source(&data), expected, "{label}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_matched_day_entry_also_keeps_its_place_among_moved_entries() {
+    let mut a = on_source(TASK, PLAN, 1024, 40);
+    a["plans"][0]["day"] = json!(DESTINATION);
+    let mut b = item("Z", "", 40);
+    b["id"] = json!(OTHER);
+    let mut s = paired(json!([a, b]));
+    let save = batch(json!([
+        step(
+            "move_day_entry",
+            json!({"id":PLAN,"expected_revision":40,"day":SOURCE})
+        ),
+        step(
+            "add_to_day_list",
+            json!({"task_id":OTHER,"id":Uuid::new_v4(),"day":SOURCE})
+        )
+    ]));
+    call(&mut s, "edit", save).unwrap();
+    pull_other(&mut s);
+    let server = accept_rows(&mut s, 42, "move_day_entry");
+    assert_eq!(
+        order_on_source(&server),
+        [TASK, OTHER].map(|id| Uuid::parse_str(id).unwrap())
+    );
+}

@@ -1538,3 +1538,132 @@ fn an_older_server_is_named_before_its_records_are_read() {
     assert_eq!(error.code, "wrong_format");
     assert!(error.message.contains("server"));
 }
+
+#[test]
+fn history_ids_do_not_link_other_tasks_or_redirect_a_tag_on_copy() {
+    let mut a = twice();
+    a["tags"] = json!([PLAN]);
+    let mut b = a.clone();
+    b["id"] = json!(Uuid::new_v4());
+    let mut start = feed(None, 40, json!([a, b]));
+    start["tags"] = json!([{"id":PLAN,"name":"Home","revision":40}]);
+    let mut s = Value::Null;
+    call(&mut s, "pull", start).unwrap();
+    for id in [&a["id"], &b["id"]] {
+        edit(
+            &mut s,
+            "update_completion",
+            json!({"id":id,"expected_revision":40,
+            "completion_id":PLAN,"completed_on":"2026-12-28"}),
+        );
+    }
+    a["revision"] = json!(41);
+    a["completions"].as_array_mut().unwrap().pop();
+    pull(&mut s, 41, json!([a]));
+    assert_eq!(get(&mut s, "status")["blocked"], 0);
+    keep(&mut s, "copy");
+    let rows = get(&mut s, "snapshot")["items"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 3);
+    for i in rows.iter().filter(|i| i["id"] != TASK) {
+        assert_eq!(i["tags"], json!([PLAN]));
+        let changed = &i["completions"][1];
+        assert_eq!(changed["completed_on"], "2026-12-28");
+        assert_eq!(changed["id"] == PLAN, i["id"] == b["id"]);
+    }
+}
+
+#[test]
+fn a_new_completion_compares_its_rule_even_when_it_leaves_the_date_unchanged() {
+    for same in [true, false] {
+        let mut start = repeating(
+            "2027-01-08",
+            json!({"every":"after_completion","days":7}),
+            40,
+        );
+        let mut s = paired(json!([start]));
+        complete(&mut s, json!({}));
+        start["revision"] = json!(41);
+        if !same {
+            start["due_repeat"] = json!({"every":"weekly"});
+        }
+        pull(&mut s, 41, json!([start]));
+        let conflicts = get(&mut s, "status")["conflicts"].as_array().unwrap().len();
+        assert_eq!(conflicts, usize::from(!same));
+        if !same {
+            keep(&mut s, "phone");
+        }
+        let row = live(&mut s);
+        assert_eq!(row["due"], "2027-01-08");
+        assert_eq!(row["completions"][0]["next_due"], row["due"]);
+        assert_eq!(row["due_repeat"]["days"], 7);
+    }
+}
+
+#[test]
+fn keeping_a_completion_restores_the_reviewed_rule_and_history_together() {
+    for closed in [false, true] {
+        for date in ["2027-01-01", "2026-12-29"] {
+            let mut base = monthly("2026-12-31", 40);
+            base["due_alert"] = json!("on");
+            let mut s = paired(json!([base]));
+            complete(&mut s, json!({}));
+            let phone = live(&mut s);
+            let mut desktop = repeating("2027-01-07", json!({"every":"weekly"}), 41);
+            desktop["due_alert"] = json!("on");
+            desktop["completions"] = json!([completed("2026-12-31", date, "2027-01-07")]);
+            if closed {
+                desktop["done"] = json!(true);
+                desktop["due_repeat"] = Value::Null;
+            }
+            pull(&mut s, 41, json!([desktop]));
+            assert_eq!(
+                get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+                1
+            );
+            keep(&mut s, "phone");
+            let row = live(&mut s);
+            for key in ["due", "due_repeat", "done", "due_alert"] {
+                assert_eq!(row[key], phone[key], "{date} {closed} {key}");
+            }
+            assert_eq!(
+                row["completions"],
+                json!([completed("2026-12-31", "2027-01-01", "2027-01-31")])
+            );
+            assert!(!sent(&mut s).is_empty());
+        }
+    }
+}
+
+#[test]
+fn keeping_the_phone_deadline_can_clear_or_restore_its_reminder() {
+    for clear in [true, false] {
+        let mut base = item("Filter", "", 40);
+        base["due"] = json!("2027-01-15");
+        let mut s = paired(json!([base]));
+        if clear {
+            edit(
+                &mut s,
+                "clear_due_date",
+                json!({"id":TASK,"expected_revision":40}),
+            );
+            base["due_alert"] = json!("on");
+        } else {
+            edit(
+                &mut s,
+                "set_reminder",
+                json!({"id":TASK,"expected_revision":40,
+                "source":"deadline","when_due":"on_date"}),
+            );
+            base["due"] = Value::Null;
+        }
+        base["revision"] = json!(41);
+        let phone = live(&mut s);
+        pull(&mut s, 41, json!([base]));
+        keep(&mut s, "phone");
+        let row = live(&mut s);
+        for key in ["due", "due_alert"] {
+            assert_eq!(row[key], phone[key]);
+        }
+        assert!(!sent(&mut s).is_empty());
+    }
+}

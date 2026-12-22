@@ -1067,3 +1067,85 @@ fn a_disconnected_plan_saved_by_the_previous_app_keeps_its_recovery_and_review()
         json!({"desktop":layout(json!(["notes"])),"phone":layout(json!([]))})
     );
 }
+
+#[test]
+fn moving_a_step_blocks_a_pending_deletion_but_respaces_do_not() {
+    for moved in [true, false] {
+        let mut s = paired(json!([original()]));
+        change(&mut s, "delete_step", BOOK, json!({}));
+        let mut current = original();
+        current["revision"] = json!(41);
+        current["checklist"][1]["revision"] = json!(41);
+        current["checklist"][1]["order"] = json!(if moved { 0 } else { 1536 });
+        if moved {
+            current["checklist"].as_array_mut().unwrap().swap(0, 1);
+        }
+        pull(&mut s, 41, current);
+        assert_eq!(conflicts(&mut s), usize::from(moved));
+        if moved {
+            assert_eq!(titles(&mut s), "Book Pack Leave");
+            resolve(&mut s, "phone");
+        }
+        assert_eq!(titles(&mut s), "Pack Leave");
+    }
+}
+
+#[test]
+fn moving_an_added_step_follows_its_replayed_order() {
+    let mut s = paired(json!([original()]));
+    edit(
+        &mut s,
+        "create_step",
+        json!({"id":NEW,"task_id":TASK,"title":"Phone"}),
+    );
+    change(&mut s, "reorder_step", NEW, json!({"before":PACK}));
+    let mut current = original();
+    current["revision"] = json!(41);
+    current["checklist"]
+        .as_array_mut()
+        .unwrap()
+        .push(row(OTHER, "Desktop", false, 4096, 41));
+    pull(&mut s, 41, current);
+    assert_eq!(conflicts(&mut s), 0);
+    assert_eq!(titles(&mut s), "Phone Pack Book Leave Desktop");
+}
+
+#[test]
+fn a_matching_step_order_number_does_not_replace_the_chosen_neighbor() {
+    let mut s = paired(json!([original()]));
+    change(&mut s, "reorder_step", LEAVE, json!({"after":PACK}));
+    let current = trip(
+        41,
+        json!([
+            row(NEW, "New", false, 1024, 41),
+            row(LEAVE, "Leave", false, 1536, 41),
+            row(BOOK, "Book", false, 2048, 40),
+            row(PACK, "Pack", false, 4096, 41)
+        ]),
+    );
+    pull(&mut s, 41, current);
+    assert_eq!(conflicts(&mut s), 1);
+    resolve(&mut s, "phone");
+    assert_eq!(titles(&mut s), "New Book Pack Leave");
+}
+
+#[test]
+fn a_move_waits_for_a_conflict_on_its_checklist_neighbor() {
+    let mut s = paired(json!([original()]));
+    change(&mut s, "reorder_step", BOOK, json!({"before":PACK}));
+    change(&mut s, "reorder_step", LEAVE, json!({"before":BOOK}));
+    let current = trip(
+        41,
+        json!([
+            row(PACK, "Pack", false, 1024, 40),
+            row(LEAVE, "Leave", false, 3072, 40),
+            row(BOOK, "Book", false, 4096, 41)
+        ]),
+    );
+    pull(&mut s, 41, current);
+    assert_eq!(conflicts(&mut s), 1);
+    assert_eq!(get(&mut s, "status")["blocked"], 1);
+    assert!(get(&mut s, "attempt").is_null());
+    resolve(&mut s, "phone");
+    assert_eq!(titles(&mut s), "Leave Book Pack");
+}

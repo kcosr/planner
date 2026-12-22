@@ -922,3 +922,77 @@ fn a_duplicate_keeps_the_reminder_and_leaves_the_snooze_and_its_source_alone() {
     assert_eq!(find(&mut s, TASK)["due"], "2027-01-30");
     assert_eq!(of(&alerts(&mut s), TASK)["at"], later);
 }
+
+#[test]
+fn a_shared_note_waits_for_the_url_it_matched() {
+    let mut s = paired(json!([item("A", "Old", 40)]));
+    edit(
+        &mut s,
+        "update_task",
+        json!({"id":TASK,"expected_revision":40,"title":"Phone","url":LINK}),
+    );
+    edit(
+        &mut s,
+        "append_note",
+        json!({"id":TASK,"text":"Private","expected_url":LINK}),
+    );
+    delta(&mut s, 41, json!([item("Desktop", "Old", 41)]));
+    let status = get(&mut s, "status");
+    assert_eq!(status["blocked"], 1);
+    assert_eq!(status["conflicts"].as_array().unwrap().len(), 1);
+    resolve(&mut s, json!({"choice":"phone"})).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Old\n\nPrivate"
+    );
+}
+
+#[test]
+fn matching_note_text_still_checks_the_link_and_review_can_remove_the_append() {
+    let other = "https://example.test/other";
+    for url in [LINK, other] {
+        let mut s = append_by_link(linked(url, "Original\n\nPhone", 41));
+        let status = get(&mut s, "status");
+        assert_eq!(
+            status["conflicts"].as_array().unwrap().len(),
+            usize::from(url != LINK)
+        );
+        assert!(get(&mut s, "attempt").is_null());
+    }
+    let mut s = append_by_link(linked(other, "Original", 41));
+    resolve(
+        &mut s,
+        json!({"choice":"edit","notes":"Original","title":"Combined"}),
+    )
+    .unwrap();
+    let row = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(row["title"], "Combined");
+    assert_eq!(row["notes"], "Original");
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"],
+        json!([step(
+            "update_task",
+            json!({"id":TASK,"expected_revision":41,"title":"Combined"})
+        )])
+    );
+}
+
+#[test]
+fn sparse_updates_do_not_cancel_a_later_explicit_reset_in_the_same_save() {
+    let mut s = paired(json!([item("A", "Old", 40)]));
+    call(
+        &mut s,
+        "edit",
+        batch(json!([
+            step("append_note", json!({"id":TASK,"text":"Draft"})),
+            step(
+                "update_task",
+                json!({"id":TASK,"title":"Edited","notes":"Old","expected_revision":40})
+            )
+        ])),
+    )
+    .unwrap();
+    delta(&mut s, 41, json!([item("A", "Old", 41)]));
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Old");
+}
