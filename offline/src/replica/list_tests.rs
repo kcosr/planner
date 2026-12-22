@@ -11,6 +11,89 @@ fn capture(s: &mut Value) -> Value {
 }
 
 #[test]
+fn dragging_a_new_task_keeps_its_neighbor_after_a_concurrent_addition() {
+    for coincides in [false, true] {
+        let mut z = item("Z", "", 40);
+        z["id"] = json!(OTHER);
+        z["order"] = json!(1024);
+        let mut s = paired(json!([z]));
+        capture(&mut s);
+        edit(
+            &mut s,
+            "reorder_task",
+            json!({"id":TASK,"expected_revision":41,"before":OTHER}),
+        );
+
+        // The replayed capture lands after B. It can even get the key
+        // originally chosen for the position above Z on the phone.
+        let mut b = item("B", "", 41);
+        b["id"] = json!(Uuid::new_v4());
+        b["order"] = json!(if coincides { -1024 } else { 2048 });
+        let rows = if coincides {
+            z["order"] = json!(-2048);
+            z["revision"] = json!(41);
+            json!([z, b])
+        } else {
+            json!([b])
+        };
+        call(&mut s, "pull", feed(Some(40), 41, rows)).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        let add = attempt(&mut s);
+        assert_eq!(add["body"]["steps"][0]["name"], "create_task");
+        ack(&mut s, &add, 42, true);
+        let mut saved = item("Buy paint", "", 42);
+        saved["order"] = json!(if coincides { 0 } else { 3072 });
+        saved["created_at"] = add["body"]["steps"][0]["arguments"]["created_at"].clone();
+
+        // A real server move, or a missing neighbor even with the same
+        // numeric position, must still stop the pending drag.
+        for missing in [false, true] {
+            let mut conflict = s.clone();
+            let mut changed = saved.clone();
+            changed["revision"] = json!(43);
+            changed["order"] = json!(if missing {
+                0
+            } else if coincides {
+                -1536
+            } else {
+                1536
+            });
+            let mut delta = feed(Some(41), 43, json!([changed]));
+            if missing {
+                delta["removed"]["items"] = json!([OTHER]);
+            }
+            call(&mut conflict, "pull", delta).unwrap();
+            assert!(get(&mut conflict, "attempt").is_null());
+            assert_eq!(
+                get(&mut conflict, "status")["conflicts"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+        }
+        call(&mut s, "pull", feed(Some(41), 42, json!([saved]))).unwrap();
+        let moved = attempt(&mut s);
+        assert_eq!(
+            moved["body"]["steps"],
+            json!([step(
+                "reorder_task",
+                json!({"id":TASK,"expected_revision":42,"before":OTHER})
+            )])
+        );
+        let snapshot = get(&mut s, "snapshot");
+        assert_eq!(snapshot["items"][0]["id"], TASK);
+        assert_eq!(snapshot["items"][1]["id"], OTHER);
+        ack(&mut s, &moved, 43, true);
+        saved["order"] = snapshot["items"][0]["order"].clone();
+        saved["revision"] = json!(43);
+        call(&mut s, "pull", feed(Some(42), 43, json!([saved]))).unwrap();
+        assert_eq!(get(&mut s, "status")["pending"], 0);
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    }
+}
+
+#[test]
 fn a_capture_keeps_its_phone_time_through_restart_sync_and_undo() {
     let mut s = paired(json!([]));
     let id = capture(&mut s);

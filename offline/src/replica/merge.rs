@@ -40,6 +40,27 @@ pub(super) fn steps(body: &Value) -> &[Value] {
         .unwrap_or_default()
 }
 
+fn reorders<'a>(body: &'a Value, command: &str) -> impl Iterator<Item = (Uuid, &'a Value)> {
+    steps(body)
+        .iter()
+        .filter(move |s| s["name"] == command)
+        .filter_map(|s| {
+            let args = &s["arguments"];
+            Some((uuid(&args["id"]).ok()?, args))
+        })
+}
+
+fn positioned(mut rows: Vec<(i64, Uuid)>, target: (i64, Uuid), args: &Value) -> bool {
+    rows.sort_unstable();
+    rows.binary_search(&target).is_ok_and(|at| {
+        if let Ok(after) = uuid(&args["after"]) {
+            at > 0 && rows[at - 1].1 == after
+        } else {
+            rows.get(at + 1).map(|row| row.1) == uuid(&args["before"]).ok()
+        }
+    })
+}
+
 fn content<T: Serialize>(record: &T) -> Value {
     let mut v = json!(record);
     // The server may clamp a capture time from a fast phone clock or learn an
@@ -510,19 +531,13 @@ impl Action {
     }
 
     pub(super) fn day_reorders(&self) -> impl Iterator<Item = (Uuid, &Value)> {
-        steps(&self.body)
-            .iter()
-            .filter(|s| s["name"] == "reorder_day_entry")
-            .filter_map(|s| {
-                let args = &s["arguments"];
-                Some((uuid(&args["id"]).ok()?, args))
-            })
+        reorders(&self.body, "reorder_day_entry")
     }
 
     // A prior phone save can place an entry at a different numeric position
     // on each replay. Remember that position for later edits, even after the
     // prior save is acknowledged. Leave the requested neighbors intact.
-    pub(super) fn rebase_day_orders(
+    pub(super) fn rebase_orders(
         &mut self,
         base: &Data,
         replayed: &Data,
@@ -531,6 +546,25 @@ impl Action {
     ) {
         if self.action != "batch" {
             return;
+        }
+        // A task present only after replay was created by this phone.
+        // A later drag within that list starts from its replayed position.
+        // Once its creation syncs, server moves must still be compared.
+        for (id, _) in reorders(&self.body, "reorder_task") {
+            if !base.items.iter().any(|i| i.id == id)
+                && let Some(old) = self.before.items.iter_mut().find(|i| i.id == id)
+                && self
+                    .proposed
+                    .items
+                    .iter()
+                    .any(|i| i.id == id && i.list == old.list)
+                && let Some(added) = replayed
+                    .items
+                    .iter()
+                    .find(|i| i.id == id && i.list == old.list)
+            {
+                old.order = added.order;
+            }
         }
         let mut sources: BTreeMap<_, _> = self
             .before
@@ -586,6 +620,9 @@ impl Action {
             // wrong side of the named neighbor. Preserve the reorder intent.
             if !targets.is_empty() {
                 for item in &self.proposed.items {
+                    if targets.contains(item.id.to_string().as_str()) {
+                        fields.insert(format!("{}/order", item.id), json!(item.order));
+                    }
                     for plan in &item.plans {
                         if plan.start.is_none() && targets.contains(plan.id.to_string().as_str()) {
                             fields.insert(
@@ -700,8 +737,25 @@ impl Action {
 
     // Equal order numbers on different replicas can refer to different
     // neighbors. Only accept a matching number if the command's requested
-    // position is already satisfied on the destination date.
-    fn check_day_positions(&self, current: &Data, remote: &Fields) -> Result<()> {
+    // position is already satisfied on the destination list or date.
+    fn check_positions(&self, current: &Data, remote: &Fields) -> Result<()> {
+        for (id, args) in reorders(&self.body, "reorder_task") {
+            let Some(task) = self.proposed.items.iter().find(|i| i.id == id) else {
+                continue;
+            };
+            if remote.get(&format!("{id}/order")) != Some(&json!(task.order)) {
+                continue;
+            }
+            let rows = current
+                .items
+                .iter()
+                .filter(|i| !i.event && i.list == task.list)
+                .map(|i| (i.order, i.id))
+                .collect();
+            if !positioned(rows, (task.order, id), args) {
+                return Err(conflict("The list changed. Check where this task belongs."));
+            }
+        }
         for (id, args) in self.day_reorders() {
             let Some((item, plan)) = self.proposed.items.iter().find_map(|i| {
                 i.plans
@@ -714,22 +768,14 @@ impl Action {
             if remote.get(&format!("{item}/plan/{id}/order")) != Some(&json!(plan.order)) {
                 continue;
             }
-            let mut rows: Vec<_> = current
+            let rows = current
                 .items
                 .iter()
                 .flat_map(|i| &i.plans)
                 .filter(|p| p.start.is_none() && p.day == plan.day)
                 .map(|p| (p.order, p.id))
                 .collect();
-            rows.sort_unstable();
-            let satisfied = rows.binary_search(&(plan.order, id)).is_ok_and(|at| {
-                if let Ok(after) = uuid(&args["after"]) {
-                    at > 0 && rows[at - 1].1 == after
-                } else {
-                    rows.get(at + 1).map(|row| row.1) == uuid(&args["before"]).ok()
-                }
-            });
-            if !satisfied {
+            if !positioned(rows, (plan.order, id), args) {
                 return Err(conflict(
                     "The Day list changed. Check where this entry belongs.",
                 ));
@@ -771,7 +817,7 @@ impl Action {
         let mut local = self.writes();
         self.drop_settled(current, &mut local);
         let remote = delta(&self.before, &self.project(current));
-        self.check_day_positions(current, &remote)?;
+        self.check_positions(current, &remote)?;
         if local.iter().all(|(k, v)| remote.get(k) == Some(v)) {
             return Ok(true);
         }
