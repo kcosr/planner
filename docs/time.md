@@ -6,7 +6,7 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 **Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back keeps the active saved view.
 
-Below quick entry in **Day** and **Lists**, choose **Open**, **Done** or **All**. Type in **Filter tasks** to narrow the results by title, notes, list or tag. In Day, the status applies to tasks in both sections. Appointments stay visible across status changes and the text filter searches them too. Quick entry returns to **Open** and clears the text filter so you can see the new task.
+Below quick entry in **Day** and **Lists**, choose **Open**, **Done** or **All**. Type in **Filter tasks** to narrow the results by title, notes, checklist step, list or tag. In Day, the status applies to tasks in both sections. Appointments stay visible across status changes and the text filter searches them too. Quick entry returns to **Open** and clears the text filter so you can see the new task.
 
 Planner remembers the last tab, list, tag, active saved view and dates in this browser or Android app. Calendar remembers its range separately for narrow and wide screens. Each window keeps separate filters for Lists and Day across reloads, along with the scroll position. A fresh window starts on **Open** with no filter text. Finish edits before reloading because open forms and unsaved input are temporary.
 

@@ -69,12 +69,42 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 }
 ```
 
+## Work through a checklist
+
+A [checklist](../DESIGN.md#task-checklists) holds ordered steps inside one task. `get_task` and `list_tasks` return each step’s `id`, `revision`, `title` and `done` in order. Each command changes one step and needs its own grant.
+
+| Action | Tool | Arguments besides `operation_id` |
+| --- | --- | --- |
+| Add | `create_step` | `task_id` and `title`. Optionally a new `id`, and `before` or `after` with a step ID. Goes last by default. |
+| Edit text | `rename_step` | `id`, `expected_revision` and the full `title` |
+| Check | `complete_step` | `id` and `expected_revision` |
+| Uncheck | `reopen_step` | `id` and `expected_revision` |
+| Move | `reorder_step` | `id`, `expected_revision`, and `before` or `after` with another step in the same task. Omit both to move it last. |
+| Remove | `delete_step` | `id` and `expected_revision`. This is a separate deletion permission. |
+
+To add steps with a new task, pass `checklist` to `create_task`. This needs `create_step` too. New steps start unchecked.
+
+```json
+{
+  "operation_id": "5b0f6a53-0f0e-4d0c-8a55-0f6c2c1c5d11",
+  "list_id": "fcacec01-449e-4dd1-b25a-48bb03764100",
+  "title": "Plan the trip",
+  "checklist": [{ "title": "Renew the passport" }, { "title": "Book the train" }]
+}
+```
+
+- Use the **step’s** ID and revision, not the task’s. Editing one step leaves the other steps’ revisions alone. Moving a step can change the revisions of its neighbors.
+- A receipt has `kind` of `step`. Its `id` and `revision` belong to the step. `item_id` and `item_revision` belong to the task, whose revision also advances. Use `item_revision` for a following `update_task` or `complete_task`.
+- Checking every step leaves the task open. Call `complete_task` to finish it. Completing, reopening or advancing a monthly task leaves its steps as they are.
+- A removed step’s ID cannot be used again. Create a new step to bring it back.
+
 ## Choose the target carefully
 
+- Catalog version 7 adds [checklists](#work-through-a-checklist): six step tools, `checklist` on `create_task`, a `checklist` filter, and `checklist` and `checklist_progress` in results. `delete_step` needs an explicit grant.
 - Catalog version 6 separates lists from views. Discover home lists with `list_lists` and use the `list` filter for them. Use `list_views` and the `view` filter for built-in and saved views. Restart pagination with the new catalog.
 - Catalog version 5 adds the optional boolean `at_top` to `create_task` and `add_to_day_list`. Set it to `true` to insert first in the home list or first on the requested date, respectively. Omit it to append. Adding an existing Day entry again keeps its position. The editor preference applies only to its paired device.
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.
-- `update_task` changes the title, full notes or URL. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task` and `set_starred` for separate actions.
+- `update_task` changes the title, full notes or URL. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task`, `set_starred` and the [step tools](#work-through-a-checklist) for separate actions.
 - Use `reorder_task` with task IDs to change the order in a source list. Use `reorder_day_entry` with untimed placement IDs for one date. Day and Calendar share that date’s order. Day groups open tasks first. Each tool has its own grant. Supply the moved record’s `id` and `expected_revision`, and a neighbor’s ID as `before` or `after`. Omit both to move to the end. `reorder_list` uses the same convention for the lists themselves.
 - A Day list entry is unique per task and date. Adding the same task again returns the existing entry. Moving an entry onto an existing one returns `day_entry_exists` and preserves both.
 - To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.

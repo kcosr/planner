@@ -145,7 +145,7 @@ No database write lock is held during network I/O. Apply a completed network res
 
 ## Sync protocol
 
-Protocol 2 allows a list and a saved view to share a name. Earlier replicas reject that plan. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. The record format and on-device schema stay unchanged.
+Protocol 3 adds [checklist steps](#checklist-steps) to tasks. Protocol 2 allowed a list and a saved view to share a name. A replica on another protocol cannot apply the plan. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. An updated app upgrades its saved copies once, including retained copies and waiting edits. A request already sent keeps its exact bytes until the server settles it.
 
 Keep the [existing server](../src/server.rs) authoritative for accepted shared state. Today the snapshot and change stream require a browser cookie, [ordinary edits](../src/operations.rs) reject native tokens, and the change stream announces only a sequence number. Use indexed SQLite lookups for the changed IDs and their child plans in a single transaction. Use one projection and change-log reader for both clients. The shared read endpoints below replace the browser’s current state and event reads. Keep the browser’s existing write paths, origin rules, CLI and MCP grants intact.
 
@@ -192,9 +192,22 @@ The current web command builder sends title, notes and URL together and guards a
 | Both add the same task to Thursday | There can be one untimed entry per task and date. Bind the phone's proposed ID to the canonical entry only when intent is equivalent. Rewrite dependent references and recalculate alerts. If reminder, order or other choices disagree, review them. |
 | Competing edits to a repeat or a monthly completion | Store original series, occurrence date, scope and detached IDs. Treat overlapping edits to the same series conservatively. Identical completion of the same due occurrence advances it once. Changed anchors, deadlines, scope or completion meaning require review. |
 | Order or list membership changed | Preserve before/after neighbor IDs, destination and top/bottom intent. Recalculate numeric order including hidden rows. Concurrent same-edge insertions follow server acceptance order. Review a missing neighbor, competing move of the same row or missing destination. |
+| Checklist steps changed on both sides | Match steps by ID and merge each step’s text, check mark and position separately. See [Checklist steps](#checklist-steps). |
 | One side deleted something the other edited | Preserve the proposed changes in Review. Keep deletion or copy the edited content as a new record with fresh IDs and a valid destination. Never silently restore the old identity. Require confirmation before deleting a changed record. |
 | Name collision, saved filter or shared setting | If two clients created the same new tag, use the server ID after the same Unicode case folding and normalization used by Planner. Rewrite pending references atomically. Competing renames and duplicate names within lists or within saved views need review. A list and a saved view can share a name. Compare shared preferences by key and structured values such as a layout as a unit. Changed zone, due date or defaults require rechecking affected schedules. |
 | Reminder dismissed, snoozed or moved | Use individual trigger identity and absolute snooze instant. Identical choices converge. A dismissal suppresses a competing snooze on that trigger, with an explanation. Retire expired snoozes and obsolete triggers without replaying them. Review differing future snoozes. |
+
+#### Checklist steps
+
+Each command names one step, so most simultaneous edits need no decision. Both devices can add steps, and one can check a step while the other renames it. Two different texts for the same step open Review.
+
+- **Position.** Store what each save was placed beside. If that neighbor is gone, use the nearest surviving step from the order the phone showed. A move elsewhere in the list leaves the others alone.
+- **Both removed it.** The removal is already done. Send the rest of the save.
+- **One removed a step the other changed.** Ask once per step, even when several saves changed it. **Use this phone** creates the step again with its saved text, check mark and place. The server retires a removed ID, so the step gets a new one and later saves follow it. **Use server** keeps it removed.
+- **Moves around that step.** Hold a later save when it adds or moves steps across the missing step’s place, or when an earlier save that rearranged the same checklist is waiting too. Send unrelated changes to the checklist meanwhile. A decision then releases the held saves in order.
+- **Removals in separate pulls.** Remember the order in which each missing step was last seen. A later pull adds to that order and never replaces it.
+
+For example, the phone has A B C D and saves a new name for B, then moves D between A and B. Meanwhile the desktop removes B. The move waits with the rename. Choosing the phone’s version gives A D B C, with B under a new ID. Choosing the server’s version gives A D C.
 
 **While a difference waits for review**
 

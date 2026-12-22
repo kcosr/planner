@@ -32,7 +32,7 @@ The build has four milestones. **The theme builder is the final milestone.** Ear
 
 **Activity.** The recent [activity history](#optional-activity-history) uses existing change records. A separate audit system is deferred.
 
-**Other possibilities.** [Decisions still open](#decisions-still-open) covers additions such as subtasks and multi-day events. The implementation decisions describe which defaults apply now.
+**Other possibilities.** [Decisions still open](#decisions-still-open) covers additions such as attachments and multi-day events. The implementation decisions describe which defaults apply now.
 
 **Outside the product scope.** Planner is for one owner. Shared calendars, task assignment, Google Calendar and Outlook integration, a separate notes collection, cloud push services and PostgreSQL are excluded.
 
@@ -88,6 +88,7 @@ Design for one person and their authorized agents. Every limit or extra prompt s
 | Task | One stable identity and one persistent home list. Edits and completion are visible everywhere that task appears. Only an explicit list move changes its home. |
 | Day list entry | An ordered reference to a task for one date without a time. The Day tab and Calendar share this entry. Moving or removing this entry leaves other plans intact. |
 | Work session | A scheduled time for exactly one task. A task can have any number of one-time or repeating sessions, including none. Each session has its own schedule and reminders. |
+| Checklist | Ordered steps inside one task, each with its own identity, text and check mark. A step has no list, date, session, deadline or reminder. |
 | Due date | Optional deadline on the task. A plan can exist without a deadline and vice versa. Set, change or clear the deadline explicitly in the task editor. Planning, deferring and removing a session never silently change it. |
 | Appointment or meeting | An event with its own title, notes, schedule and reminders. Creating an event requires no task or completion checkbox. |
 
@@ -131,7 +132,27 @@ Each task or appointment can have one HTTP or HTTPS URL shared by all its placem
 
 Give each task one optional multiline **Notes** field. Opening the task from Lists, Day or any work session shows the same notes. The notes stay with the task when it moves lists or loses a placement. Include their full contents in search and authorized detail reads. No separate Notes collection is planned.
 
-**Formatting.** Store the exact text as entered. Plain text works as written. Offer a formatted Markdown preview for headings, emphasis, lists, links and code. In task details, show the formatted note when reading and the original text when editing. Let the owner switch between **Edit** and **Preview** without losing changes. Keep the list compact with a note indicator. A bullet or checkbox in a note has no effect on task completion or scheduling.
+**Formatting.** Store the exact text as entered. Plain text works as written. Offer a formatted Markdown preview for headings, emphasis, lists, links and code. In task details, show the formatted note when reading and the original text when editing. Let the owner switch between **Edit** and **Preview** without losing changes. Keep the list compact with a note indicator. A bullet or checkbox in a note has no effect on task completion or scheduling. Use a [checklist](#task-checklists) for steps to check off.
+
+### Task checklists
+
+Give each task one optional, ordered **Checklist** for the steps inside it. Opening the task from Lists, Day or any work session shows the same steps. Appointments have none.
+
+**Independent of the task.** Checking the last step leaves the task open. Completing or reopening a task leaves every step as it was, including when a monthly deadline advances. Steps never create, move or finish planned work. Deleting a task deletes its steps.
+
+**Editing.** Checklist is an optional field in the task editor. Find it under **More options**, pin it or reorder it with **Customize**. Changes belong to the draft until **Save**.
+
+- Type in the empty row at the end to add a step. **Enter** splits the text at the caret or opens the next row. Pasting several lines adds one step for each line. Long text wraps in full.
+- Drag the grip to reorder. Tap it for **Move up**, **Move down**, **Move to top** and **Move to bottom**. Use Alt+↑ and Alt+↓ in the text, or ↑ and ↓ on the grip.
+- ↑ and ↓ at the start and end of the text go to the next step. Backspace in an empty row removes it. Announce moves and removals, and keep focus on a neighboring step.
+- Never save an empty row or count it in the progress. Clearing a saved step asks for text or removal before saving.
+- Trim spaces around text typed in the editor. Leave the exact text of an untouched step alone when saving other changes.
+
+**Checking off.** Show compact progress such as **3/7** on task rows in Lists and Day and on Calendar blocks with enough room. In Lists and Day, select it to open the steps. In Calendar, use **⋯ → Checklist**. Each check saves at once with its own Undo. Tapping several steps quickly keeps every choice. If a save fails, keep all unsaved choices, pause further saves and keep the panel open until the owner chooses **Try again** or **Discard changes**.
+
+**Finding steps.** Search and **Filter tasks** match step text and return the task.
+
+**Acceptance check.** Add seven steps to a task with a work session and check three. Verify **3/7** in Lists, Day and Calendar. Reorder a step by touch and by keyboard. Check the rest and verify the task and session are still open. Complete the task and verify the steps are unchanged. Undo a removal and verify the step returns to its place with the same ID. The HTML mockup predates checklists.
 
 ### Attention, deferral and reminders
 
@@ -306,7 +327,7 @@ A browser reads the server. The Android app reads its own SQLite copy every time
 - **Save.** Preserve stable IDs and record revisions. Commit each command group, reminder inputs, Undo data and the pending action in one local transaction before publishing a result. Keep the last confirmed data and a working copy with pending edits. Store large records in chunks so a long note can survive process restart.
 - **Updates.** A foreground event stream signals a new server sequence. Read coalesced changes since the last applied cursor, including deletions. Replace changed parent items with all of their plans. Bootstrapping a device or changing the record format requires a complete snapshot. Never advance the cursor from a save receipt alone.
 - **Delivery.** Persist the exact request before sending it. Retry an uncertain transmission under the same operation ID. A definitive rejection allows a new attempt with updated guards. Recheck current authorization and identity on every attempt.
-- **Differences.** Merge independent fields and placements. Moving Thursday’s session on a phone and editing Monday’s on desktop can both succeed. If both devices move the same session to different times, show the original, phone and server proposals for review. Continue sending independent work.
+- **Differences.** Merge independent fields, placements and [checklist steps](design/android-offline.md#checklist-steps). Moving Thursday’s session on a phone and editing Monday’s on desktop can both succeed. If both devices move the same session to different times, show the original, phone and server proposals for review. Continue sending independent work.
 - **Recovery.** Keep a pre-import phone copy until the owner explicitly removes it or discards the plan. A rejected registration stops transmission and reminders. Require local owner authentication to recover a detached copy. Pairing that copy again requires an import review. A browser export contains only server-accepted work. A phone export includes its local changes.
 
 ### Android navigation
@@ -345,6 +366,7 @@ These are the implementation defaults where Kevin left a choice open.
 
 - **Identity and organization.** A persistent list is a home for tasks and appointments. Saved views combine list selection, tag groups and an optional star requirement. A list and a saved view can share a name. Names are unique within each type after Unicode case folding and normalization. Both types reserve Everything, Focus, All tasks, Unscheduled and Starred. They retain stable IDs through renames. Events have notes and a schedule, with no completion state. The task editor and event editor preserve plain Markdown source and offer a preview.
 - **Planning.** Unfinished entries stay on their original date at midnight. Day has its own date and view selectors. Closing a task keeps placements and suppresses reminders. Monthly tasks advance one occurrence per completion. A finished work session remains distinct from a finished task.
+- **Checklists.** A step is a child of its task with a stable ID and its own revision, so clients can change different steps at the same time. Any step change also advances the task’s revision. Order is manual and new steps go last. A removed step’s ID is never reused, except by Undo. An imported or copied task gets new step IDs and keeps its check marks. Removing a step has its own agent permission.
 - **Calendar.** Monday starts the week. A typical slot is one hour, adjusted near midnight. Edit duration in the form. Later today and free-time suggestions start with a 09:00–17:00 workday. Free-time queries can override these hours. Split work at midnight. Use the [calendar zone and recurrence rules](docs/time.md) for date-only deadlines, DST, repeats and detached occurrences. Android and the server calculate reminder times from the same rules. Background sync timing depends on Android scheduling.
 - **List and view management.** Kevin explicitly requested that agents can create, rename and delete both lists and saved views. Each action has its own permission. Deleting a saved view keeps all records. A list must be empty, unused by saved views and not the last list. Move its tasks and meetings and update dependent views first.
 - **Deletion and recovery.** Removing a placement preserves its source task. Deletion is permanent. A browser can undo its last reversible planning change if intervening edits permit it. There is no Trash or automatic restoration of an agent deletion. Use a [SQLite backup](docs/server.md#backup-and-restore) for point-in-time recovery. A restored database has a new epoch and requires fresh client pairing.
@@ -359,7 +381,7 @@ The owner can inspect recent activity by device, action and time. It uses commit
 
 ### Product questions to settle first
 
-Revisit priorities, attachments, subtasks, all-day or overnight events, drag resizing, working-hour preferences, per-item activity history, archive/Trash, portable export and list-specific agent restrictions if they become useful. None is required for the four milestones. The [deferred work](#deferred-work) section covers offline editing, Electron and remote navigation.
+Revisit priorities, attachments, nested or scheduled subtasks, all-day or overnight events, drag resizing, working-hour preferences, per-item activity history, archive/Trash, portable export and list-specific agent restrictions if they become useful. None is required for the four milestones. The [deferred work](#deferred-work) section covers offline editing, Electron and remote navigation.
 
 ## Reference implementations
 
