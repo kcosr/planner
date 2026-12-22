@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -224,6 +225,22 @@ public final class AlertActionTest {
         assertEquals("session", row.getString("kind"));
         assertEquals(plan, row.getString("plan_id"));
         assertEquals(minute(30).toLocalDate().toString(), row.getString("day"));
+    }
+
+    @Test public void aVeryLongTitleStaysOutOfTheIntentsAndIsStillCompared() throws Exception {
+        session(30, null);
+        var alert = alerts().get(0);
+        String title = "x".repeat(199) + "📋".repeat(100_000);
+        var parts = new String[]{title, title + "!"};
+        var faces = new HashSet<String>();
+        for (String name : parts) {
+            var huge = new AlarmQueue.Alert(alert.id(), 1, alert.at(), name, alert.body(), alert.item(), alert.work());
+            faces.add(huge.face());
+            assertTrue(huge.face().length() < 100);
+            assertEquals("x".repeat(199), huge.brief().getString("title"));
+            for (var action : AlertAction.of(huge, 0)) assertTrue(action.request().toString().length() < 1_000);
+        }
+        assertEquals(2, faces.size());
     }
 
     @Test public void aQueueFromBeforeTheOfflineUpgradeHasNoButtons() throws Exception {

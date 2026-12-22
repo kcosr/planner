@@ -34,7 +34,7 @@ public final class AlertActivity extends Activity {
     static Intent intent(Context context, String plan, String tag, AlarmQueue.Alert alert) throws JSONException {
         return new Intent(context, AlertActivity.class).setData(Uri.fromParts("planner", tag, "choices"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra(PLAN, plan).putExtra(ALERT, alert.json().toString());
+                .putExtra(PLAN, plan).putExtra(ALERT, alert.brief().toString());
     }
 
     @Override protected void onCreate(Bundle state) {

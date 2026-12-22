@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -55,9 +56,19 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         }
 
         // An open notification needs an update only when something it shows
-        // or acts on changes. A new revision alone is not a reason.
+        // or acts on changes. A new revision alone is not a reason. A title has
+        // no length limit but an Intent or notification does, so keep a digest.
         String face() {
-            return title + "\n" + body + "\n" + work;
+            String shown = title + "\n" + body + "\n" + work;
+            return UUID.nameUUIDFromBytes(shown.getBytes(StandardCharsets.UTF_8)).toString();
+        }
+
+        /** Enough to open the choices. They read the full title from the plan. */
+        JSONObject brief() throws JSONException {
+            int end = Math.min(title.length(), 200);
+            if (end < title.length() && Character.isHighSurrogate(title.charAt(end - 1))) end--;
+            return new JSONObject().put("id", id).put("at", at).put("item_id", item.toString())
+                    .put("title", title.substring(0, end)).put("body", body);
         }
     }
 
