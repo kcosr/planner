@@ -123,7 +123,11 @@ fn item_fields(old: &Item, i: &Item) -> Fields {
         let mut p = content(plan);
         p.as_object_mut().unwrap().remove("order");
         fields.insert(format!("plan/{}", plan.id), p);
-        fields.insert(format!("plan/{}/order", plan.id), json!(plan.order));
+        // Converting a Day entry leaves its old position on the record.
+        // Only untimed entries use this field. Sessions follow the clock.
+        if plan.start.is_none() {
+            fields.insert(format!("plan/{}/order", plan.id), json!(plan.order));
+        }
     }
     // Checking, renaming and moving a step are separate decisions.
     for step in &i.checklist {

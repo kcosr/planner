@@ -10,7 +10,7 @@ fn moving() -> Value {
     )
 }
 
-fn queued(at_top: bool, steps: Value) -> Value {
+fn offline(at_top: bool, steps: Value) -> Value {
     let mut s = paired(json!([item("A", "", 40)]));
     edit(
         &mut s,
@@ -20,14 +20,23 @@ fn queued(at_top: bool, steps: Value) -> Value {
     let mut save = batch(steps);
     save["body"]["guard"] = json!([{"id":TASK,"revision":41}]);
     call(&mut s, "edit", save).unwrap();
+    s
+}
+
+fn pull_other(s: &mut Value) {
     // B reaches the server first. Placing A at either edge now assigns a
     // different order than it had on the phone's empty Day list.
     let mut b = item("B", "", 41);
     b["id"] = json!(OTHER);
     b["plans"] =
         json!([{"id":Uuid::new_v4(),"day":SOURCE,"revision":41,"order":1024,"minutes":60}]);
-    call(&mut s, "pull", feed(Some(40), 41, json!([b]))).unwrap();
-    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    call(s, "pull", feed(Some(40), 41, json!([b]))).unwrap();
+    assert_eq!(get(s, "status")["conflicts"], json!([]));
+}
+
+fn queued(at_top: bool, steps: Value) -> Value {
+    let mut s = offline(at_top, steps);
+    pull_other(&mut s);
     s
 }
 
@@ -101,12 +110,18 @@ fn an_editor_move_still_places_the_entry_at_the_end_on_the_new_date() {
 }
 
 #[test]
-fn scheduling_a_phone_added_day_entry_follows_its_replayed_order() {
+fn scheduling_then_rescheduling_a_phone_added_day_entry_ignores_its_old_position() {
     let schedule = step(
         "schedule_day_entry",
         json!({"id":PLAN,"expected_revision":41,"day":SOURCE,"start":"11:00","minutes":45}),
     );
-    let mut s = queued(false, json!([schedule]));
+    let mut s = offline(false, json!([schedule]));
+    edit(
+        &mut s,
+        "reschedule_session",
+        json!({"id":PLAN,"expected_revision":42,"day":SOURCE,"start":"12:00","minutes":45}),
+    );
+    pull_other(&mut s);
     let added = accept(&mut s, 42, "add_to_day_list");
     call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
     let scheduled = accept(&mut s, 43, "schedule_day_entry");
@@ -114,8 +129,25 @@ fn scheduling_a_phone_added_day_entry_follows_its_replayed_order() {
     assert_eq!(p["id"], PLAN);
     assert_eq!(p["start"], 660);
     assert_eq!(p["minutes"], 45);
+    // A competing time change after the conversion still needs review.
+    let mut conflict = s.clone();
+    let mut earlier = scheduled.clone();
+    earlier["revision"] = json!(44);
+    earlier["plans"][0]["revision"] = json!(44);
+    earlier["plans"][0]["start"] = json!(600);
+    call(&mut conflict, "pull", feed(Some(42), 44, json!([earlier]))).unwrap();
+    assert!(get(&mut conflict, "attempt").is_null());
+    assert_eq!(
+        get(&mut conflict, "status")["conflicts"][0]["code"],
+        "conflict"
+    );
     call(&mut s, "pull", feed(Some(42), 43, json!([scheduled]))).unwrap();
+    let moved = accept(&mut s, 44, "reschedule_session");
+    assert_eq!(moved["plans"][0]["id"], PLAN);
+    assert_eq!(moved["plans"][0]["start"], 720);
+    call(&mut s, "pull", feed(Some(43), 44, json!([moved]))).unwrap();
     assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
 }
 
 #[test]
