@@ -16,10 +16,20 @@ fn owner(data: &Data, step: Uuid) -> Option<&Item> {
 /// the final order cannot say where an earlier command put something.
 struct Shown(BTreeMap<Uuid, Vec<Uuid>>);
 
+fn order(item: &Item) -> (Uuid, Vec<Uuid>) {
+    (item.id, item.checklist.iter().map(|s| s.id).collect())
+}
+
 impl Shown {
-    fn new(before: &Data) -> Self {
-        let ids = |i: &Item| (i.id, i.checklist.iter().map(|s| s.id).collect());
-        Self(before.items.iter().map(ids).collect())
+    fn new(data: &Data) -> Self {
+        Self(data.items.iter().map(order).collect())
+    }
+
+    /// The order before a save, or the last one confirmed around its step.
+    fn before(action: &Action) -> Self {
+        let mut shown = Self::new(&action.before);
+        shown.0.extend(action.confirmed.clone().unwrap_or_default());
+        shown
     }
 
     fn follow(&mut self, name: &str, args: &Value) {
@@ -102,6 +112,67 @@ pub(super) fn share_removed(a: &Action, prior: &Action, current: &Data) -> bool 
         .any(|id| owner(current, *id).is_none())
 }
 
+/// Tasks whose steps an edit adds or moves.
+fn arranged(action: &Action) -> Live {
+    merge::steps(&action.body)
+        .iter()
+        .filter(|c| matches!(c["name"].as_str(), Some("create_step" | "reorder_step")))
+        .filter_map(|c| owner(&action.proposed, uuid(&c["arguments"]["id"]).ok()?))
+        .map(|item| item.id)
+        .collect()
+}
+
+/// Find the save an arrangement has to wait for. While a save that can put a
+/// missing step back is undecided, only its own order says where that step
+/// goes. Sending a move across that place first would lose it. An addition or
+/// a move elsewhere in the checklist can go ahead.
+pub(super) fn arranged_around<'a>(
+    a: &Action,
+    waiting: impl Iterator<Item = &'a Action> + Clone,
+    current: &Data,
+) -> Option<&'a Action> {
+    let tasks = arranged(a);
+    if tasks.is_empty() {
+        return None;
+    }
+    let own = changed(a);
+    let after = Shown::new(&a.proposed);
+    waiting.clone().find(|prior| {
+        changed(prior).difference(&own).any(|id| {
+            let Some(item) = owner(&a.proposed, *id)
+                .filter(|item| tasks.contains(&item.id) && owner(current, *id).is_none())
+            else {
+                return false;
+            };
+            // Saves that arrange one checklist keep their order.
+            if waiting.clone().any(|w| arranged(w).contains(&item.id)) {
+                return true;
+            }
+            let live = item
+                .checklist
+                .iter()
+                .map(|s| s.id)
+                .filter(|s| owner(current, *s).is_some() || owner(&a.before, *s).is_none())
+                .collect();
+            Shown::before(prior).beside(*id, &live) != after.beside(*id, &live)
+        })
+    })
+}
+
+/// Moves made while a save waits are delivered around its steps. When one of
+/// those steps is then removed, remember the order it was last seen in.
+pub(super) fn remember_order(waiting: &mut Action, prior: &Data, next: &Data) {
+    for id in changed(waiting) {
+        if let Some(item) = owner(prior, id).filter(|_| owner(next, id).is_none()) {
+            let (task, steps) = order(item);
+            waiting
+                .confirmed
+                .get_or_insert_default()
+                .insert(task, steps);
+        }
+    }
+}
+
 /// Steps the user chose to keep after another device removed them. The server
 /// retires a removed ID, so each comes back under a new one. Later edits in
 /// the queue follow it.
@@ -125,7 +196,7 @@ pub(super) fn rebase(commands: &mut Vec<Value>, action: &Action, current: &Data,
         .flat_map(|i| &i.checklist)
         .map(|s| s.id)
         .collect();
-    let mut shown = Shown::new(&action.before);
+    let mut shown = Shown::before(action);
     let mut restored = Live::new();
     for mut command in std::mem::take(commands) {
         let name = command["name"].as_str().unwrap_or("").to_owned();

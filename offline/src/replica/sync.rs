@@ -213,7 +213,14 @@ impl State {
         self.generation = self.next()?.max(pull.seq);
         self.after = Some(pull.seq);
         self.format = Some(pull.format);
-        self.base = Some(pull.apply(self.base.take().unwrap())?);
+        let prior = self.base.take().unwrap();
+        let next = pull.apply(prior.clone())?;
+        for a in &mut self.queue {
+            if a.conflict.is_some() || a.blocked_by.is_some() {
+                checklist::remember_order(a, &prior, &next);
+            }
+        }
+        self.base = Some(next);
         self.replay(now)
     }
 
@@ -230,11 +237,14 @@ impl State {
         for mut a in std::mem::take(&mut self.queue) {
             a.remap(&aliases);
             let waiting = || blocked.iter().map(|i| &self.queue[*i]);
-            let removed = waiting().any(|prior| checklist::share_removed(&a, prior, &data));
+            let removed = waiting()
+                .find(|prior| checklist::share_removed(&a, prior, &data))
+                .or_else(|| checklist::arranged_around(&a, waiting(), &data));
             a.blocked_by = waiting()
-                .find(|prior| a.depends_on(prior) || checklist::share_removed(&a, prior, &data))
+                .find(|prior| a.depends_on(prior))
+                .or(removed)
                 .map(|prior| prior.id);
-            if removed {
+            if removed.is_some() {
                 // Ask again only if the first decision leaves a question.
                 a.conflict = None;
             }

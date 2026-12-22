@@ -282,6 +282,7 @@ impl Action {
             proposed: difference(after, before),
             conflict: None,
             blocked_by: None,
+            confirmed: None,
         };
         if save.action == "import" {
             // These rows were mapped in the preview. Keep the same originals
@@ -423,10 +424,14 @@ impl Action {
                     s["arguments"]["id"].as_str()
                 })
                 .collect();
-            fields.retain(|key, _| {
+            fields.retain(|key, value| {
                 if key.starts_with("alarm/") {
                     return false;
                 } // derived pruning
+                // Removing a step also ends any move still waiting for it.
+                if value.is_null() && key.contains("/step/") {
+                    return true;
+                }
                 if let Some(path) = key.strip_suffix("/order") {
                     return targets.contains(path.rsplit('/').next().unwrap_or(""));
                 }
@@ -780,6 +785,11 @@ impl Action {
         remap_args(&mut self.body, map);
         remap_data(&mut self.before, map);
         remap_data(&mut self.proposed, map);
+        for ids in self.confirmed.iter_mut().flat_map(BTreeMap::values_mut) {
+            for id in ids {
+                remap(id, map);
+            }
+        }
     }
 
     // Coalesce the two domain identities that are unique independent of their

@@ -75,6 +75,9 @@ struct Action {
     proposed: Data,
     conflict: Option<Error>,
     blocked_by: Option<Uuid>,
+    // Checklist order by task, kept only while a removed step may come back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirmed: Option<BTreeMap<Uuid, Vec<Uuid>>>,
 }
 
 fn parse<T: DeserializeOwned>(v: Value) -> Result<T> {
