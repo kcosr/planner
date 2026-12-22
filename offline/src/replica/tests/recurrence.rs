@@ -932,6 +932,137 @@ fn a_later_completion_on_the_server_limits_what_can_be_kept() {
 }
 
 #[test]
+fn a_rule_chosen_on_the_phone_never_reopens_a_completed_date() {
+    let after = |days: i64| json!({"every":"after_completion","days":days});
+    let weekly = json!({"every":"weekly"});
+    let monthly = json!({"every":"monthly","day":20});
+    let twentieth = |on: &str, next: &str| entry(PLAN, "2027-01-20", on, next);
+    let once = json!([twentieth("2027-01-20", "2027-01-27")]);
+    // The phone chooses a date and rule and corrects January 10 to January 1.
+    // The desktop has completed that date since.
+    for (label, date, rule, desktop, later, want) in [
+        (
+            "the same rule",
+            "2027-01-20",
+            &weekly,
+            ("2027-01-27", weekly.clone()),
+            once.clone(),
+            ("2027-01-27", &weekly),
+        ),
+        (
+            "the same rule completed twice",
+            "2027-01-20",
+            &weekly,
+            ("2027-02-03", weekly.clone()),
+            json!([
+                once[0],
+                entry(LIST, "2027-01-27", "2027-01-27", "2027-02-03")
+            ]),
+            ("2027-02-03", &weekly),
+        ),
+        (
+            "the same rule, then another date",
+            "2027-01-20",
+            &weekly,
+            ("2027-02-10", weekly.clone()),
+            once.clone(),
+            ("2027-02-10", &weekly),
+        ),
+        (
+            "a rule only the desktop chose",
+            "2027-01-20",
+            &after(7),
+            ("2027-01-27", weekly.clone()),
+            once.clone(),
+            ("2027-01-27", &weekly),
+        ),
+        (
+            "a rule only the phone chose",
+            "2027-01-20",
+            &weekly,
+            ("2027-01-29", after(7)),
+            json!([twentieth("2027-01-22", "2027-01-29")]),
+            ("2027-01-27", &weekly),
+        ),
+        (
+            "a different rule on each",
+            "2027-01-20",
+            &monthly,
+            ("2027-01-21", json!({"every":"daily"})),
+            json!([twentieth("2027-01-20", "2027-01-21")]),
+            ("2027-02-20", &monthly),
+        ),
+        (
+            "a rule the desktop stopped before finishing the task",
+            "2027-01-20",
+            &weekly,
+            ("2027-01-27", Value::Null),
+            once.clone(),
+            ("2027-01-27", &weekly),
+        ),
+        (
+            "a rule on the date both started from",
+            "2027-01-17",
+            &weekly,
+            ("2027-01-25", after(7)),
+            json!([entry(PLAN, "2027-01-17", "2027-01-18", "2027-01-25")]),
+            ("2027-01-24", &weekly),
+        ),
+    ] {
+        // The form stops a rule first when the correction must not count from it.
+        for stop in [false, true] {
+            for choice in ["phone", "edit"] {
+                let label = format!("{label} {stop} {choice}");
+                let mut s = paired(json!([counted()]));
+                let args =
+                    json!({"id":TASK,"expected_revision":s["working"]["items"][0]["revision"]});
+                let (mut fix, mut set) = (args.clone(), args.clone());
+                fix["completion_id"] = json!(OTHER);
+                fix["completed_on"] = json!("2027-01-01");
+                set["due"] = json!(date);
+                set["due_repeat"] = rule.clone();
+                let (fix, set) = (step("update_completion", fix), step("set_due_date", set));
+                let steps = if stop {
+                    json!([step("delete_recurrence", args), fix, set])
+                } else {
+                    // Moving the deadline first also keeps the correction apart.
+                    let mut away = args;
+                    away["due"] = json!("2027-01-19");
+                    json!([step("set_due_date", away), fix, set])
+                };
+                call(&mut s, "edit", batch(steps)).unwrap();
+                let phone = live(&mut s);
+                assert_eq!(phone["completions"][0]["next_due"], "2027-01-17", "{label}");
+                assert_eq!(phone["due"], date);
+                let mut row = counted();
+                row["revision"] = json!(41);
+                (row["due"], row["due_repeat"]) = (json!(desktop.0), desktop.1.clone());
+                row["done"] = json!(desktop.1.is_null());
+                let entries = row["completions"].as_array_mut().unwrap();
+                entries.extend(later.as_array().unwrap().iter().cloned());
+                pull(&mut s, 41, json!([row]));
+                let status = get(&mut s, "status");
+                let conflict = &status["conflicts"][0];
+                assert_eq!(conflict["limit"], Value::Null, "{label}");
+                let mut arg =
+                    json!({"id":conflict["id"],"review_seq":status["generation"],"choice":choice});
+                if choice == "edit" {
+                    arg["title"] = json!("Combined");
+                }
+                call(&mut s, "resolve", arg).unwrap();
+                let result = live(&mut s);
+                assert_eq!(result["due"], want.0, "{label}");
+                assert_eq!(&result["due_repeat"], want.1, "{label}");
+                assert_eq!(result["done"], false, "{label}");
+                let mut history = phone["completions"].as_array().unwrap().clone();
+                history.extend(later.as_array().unwrap().iter().cloned());
+                assert_eq!(result["completions"], json!(history), "{label}");
+            }
+        }
+    }
+}
+
+#[test]
 fn moving_a_deadline_away_and_back_leaves_the_servers_deadline() {
     // The form moves the deadline, corrects the completion without counting
     // from it, then returns to the first date. The desktop completes meanwhile.
@@ -1066,6 +1197,9 @@ fn random_edits_on_two_devices_never_lose_a_correction_silently() {
                 }
                 _ => {
                     args["due"] = due;
+                    if pick(2) == 0 {
+                        args["due_repeat"] = json!({"every":"weekly"});
+                    }
                     "set_due_date"
                 }
             };

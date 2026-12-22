@@ -321,3 +321,57 @@ test('a correction the desktop has moved past keeps the server version or a copy
   })
   await agree(phone, planner)
 })
+
+test('keeping a rule both devices chose never reopens the date the desktop completed', async ({
+  phone,
+  planner,
+}) => {
+  await filter(planner, date(-10), 7)
+  const { id, revision } = await only(planner)
+  await planner.op('complete_task', { id, expected_revision: revision, completed_on: date(-10) })
+  const p = phone.page
+  phone.now = Date.now()
+  await phone.open(true)
+  await p.locator('.listTitle').click()
+  await dialog(p).getByLabel('Due date').fill(date(0))
+  await dialog(p).getByLabel('Repeat deadline').selectOption('weekly')
+  await dialog(p).locator('.completionHistory summary').click()
+  await button(p, /^Change completion date/).click()
+  await dialog(p).getByLabel('Completed on').fill(date(-19))
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(p)).toHaveCount(0)
+  expect(phone.snapshot.items[0]).toMatchObject({
+    due: date(0),
+    due_repeat: { every: 'weekly' },
+    completions: [{ completed_on: date(-19), next_due: date(-3) }],
+  })
+  const start = await only(planner)
+  await planner.op('set_due_date', {
+    id,
+    expected_revision: start.revision,
+    due: date(0),
+    due_repeat: { every: 'weekly' },
+  })
+  const weekly = await only(planner)
+  await planner.op('complete_task', { id, expected_revision: weekly.revision, completed_on: date(0) })
+  expect((await only(planner)).due).toBe(date(7))
+
+  await phone.pull()
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  await expect(review.getByRole('radio')).toHaveCount(4)
+  await review.getByRole('radio', { name: /Use this phone/ }).check()
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  const { due, due_repeat, completions } = await only(planner)
+  expect({ due, due_repeat }).toEqual({ due: date(7), due_repeat: { every: 'weekly' } })
+  expect(completions).toHaveLength(2)
+  expect(completions).toMatchObject([
+    { completed_on: date(-19), next_due: date(-3) },
+    { due: date(0), completed_on: date(0), next_due: date(7) },
+  ])
+  await agree(phone, planner)
+})
