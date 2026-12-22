@@ -253,6 +253,40 @@ public final class OfflineLiveTest {
         assertEquals(0, phone.status.getJSONArray("conflicts").length());
     }
 
+    @Test(timeout = 60_000) public void addedNoteJoinsTabletEditOnceWithoutReview() throws Exception {
+        phone.pull();
+        phone.create();
+        phone.syncOne();
+        var tablet = pairTablet();
+        phone.command("append_note", new JSONObject().put("id", phone.item().getString("id"))
+                .put("text", "Shared again"));
+        assertEquals("Original\n\nShared again", phone.item().getString("notes"));
+        String delayed = phone.attempt();
+        tablet.update("notes", "Tablet note");
+        tablet.update("title", "Tablet title");
+        for (int i = 0; i < 2; i++) {
+            String bytes = tablet.attempt();
+            tablet.receipt(bytes, "receipt", tablet.send(bytes, false));
+            tablet.pull();
+        }
+
+        var rejection = assertThrows(PlannerApi.Rejected.class, () -> phone.send(delayed, false));
+        assertEquals("stale_head", rejection.code());
+        phone.receipt(delayed, "error", rejection.error);
+        phone.pull();
+        assertEquals(0, phone.status.getJSONArray("conflicts").length());
+        String bytes = phone.attempt();
+        phone.send(bytes, false); // The first reply is lost. Repeating it must not add the text twice.
+        phone.receipt(bytes, "receipt", phone.send(bytes, false));
+        phone.pull();
+        tablet.pull();
+        for (var replica : new Phone[]{phone, tablet}) {
+            assertEquals("Tablet title", replica.item().getString("title"));
+            assertEquals("Tablet note\n\nShared again", replica.item().getString("notes"));
+            assertEquals(0, replica.status.getInt("pending"));
+        }
+    }
+
     @Test(timeout = 60_000) public void phoneOnlyImportMapsInboxAndPreservesSnoozeAndPrivateControls() throws Exception {
         phone.apply("init", new JSONObject().put("zone", "UTC"));
         phone.create();

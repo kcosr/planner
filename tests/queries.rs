@@ -657,6 +657,90 @@ fn url_search_respects_parent_task_permissions() {
 }
 
 #[test]
+fn exact_url_filter_finds_every_saved_copy_without_partial_matches_or_leaks() {
+    let (mut data, ctx) = fixture();
+    let url = "https://docs.example.org/brief?v=2#notes";
+    let mut set = |title: &str, value: &str| {
+        let item = data.items.iter_mut().find(|i| i.title == title).unwrap();
+        item.url = value.into();
+        item.id
+    };
+    let brief = set("Launch brief", url);
+    let done = set(
+        "Send mockups",
+        "HTTPS://DOCS.example.org:443/brief?v=2#notes",
+    );
+    set("Draft FAQ", "https://docs.example.org/brief?v=2");
+    let event = data
+        .items
+        .iter_mut()
+        .find(|i| i.event)
+        .map(|i| {
+            i.url = url.into();
+            i.title.clone()
+        })
+        .unwrap();
+    data.items.iter_mut().find(|i| i.id == done).unwrap().done = true;
+
+    let query = json!({"url":format!(" {url} ")});
+    let tasks = read(&data, &ctx, "list_tasks", query.clone());
+    assert_eq!(titles(&tasks), ["Launch brief", "Send mockups"]);
+    assert_eq!(tasks["rows"][0]["url"], url);
+    let mut open = query.clone();
+    open["status"] = json!("open");
+    assert_eq!(
+        titles(&read(&data, &ctx, "list_tasks", open)),
+        ["Launch brief"]
+    );
+    assert_eq!(
+        titles(&read(&data, &ctx, "list_events", query.clone())),
+        [event.as_str()]
+    );
+    // Search finds the source and its placements, never lists, tags or views.
+    let found = read(&data, &ctx, "search", query.clone());
+    let kinds: BTreeSet<_> = found["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.is_superset(&BTreeSet::from(["task", "session", "event"])));
+    assert!(!["list", "tag", "view"].iter().any(|k| kinds.contains(k)));
+    assert_eq!(
+        titles(&read(
+            &data,
+            &ctx,
+            "list_tasks",
+            json!({"url":"https://docs.example.org/"})
+        )),
+        Vec::<&str>::new()
+    );
+    for invalid in ["", "docs.example.org/brief", "javascript:alert(1)"] {
+        let error = run(&data, &ctx, "list_tasks", json!({"url":invalid})).unwrap_err();
+        assert_eq!(error.code, "invalid_input", "{invalid}");
+    }
+
+    // A placement grant alone cannot test which address its parent has.
+    for (tool, grant) in [
+        ("list_sessions", "list_sessions"),
+        ("get_day_list", "get_day_list"),
+    ] {
+        let agent = restricted(&ctx, &[grant]);
+        let error = run(&data, &agent, tool, query.clone()).unwrap_err();
+        assert_eq!(error.code, "forbidden", "{tool}");
+    }
+    let events = restricted(&ctx, &["search", "list_events", "list_sessions"]);
+    assert_eq!(
+        titles(&read(&data, &events, "search", query.clone())),
+        [event.as_str()]
+    );
+    let tasks = restricted(&ctx, &["search", "list_tasks", "list_reminders"]);
+    let found = read(&data, &tasks, "search", query);
+    assert!(titles(&found).iter().all(|t| *t != event));
+    assert!(found.to_string().contains(&brief.to_string()));
+}
+
+#[test]
 fn grants_apply_before_filters_name_lookups_details_search_and_availability() {
     let (d, c) = fixture();
     let custom = restricted(

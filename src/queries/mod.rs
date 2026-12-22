@@ -5,6 +5,7 @@ mod conditions;
 mod contracts;
 mod evaluate;
 mod layouts;
+mod links;
 mod records;
 mod window;
 
@@ -45,7 +46,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_tasks",
-            "Return one row per task with its checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
+            "Return one row per task with its checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none. Use url to check for an existing task before saving a link.",
         ),
         Tool::read::<Lookup, Row>(
             "get_task",

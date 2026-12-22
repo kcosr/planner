@@ -1,0 +1,112 @@
+.duplicateLinks {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--sel);
+  border-radius: 9px;
+  background: var(--today-bg);
+  outline: none;
+}
+.duplicateHeading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.duplicateHeading > svg.lucide {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.details .duplicateHeading h3 {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.duplicateHeading small {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.duplicateLinks ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.duplicateLinks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.duplicateLinks li:last-child {
+  padding-bottom: 0;
+}
+.duplicateTask {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.duplicateLinks .duplicateTask {
+  flex: 1 1 170px;
+}
+.duplicateTask > b {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.duplicateSource {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-size: 12px;
+}
+.duplicateSource > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.duplicateSource > b {
+  font-weight: 550;
+  color: var(--session);
+}
+.duplicateActions {
+  display: flex;
+  gap: 8px;
+}
+.duplicateActions button {
+  min-height: 36px;
+  padding-inline: 14px;
+  font-size: 13px;
+  background: var(--paper);
+}
+.duplicateLinks > .minorLink {
+  justify-self: start;
+}
+.currentNotes summary {
+  width: max-content;
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--accent);
+  cursor: pointer;
+  user-select: none;
+}
+.currentNotes pre {
+  max-height: min(30dvh, 300px);
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--shade);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

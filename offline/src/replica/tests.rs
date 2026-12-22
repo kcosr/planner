@@ -210,6 +210,121 @@ fn conflicting_note_blocks_dependent_edit_but_allows_a_star() {
 }
 
 #[test]
+fn appended_note_joins_a_desktop_edit_without_review_and_sends_only_the_addition() {
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"First"}));
+    let id = edit(&mut s, "append_note", json!({"id":TASK,"text":"Second"}));
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Original\n\nFirst\n\nSecond"
+    );
+    // A desktop client renamed and completed the task and rewrote its notes.
+    let mut remote = item("Renamed", "Desktop", 41);
+    remote["done"] = json!(true);
+    call(&mut s, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"], json!([]));
+    assert_eq!(status["pending"], 2);
+    let row = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(row["notes"], "Desktop\n\nFirst\n\nSecond");
+    assert_eq!(row["title"], "Renamed");
+    assert_eq!(row["done"], true);
+    let msg = attempt(&mut s);
+    assert_eq!(
+        msg["body"]["steps"],
+        json!([step("append_note", json!({"id":TASK,"text":"First"}))])
+    );
+    // A lost reply keeps the identical attempt. The confirmed text is then
+    // part of the server copy and must not be added again.
+    assert_eq!(attempt(&mut s), msg);
+    ack(&mut s, &msg, 42, true);
+    let mut remote = item("Renamed", "Desktop\n\nFirst", 42);
+    remote["done"] = json!(true);
+    call(&mut s, "pull", feed(Some(41), 42, json!([remote.clone()]))).unwrap();
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nFirst\n\nSecond"
+    );
+    undo(&mut s, id).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nFirst"
+    );
+}
+
+#[test]
+fn appended_note_waits_for_review_if_the_task_was_deleted_or_also_rewritten() {
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"Phone"}));
+    let mut removed = feed(Some(40), 41, json!([]));
+    removed["removed"]["items"] = json!([TASK]);
+    call(&mut s, "pull", removed).unwrap();
+    let status = get(&mut s, "status");
+    let conflict = &status["conflicts"][0];
+    assert_eq!(conflict["phone"]["items"][0]["notes"], "Original\n\nPhone");
+    call(
+        &mut s,
+        "resolve",
+        json!({"id":conflict["id"],"review_seq":status["generation"],"choice":"copy"}),
+    )
+    .unwrap();
+    let copy = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(copy["notes"], "Original\n\nPhone");
+    assert_ne!(copy["id"], TASK);
+
+    // Replacing the text is still a decision for the owner.
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    let rev = s["working"]["items"][0]["revision"].clone();
+    call(
+        &mut s,
+        "edit",
+        batch(json!([
+            step(
+                "update_task",
+                json!({"id":TASK,"expected_revision":rev,"notes":"Rewritten"})
+            ),
+            step("append_note", json!({"id":TASK,"text":"Phone"}))
+        ])),
+    )
+    .unwrap();
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([item("A", "Desktop", 41)])),
+    )
+    .unwrap();
+    assert_eq!(
+        get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+}
+
+#[test]
+fn later_rewrite_of_an_appended_note_is_reviewed_after_a_desktop_edit() {
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"Phone"}));
+    update(&mut s, "A", "Original\n\nPhone, corrected");
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([item("A", "Desktop", 41)])),
+    )
+    .unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(
+        status["conflicts"][0]["phone"]["items"][0]["notes"],
+        "Original\n\nPhone, corrected"
+    );
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nPhone"
+    );
+    assert_eq!(attempt(&mut s)["body"]["steps"][0]["name"], "append_note");
+}
+
+#[test]
 fn undo_unsent_preserves_desktop_notes() {
     let mut s = paired(json!([item("A", "", 40)]));
     let id = update(&mut s, "Phone", "");

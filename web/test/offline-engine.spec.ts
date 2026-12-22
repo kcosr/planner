@@ -407,3 +407,39 @@ test('both shared filters fit beside offline controls and survive a phone restar
   await expect(button(p, 'Everything')).toHaveAttribute('aria-pressed', 'true')
   expect(phone.network).toEqual([])
 })
+
+test('an offline share finds the saved task, and its note joins a later desktop edit after sync', async ({
+  phone,
+  planner,
+}) => {
+  const url = 'https://example.test/article'
+  const list = (await planner.state()).lists[0]
+  const saved = await planner.op('create_task', { list_id: list.id, title: 'Article', url, notes: 'Original' })
+  await phone.open(true)
+  const p = phone.page
+  await p.evaluate((text) => {
+    const data = JSON.stringify({ type: 'planner.share', subject: 'Headline', text })
+    window.dispatchEvent(new MessageEvent('message', { data }))
+  }, url)
+  await button(p, 'Add note to Article').click()
+  await dialog(p).getByLabel('Note to add').fill('From the train')
+  await dialog(p).getByRole('button', { name: 'Add note', exact: true }).click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  expect(phone.snapshot.items).toMatchObject([{ title: 'Article', notes: 'Original\n\nFrom the train' }])
+  expect(phone.status.pending).toBe(1)
+  expect(phone.network).toEqual([])
+
+  await planner.op('update_task', {
+    id: saved.id,
+    expected_revision: saved.revision,
+    title: 'Renamed',
+    notes: 'Edited on desktop',
+  })
+  await phone.pull()
+  expect(phone.status.conflicts).toEqual([])
+  await phone.settleLostReply()
+  const [item] = (await planner.state()).items
+  expect(item).toMatchObject({ title: 'Renamed', url, notes: 'Edited on desktop\n\nFrom the train' })
+  expect(phone.snapshot.items).toMatchObject([{ title: 'Renamed', notes: item.notes }])
+  expect(phone.status.pending).toBe(0)
+})

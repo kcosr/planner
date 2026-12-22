@@ -145,7 +145,7 @@ No database write lock is held during network I/O. Apply a completed network res
 
 ## Sync protocol
 
-Protocol 3 carries saved view conditions, creation times and the setting that keeps tasks on their list. Protocol 2 first allowed a list and a saved view to share a name. Earlier replicas reject either plan. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. The on-device schema stays unchanged. Migration 0008 raises the record format, so a phone settles any outstanding send and pulls the plan once in full.
+Protocol 3 carries checklists, saved view conditions, creation times and the setting that keeps tasks on their list, and adds commands such as `append_note` that a phone can send. Protocol 2 first allowed a list and a saved view to share a name. Earlier replicas and servers reject these plans and commands. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. The server migrations raise the record format, so a phone settles any outstanding send and pulls the plan once in full. The phone's saved plan moves from version 1 to version 2 once, including queued edits, the retained copy and Undo. An outstanding send keeps its exact bytes.
 
 A creation time is captured on the phone at the moment of the action and stays with that action through offline use, retries and rebases. The merge treats it as a fact about the record, never as an edit, so it cannot cause a conflict. A task or list kept on its list merges as an independent field.
 
@@ -190,6 +190,7 @@ The current web command builder sends title, notes and URL together and guards a
 | Situation | Behavior |
 | --- | --- |
 | Phone changes the title, desktop edits notes | Keep both. Concurrent edits of the same notes field open a full-text comparison. Independent tag memberships merge by ID. |
+| Phone adds a note through **Add note**, desktop edits the notes | Send only the added text. Put it below the desktop version without review, and leave the rest of the task alone. Rewriting the notes on the phone still needs the comparison above, as does an addition to a deleted task. |
 | Phone moves Thursday's block, desktop edits Monday's block on the same task | Match by placement UUID. Reapply Thursday with fresh guards, preserving Monday. If both move Thursday differently, show both times and which reminders move. |
 | Both add the same task to Thursday | There can be one untimed entry per task and date. Bind the phone's proposed ID to the canonical entry only when intent is equivalent. Rewrite dependent references and recalculate alerts. If reminder, order or other choices disagree, review them. |
 | Competing edits to a repeat or a monthly completion | Store original series, occurrence date, scope and detached IDs. Treat overlapping edits to the same series conservatively. Identical completion of the same due occurrence advances it once. Changed anchors, deadlines, scope or completion meaning require review. |

@@ -10,6 +10,7 @@ These examples assume a saved **Work** view and a **design** tag. Use `planner c
 planner call list_tasks '{"view":"Work","tags_all":["design"],"status":"open","placement":"none"}'
 planner call query_view '{"view":"Work","date":"2027-01-13","layout":"agenda"}'
 planner call search '{"text":"Launch brief","kinds":["task","session"]}'
+planner call list_tasks '{"url":"https://example.com/article?id=7"}'
 planner call query_view '{"layout":"missed","date":"last_week"}'
 planner call query_view '{"layout":"overdue"}'
 planner call find_free_time '{"date":"tomorrow","start":"10:00","end":"15:00","minutes":45}'
@@ -61,6 +62,7 @@ Use `text` for case-insensitive, Unicode-normalized word matching. All words mus
 | --- | --- |
 | `list`, `view` | Name or ID. The two restrictions intersect. |
 | `tags_all`, `tags_any`, `tags_none`, `untagged` | Arrays of tag names or IDs for all, any or excluded matches. Use the boolean `untagged` to test for no labels. |
+| `url` | The complete address of the item’s link. See [Check for a saved link](#check-for-a-saved-link). |
 | `item_id`, `plan_id` | Restrict to the task or event UUID, or to one placement or series UUID. |
 | `starred`, `status`, `session_status` | A boolean star, task state `open` or `completed`, and independent work state `planned` or `finished`. Session filters apply to the same occurrence as date and time filters. |
 | `keep_on_list` | `true` selects tasks kept on their list, either individually or through a list that keeps every task. `false` selects the rest. |
@@ -94,6 +96,19 @@ Calendar's **Unscheduled** sidebar shows open tasks without placements and leave
 Sorting changes only the returned order. The stored manual order stays as it was. `due` starts with the earliest deadline, `starred` puts starred tasks first and `created` starts with the oldest. `descending` reverses the values. Tasks without a deadline or a known creation date come last in both directions, and ties follow the manual order.
 
 `created_at` is `null` when Planner does not know when an item was created, for example after an import from a file that has no dates. Planner never substitutes an estimate.
+
+## Check for a saved link
+
+Before creating a task for a web page, call `list_tasks` with its full address in `url`. The result includes open and completed tasks in every list. Add `"status":"open"` to leave out completed ones. Several tasks can have the same link.
+
+| Difference between the two addresses | Match |
+| --- | --- |
+| Uppercase letters in `https` or the host, a default port, or no slash directly after the host | Yes |
+| Another scheme, host, path, query or fragment, including `www.` or a trailing slash on a path | No |
+
+Planner compares the addresses without opening them. To search for part of an address, use `text`. The filter also works in `search`, `list_events` and the other collections. A task’s link requires `list_tasks`, and an appointment’s link requires `list_events`.
+
+To add to a task you find, use [`append_note`](commands.md#add-to-an-existing-note).
 
 ## Schedules and reminders
 

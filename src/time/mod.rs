@@ -10,7 +10,7 @@ pub use alarms::{
     Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, prune_overrides,
     reminder_times, restore_overrides, set_override,
 };
-pub use checks::{clock, validate_item, validate_plan, validate_settings};
+pub use checks::{clock, validate_item, validate_plan, validate_settings, web_link};
 pub use series::{
     Scope, due_dates, next_month, next_occurrence, occurrences, occurs, recurring,
     recurring_deadline, split_series,

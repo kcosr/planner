@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 // Earlier replicas reject the view conditions, creation times, keep-on-list
-// flags and checklists carried by protocol 3 records and commands.
+// flags, checklists and added notes carried by protocol 3 records and commands.
 pub(crate) const SYNC_PROTOCOL: i64 = 3;
 
 // A version mismatch uses the same settlement path as a format change.

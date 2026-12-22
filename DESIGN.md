@@ -127,6 +127,8 @@ Each task or appointment can have one HTTP or HTTPS URL shared by all its placem
 
 **[Share to Planner on Android](docs/android.md#share-to-planner).** Open plain text or a link from another app as an editable, unscheduled task. Start in Inbox if available, otherwise the first list. Let the owner choose any list independently of the current screen and saved view. Prepopulate the title, first web link and remaining text without fetching content. Keep an open edit intact and present waiting shares in order. Only **Add** writes the task through the normal editor and Undo path. Preserve the previous screen and explain when the saved task falls outside its view.
 
+**[Links already saved](docs/android.md#share-a-link-you-already-saved).** Keep the shared draft and show existing tasks with the same address above it. Include completed tasks and tasks outside the active view, and make every match reachable. Offer **Open**, **Add note** and **Add separate task**. Never merge, pick a match or contact the site automatically. Compare whole addresses, ignoring only spellings that name the same address. Appointments are not duplicates of a shared task. An added note keeps the task’s current text and every other field, including after a stale read or an offline edit. Agents get the same check and append through [`url` and `append_note`](docs/commands.md#add-to-an-existing-note).
+
 ### Task notes
 
 Give each task one optional multiline **Notes** field. Opening the task from Lists, Day or any work session shows the same notes. The notes stay with the task when it moves lists or loses a placement. Include their full contents in search and authorized detail reads. No separate Notes collection is planned.

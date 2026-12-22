@@ -125,7 +125,7 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
     Ok(())
 }
 
-fn web_link(value: &str) -> bool {
+pub fn web_link(value: &str) -> bool {
     !value.chars().any(|c| c.is_whitespace() || c.is_control())
         && value.split_once("://").is_some_and(|(scheme, _)| {
             scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")

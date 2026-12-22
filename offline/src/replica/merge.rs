@@ -519,6 +519,27 @@ impl Action {
         })
     }
 
+    // Appending keeps whatever the notes say when it is applied, so both
+    // additions survive an edit on the server. A batch that also replaces the
+    // notes still needs a decision, as does an item that no longer exists.
+    fn appended_notes(&self) -> BTreeSet<String> {
+        let ids = |append: bool| {
+            steps(&self.body)
+                .iter()
+                .filter(move |s| {
+                    if append {
+                        s["name"] == "append_note"
+                    } else {
+                        s["arguments"].get("notes").is_some()
+                    }
+                })
+                .filter_map(|s| s["arguments"]["id"].as_str())
+                .map(|id| format!("{id}/notes"))
+                .collect::<BTreeSet<_>>()
+        };
+        &ids(true) - &ids(false)
+    }
+
     // Compare the fields this action changes, including changes made to a
     // record since deleted. Unrelated placements can pass independently.
     pub(super) fn compare(&self, current: &Data) -> Result<bool> {
@@ -554,6 +575,7 @@ impl Action {
         if local.iter().all(|(k, v)| remote.get(k) == Some(v)) {
             return Ok(true);
         }
+        let appended = self.appended_notes();
         for (key, value) in &local {
             if remote.get(key) == Some(value) {
                 continue;
@@ -562,6 +584,7 @@ impl Action {
             // rebalance. It never alters what the user chose to delete.
             if remote
                 .keys()
+                .filter(|k| *k != key || !appended.contains(key))
                 .any(|k| overlap(key, k) && !(value.is_null() && k.ends_with("/order")))
             {
                 return Err(conflict(

@@ -55,6 +55,7 @@ export type Snapshot = {
 export type Library = { items: Item[]; lists: string[]; views: View[] }
 export type SaveOptions = {
   item?: { id: string; value: Item | null }
+  appendNote?: { id: string; text: string; operation: string }
   addToTop?: 'task' | 'day_entry'
   dayList?: { day: number; tasks: Entry[] }
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
@@ -273,6 +274,13 @@ export function commandsFor(
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
 ) {
+  if (options.appendNote) {
+    // The server adds to its latest notes, so this needs no revision guard.
+    const { id, text } = options.appendNote
+    if (!(index ? index.get(id) : state.items.find((i) => i.id === id)))
+      throw Error('This task was deleted. Go back to choose another action.')
+    return { steps: [{ name: 'append_note', arguments: { id, text } }] as Step[], guard: [] }
+  }
   if (options.dayList) {
     // One reviewed batch gives the whole selection one Undo. Bind each
     // deadline decision to the exact task revision and day shown in review.
