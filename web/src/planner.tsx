@@ -7,6 +7,7 @@ import {
   openTasks,
   listMatch,
   todaysEntry,
+  useQuickSaves,
   type Organize,
   type Destination,
 } from './organizer'
@@ -707,6 +708,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const listKey = JSON.stringify([selectedId, tag && filterId])
   const captureKey = JSON.stringify([main, activeId, main === 'Day' ? activeList && selectedId : listKey])
   const entryScope = JSON.stringify([captureKey, main === 'Day' && agendaDay])
+  const quickSaves = useQuickSaves()
   const [pendingEntries, hold] = useState<SentEntry[]>([])
   function endEntry(sent: SentEntry) {
     sent.ended = true
@@ -1380,40 +1382,34 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       key: captureKey,
       entryScope,
       pending: outstanding,
-      // Stable destinations keep a draft through list and tag renames.
-      identity: JSON.stringify([
-        entryScope,
-        taskView.tagsAll?.map(tagId),
-        taskView.tagsAny?.map(tagId),
-        !!taskView.focus,
-        settings.addToTop,
-      ]),
+      quickSaves,
+      identity: JSON.stringify([entryScope, settings.addToTop]),
       end: endEntry,
-      add: (title, list, choice, unconfirmed, settled) => {
+      add: (title, list, selectedList, choice, unconfirmed, settled) => {
         const task = draftTask(title, list, choice)
+        // A changed implicit default is not a user edit. Replay the original
+        // batch unless the person changed a choice in this draft.
         const sent = entryAttempt(
           unconfirmed,
           entryScope,
           title,
-          listIdFor(list),
-          entryTags(task),
-          task.focus,
-          task.plans[0]?.day,
+          selectedList,
+          choice && tagId(choice),
           settings.addToTop,
         )
-        const message =
+        const message = (saved: Item) =>
           'Added to ' +
-          list +
+          saved.list +
           ' · ' +
           captureDay +
-          (missedCondition(task, scope) ? ' · Hidden by ' + scope.name : '')
+          (missedCondition(saved, scope) ? ' · Hidden by ' + scope.name : '')
         const current = visit.current
-        return storeSave(library, message, {
+        return storeSave(library, message(task), {
           attempt: sent,
           item: { id: sent.id, value: { ...task, id: sent.id } },
           addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
           // Retry in the error notice can confirm this after the first attempt failed.
-          settled(outcome, retry) {
+          settled(outcome, retry, confirmed) {
             if (sent.ended) return dismissRetry(retry)
             if (outcome === 'saved' && !stillSaved(sent.id)) {
               endEntry(sent)
@@ -1430,7 +1426,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             if (outcome !== 'saved') return
             if (current !== visit.current) return
             if (sameDraft && main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
-            notify(message)
+            const replay = sent === unconfirmed && confirmed?.library.items.find((i) => i.id === sent.id)
+            notify(message(replay || task))
           },
         })
       },

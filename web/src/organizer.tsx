@@ -111,6 +111,7 @@ export type Organize = {
     key: string
     entryScope: string
     identity: string
+    quickSaves: ReturnType<typeof useQuickSaves>
     view?: View
     lists: string[]
     defaultList?: string
@@ -120,6 +121,7 @@ export type Organize = {
     add: (
       title: string,
       list: string,
+      selectedList: string | undefined,
       tag: string | undefined,
       unconfirmed: SentEntry | undefined,
       settled: (outcome: SaveOutcome, sent: SentEntry) => boolean,
@@ -392,8 +394,11 @@ function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
     <IconButton
       label={p?.start != null ? action + ' task · ' + i.title + ' · ' + time(p.start) : action + ' ' + i.title}
       className="icon doTask"
-      disabled={o.group.busy}
-      onClick={() => o.complete(i, p)}
+      aria-disabled={o.group.busy}
+      style={o.group.busy ? { opacity: 0.55, cursor: 'wait' } : undefined}
+      onClick={() => {
+        if (!o.group.busy) o.complete(i, p)
+      }}
     >
       {done ? <CheckCircle2 /> : <Circle />}
     </IconButton>
@@ -619,15 +624,56 @@ function ListItem({ i, o, rows, sort, kept }: { i: Item; o: Organize; rows: Item
     </div>
   )
 }
+type QuickSave = {
+  draft: string
+  title: string
+  send: () => Promise<boolean>
+}
+
+// One queue per paired Workspace. Navigating can retire the input while
+// submissions to the original list or day are still waiting their turn.
+export function useQuickSaves() {
+  const { busy } = useStore()
+  const [queue, setQueue] = useState<QuickSave[]>([])
+  const [paused, pause] = useState(false)
+  const running = useRef(false)
+  const next = queue[0]
+  // Queued callbacks must not retain earlier jobs and their planner data.
+  const controls = useMemo(
+    () => ({
+      enqueue: (entry: QuickSave) => setQueue((entries) => [...entries, entry]),
+      retry: () => pause(false),
+      dismiss: () => {
+        setQueue((entries) => entries.slice(1))
+        pause(false)
+      },
+    }),
+    [],
+  )
+  useEffect(() => {
+    if (!next || paused || busy || running.current) return
+    running.current = true
+    void next.send().then((finished) => {
+      running.current = false
+      if (finished) controls.dismiss()
+      else pause(true)
+    })
+  }, [next, paused, busy, controls])
+
+  return {
+    ...controls,
+    drafts: queue.map((entry) => entry.draft),
+    refused: paused && next?.title,
+  }
+}
+
 function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdded?: () => void }) {
-  const { view, lists, defaultList, hidden, added } = capture
+  const { view, lists, defaultList, hidden, added, quickSaves, add } = capture
   const input = useRef<HTMLInputElement>(null)
   const [text, set] = useState('')
-  const [preferred, assign] = useState<{ scope?: string; list: string }>()
+  const [preferred, assign] = useState<{ scope?: string; list: string; explicit?: string }>()
   const scope = view?.id ?? view?.name
   const [choosing, choose] = useState(false)
-  const [submitting, post] = useState<string>()
-  const [queued, queue] = useState<string>()
   const { busy, fault } = useStore()
   // Adding this draft again repeats a save whose reply was lost. After an
   // answer, the same title is another task. So is one typed into an emptied
@@ -645,7 +691,10 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   const list = chosen && lists.includes(chosen) ? chosen : defaultList
   const destination = (name: string) => ({ scope, list: catalog.lists.find((l) => l.name === name)!.id })
 
-  const draft = JSON.stringify([capture.identity, text, list && destination(list).list])
+  // Only an explicit list change creates a new draft. The view can change
+  // its default list or required tags while the original reply is missing.
+  const selectedList = preferred?.scope === scope ? preferred?.explicit : undefined
+  const draft = JSON.stringify([capture.identity, text, selectedList])
   const live = useRef<string>(undefined)
   useLayoutEffect(() => {
     live.current = draft
@@ -654,37 +703,40 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     }
   }, [draft])
 
-  async function create(choice?: string) {
-    if (!text.trim() || !list) return
-    if (busy || submitting) {
-      if (draft !== submitting) queue(draft)
-      return
-    }
+  const submitted = quickSaves.drafts.includes(draft)
+  function create(choice?: string) {
+    const title = text.trim()
+    if (!title || !list || submitted) return
     if (!choice && view?.tagsAny && view.tagsAny.length > 1) return choose(true)
     choose(false)
-    // Keep the submitted title visible for recovery. Typing starts the next
-    // title immediately, even when the previous save takes a while.
-    if (document.activeElement === input.current) input.current?.select()
-    post(draft)
-    await capture.add(text.trim(), list, choice, unconfirmed, (outcome, entry) => {
-      const same = live.current === draft
-      if (!same) return false
-      own(outcome === 'unknown' ? entry : undefined)
-      if (outcome === 'unknown') assign(destination(list))
-      if (outcome === 'saved') {
-        set('')
-        onAdded?.()
-      }
-      return true
-    })
-    post(undefined)
+    // Every Enter captures its own title, destination and settings. Keep the
+    // text selected for recovery so typing immediately starts the next title.
+    input.current?.select()
+    const target = destination(list)
+    const previous =
+      unconfirmed ??
+      capture.pending.find(
+        ({ sent, arrived }) => !arrived && sent.scope === capture.entryScope && sent.title === title,
+      )?.sent
+    const send = async () => {
+      let unknown = false
+      const saved = await add(title, list, selectedList, choice, previous, (outcome, entry) => {
+        unknown = outcome === 'unknown'
+        if (live.current !== draft) return false
+        own(unknown ? entry : undefined)
+        if (unknown) assign({ ...target, explicit: selectedList })
+        if (outcome === 'saved') {
+          set('')
+          onAdded?.()
+        }
+        return true
+      })
+      // A lost reply already has its own Retry with the original operation.
+      // A refusal needs a fresh attempt if the title has left the field.
+      return !!saved || unknown || live.current === draft
+    }
+    quickSaves.enqueue({ draft, title, send })
   }
-  useEffect(() => {
-    if (!queued || busy || submitting) return
-    queue(undefined)
-    if (queued === draft) void create()
-  }, [queued, busy, submitting, draft])
-
   const handled = useRef(added)
   useEffect(() => {
     if (!added || handled.current === added) return
@@ -715,9 +767,9 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
           value={text}
           onChange={(e) => set(e.target.value)}
           onKeyDown={(e) => {
-            if ((busy || submitting) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            if ((busy || quickSaves.drafts.length) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault()
-              void create()
+              create()
             }
           }}
           onPaste={(e) => {
@@ -727,22 +779,40 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
             // A single line, even with a trailing break, pastes as usual.
             if (taskLines(next).lines.length < 2) return
             e.preventDefault()
-            const alreadySent = draft === submitting || unconfirmed?.title === value.trim()
+            const alreadySent = submitted || unconfirmed?.title === value.trim()
             capture.several(alreadySent ? pasted : next, { draft: value, list })
           }}
           placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
         />
         {lists.length > 1 && (
-          <select value={list} onChange={(e) => assign(destination(e.target.value))} aria-label="Save in list">
+          <select
+            value={list}
+            onChange={(e) => {
+              const target = destination(e.target.value)
+              assign({ ...target, explicit: target.list })
+            }}
+            aria-label="Save in list"
+          >
             {lists.map((l) => (
               <option key={l}>{l}</option>
             ))}
           </select>
         )}
-        <button type="submit" disabled={!text.trim() || busy || !!submitting}>
+        <button type="submit" disabled={!text.trim() || busy || submitted}>
           Add
         </button>
       </form>
+      {quickSaves.refused && (
+        <div className="row">
+          <button className="subtle grow clip" disabled={busy} onClick={quickSaves.retry}>
+            Retry adding {quickSaves.refused}
+          </button>
+          {quickSaves.drafts.length > 1 && <small role="status">{quickSaves.drafts.length - 1} waiting</small>}
+          <IconButton label={'Dismiss retry for ' + quickSaves.refused} onClick={quickSaves.dismiss}>
+            <X />
+          </IconButton>
+        </div>
+      )}
       {capture.pending.map(
         ({ sent, arrived }) =>
           !arrived &&

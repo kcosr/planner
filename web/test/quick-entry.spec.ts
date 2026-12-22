@@ -436,12 +436,12 @@ async function losses(page: Page) {
   let held: Promise<void> | undefined
   await page.route('**/api/batch', async (route) => {
     sent.push(route.request().postData()!)
+    await held
     if (refusing) {
       refusing = false
       const error = { code: 'conflict', message: 'Check the latest changes.' }
       return route.fulfill({ status: 409, json: { error } })
     }
-    await held
     if (!losing) return route.continue()
     losing--
     await route.fetch()
@@ -1022,7 +1022,7 @@ test.describe('Phone', () => {
   })
 })
 
-test('Enter queues the next title while a quick entry is waiting for a reply', async ({ page, planner }) => {
+test('Enter queues several titles and keeps the next draft during a slow save', async ({ page, planner }) => {
   const { hold } = await losses(page)
   const release = hold()
   const input = field(page)
@@ -1030,14 +1030,149 @@ test('Enter queues the next title while a quick entry is waiting for a reply', a
     await input.fill('Milk')
     await input.press('Enter')
     await page.keyboard.type('Eggs')
-    await expect(input).toHaveValue('Eggs')
     await input.press('Enter')
+    await input.press('Enter')
+    await page.keyboard.type('Bread')
+    await expect(input).toHaveValue('Bread')
+    await input.press('Enter')
+    await page.keyboard.type('Tea')
   } finally {
     release()
   }
-  await expect(listRows(page)).toHaveText(['Milk', 'Eggs'])
-  await expect(input).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Milk', 'Eggs', 'Bread'])
+  await expect(input).toHaveValue('Tea')
+  await expect(input).toBeFocused()
+  expect((await planner.state()).items).toHaveLength(3)
+})
+
+test('submitted titles stay in their original list when the view and tab change', async ({ page, planner }) => {
+  const home = await planner.op('create_list', { name: 'Home' })
+  await planner.op('create_view', { name: 'Outside', all_lists: true })
+  const { hold, sent } = await losses(page)
+  const release = hold()
+  try {
+    await destination(page).selectOption('Home')
+    await field(page).fill('Milk')
+    await field(page).press('Enter')
+    await expect.poll(() => sent.length).toBe(1)
+    await page.keyboard.type('Eggs')
+    await field(page).press('Enter')
+    await chooseView(page, 'Outside')
+    await tab(page, 'Day').click()
+    await field(page).fill('Tea')
+  } finally {
+    release()
+  }
+  await expect
+    .poll(async () => (await planner.state()).items)
+    .toMatchObject([
+      { title: 'Milk', list: home.id, plans: [] },
+      { title: 'Eggs', list: home.id, plans: [] },
+    ])
+  await expect(field(page)).toHaveValue('Tea')
+})
+
+test('an unreached first title still has its own Retry after the next submission', async ({ page, planner }) => {
+  const sent: string[] = []
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/batch', async (route) => {
+    sent.push(route.request().postData()!)
+    if (sent.length > 2) return route.continue()
+    await held
+    await route.abort()
+  })
+  try {
+    await field(page).fill('Milk')
+    await field(page).press('Enter')
+    await page.keyboard.type('Eggs')
+    await field(page).press('Enter')
+  } finally {
+    release()
+  }
+  await expect(listRows(page)).toHaveText(['Eggs'])
+  await button(page, 'Retry adding Milk').click()
+  await expect(listRows(page)).toHaveText(['Eggs', 'Milk'])
+  expect(sent).toHaveLength(4)
+  expect(sent[1]).toBe(sent[0])
+  expect(sent[3]).toBe(sent[0])
   expect((await planner.state()).items).toHaveLength(2)
+})
+
+test('a changed list and required tag in a saved view do not rewrite an unanswered request', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0]
+  const home = await planner.op('create_list', { name: 'Home' })
+  const work = await planner.op('create_tag', { name: 'work' })
+  const personal = await planner.op('create_tag', { name: 'personal' })
+  const view = await planner.op('create_view', { name: 'Current', lists: [inbox.id], tags_all: [work.id] })
+  await chooseView(page, 'Current')
+  const { sent, lose } = await losses(page)
+  await lose('Milk')
+  await planner.op('update_view', {
+    id: view.id,
+    expected_revision: view.revision,
+    lists: [home.id],
+    tags_all: [personal.id],
+  })
+  await expect(field(page)).toHaveAttribute('placeholder', 'Add a task to Home')
+  await field(page).press('Enter')
+  await expect(field(page)).toHaveValue('')
+  await expect(page.locator('.toast')).toHaveText(/^Added to Inbox/)
+  expect(sent).toHaveLength(3)
+  expect(new Set(sent).size).toBe(1)
+  expect((await planner.state()).items).toMatchObject([{ title: 'Milk', list: inbox.id, tags: [work.id] }])
+})
+
+test('a refused quick entry stays available before the next queued save', async ({ page, planner }) => {
+  const { hold, refuse, fault, sent } = await losses(page)
+  const release = hold()
+  refuse()
+  try {
+    await field(page).fill('Milk')
+    await field(page).press('Enter')
+    await page.keyboard.type('Eggs')
+    await field(page).press('Enter')
+  } finally {
+    release()
+  }
+  await expect(fault).toContainText('Check the latest changes.')
+  await expect(field(page)).toHaveValue('Eggs')
+  const retry = button(page, 'Retry adding Milk')
+  await expect(retry).toBeVisible()
+  expect(sent).toHaveLength(1)
+  await retry.click()
+  await expect(listRows(page)).toHaveText(['Milk', 'Eggs'])
+  await expect(field(page)).toHaveValue('')
+  expect((await planner.state()).items).toHaveLength(2)
+})
+
+test('a completion button keeps keyboard focus while saving, on refusal and when the row stays', async ({
+  page,
+  planner,
+}) => {
+  await planner.op('create_task', { list_id: (await planner.state()).lists[0].id, title: 'Milk' })
+  await status(page, 'All').click()
+  const circle = button(page, 'Complete Milk')
+  const { hold, refuse, fault, sent } = await losses(page)
+  const release = hold()
+  refuse()
+  try {
+    await circle.press('Enter')
+    await expect(circle).toBeDisabled()
+    await expect(circle).toBeFocused()
+    await page.keyboard.press('Enter')
+    expect(sent).toHaveLength(1)
+  } finally {
+    release()
+  }
+  await expect(fault).toContainText('Check the latest changes.')
+  await expect(circle).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Reopen Milk')).toBeFocused()
+  expect(sent).toHaveLength(2)
 })
 
 test('a late quick-entry Retry preserves a revised list or Day destination', async ({ page, planner }) => {
