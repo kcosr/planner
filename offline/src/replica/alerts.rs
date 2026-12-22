@@ -112,6 +112,15 @@ impl State {
                 if let Some(item) = items.get(&alarm.item_id) {
                     row["primary"] = json!(primary(item, &alarm));
                     row["basis"] = json!(Basis::new(item, &alarm));
+                    // An appointment has no completion, which leaves room for
+                    // one more quick snooze.
+                    if item.event {
+                        row["at_start"] = json!(
+                            time::silent_start(&self.working, &alarm)
+                                .map(|t| t.timestamp_millis())
+                                .filter(|t| *t > alarm.at)
+                        );
+                    }
                 }
                 row
             })
@@ -132,6 +141,7 @@ impl State {
     }
 
     /// Everything a native picker needs, without opening the web interface.
+    /// Local times come from the engine's zone rules, not the phone's.
     pub(super) fn alert(&self, arg: Value, now: DateTime<Utc>) -> Result<Value> {
         let shown: Shown = parse(arg)?;
         let (alarm, item) = self.shown(&shown, now)?;
@@ -139,13 +149,36 @@ impl State {
             let anchor = item.month_anchor.unwrap_or(chrono::Datelike::day(&due));
             time::next_month(due, anchor)
         });
+        let snooze: Vec<_> = time::snooze_choices(&self.working, &alarm, now)
+            .into_iter()
+            .map(|choice| {
+                let mut row = json!(choice);
+                row["local"] = json!(self.local(choice.at));
+                row
+            })
+            .collect();
+        let plan = item.plans.iter().find(|p| Some(p.id) == alarm.plan_id);
+        let others = item
+            .plans
+            .iter()
+            .any(|p| !p.finished && (Some(p.id) != alarm.plan_id || p.repeat.is_some()));
         Ok(json!({
-            "zone":self.working.zone().name(),
-            "snooze":time::snooze_choices(&self.working, &alarm, now),
+            "zone":self.working.zone().name(),"today":self.today(now),"snooze":snooze,
+            "repeat":plan.is_some_and(|p| p.repeat.is_some()),"others":others,
             "event":item.event,"finish":alarm.kind == "session",
             "due":item.due,"next_due":next_due,
             "basis":Basis::new(item, &alarm),"alarm":alarm,
         }))
+    }
+
+    fn local(&self, at: i64) -> Option<String> {
+        let at = DateTime::from_timestamp_millis(at)?;
+        let local = at.with_timezone(&self.working.zone());
+        Some(local.format("%Y-%m-%dT%H:%M").to_string())
+    }
+
+    fn today(&self, now: DateTime<Utc>) -> NaiveDate {
+        now.with_timezone(&self.working.zone()).date_naive()
     }
 
     pub(super) fn alert_action(&mut self, arg: Value, now: DateTime<Utc>) -> Result<Value> {
@@ -212,6 +245,8 @@ impl State {
         let task = item.id;
         let mut result = self.commit(id, input, kind, body.clone(), now)?;
         result["until"] = body["until"].clone();
+        result["until_local"] = json!(body["until"].as_i64().and_then(|at| self.local(at)));
+        result["today"] = json!(self.today(now));
         if let Some(item) = self.working.items.iter().find(|i| i.id == task)
             && matches!(act.action, Choice::Complete)
             && !item.done
