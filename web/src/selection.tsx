@@ -15,6 +15,7 @@ import { useAttempt } from './attempt'
 import { finishedAs, finishTasks } from './bulk'
 import type { Item } from './calendar'
 import { doneOn } from './deadlines'
+import { useFormDraft } from './store'
 import { CompleteTasks, counted, MoveTasks, PlanTasks, TagTasks, version, type SaveGroup } from './taskReview'
 import './selection.css'
 
@@ -86,7 +87,7 @@ export function useSelectable(
       : (find('.listTitle[tabindex="0"]') ??
         find('.listTitle') ??
         // The whole group left this list. A button keeps a phone keyboard closed.
-        find('.taskFilters [aria-pressed="true"]'))
+        region.current?.closest('.pageBody')?.querySelector<HTMLElement>('.taskFilters [aria-pressed="true"]'))
     )?.focus({ preventScroll: !selection.active })
   const was = useRef(selection.active)
   useLayoutEffect(() => {
@@ -232,6 +233,8 @@ export function SelectionBar({
   const all = count === rows.length
   const [conflicted, setConflicted] = useState(false)
   const attempt = useAttempt(selection.panel)
+  // Retry belongs to this selection, even after closing the review.
+  const { remember } = useFormDraft()
   const live = useRef<Selection | undefined>(undefined)
   useLayoutEffect(() => {
     live.current = selection
@@ -244,7 +247,14 @@ export function SelectionBar({
   const saveSelected: SaveGroup = (message, options, sent) => {
     const { ids } = selection
     const current = () => live.current?.ids === ids && (!live.current.panel || sent.current())
-    save(message, options, { ...sent, current })
+    save(message, options, {
+      ...sent,
+      current,
+      remember(retry) {
+        remember(retry)
+        if (!retry) sent.remember?.()
+      },
+    })
   }
   const close = () => {
     setConflicted(false)

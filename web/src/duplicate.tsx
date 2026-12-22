@@ -16,7 +16,7 @@ import {
 } from './calendar'
 import { repeatSummary } from './deadlines'
 import { focusTitleOnOpen } from './editor'
-import { timingLabel, usePreferences } from './preferences'
+import { timingLabel } from './preferences'
 import { useStore } from './store'
 import './duplicate.css'
 
@@ -65,12 +65,14 @@ function Details({ i, plans }: { i: Item; plans: Plan[] }) {
         <li key={p.id}>
           {p.start === null ? <CalendarDays /> : p.repeat ? <Repeat /> : <Clock3 />}
           <span>
-            {p.day === today ? 'Today' : name(p.day)} · {p.start === null ? 'Day list' : range(p.start, p.minutes)}
+            {p.day === today ? 'Today' : name(p.day)} ·{' '}
+            {p.start === null ? 'Day list' : range(p.start, p.minutes, p.day)}
             <small>
               {[
                 p.repeat && 'Repeats ' + p.repeat + (p.until != null ? ' until ' + dateLabel(p.until) : ''),
                 settledDates(i, p),
-                reminder(p.alert),
+                p.carry && p.alert === 'off' ? 'Relative reminders off' : reminder(p.alert),
+                p.carry && 'Fixed reminder at ' + clockLabel(p.carry),
                 pastDue(i, p) && 'After the deadline',
               ]
                 .filter(Boolean)
@@ -110,10 +112,8 @@ export function DuplicateTask({
   const [schedule, include] = useState(false)
   const [refused, refuse] = useState(false)
   const { busy } = useStore()
-  const { settings } = usePreferences()
-  // An untouched title follows the original, so only a typed one is a choice.
-  const typed = title?.trim() === item?.title.trim() ? undefined : title?.trim()
-  const attempt = useAttempt(typed, schedule)
+  // While a reply is missing, only an edit here should start another copy.
+  const attempt = useAttempt(title, schedule)
   if (!item)
     return (
       <Dialog title="Duplicate task" close={close}>
@@ -156,7 +156,7 @@ export function DuplicateTask({
             // The plans past the deadline are listed above.
             allowLate: copying && plans.some((p) => pastDue(i, p)),
           }
-          save(i, copy, attempt(i.id, i.revision, copy, settings.addToTop), () => refuse(true))
+          save(i, copy, attempt(i.id, title, schedule), () => refuse(true))
         }}
       >
         <label>

@@ -278,7 +278,7 @@ test('chosen tags and lists follow a rename on another device', async ({ page, p
   await planner.op('rename_list', { id: lists[0].id, expected_revision: lists[0].revision, name: 'Personal' })
   await expect(page.getByRole('heading', { name: 'Personal' })).toBeAttached()
   await expect(tags.getByRole('checkbox', { name: '#shopping' })).toBeChecked()
-  await expect(tags.getByRole('checkbox')).toHaveCount(1)
+  await expect(tags.getByRole('checkbox', { name: /^#/ })).toHaveCount(1)
   // A second rename reaches the server just before this change does.
   await page.route(
     '**/api/batch',
@@ -489,14 +489,22 @@ test('an open review follows a view that stops showing a task', async ({ page, p
   await chooseView(page, 'Current')
   await expect(listRows(page)).toHaveText(['Alpha', 'Beta', 'Gamma'])
   await chooseHome()
-  // Another device changes the view. None of the tasks change.
+  // Neither send reaches the server. A manual Retry must check the view
+  // transactionally even though the tasks themselves don't change.
+  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await button(tags, 'Update 3 tasks').click()
+  await expect(retry).toBeVisible()
   const narrowed = await planner.op('update_view', {
     id: view.id,
     all_lists: true,
     expected_revision: view.revision,
     tags_none: [later.id],
   })
-  await expect(tags.getByRole('alert')).toContainText('no longer shown here')
+  await expect(button(tags, 'Review latest')).toBeVisible()
+  const response = page.waitForResponse('**/api/batch')
+  await retry.click()
+  expect((await response).status()).toBe(409)
+  expect(await tagged()).toEqual([])
   await expect(button(tags, 'Update 3 tasks')).toBeDisabled()
   await button(tags, 'Review latest').click()
   await expect(tags).toContainText('1 task no longer shown here.')
@@ -519,6 +527,14 @@ test('an open review follows a view that stops showing a task', async ({ page, p
   await button(tags, 'Update 2 tasks').click()
   await expect(tags.getByRole('alert').filter({ hasText: 'no longer shown here' })).toBeVisible()
   await expect(listRows(page)).toHaveCount(0)
+  const updated = (await planner.state()).views.find((v) => v.id === view.id)!
+  await planner.op('update_view', {
+    id: view.id,
+    all_lists: true,
+    expected_revision: updated.revision,
+    tags_none: [later.id],
+  })
+  await expect(listRows(page)).toHaveText(['Alpha', 'Beta'])
   await retry.click()
   await expect(page.locator('.toast')).toHaveText('#home added to 2 tasks')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -755,4 +771,59 @@ test.describe('Touch', () => {
       expect(await picker.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
       await page.screenshot({ path: info.outputPath('tags.png'), animations: 'disabled' })
     })
+})
+
+test('a tag typed here merges into a renamed tag and each changed task can be left out', async ({
+  page,
+  planner,
+}) => {
+  const home = await planner.op('create_tag', { name: 'home' })
+  const work = await planner.op('create_tag', { name: 'work' })
+  await seed(planner, ['Alpha', 'Beta'], { tags: [home.id] })
+  const [gamma] = await seed(planner, ['Gamma'])
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await button(bar(page), 'Tags').click()
+  const tags = dialog(page, 'Change tags')
+  await tags.getByRole('checkbox', { name: '#home' }).click()
+  await tags.getByRole('checkbox', { name: '#work' }).check()
+  await tags.getByLabel('Find or create a tag').fill('errands')
+  await button(tags, 'Create #errands').click()
+  await planner.op('rename_tag', { id: work.id, expected_revision: work.revision, name: 'Errands' })
+  await expect(tags.getByRole('checkbox', { name: /^#errands$/i })).toBeChecked()
+  await planner.op('delete_task', { id: gamma.id, expected_revision: gamma.revision })
+  await button(tags, 'Review latest').click()
+  await expect(tags).not.toContainText('Add to 0 tasks')
+  await expect(tags.getByRole('checkbox', { name: 'Beta' })).toHaveAccessibleDescription(/Add #Errands/)
+  await tags.getByRole('checkbox', { name: 'Beta' }).uncheck()
+  await button(tags, 'Update 1 task').click()
+  await expect(page.locator('.toast')).toHaveText('#Errands added to 1 task')
+  expect((await named(planner, 'Alpha')).tags).toContain(work.id)
+  expect((await named(planner, 'Beta')).tags).toEqual([home.id])
+})
+
+test('a group Retry lasts until selection ends, then the empty list keeps keyboard focus', async ({
+  page,
+  planner,
+}) => {
+  await seed(planner, ['Alpha'])
+  await planner.op('create_list', { name: 'Work' })
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await button(bar(page), 'Move').click()
+  const move = dialog(page, 'Move tasks')
+  await move.getByLabel('Move to list').selectOption('Work')
+  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await button(move, 'Move 1 to Work').click()
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(move).toHaveCount(0)
+  await expect(retry).toBeVisible()
+  await button(bar(page), 'Stop selecting').click()
+  await expect(retry).toHaveCount(0)
+  await listRows(page).first().press('x')
+  await button(bar(page), 'Complete').click()
+  await expect(page.locator('.taskFilters [aria-pressed=true]')).toBeFocused()
 })

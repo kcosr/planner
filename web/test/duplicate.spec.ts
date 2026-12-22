@@ -319,3 +319,19 @@ test.describe('Phone', () => {
     expect((await planner.state()).items).toHaveLength(2)
   })
 })
+
+test('a source edit does not turn an unconfirmed Duplicate into a new copy', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const task = await planner.op('create_task', { list_id, title: 'Outline' })
+  await openCopy(page, 'Outline')
+  await loseReplies(page)
+  await button(page, 'Duplicate').click()
+  await expect(dialog(page).getByRole('alert')).toBeVisible()
+  await planner.op('set_starred', { id: task.id, expected_revision: task.revision, starred: true })
+  await expect(dialog(page)).toContainText('star')
+  await button(page, 'Duplicate').click()
+  await expect(dialog(page)).toHaveCount(0)
+  const { items } = await planner.state()
+  expect(items).toHaveLength(2)
+  expect(items.find((i) => i.id !== task.id)?.focus).toBe(false)
+})

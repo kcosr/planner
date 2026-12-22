@@ -38,10 +38,19 @@ export function entryAttempt(unconfirmed: SentEntry | undefined, ...sending: unk
  */
 export function useAttempt(...draft: unknown[]) {
   const last = useRef<{ key: string; attempt: Attempt } | undefined>(undefined)
-  const { current, remember } = useFormDraft(JSON.stringify(draft))
-  return (...content: unknown[]): Sent => {
+  const { current, remember, unconfirmed } = useFormDraft(JSON.stringify(draft))
+  function send(...content: unknown[]): Sent {
     const key = JSON.stringify(content)
     if (last.current?.key !== key) last.current = { key, attempt: { operation: uid(), id: uid() } }
-    return { attempt: last.current.attempt, current, remember }
+    const { attempt } = last.current
+    return {
+      attempt,
+      current,
+      remember(retry) {
+        if (!retry && last.current?.attempt === attempt) last.current = undefined
+        remember(retry)
+      },
+    }
   }
+  return Object.assign(send, { unconfirmed })
 }

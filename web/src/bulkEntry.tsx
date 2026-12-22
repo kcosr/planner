@@ -4,7 +4,7 @@ import { useAttempt } from './attempt'
 import { taskLines } from './bulk'
 import { usePreferences } from './preferences'
 import type { List } from './records'
-import { useStore } from './store'
+import { useLibrary } from './store'
 import { counted } from './taskReview'
 import './bulkEntry.css'
 
@@ -34,9 +34,9 @@ export function BulkEntry({
   const [text, edit] = useState(initial)
   const [strip, setStrip] = useState(true)
   const [chosen, setList] = useState<string>()
-  const [tag, setTag] = useState('')
+  const [tagId, setTag] = useState('')
   const [discarding, discard] = useState(false)
-  const { busy } = useStore()
+  const { busy, catalog } = useLibrary()
   const { settings, device } = usePreferences()
   const field = useRef<HTMLTextAreaElement>(null)
   const form = useRef<HTMLFormElement>(null)
@@ -45,9 +45,10 @@ export function BulkEntry({
   const titles = strip ? clean : lines
   // Only a view that matches any of several tags needs a choice.
   const choices = tags && tags.length > 1 ? tags : []
+  const tag = catalog.tags.find((t) => t.id === tagId)?.name ?? ''
   const needsTag = choices.length > 0 && !choices.includes(tag)
   const list = [chosen, ...preferred.map((l) => l?.id)].flatMap((id) => lists.find((l) => l.id === id) ?? [])[0]
-  const attempt = useAttempt(text, strip, list?.id, tag)
+  const attempt = useAttempt(text, strip, list?.id, tagId)
   const ready = titles.length > 0 && !needsTag && !busy
   const edited = text !== initial && !!text.trim()
   useEffect(() => {
@@ -116,7 +117,11 @@ export function BulkEntry({
               {choices.length > 0 && (
                 <label>
                   Tag for this view
-                  <select value={tag} disabled={busy} onChange={(e) => setTag(e.target.value)}>
+                  <select
+                    value={tag}
+                    disabled={busy}
+                    onChange={(e) => setTag(catalog.tags.find((t) => t.name === e.target.value)!.id)}
+                  >
                     <option value="" disabled>
                       Choose a tag
                     </option>
@@ -171,7 +176,11 @@ export function BulkEntry({
       {discarding && (
         <Confirm
           title="Discard these tasks?"
-          body="They haven’t been added yet."
+          body={
+            attempt.unconfirmed
+              ? 'The previous save is unconfirmed. Check the list before adding these tasks again.'
+              : 'They haven’t been added yet.'
+          }
           action="Discard"
           onAccept={close}
           close={() => discard(false)}

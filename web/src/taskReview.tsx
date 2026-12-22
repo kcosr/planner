@@ -291,15 +291,39 @@ export function TagTasks(shared: Shared) {
   const [q, find] = useState('')
   const review = useReview(shared, [[...changes].sort(), q])
   const { tasks } = review
-  const typedHere = new Set(created.map((t) => tagKey(t.name)))
-  const tags: NewTag[] = [
-    ...created,
-    ...catalog.tags.filter((t) => !typedHere.has(tagKey(t.name))).sort((a, b) => a.name.localeCompare(b.name)),
-  ]
+  // If a typed tag now exists, follow its ID through later renames. An
+  // explicit choice for that existing tag wins over the typed suggestion.
+  const names = new Map(catalog.tags.map((t) => [tagKey(t.name), t]))
+  const fresh = created.filter((t) => !names.has(tagKey(t.name)))
+  if (fresh.length !== created.length) {
+    const next = new Map(changes)
+    for (const tag of created) {
+      const existing = names.get(tagKey(tag.name))
+      if (existing && existing.id !== tag.id && next.delete(tag.id) && !next.has(existing.id))
+        next.set(existing.id, true)
+    }
+    setChanges(next)
+    create(fresh)
+  }
+  const tags: NewTag[] = [...fresh, ...catalog.tags.slice().sort((a, b) => a.name.localeCompare(b.name))]
   const typed = tagName(q)
   const exact = tags.find((t) => tagKey(t.name) === tagKey(typed))
   const has = (i: Item, tag: NewTag) => i.tags.some((name) => tagKey(name) === tagKey(tag.name))
-  const having = (tag: NewTag) => tasks.filter((i) => has(i, tag)).length
+  const counts = new Map<string, number>()
+  for (const i of tasks)
+    for (const name of i.tags) {
+      const key = tagKey(name)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+  const having = (tag: NewTag) => counts.get(tagKey(tag.name)) ?? 0
+  // A refresh can make an edit redundant. Drop it so another later change
+  // cannot silently reactivate it.
+  const redundant = tags.filter((t) => changes.has(t.id) && having(t) === (changes.get(t.id) ? tasks.length : 0))
+  if (fresh.length === created.length && redundant.length) {
+    const next = new Map(changes)
+    for (const tag of redundant) next.delete(tag.id)
+    setChanges(next)
+  }
   function set(tag: NewTag, value?: boolean) {
     const next = new Map(changes)
     const n = having(tag)
@@ -324,7 +348,14 @@ export function TagTasks(shared: Shared) {
   }
   const add = tags.filter((t) => changes.get(t.id) === true)
   const remove = tags.filter((t) => changes.get(t.id) === false)
-  const changed = tasks.filter((i) => add.some((t) => !has(i, t)) || remove.some((t) => has(i, t)))
+  function effect(i: Item): Effect {
+    const edits = [
+      ...add.filter((tag) => !has(i, tag)).map((tag) => 'Add #' + tag.name),
+      ...remove.filter((tag) => has(i, tag)).map((tag) => 'Remove #' + tag.name),
+    ]
+    return { change: !!edits.length, text: edits.join(' · ') || 'No changes' }
+  }
+  const changed = included(review, effect)
   const missing = add.length + remove.length < changes.size
   const message =
     changes.size === 1
@@ -333,7 +364,7 @@ export function TagTasks(shared: Shared) {
         (add.length ? ' added to ' : ' removed from ') +
         counted(changed.length)
       : 'Tags updated on ' + counted(changed.length)
-  const choice = { add: add.map((t) => t.id), remove: remove.map((t) => t.id), create: created }
+  const choice = { add: add.map((t) => t.id), remove: remove.map((t) => t.id), create: fresh }
   return (
     <Review
       title="Change tags"
@@ -374,6 +405,7 @@ export function TagTasks(shared: Shared) {
             const n = having(tag)
             const change = changes.get(tag.id)
             const mixed = change === undefined && n > 0 && n < tasks.length
+            const changing = change !== undefined && changed.filter((i) => has(i, tag) !== change).length
             return (
               <label key={tag.id} className="check">
                 <input
@@ -391,9 +423,9 @@ export function TagTasks(shared: Shared) {
                   <b>#{tag.name}</b>
                   <small id={'tagged-' + tag.id}>
                     {change === true
-                      ? 'Add to ' + counted(tasks.length - n)
+                      ? 'Add to ' + counted(changing || 0)
                       : change === false
-                        ? 'Remove from ' + counted(n)
+                        ? 'Remove from ' + counted(changing || 0)
                         : n
                           ? 'On ' + n + ' of ' + tasks.length
                           : 'Not used here'}
@@ -404,6 +436,7 @@ export function TagTasks(shared: Shared) {
           })}
         {!tags.length && <p className="muted">No tags yet. Create one above.</p>}
       </div>
+      {changes.size > 0 && <Choices review={review} effect={effect} busy={shared.busy} />}
     </Review>
   )
 }
