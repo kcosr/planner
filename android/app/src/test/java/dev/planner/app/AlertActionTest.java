@@ -54,14 +54,17 @@ public final class AlertActionTest {
                 .plusMinutes(offset);
     }
 
+    /** A block has to end by midnight. One minute fits after any start. */
     private static JSONObject slot(LocalDateTime start) throws Exception {
         return new JSONObject().put("day", start.toLocalDate().toString())
-                .put("start", start.toLocalTime().toString()).put("minutes", 30);
+                .put("start", start.toLocalTime().toString()).put("minutes", 1);
     }
 
-    private void session(long offset, String repeat) throws Exception {
+    private LocalDateTime session(long offset, String repeat) throws Exception {
+        var start = minute(offset);
         command("create_task", new JSONObject().put("id", item).put("list_id", list).put("title", "Practice")
-                .put("session", slot(minute(offset)).put("id", plan).putOpt("repeat", repeat)));
+                .put("session", slot(start).put("id", plan).putOpt("repeat", repeat)));
+        return start;
     }
 
     private void remind(String source, Object value, String key) throws Exception {
@@ -281,7 +284,7 @@ public final class AlertActionTest {
         var start = minute(-60);
         state = null;
         var row = new JSONObject().put("id", plan).put("revision", 1).put("day", start.toLocalDate().toString())
-                .put("start", start.getHour() * 60 + start.getMinute()).put("minutes", 30).put("alert", "0");
+                .put("start", start.getHour() * 60 + start.getMinute()).put("minutes", 1).put("alert", "0");
         pull(null, 40, new JSONArray().put(new JSONObject().put("id", item).put("revision", 1).put("title", "Practice")
                 .put("list", EPOCH).put("plans", new JSONArray().put(row))), new JSONObject().put("zone", "UTC"));
         long at = start.toInstant(ZoneOffset.UTC).toEpochMilli();
@@ -311,15 +314,30 @@ public final class AlertActionTest {
         pull(40L, 41, new JSONArray(), new JSONObject());
         assertTrue(check(first.complete(), snoozed).change().due().isEmpty());
 
-        // A dismissal on the desktop wins over a snooze that never reached it.
+        // The desktop dismissed it, or moved it later. That replaces a snooze
+        // it never received.
+        for (Object theirs : List.of(JSONObject.NULL, until + TimeUnit.DAYS.toMillis(1))) {
+            state = unsynced;
+            pull(40L, 41, new JSONArray(), override(rang.id(), theirs));
+            assertTrue(check(waiting).change().due().isEmpty());
+        }
+        // An earlier desktop snooze does not silence the later time chosen here.
+        // It rings once, also after the owner swipes it away.
         state = unsynced;
-        pull(40L, 41, new JSONArray(), new JSONObject().put("reminder_overrides", new JSONObject()
-                .put(rang.id(), new JSONObject().put("at", JSONObject.NULL).put("revision", 41))));
-        assertTrue(check(waiting).change().due().isEmpty());
+        pull(40L, 41, new JSONArray(), override(rang.id(), until - 10 * MINUTE));
+        var kept = check(waiting);
+        assertEquals(List.of(snoozed), kept.change().due().stream().map(AlarmQueue.Alert::key).toList());
+        assertTrue(check(kept.complete(), snoozed).change().due().isEmpty());
+        assertTrue(check(kept.complete()).change().due().isEmpty());
+    }
+
+    private static JSONObject override(String id, Object at) throws Exception {
+        return new JSONObject().put("reminder_overrides", new JSONObject()
+                .put(id, new JSONObject().put("at", at).put("revision", 41)));
     }
 
     @Test public void aRevisionAloneDoesNotRefreshAndTheQueueKeepsEveryDetail() throws Exception {
-        session(30, null);
+        var start = session(30, null);
         var alert = alerts().get(0);
         command("update_task", new JSONObject().put("id", item).put("notes", "Bring sheet music")
                 .put("expected_revision", item().getLong("revision")));
@@ -332,7 +350,7 @@ public final class AlertActionTest {
         var row = alert.json();
         assertEquals("session", row.getString("kind"));
         assertEquals(plan, row.getString("plan_id"));
-        assertEquals(minute(30).toLocalDate().toString(), row.getString("day"));
+        assertEquals(start.toLocalDate().toString(), row.getString("day"));
     }
 
     @Test public void aVeryLongTitleStaysOutOfTheIntentsAndIsStillCompared() throws Exception {

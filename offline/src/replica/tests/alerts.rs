@@ -691,7 +691,7 @@ fn a_snooze_that_came_due_offline_can_still_ring_after_a_sync() {
 }
 
 #[test]
-fn a_choice_on_another_device_replaces_a_snooze_that_came_due_offline() {
+fn only_a_dismissal_or_later_time_elsewhere_replaces_a_snooze_that_came_due_offline() {
     let mut s = paired(json!([task(json!([plan(json!({}))]))]));
     let row = rows(&mut s, NOW)[0].clone();
     let id = row["id"].as_str().unwrap();
@@ -700,8 +700,13 @@ fn a_choice_on_another_device_replaces_a_snooze_that_came_due_offline() {
     at(&mut s, start, "alert_action", snooze(&row, until)).unwrap();
     let due = window(&mut s, start + MINUTE, &[])[0].clone();
     let now = until + 2 * MINUTE;
-    let later = until + DAY;
-    for theirs in [Value::Null, json!(later)] {
+    let (earlier, later) = (until - 15 * MINUTE, until + DAY);
+    for (theirs, expected) in [
+        (Value::Null, vec![]),
+        (json!(later), vec![json!(later)]),
+        // This phone still rings at the later time its owner chose here, once.
+        (json!(earlier), vec![json!(until)]),
+    ] {
         let mut s = s.clone();
         let mut remote = feed(Some(40), 41, json!([]));
         remote["settings"][OVERRIDES] = json!({id:{"at":theirs,"revision":41}});
@@ -710,7 +715,6 @@ fn a_choice_on_another_device_replaces_a_snooze_that_came_due_offline() {
             .iter()
             .map(|r| r["at"].clone())
             .collect();
-        let expected: Vec<_> = [theirs].into_iter().filter(|t| !t.is_null()).collect();
         assert_eq!(times, expected);
     }
 }

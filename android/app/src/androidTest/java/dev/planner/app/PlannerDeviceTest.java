@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.view.View;
@@ -33,10 +34,12 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import java.time.LocalDate;
+import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -45,6 +48,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static org.junit.Assert.*;
+import static org.junit.Assume.assumeTrue;
 
 @RunWith(AndroidJUnit4.class)
 public class PlannerDeviceTest {
@@ -445,13 +449,17 @@ public class PlannerDeviceTest {
         return manager.getActiveNotifications()[0];
     }
 
+    /** A block has to end by midnight. One minute fits after any start. */
+    private static JSONObject slot(LocalDateTime start) throws Exception {
+        return new JSONObject().put("day", start.toLocalDate().toString())
+                .put("start", start.toLocalTime().toString()).put("minutes", 1);
+    }
+
     /** A repeating session that rings at the next minute, and its notification. */
     private StatusBarNotification ring() throws Exception {
         var start = nextMinute();
-        var session = new JSONObject().put("day", start.toLocalDate().toString())
-                .put("start", start.toLocalTime().toString()).put("minutes", 30).put("repeat", "daily");
         command("create_task", new JSONObject().put("id", item).put("list_id", list()).put("title", "Practice")
-                .put("session", session));
+                .put("session", slot(start).put("repeat", "daily")));
         return deliver(start);
     }
 
@@ -490,8 +498,9 @@ public class PlannerDeviceTest {
         actions[1].actionIntent.send();
         SystemClock.sleep(1_000);
         assertEquals(seq, Phone.status(app).getLong("seq"));
-        String today = LocalDate.now(ZoneOffset.UTC).toString();
-        assertNotEquals(today, alarms().getJSONObject(0).getString("day"));
+        // Midnight can pass during this test. Compare the occurrence that rang.
+        var rang = LocalDateTime.ofEpochSecond(post.getNotification().when / 1000, 0, ZoneOffset.UTC).toLocalDate();
+        assertEquals(rang.plusDays(1).toString(), alarms().getJSONObject(0).getString("day"));
     }
 
     @Test public void morePicksASnoozeOverTheCurrentScreen() throws Exception {
@@ -586,8 +595,7 @@ public class PlannerDeviceTest {
     @Test public void theStartButtonLeavesAnOpenNotificationOnceItPasses() throws Exception {
         var rings = nextMinute();
         var start = rings.plusMinutes(1);
-        command("create_event", new JSONObject().put("id", item).put("list_id", list()).put("title", "Review")
-                .put("day", start.toLocalDate().toString()).put("start", start.toLocalTime().toString()).put("minutes", 30));
+        command("create_event", slot(start).put("id", item).put("list_id", list()).put("title", "Review"));
         command("set_reminder", new JSONObject().put("id", plan().getString("id")).put("source", "plan")
                 .put("expected_revision", plan().getLong("revision")).put("minutes_before", new JSONArray().put(1)));
         var actions = deliver(rings).getNotification().actions;
@@ -624,47 +632,110 @@ public class PlannerDeviceTest {
         }
     }
 
-    private void shell(String command) throws Exception {
+    /** Run one shell command to its end and return what it printed. */
+    private String shell(String command) throws Exception {
         try (var output = new ParcelFileDescriptor.AutoCloseInputStream(
                 runner.getUiAutomation().executeShellCommand(command))) {
-            while (output.read() >= 0) { /* Wait for the command to finish. */ }
+            var bytes = new ByteArrayOutputStream();
+            for (int b; (b = output.read()) >= 0; ) bytes.write(b);
+            return bytes.toString("UTF-8").trim();
         }
+    }
+
+    private static final String PIN = "1111";
+
+    /**
+     * This changes the lock screen, so it needs a separate opt-in. Never touch
+     * a lock that was already there. See docs/android.md for the argument.
+     */
+    private void requireUnsecuredEmulator(KeyguardManager keyguard) throws Exception {
+        assumeTrue("Pass -e plannerDisposableEmulator true to let this test set a temporary PIN",
+                "true".equals(InstrumentationRegistry.getArguments().getString("plannerDisposableEmulator")));
+        assertTrue("Set a temporary PIN only on an emulator",
+                "1".equals(shell("getprop ro.boot.qemu")) || "1".equals(shell("getprop ro.kernel.qemu")));
+        assertFalse("This emulator already has a screen lock. Use a new one.", keyguard.isDeviceSecure());
+    }
+
+    /** Open the screen on the locked phone and wait until Android asks for the PIN. */
+    private UnlockActivity askForPin(KeyguardManager keyguard, Intent tap, List<UnlockActivity> opened)
+            throws Exception {
+        // The lock screen turns itself off after a few seconds.
+        shell("input keyevent KEYCODE_WAKEUP");
+        await("lit screen", app.getSystemService(PowerManager.class)::isInteractive);
+        var monitor = runner.addMonitor(UnlockActivity.class.getName(), null, false);
+        UnlockActivity screen;
+        try {
+            app.startActivity(tap);
+            screen = (UnlockActivity) runner.waitForMonitorWithTimeout(monitor, TimeUnit.MINUTES.toMillis(1));
+        } finally {
+            runner.removeMonitor(monitor);
+        }
+        assertNotNull("unlock screen", screen);
+        opened.add(screen);
+        // It asks once it has the focus. After that, only the PIN entry takes it.
+        awaitUi("PIN entry", () -> screen.isFinishing() || screen.asked && !screen.hasWindowFocus());
+        assertFalse("The unlock request ended before anyone answered it", screen.isFinishing());
+        assertTrue(keyguard.isDeviceLocked());
+        return screen;
+    }
+
+    /** The PIN entry can miss keys while it slides in. Three tries stay below Android's limit of five. */
+    private void enterPin(KeyguardManager keyguard) throws Exception {
+        for (int tries = 0; tries < 3 && keyguard.isDeviceLocked(); tries++) {
+            shell("input text " + PIN);
+            shell("input keyevent KEYCODE_ENTER");
+            long limit = SystemClock.elapsedRealtime() + 4_000;
+            while (keyguard.isDeviceLocked() && SystemClock.elapsedRealtime() < limit) SystemClock.sleep(100);
+        }
+        assertFalse("The PIN did not unlock the phone", keyguard.isDeviceLocked());
     }
 
     /** The screen that Android 10 and 11 open for Finish and Complete. */
     @Test public void aLockedPhoneSavesNothingUntilItsOwnerUnlocksIt() throws Exception {
+        var keyguard = app.getSystemService(KeyguardManager.class);
+        requireUnsecuredEmulator(keyguard);
+        var power = app.getSystemService(PowerManager.class);
+        var opened = new ArrayList<UnlockActivity>();
         var post = ring();
         var manager = app.getSystemService(NotificationManager.class);
-        var keyguard = app.getSystemService(KeyguardManager.class);
         var key = AlarmQueue.Key.read(post.getTag(), Phone.status(app).getString("planKey"));
         var basis = alarms(post.getNotification().when).getJSONObject(0).getJSONObject("basis");
         var finish = AlertAction.request(AlertAction.shown(key.id(), key.at(), basis), "finish");
         var tap = UnlockActivity.intent(app, Phone.status(app).getString("planKey"), finish);
         long seq = Phone.status(app).getLong("seq");
-        shell("locksettings set-pin 1111");
+        assertFalse("A screen lock was added during this test", keyguard.isDeviceSecure());
+        String set = shell("locksettings set-pin " + PIN);
+        // There was no lock before, so a lock now is this test's own.
+        assertTrue("Could not set a temporary PIN: " + set, keyguard.isDeviceSecure());
         try {
             shell("input keyevent KEYCODE_SLEEP");
-            await("locked phone", keyguard::isDeviceLocked);
-            shell("input keyevent KEYCODE_WAKEUP");
-            app.startActivity(tap);
-            SystemClock.sleep(2_000);
+            await("locked phone", () -> !power.isInteractive() && keyguard.isDeviceLocked());
+            var cancelled = askForPin(keyguard, tap, opened);
             assertEquals(seq, Phone.status(app).getLong("seq"));
             shell("input keyevent KEYCODE_BACK");
+            awaitUi("cancelled request", cancelled::isFinishing);
             SystemClock.sleep(2_000);
+            assertTrue(keyguard.isDeviceLocked());
             assertEquals(seq, Phone.status(app).getLong("seq"));
             assertEquals(1, manager.getActiveNotifications().length);
 
             // A second try with the PIN. The snooze never needed one.
-            app.startActivity(tap);
-            SystemClock.sleep(2_000);
-            shell("input text 1111");
-            shell("input keyevent KEYCODE_ENTER");
+            askForPin(keyguard, tap, opened);
+            SystemClock.sleep(1_000);
+            assertEquals(seq, Phone.status(app).getLong("seq"));
+            assertEquals(1, manager.getActiveNotifications().length);
+            enterPin(keyguard);
             await("handled notification", () -> manager.getActiveNotifications().length == 0);
             assertFalse(keyguard.isDeviceLocked());
             assertTrue(Phone.status(app).getLong("seq") > seq);
         } finally {
-            shell("locksettings clear --old 1111");
+            shell("locksettings clear --old " + PIN);
+            // Leave the screen usable for the next test, also after a failure.
+            runner.runOnMainSync(() -> opened.forEach(Activity::finishAndRemoveTask));
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
         }
+        assertFalse("The temporary PIN " + PIN + " is still set", keyguard.isDeviceSecure());
     }
 
     @Test public void aButtonCannotReachAReplacementPlan() throws Exception {
