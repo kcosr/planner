@@ -1250,3 +1250,98 @@ fn dismissal_expiry_uses_the_effective_server_time() {
     assert_eq!(msg["action"], "dismiss_reminder");
     assert_eq!(msg["body"]["expected_revision"], 41);
 }
+
+#[test]
+fn dismissing_a_pending_snooze_from_the_schedule_keeps_it_silent_after_a_conflicting_pull() {
+    let mut phone = paired(json!([task(json!([plan(json!({}))]))]));
+    let original = rows(&mut phone, NOW)[0].clone();
+    let id = original["id"].as_str().unwrap();
+    let start = original["at"].as_i64().unwrap();
+    let sync = start + 5 * MINUTE;
+    let desktop = start + 60 * MINUTE;
+    let mine = start + 120 * MINUTE;
+    at(&mut phone, start, "alert_action", snooze(&original, mine)).unwrap();
+    for chained in [false, true] {
+        let mut s = phone.clone();
+        let mut shown = rows(&mut s, start)[0].clone();
+        if chained {
+            at(
+                &mut s,
+                start + MINUTE,
+                "alert_action",
+                snooze(&shown, mine + DAY),
+            )
+            .unwrap();
+            shown = rows(&mut s, start + MINUTE)[0].clone();
+        }
+        let dismiss = json!({"operation_id":Uuid::new_v4(),"action":"dismiss_reminder",
+            "body":{"id":id,"expected_revision":shown["revision"]}});
+        at(&mut s, start + 2 * MINUTE, "edit", dismiss).unwrap();
+        assert!(rows(&mut s, sync).is_empty());
+
+        let mut remote = feed(Some(40), 41, json!([]));
+        remote["settings"][OVERRIDES] = json!({id:{"at":desktop,"revision":41}});
+        at(&mut s, sync, "pull", remote).unwrap();
+        // Disconnect here. The alarm queue must not re-arm either device's time.
+        for now in [sync, desktop, mine, mine + DAY] {
+            assert!(window(&mut s, now, &[&shown]).is_empty());
+        }
+        let status = get(&mut s, "status");
+        assert_eq!(status["conflicts"], json!([]));
+        assert_eq!(status["blocked"], 0);
+        assert_eq!(status["pending"], 1);
+        let sent = at(&mut s, sync, "attempt", json!({})).unwrap();
+        let msg: Value = serde_json::from_str(sent.as_str().unwrap()).unwrap();
+        assert_eq!(msg["action"], "dismiss_reminder");
+        assert_eq!(msg["body"]["id"], id);
+        assert_eq!(msg["body"]["expected_revision"], 41);
+
+        // A new server edit changes the source while that exact dismissal
+        // is in flight. Never retarget it to the new trigger.
+        let retry = at(&mut s, sync + MINUTE, "attempt", json!({})).unwrap();
+        assert_eq!(retry, sent);
+        let reply = json!({"operation_id":msg["operation_id"],
+            "error":{"code":"stale_head","message":"Pull again.","retryable":false}});
+        at(&mut s, sync + MINUTE, "receipt", reply).unwrap();
+        let mut moved = task(json!([plan(json!({"start":720,"revision":42}))]));
+        moved["revision"] = json!(42);
+        let mut next = feed(Some(41), 42, json!([moved]));
+        next["settings"][OVERRIDES] = json!({});
+        at(&mut s, sync + MINUTE, "pull", next).unwrap();
+        let current = rows(&mut s, sync + MINUTE);
+        assert_eq!(current.len(), 1);
+        assert_ne!(current[0]["id"], original["id"]);
+        assert_eq!(current[0]["at"], start + 180 * MINUTE);
+        assert_eq!(get(&mut s, "status")["pending"], 0);
+    }
+}
+
+#[test]
+fn dismissing_a_different_lead_keeps_the_genuine_snooze_review() {
+    let mut s = paired(json!([task(json!([plan(json!({"alert":"15,0"}))]))]));
+    let alarms = rows(&mut s, NOW);
+    let (first, other) = (&alarms[0], &alarms[1]);
+    let id = first["id"].as_str().unwrap();
+    let start = first["at"].as_i64().unwrap();
+    let mine = start + 120 * MINUTE;
+    at(&mut s, start, "alert_action", snooze(first, mine)).unwrap();
+    at(
+        &mut s,
+        start + MINUTE,
+        "alert_action",
+        tap(other, "dismiss"),
+    )
+    .unwrap();
+    let mut remote = feed(Some(40), 41, json!([]));
+    remote["settings"][OVERRIDES] = json!({id:{"at":start+60*MINUTE,"revision":41}});
+    let now = start + 5 * MINUTE;
+    at(&mut s, now, "pull", remote).unwrap();
+    let active = rows(&mut s, now);
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0]["at"], mine);
+    assert_eq!(active[0]["id"], first["id"]);
+    assert_eq!(
+        get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+        1
+    );
+}

@@ -361,6 +361,34 @@ impl Action {
             .then(|| self.body["id"].as_str())?
     }
 
+    /// Follow the phone's own choices for this trigger. A dismissal of
+    /// the last snooze supersedes those intermediate times. A different
+    /// trigger or a later choice based on another time cannot do that.
+    pub(super) fn dismissed_later<'a>(&self, rest: impl Iterator<Item = &'a Action>) -> bool {
+        let Some(id) = self.alarm_id() else {
+            return false;
+        };
+        let mut shown = &self.body["until"];
+        for next in rest.filter(|a| a.alarm_id() == Some(id)) {
+            if next.conflict.is_some()
+                || next
+                    .before
+                    .settings
+                    .get(OVERRIDES)
+                    .and_then(|v| v.get(id))
+                    .map(|v| &v["at"])
+                    != Some(shown)
+            {
+                return false;
+            }
+            if next.action == "dismiss_reminder" {
+                return true;
+            }
+            shown = &next.body["until"];
+        }
+        false
+    }
+
     /// The server also refuses a snooze that ran out while it was in transit.
     /// Nothing is left to decide.
     pub(super) fn expired(&self, now: DateTime<Utc>) -> bool {

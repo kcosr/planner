@@ -347,6 +347,16 @@ impl State {
                     Err(problem) => a.conflict = Some(problem),
                 }
             }
+            // A later dismissal of this phone's snooze is the final
+            // decision. Let it replay against the current server revision
+            // instead of asking about an intermediate time and rearming it.
+            if a.snooze_conflict()
+                && self.flight.as_ref().is_none_or(|f| f.action_id != a.id)
+                && a.dismissed_later(rest.iter())
+            {
+                alerts::relink(&a, rest.make_contiguous(), &data);
+                continue;
+            }
             // This is the plan a review of the change would start from.
             a.limit = a.conflict.as_ref().and_then(|_| a.history_limit(&data));
             if a.conflict.is_some() || a.blocked_by.is_some() {
