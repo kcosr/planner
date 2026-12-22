@@ -310,6 +310,150 @@ fn keeping_the_phone_version_restores_a_step_removed_elsewhere() {
 }
 
 #[test]
+fn separate_edits_to_a_removed_step_restore_it_once() {
+    // Each save changes something else about the step, so neither depends on
+    // the other until the step is gone.
+    let edits = |s: &mut Value| {
+        change(s, "rename_step", BOOK, json!({"title":"Book flights"}));
+        change(s, "complete_step", BOOK, json!({}));
+        change(s, "reorder_step", BOOK, json!({"after":LEAVE}));
+    };
+    for (choices, expected) in [
+        (&["phone"][..], "Pack Leave Book flights*"),
+        (&["server", "phone"], "Pack Leave Book flights*"),
+        (&["server", "server", "phone"], "Pack Leave Book flights*"),
+        (&["server", "server", "server"], "Pack Leave"),
+    ] {
+        let mut s = paired(json!([original()]));
+        edits(&mut s);
+        pull(&mut s, 41, without(BOOK, 41));
+        assert_eq!(titles(&mut s), "Pack Leave");
+        for (n, choice) in choices.iter().enumerate() {
+            assert_eq!(conflicts(&mut s), 1, "one decision at a time");
+            assert_eq!(get(&mut s, "status")["blocked"], 2 - n);
+            resolve(&mut s, choice);
+        }
+        assert_eq!(conflicts(&mut s), 0, "{choices:?}");
+        assert_eq!(get(&mut s, "status")["blocked"], 0);
+        assert_eq!(titles(&mut s), expected, "{choices:?}");
+    }
+
+    // A detached copy has no blocked edits. It offers each as a decision.
+    for order in [[0, 0, 0], [2, 1, 0], [1, 0, 0], [1, 1, 0]] {
+        let mut s = paired(json!([original()]));
+        edits(&mut s);
+        pull(&mut s, 41, without(BOOK, 41));
+        call(&mut s, "detach", json!({})).unwrap();
+        for index in order {
+            let status = get(&mut s, "status");
+            call(
+                &mut s,
+                "resolve",
+                json!({"id":status["conflicts"][index]["id"],"choice":"phone",
+                    "review_seq":status["generation"]}),
+            )
+            .unwrap();
+        }
+        assert_eq!(conflicts(&mut s), 0);
+        assert_eq!(titles(&mut s), "Pack Leave Book flights*", "{order:?}");
+    }
+}
+
+#[test]
+fn removing_a_step_replaces_an_earlier_question_about_its_position() {
+    let mut s = paired(json!([original()]));
+    change(&mut s, "rename_step", BOOK, json!({"title":"Book flights"}));
+    change(&mut s, "reorder_step", BOOK, json!({"before":PACK}));
+    let mut desktop = original();
+    desktop["revision"] = json!(41);
+    desktop["checklist"][1] = row(BOOK, "Book", false, 4096, 41);
+    pull(&mut s, 41, desktop);
+    let position = get(&mut s, "status")["conflicts"][0].clone();
+    assert_eq!(
+        position["fields"],
+        json!([format!("{TASK}/step/{BOOK}/order")])
+    );
+    pull(&mut s, 42, without(BOOK, 42));
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"].as_array().unwrap().len(), 1);
+    assert_ne!(status["conflicts"][0]["id"], position["id"]);
+    assert_eq!(status["blocked"], 1);
+    resolve(&mut s, "phone");
+    assert_eq!(titles(&mut s), "Book flights Pack Leave");
+    assert_eq!(conflicts(&mut s), 0);
+}
+
+#[test]
+fn saved_moves_keep_their_result_around_a_step_removed_elsewhere() {
+    let ids = [PACK, BOOK, LEAVE, NEW];
+    let steps: Vec<_> = (1..)
+        .zip(ids.iter().zip(["A", "B", "C", "D"]))
+        .map(|(n, (id, title))| row(id, title, false, n * 1024, 40))
+        .collect();
+    let start = paired(json!([trip(40, json!(steps))]));
+    let desktop = trip(41, json!([steps[0], steps[2], steps[3]]));
+    let mut moves = Vec::new();
+    for id in ids {
+        for other in ids.iter().filter(|other| **other != id) {
+            for edge in ["before", "after"] {
+                let mut args = json!({"id":id,"expected_revision":40});
+                args[edge] = json!(other);
+                moves.push(step("reorder_step", args));
+            }
+        }
+    }
+    let rename = step(
+        "rename_step",
+        json!({"id":BOOK,"expected_revision":40,"title":"b"}),
+    );
+    let run = |commands: Value| {
+        let mut s = start.clone();
+        call(&mut s, "edit", batch(commands)).unwrap();
+        let saved = titles(&mut s);
+        pull(&mut s, 41, desktop.clone());
+        let review = conflicts(&mut s) > 0;
+        if review {
+            resolve(&mut s, "phone");
+        }
+        assert_eq!(conflicts(&mut s), 0);
+        (saved, review, titles(&mut s))
+    };
+    // Rename B, then move D before it, in one save.
+    let reported = run(json!([
+        rename,
+        step(
+            "reorder_step",
+            json!({"id":NEW,"expected_revision":40,"before":BOOK})
+        )
+    ]));
+    assert_eq!(reported, ("A D b C".into(), true, "A D b C".into()));
+
+    let (mut kept, mut passed) = (0, 0);
+    for first in &moves {
+        for second in &moves {
+            // Moving one step twice only keeps its second place.
+            let targets = [first, second].map(|m| m["arguments"]["id"].clone());
+            if targets[0] == targets[1] {
+                continue;
+            }
+            let (saved, review, shown) = run(json!([first, second]));
+            if review {
+                assert!(targets.contains(&json!(BOOK)), "{first} {second}");
+                assert_eq!(shown, saved, "{first} {second}");
+                kept += 1;
+                continue;
+            }
+            assert_eq!(shown, saved.replace("B ", "").replace(" B", ""));
+            passed += 1;
+            let (saved, review, shown) = run(json!([rename, first, second]));
+            assert!(review);
+            assert_eq!(shown, saved, "{first} {second}");
+        }
+    }
+    assert!(kept > 100 && passed > 100, "{kept} {passed}");
+}
+
+#[test]
 fn deleting_a_task_waits_for_review_after_a_step_changed() {
     let mut s = paired(json!([original()]));
     edit(
@@ -454,64 +598,149 @@ fn an_unrelated_step_does_not_reopen_a_deadline_decision() {
     assert_eq!(sent(&mut s)[0].1["confirm_past_due"]["revision"], 41);
 }
 
-#[test]
-fn an_earlier_saved_plan_gains_the_field_without_changing_a_sent_attempt() {
-    let old = json!({"order":["list","deadline","notes","tags","schedule","timing","url","addToTop"],
-        "pinned":["notes"],"schedulePins":[]});
-    let mut upgraded = old.clone();
-    upgraded["order"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!("checklist"));
-    let mut s = Value::Null;
-    let mut full = feed(None, 40, json!([item("A", "", 40)]));
-    for key in ["shared", "phone"] {
-        full["settings"][key] = upgraded.clone();
-    }
-    call(&mut s, "pull", full.clone()).unwrap();
-    let mut pinned = upgraded.clone();
-    pinned["pinned"] = json!([]);
-    call(
-        &mut s,
-        "edit",
-        json!({"operation_id":Uuid::new_v4(),"action":"preference",
-            "body":{"key":"phone","previous":upgraded,"value":pinned}}),
-    )
-    .unwrap();
-    let bytes = get(&mut s, "attempt");
+/// States written by the 0.2.6 app, before checklists: protocol 2, format 6,
+/// saved version 1. One has a layout edit in flight and an unsent text edit
+/// that Undo still names. The other was disconnected with a layout conflict.
+fn saved_by_0_2_6(name: &str) -> Value {
+    let states: Value = serde_json::from_str(include_str!("state-0.2.6.json")).unwrap();
+    let state = states[name].clone();
+    assert_eq!(state["version"], 1);
+    assert!(!state.to_string().contains("checklist"));
+    state
+}
 
-    // Rewrite the saved copy the way the previous app stored it.
-    let sent = bytes.as_str().unwrap().replace(",\\\"checklist\\\"", "");
-    let mut text = s.to_string().replace(",\"checklist\"]", "]");
-    assert!(!text.contains("\"checklist\"]"));
-    let mut before: Value = serde_json::from_str(&text).unwrap();
-    before["version"] = json!(1);
-    before["flight"]["bytes"] = json!(sent);
-    text = before.to_string();
-    let mut s: Value = serde_json::from_str(&text).unwrap();
+fn layout(pinned: Value) -> Value {
+    json!({"order":["list","deadline","notes","tags","schedule","timing","url","addToTop","checklist"],
+        "pinned":pinned,"schedulePins":[]})
+}
+
+fn upgraded_server(seq: i64, phone: Value) -> Value {
+    let mut full = feed(None, seq, json!([item("Trip", "", 40)]));
+    full["format"] = json!(9);
+    for key in ["shared", "desktop"] {
+        full["settings"][key] = layout(json!(["notes"]));
+    }
+    full["settings"]["phone"] = phone;
+    full
+}
+
+#[test]
+fn an_attempt_saved_by_the_previous_app_keeps_its_bytes_and_then_uses_the_new_layout() {
+    let old = saved_by_0_2_6("in_flight");
+    let bytes = old["flight"]["bytes"].clone();
+    let sent: Value = serde_json::from_str(bytes.as_str().unwrap()).unwrap();
+    assert_eq!((&sent["protocol"], &sent["format"]), (&json!(2), &json!(6)));
+    let typed = old["undo"]["action"]["id"].clone();
+
+    // The server never took the attempt. It settles it as an old format.
+    let mut s = old.clone();
+    assert_eq!(get(&mut s, "attempt"), bytes);
+    let snapshot = get(&mut s, "snapshot");
     assert_eq!(
-        get(&mut s, "snapshot")["settings"]["shared"]["order"],
-        upgraded["order"]
+        snapshot["settings"]["shared"],
+        layout(json!(["notes"])),
+        "the plan is readable before any sync"
     );
-    assert_eq!(get(&mut s, "attempt"), json!(sent));
-    let msg: Value = serde_json::from_str(&sent).unwrap();
+    assert_eq!(snapshot["settings"]["phone"], layout(json!([])));
+    assert_eq!(snapshot["items"][0]["notes"], "Phone");
+    assert_eq!(snapshot["items"][0]["checklist"], json!([]));
     call(
         &mut s,
         "receipt",
-        json!({"operation_id":msg["operation_id"],"error":Error::new("wrong_format","Update")}),
+        json!({"operation_id":sent["operation_id"],"error":Error::new("wrong_format","Update")}),
     )
     .unwrap();
     assert_eq!(s["version"], 2);
-    full["format"] = json!(9);
-    call(&mut s, "pull", full).unwrap();
+    call(
+        &mut s,
+        "pull",
+        upgraded_server(41, layout(json!(["notes"]))),
+    )
+    .unwrap();
     assert_eq!(conflicts(&mut s), 0);
     let retry = attempt(&mut s);
-    assert_eq!(retry["body"]["value"], pinned);
-    assert_eq!(retry["body"]["previous"], upgraded);
+    assert_eq!(
+        (&retry["protocol"], &retry["format"]),
+        (&json!(3), &json!(9))
+    );
+    assert_ne!(retry["operation_id"], sent["operation_id"]);
+    assert_eq!(retry["body"]["previous"], layout(json!(["notes"])));
+    assert_eq!(retry["body"]["value"], layout(json!([])));
+    ack(&mut s, &retry, 42, false);
+    call(&mut s, "pull", upgraded_server(42, layout(json!([])))).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 1);
+    undo(&mut s, typed.clone()).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "");
+
+    // The server took the attempt before it was updated and the reply was
+    // lost. Its receipt still settles the edit. A write by the new app only
+    // follows that receipt, and the attempt stays byte for byte the same.
+    let mut s = old.clone();
+    update(&mut s, "Trip", "Phone again");
+    assert_eq!(s["version"], 2);
+    assert_eq!(s["flight"]["bytes"], bytes);
+    assert_eq!(get(&mut s, "attempt"), bytes);
+    ack(&mut s, &sent, 41, false);
+    call(&mut s, "pull", upgraded_server(41, layout(json!([])))).unwrap();
+    assert_eq!(conflicts(&mut s), 0);
+    assert_eq!(get(&mut s, "status")["pending"], 2);
+    assert_eq!(
+        get(&mut s, "snapshot")["settings"]["phone"],
+        layout(json!([]))
+    );
+    assert_eq!(attempt(&mut s)["body"]["steps"][0]["name"], "update_task");
+
+    // Undo saved by the previous app still works before any new sync.
+    let mut s = old;
+    undo(&mut s, typed).unwrap();
+    assert_eq!(s["flight"]["bytes"], bytes);
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "");
 
     s["version"] = json!(3);
     assert_eq!(
         call(&mut s, "status", json!({})).unwrap_err().code,
         "wrong_format"
+    );
+}
+
+#[test]
+fn a_disconnected_plan_saved_by_the_previous_app_keeps_its_recovery_and_review() {
+    let mut s = saved_by_0_2_6("detached");
+    let status = get(&mut s, "status");
+    let review = &status["conflicts"][0];
+    assert_eq!(
+        review["original"]["settings"]["phone"],
+        layout(json!(["notes"]))
+    );
+    assert_eq!(review["phone"]["settings"]["phone"], layout(json!([])));
+    assert_eq!(
+        review["server"]["settings"]["phone"],
+        layout(json!(["list"]))
+    );
+    resolve(&mut s, "phone");
+    assert_eq!(s["version"], 2);
+    assert_eq!(s["recovery"]["settings"]["phone"], layout(json!(["list"])));
+    assert_eq!(
+        get(&mut s, "snapshot")["settings"]["phone"],
+        layout(json!([]))
+    );
+    let remote = upgraded_server(50, layout(json!(["list"])));
+    let preview = call(&mut s, "preview", json!({"remote":remote})).unwrap();
+    assert_eq!(preview["unchanged"], 1);
+    assert_eq!(preview["differing"], json!([]));
+    call(
+        &mut s,
+        "import",
+        json!({"remote":remote,"stamp":preview["stamp"],"choices":{},"ignore":[],"restore":[]}),
+    )
+    .unwrap();
+    // The phone brings its own controls and nothing else.
+    let msg = attempt(&mut s);
+    assert_eq!(msg["action"], "import");
+    assert_eq!(msg["body"]["items"], json!([]));
+    assert_eq!(
+        msg["body"]["settings"],
+        json!({"desktop":layout(json!(["notes"])),"phone":layout(json!([]))})
     );
 }

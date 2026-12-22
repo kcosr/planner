@@ -3,6 +3,7 @@
 use super::*;
 
 type Live = BTreeSet<Uuid>;
+type Place = (&'static str, Uuid);
 
 fn owner(data: &Data, step: Uuid) -> Option<&Item> {
     data.items
@@ -10,29 +11,95 @@ fn owner(data: &Data, step: Uuid) -> Option<&Item> {
         .find(|i| i.checklist.iter().any(|s| s.id == step))
 }
 
-/// The closest surviving step in the order the user saved.
-fn neighbor(proposed: &Data, step: Uuid, live: &Live) -> Option<(&'static str, Uuid)> {
-    let steps = &owner(proposed, step)?.checklist;
-    let at = steps.iter().position(|s| s.id == step)?;
-    let survives = |s: &&Step| live.contains(&s.id);
-    let above = steps[..at].iter().rev().find(survives);
-    let below = steps[at + 1..].iter().find(survives);
-    above
-        .map(|s| ("after", s.id))
-        .or_else(|| below.map(|s| ("before", s.id)))
+/// Each affected checklist in the order the phone had at one command of a
+/// save. A later command can move the same step or its neighbors again, so
+/// the final order cannot say where an earlier command put something.
+struct Shown(BTreeMap<Uuid, Vec<Uuid>>);
+
+impl Shown {
+    fn new(before: &Data) -> Self {
+        let ids = |i: &Item| (i.id, i.checklist.iter().map(|s| s.id).collect());
+        Self(before.items.iter().map(ids).collect())
+    }
+
+    fn follow(&mut self, name: &str, args: &Value) {
+        let Ok(id) = uuid(&args["id"]) else { return };
+        match name {
+            "create_task" => {
+                self.0.insert(id, listed(args).collect());
+                return;
+            }
+            "create_step" => {
+                if let Ok(task) = uuid(&args["task_id"]) {
+                    self.0.entry(task).or_default().push(id);
+                }
+            }
+            "reorder_step" | "delete_step" => {}
+            _ => return,
+        }
+        let Some(steps) = self.0.values_mut().find(|steps| steps.contains(&id)) else {
+            return;
+        };
+        steps.retain(|s| *s != id);
+        if name == "delete_step" {
+            return;
+        }
+        let at = named(args).and_then(|(edge, neighbor)| {
+            let at = steps.iter().position(|s| *s == neighbor)?;
+            Some(at + usize::from(edge == "after"))
+        });
+        steps.insert(at.unwrap_or(steps.len()), id);
+    }
+
+    fn beside(&self, step: Uuid, live: &Live) -> Option<Place> {
+        let steps = self.0.values().find(|steps| steps.contains(&step))?;
+        let at = steps.iter().position(|s| *s == step)?;
+        let survives = |s: &&Uuid| live.contains(s);
+        let above = steps[..at].iter().rev().find(survives);
+        let below = steps[at + 1..].iter().find(survives);
+        above
+            .map(|s| ("after", *s))
+            .or_else(|| below.map(|s| ("before", *s)))
+    }
 }
 
-fn anchor(args: &mut Value, proposed: &Data, step: Uuid, live: &Live) {
-    let missing = ["before", "after"]
-        .iter()
-        .any(|key| uuid(&args[*key]).is_ok_and(|id| !live.contains(&id)));
-    if missing && let Some(args) = args.as_object_mut() {
+fn listed(args: &Value) -> impl Iterator<Item = Uuid> + '_ {
+    let steps = args["checklist"].as_array().into_iter().flatten();
+    steps.filter_map(|s| uuid(&s["id"]).ok())
+}
+
+fn named(args: &Value) -> Option<Place> {
+    ["before", "after"]
+        .into_iter()
+        .find_map(|edge| uuid(&args[edge]).ok().map(|id| (edge, id)))
+}
+
+fn put(args: &mut Value, place: Option<Place>) {
+    if let Some(args) = args.as_object_mut() {
         args.remove("before");
         args.remove("after");
-        if let Some((edge, id)) = neighbor(proposed, step, live) {
+        if let Some((edge, id)) = place {
             args.insert(edge.into(), json!(id));
         }
     }
+}
+
+/// Existing steps an edit changes, as opposed to steps it only moves past.
+fn changed(action: &Action) -> Live {
+    let step = |path: &String| {
+        let mut parts = path.split('/').skip(1);
+        (parts.next()? == "step").then(|| parts.next()?.parse().ok())?
+    };
+    action.fields().iter().filter_map(step).collect()
+}
+
+/// Edits to one step share a decision once another device has removed it.
+/// Keeping the first brings the step back and the others follow it. Asked
+/// separately, each of them would bring back a step of its own.
+pub(super) fn share_removed(a: &Action, prior: &Action, current: &Data) -> bool {
+    changed(a)
+        .intersection(&changed(prior))
+        .any(|id| owner(current, *id).is_none())
 }
 
 /// Steps the user chose to keep after another device removed them. The server
@@ -48,57 +115,71 @@ pub(super) fn replacements(commands: &[Value], before: &Data, current: &Data) ->
         .collect()
 }
 
-/// Commands that add a kept step with its final text, state and place.
-fn restore(proposed: &Data, id: Uuid, live: &Live) -> Option<Vec<Value>> {
-    let item = owner(proposed, id)?;
-    let step = item.checklist.iter().find(|s| s.id == id)?;
-    let mut args = json!({"id":id,"task_id":item.id,"title":step.title});
-    if let Some((edge, other)) = neighbor(proposed, id, live) {
-        args[edge] = json!(other);
-    }
-    let mut commands = vec![json!({"name":"create_step","arguments":args})];
-    if step.done {
-        commands.push(json!({"name":"complete_step","arguments":{"id":id,"expected_revision":0}}));
-    }
-    Some(commands)
-}
-
 /// Fit saved commands to the current steps. A step already removed needs no
-/// second removal. After review, the commands for a kept step create it.
-pub(super) fn rebase(commands: &mut Vec<Value>, proposed: &Data, current: &Data, reviewed: bool) {
+/// second removal. After review, a kept step is created again where it was,
+/// so the moves saved after it still have it to go around.
+pub(super) fn rebase(commands: &mut Vec<Value>, action: &Action, current: &Data, reviewed: bool) {
     let mut live: Live = current
         .items
         .iter()
         .flat_map(|i| &i.checklist)
         .map(|s| s.id)
         .collect();
+    let mut shown = Shown::new(&action.before);
     let mut restored = Live::new();
     for mut command in std::mem::take(commands) {
         let name = command["name"].as_str().unwrap_or("").to_owned();
         let args = &mut command["arguments"];
+        shown.follow(&name, args);
         if name == "create_task" {
-            let steps = args["checklist"].as_array().into_iter().flatten();
-            live.extend(steps.filter_map(|s| uuid(&s["id"]).ok()));
+            live.extend(listed(args));
         }
-        let step = uuid(&args["id"]).ok().filter(|_| name.ends_with("_step"));
-        if let Some(id) = step {
-            if restored.contains(&id) {
-                continue;
+        let Some(id) = uuid(&args["id"]).ok().filter(|_| name.ends_with("_step")) else {
+            commands.push(command);
+            continue;
+        };
+        let moves = matches!(name.as_str(), "create_step" | "reorder_step");
+        let place = match named(args) {
+            Some((_, neighbor)) if !live.contains(&neighbor) => shown.beside(id, &live),
+            None if !moves => shown.beside(id, &live),
+            named => named,
+        };
+        if name == "create_step" || live.contains(&id) {
+            if moves {
+                put(args, place);
             }
-            if name == "delete_step" {
-                if !live.remove(&id) {
+            if restored.contains(&id) {
+                // The step came back with its final text and state.
+                if !moves {
                     continue;
                 }
-            } else if name == "create_step" || live.contains(&id) {
-                anchor(args, proposed, id, &live);
-                live.insert(id);
-            } else if reviewed && let Some(replacement) = restore(proposed, id, &live) {
-                commands.extend(replacement);
-                live.insert(id);
-                restored.insert(id);
-                continue;
+                args["expected_revision"] = json!(0);
             }
+            if name == "delete_step" {
+                live.remove(&id);
+            } else {
+                live.insert(id);
+            }
+            commands.push(command);
+            continue;
         }
-        commands.push(command);
+        // The save itself ends without this step, as the other device did.
+        let Some(item) = owner(&action.proposed, id) else {
+            continue;
+        };
+        if !reviewed {
+            commands.push(command);
+            continue;
+        }
+        let step = item.checklist.iter().find(|s| s.id == id).unwrap();
+        let mut create = json!({"id":id,"task_id":item.id,"title":step.title});
+        put(&mut create, place);
+        commands.push(json!({"name":"create_step","arguments":create}));
+        if step.done {
+            commands
+                .push(json!({"name":"complete_step","arguments":{"id":id,"expected_revision":0}}));
+        }
+        live.insert(id);
+        restored.insert(id);
     }
 }

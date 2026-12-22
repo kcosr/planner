@@ -229,11 +229,15 @@ impl State {
         let mut blocked = Vec::<usize>::new();
         for mut a in std::mem::take(&mut self.queue) {
             a.remap(&aliases);
-            a.blocked_by = blocked
-                .iter()
-                .map(|i| &self.queue[*i])
-                .find(|prior| a.depends_on(prior))
+            let waiting = || blocked.iter().map(|i| &self.queue[*i]);
+            let removed = waiting().any(|prior| checklist::share_removed(&a, prior, &data));
+            a.blocked_by = waiting()
+                .find(|prior| a.depends_on(prior) || checklist::share_removed(&a, prior, &data))
                 .map(|prior| prior.id);
+            if removed {
+                // Ask again only if the first decision leaves a question.
+                a.conflict = None;
+            }
             if a.blocked_by.is_none() && a.conflict.is_none() {
                 let result = (|| {
                     a.aliases(&data, &mut aliases, false)?;

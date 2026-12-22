@@ -254,6 +254,13 @@ impl State {
                 entry.remap(&aliases);
             }
         }
+        if self.base.is_none() && choice != "copy" {
+            // A detached copy offers every decision at once. An earlier edit
+            // to a step that a later one brought back applies to that step.
+            for entry in &mut self.queue {
+                entry.remap(&aliases);
+            }
+        }
         self.queue.extend(tail);
         if self.base.is_some() {
             self.replay(now)?;

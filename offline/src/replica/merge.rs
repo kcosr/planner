@@ -620,7 +620,7 @@ impl Action {
         let steps = body["steps"]
             .as_array_mut()
             .ok_or_else(|| Error::invalid("Missing steps."))?;
-        checklist::rebase(steps, &self.proposed, data, force);
+        checklist::rebase(steps, self, data, force);
         steps.retain_mut(|s| {
             let name = s["name"].as_str().unwrap_or("").to_owned();
             let args = &mut s["arguments"];
