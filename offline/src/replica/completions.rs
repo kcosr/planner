@@ -62,31 +62,13 @@ pub(super) fn capture(steps: &mut [Value], data: &Data, now: DateTime<Utc>) {
 }
 
 impl Action {
-    /// The server recorded the same completions, and possibly later ones.
-    /// Nothing about this deadline is left to send or to compare.
+    /// Nothing about a deadline the server has already moved past is left to
+    /// send or to compare.
     pub(super) fn drop_settled(&self, current: &Data, writes: &mut Fields) {
         for after in &self.proposed.items {
             let id = Some(after.id);
-            let (Some(before), Some(live)) = (find(&self.before, id), find(current, id)) else {
-                continue;
-            };
-            // An explicit deadline edit in the same save still needs comparing.
-            let mut expected = before.clone();
-            let mut completed = false;
-            for c in added(before, after) {
-                let same = added(before, live)
-                    .any(|other| (other.due, other.completed_on) == (c.due, c.completed_on));
-                if !same || time::complete(&mut expected, c.id, c.completed_on).is_err() {
-                    completed = false;
-                    break;
-                }
-                completed = true;
-            }
-            if completed
-                && (expected.done, expected.due, expected.due_repeat)
-                    == (after.done, after.due, after.due_repeat)
-                && expected.due_alert == after.due_alert
-                && expected.completions == after.completions
+            if let (Some(before), Some(live)) = (find(&self.before, id), find(current, id))
+                && passed(before, after, live)
             {
                 let deadline = format!("{}/deadline", after.id);
                 let history = format!("{}/completion/", after.id);
@@ -153,10 +135,17 @@ impl Action {
                 steps.push(step);
                 continue;
             };
-            let (mine, theirs) = sides.entry(live.id).or_insert_with(|| {
+            let (mine, theirs, moved_on) = sides.entry(live.id).or_insert_with(|| {
                 let side = |item| Side::new(item, live.revision, data, now);
-                (side(old), side(live))
+                let moved_on =
+                    find(&self.proposed, id).is_some_and(|after| passed(old, after, live));
+                (side(old), side(live), moved_on)
             });
+            // Replaying the deadline alone would undo a completion that both
+            // devices recorded.
+            if *moved_on {
+                continue;
+            }
             let before = mine.item().clone();
             let understood = mine.run(&step);
             let after = mine.item();
@@ -172,19 +161,22 @@ impl Action {
                         continue; // Already settled on the phone.
                     };
                     let live = out.theirs.item();
-                    if added(&before, live)
-                        .any(|o| (o.due, o.completed_on) == (c.due, c.completed_on))
-                    {
-                        continue;
-                    }
-                    if live.completions.iter().any(|o| o.id == c.id) {
-                        if !force {
-                            return Err(changed());
+                    let open = live.due == Some(c.due) && c.next_due != c.due;
+                    let recorded = added(&before, live).any(|o| same(o, c));
+                    if recorded || live.completions.iter().any(|o| o.id == c.id) {
+                        if !recorded {
+                            if !force {
+                                return Err(changed());
+                            }
+                            out.edit(
+                                "update_completion",
+                                json!({"completion_id":c.id,"completed_on":c.completed_on}),
+                            );
                         }
-                        out.edit(
-                            "update_completion",
-                            json!({"completion_id":c.id,"completed_on":c.completed_on}),
-                        );
+                        // The entry is there, but the deadline is back on its date.
+                        if open {
+                            out.restore(after);
+                        }
                         continue;
                     }
                     if force {
@@ -271,6 +263,44 @@ impl Action {
     }
 }
 
+/// The same work on the same deadline, whichever device recorded it.
+fn same(a: &Completion, b: &Completion) -> bool {
+    (a.due, a.completed_on) == (b.due, b.completed_on)
+}
+
+/// Whether the server recorded the same completions and went through the
+/// deadline this save left behind. Whatever it has now is newer.
+fn passed(before: &Item, after: &Item, live: &Item) -> bool {
+    // An edit to earlier history in the same save still needs comparing.
+    if after.done || !after.completions.starts_with(&before.completions) {
+        return false;
+    }
+    let reopened = |c: &Completion| live.due == Some(c.due) && c.next_due != c.due;
+    if !added(before, after).all(|c| added(before, live).any(|o| same(o, c)) && !reopened(c)) {
+        return false;
+    }
+    let mut expected = before.clone();
+    let completed = added(before, after)
+        .all(|c| time::complete(&mut expected, c.id, c.completed_on).is_ok())
+        && expected.completions.len() > before.completions.len();
+    if completed && deadline(&expected) == deadline(after) && before.due_alert == after.due_alert {
+        return true;
+    }
+    // The save also chose the deadline or its rule. The server must have made
+    // the same choice before completing it.
+    let kept = |changed: bool, matches: bool| !changed || matches;
+    deadline(before) != deadline(after)
+        && kept(
+            before.due_repeat != after.due_repeat,
+            live.due_repeat == after.due_repeat,
+        )
+        && kept(
+            before.due_alert != after.due_alert,
+            live.due_alert == after.due_alert,
+        )
+        && added(before, live).any(|o| after.due == Some(o.due) || after.due == Some(o.next_due))
+}
+
 fn changed() -> Error {
     conflict("This completion also changed on the server. Compare both versions.")
 }
@@ -280,8 +310,12 @@ fn deadline(item: &Item) -> (bool, Option<NaiveDate>, Option<DueRepeat>) {
 }
 
 // Steps that decide a task's deadline and history. A deadline can only be
-// cleared after its reminder.
+// cleared after its own reminder.
 fn deadline_step(step: &Value) -> Option<&'static str> {
+    let source = &step["arguments"]["source"];
+    if !source.is_null() && source != "deadline" {
+        return None;
+    }
     [
         "complete_task",
         "reopen_task",

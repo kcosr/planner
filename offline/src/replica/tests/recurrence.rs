@@ -460,6 +460,95 @@ fn a_matching_completion_leaves_the_next_one_alone() {
     assert_eq!(steps[0]["name"], "update_task");
 }
 
+/// Both devices start repeating the same task and complete its first deadline.
+/// `days` is how far the desktop has moved on since.
+fn started(days: usize, rule: Value) -> Value {
+    let dates = ["2027-01-01", "2027-01-02", "2027-01-03"];
+    let mut desktop = repeating(dates[days], rule, 41);
+    desktop["completions"] = json!(
+        [OTHER, PLAN][..days]
+            .iter()
+            .enumerate()
+            .map(|(n, id)| entry(id, dates[n], "2027-01-01", dates[n + 1]))
+            .collect::<Vec<_>>()
+    );
+    desktop
+}
+
+fn start_and_complete(s: &mut Value, title: Option<&str>, rule: Value, together: bool) {
+    let revision = s["working"]["items"][0]["revision"].clone();
+    let args = json!({"id":TASK,"expected_revision":revision});
+    let mut steps = Vec::new();
+    if let Some(title) = title {
+        let mut args = args.clone();
+        args["title"] = json!(title);
+        steps.push(step("update_task", args));
+    }
+    let mut due = args.clone();
+    due["due"] = json!("2027-01-01");
+    due["due_repeat"] = rule;
+    steps.push(step("set_due_date", due));
+    if together {
+        steps.push(step("complete_task", args));
+    }
+    call(s, "edit", batch(json!(steps))).unwrap();
+    if !together {
+        complete(s, json!({}));
+    }
+}
+
+#[test]
+fn starting_and_completing_a_repeat_on_two_devices_keeps_the_later_deadline() {
+    let daily = json!({"every":"daily"});
+    for together in [true, false] {
+        for days in [1, 2] {
+            for reviewed in [false, true] {
+                let mut s = paired(json!([item("Filter", "", 40)]));
+                start_and_complete(&mut s, Some("From phone"), daily.clone(), together);
+                let mut desktop = started(days, daily.clone());
+                if reviewed {
+                    desktop["title"] = json!("From desktop");
+                }
+                pull(&mut s, 41, json!([desktop]));
+                if reviewed {
+                    keep(&mut s, "phone");
+                }
+                let case = format!("together {together}, days {days}, reviewed {reviewed}");
+                assert_eq!(get(&mut s, "status")["conflicts"], json!([]), "{case}");
+                let row = live(&mut s);
+                assert_eq!(row["title"], "From phone", "{case}");
+                for key in ["due", "due_repeat", "completions"] {
+                    assert_eq!(row[key], desktop[key], "{case} {key}");
+                }
+                let steps = sent(&mut s);
+                assert_eq!(steps.len(), 1, "{case}");
+                assert_eq!(steps[0]["name"], "update_task", "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn different_new_rules_need_a_decision_and_keep_one_completion() {
+    for together in [true, false] {
+        for choice in ["phone", "server"] {
+            let mut s = paired(json!([item("Filter", "", 40)]));
+            start_and_complete(&mut s, None, json!({"every":"weekly"}), together);
+            let phone = live(&mut s);
+            let desktop = started(1, json!({"every":"daily"}));
+            pull(&mut s, 41, json!([desktop]));
+            assert_eq!(live(&mut s)["due"], desktop["due"]);
+            keep(&mut s, choice);
+            let row = live(&mut s);
+            let wanted = if choice == "phone" { &phone } else { &desktop };
+            assert_eq!(row["due"], wanted["due"], "{together} {choice}");
+            assert_eq!(row["due_repeat"], wanted["due_repeat"]);
+            assert_eq!(row["completions"].as_array().unwrap().len(), 1);
+            assert_eq!(row["completions"][0]["id"], OTHER);
+        }
+    }
+}
+
 #[test]
 fn an_ambiguous_occurrence_adds_an_entry_after_review() {
     let mut base = repeating(
