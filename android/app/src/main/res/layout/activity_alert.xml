@@ -1,0 +1,14 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:orientation="vertical" android:paddingTop="20dp" android:paddingBottom="8dp"
+        android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/alert_title" style="@style/AlertText" android:textSize="20sp" android:textStyle="bold"
+            android:textColor="?android:attr/textColorPrimary" android:accessibilityHeading="true"
+            android:maxLines="3" android:ellipsize="end" />
+        <TextView android:id="@+id/alert_body" style="@style/AlertText" android:layout_marginTop="4dp" />
+        <TextView android:id="@+id/alert_note" style="@style/AlertText" android:layout_marginTop="8dp"
+            android:accessibilityLiveRegion="polite" android:visibility="gone" />
+        <LinearLayout android:id="@+id/alert_choices" android:orientation="vertical"
+            android:layout_width="match_parent" android:layout_height="wrap_content" />
+    </LinearLayout>
+</ScrollView>

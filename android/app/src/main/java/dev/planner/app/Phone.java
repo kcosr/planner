@@ -236,13 +236,36 @@ final class Phone {
         return differences == null ? 0 : differences.length();
     }
 
-    static void alarms(Context context, long from, Done done) {
+    /** The schedule, with any of the {@code open} notifications that still stand. */
+    static void alarms(Context context, long from, JSONArray open, Done done) {
         var p = get(context);
         String plan = p.key();
         work(p.writer, done, () -> {
             p.require(plan);
-            return (JSONObject) p.apply("alarms", new JSONObject().put("from", from));
+            return (JSONObject) p.apply("alarms", new JSONObject().put("from", from).put("active", open));
         });
+    }
+
+    /** Read the choices for one alert, or act on it exactly as it was shown. */
+    static void alert(Context context, String plan, String method, JSONObject body, Done done) {
+        if (!open(context)) {
+            done.complete(null, message(new SQLiteException()));
+            return;
+        }
+        var p = get(context);
+        work(p.writer, done, () -> {
+            // The notification may belong to a plan that was locked or replaced since.
+            p.require(plan);
+            var result = (JSONObject) p.apply(method, body);
+            if (method.equals("alert_action")) p.upload();
+            return result;
+        });
+    }
+
+    private void upload() {
+        if (!mode(app).equals("paired")) return;
+        RefreshJob.soon(app);
+        sync.start(null);
     }
 
     static void request(Context context, String method, JSONObject body, Consumer<JSONObject> callback) {
@@ -264,10 +287,7 @@ final class Phone {
                     case "alarms" -> p.apply(method, body);
                     case "edit", "resolve" -> {
                         Object value = p.apply(method, body);
-                        if (mode(context).equals("paired")) {
-                            RefreshJob.soon(p.app);
-                            p.sync.start(null);
-                        }
+                        p.upload();
                         yield value;
                     }
                     default -> throw new IllegalArgumentException();

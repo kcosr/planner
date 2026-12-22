@@ -39,7 +39,6 @@ import java.security.GeneralSecurityException;
 import java.text.DateFormat;
 import java.time.LocalDate;
 import java.util.Date;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -53,7 +52,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     private View panel, holder;
     private TextView title, problem, details;
     private EditText server, name, code;
-    private UUID pendingItem;
+    private AlertLink pendingLink;
     // Never persist a backup password in saved instance state or an Intent.
     private record Export(String key, boolean original, String phrase) {}
     private Export pendingExport;
@@ -217,7 +216,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         receive(intent);
-        if (!working && browser != null && (pendingItem != null || Intent.ACTION_SEND.equals(intent.getAction()))) {
+        if (!working && browser != null && (pendingLink != null || Intent.ACTION_SEND.equals(intent.getAction()))) {
             showBrowser();
         }
     }
@@ -231,14 +230,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
             if (message != 0) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
             return;
         }
-        Uri value = intent.getData();
-        if (!active() || value == null || !"planner".equals(value.getScheme()) || !"alert".equals(value.getHost())
-                || value.getLastPathSegment() == null) return;
-        try {
-            pendingItem = UUID.fromString(value.getLastPathSegment());
-        } catch (IllegalArgumentException ignored) {
-            // An external intent is never a source of authority over the plan.
-        }
+        // An external intent is never a source of authority over the plan.
+        var link = AlertLink.read(intent.getData());
+        if (active() && link != null) pendingLink = link;
     }
 
     @Override public String takeShare() {
@@ -308,7 +302,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
             dialogs.close();
             destroyBrowser();
             shares.clear();
-            pendingItem = null;
+            pendingLink = null;
             pendingExport = null;
             webProblem = false;
             PlannerBrowser.clearStorage(app);
@@ -396,8 +390,8 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         webProblem = false;
         try {
             browser = new PlannerBrowser(this, findViewById(R.id.browser), this);
-            browser.start(pendingItem);
-            pendingItem = null;
+            browser.start(pendingLink);
+            pendingLink = null;
         } catch (UnsupportedOperationException outdated) {
             failed();
             message(getString(R.string.web_missing));
@@ -720,9 +714,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         holder.setVisibility(View.VISIBLE);
         interactive();
         browser.deliverShare();
-        if (pendingItem != null) {
-            browser.select(pendingItem);
-            pendingItem = null;
+        if (pendingLink != null) {
+            browser.select(pendingLink);
+            pendingLink = null;
         }
     }
 }

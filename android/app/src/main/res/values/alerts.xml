@@ -1,0 +1,49 @@
+<resources>
+    <string name="alert_choices">Reminder choices</string>
+    <string name="alert_finish">Finish session</string>
+    <string name="alert_complete">Complete</string>
+    <string name="alert_snooze">Snooze 10 min</string>
+    <string name="alert_start">When it starts</string>
+    <string name="alert_more">More…</string>
+
+    <string name="alert_snooze_heading">Snooze</string>
+    <string name="alert_10m">10 minutes</string>
+    <string name="alert_30m">30 minutes</string>
+    <string name="alert_1h">1 hour</string>
+    <string name="alert_later">Later today</string>
+    <string name="alert_morning">Tomorrow morning</string>
+    <string name="alert_pick">Pick a date and time…</string>
+    <string name="alert_tomorrow">Tomorrow</string>
+    <string name="alert_zone">Times are in %1$s.</string>
+
+    <string name="alert_work">Work</string>
+    <string name="alert_event">Appointment</string>
+    <string name="alert_finish_hint">Task stays open</string>
+    <string name="alert_finish_one">Only this one · Task stays open</string>
+    <string name="alert_complete_task">Complete task</string>
+    <string name="alert_complete_hint">Also stops its other reminders</string>
+    <string name="alert_complete_monthly">For %1$s · Next due %2$s</string>
+    <string name="alert_reschedule">Reschedule…</string>
+    <string name="alert_plan">Plan time for this…</string>
+    <string name="alert_deadline">Deadline stays %1$s</string>
+    <string name="alert_open">Open in Planner</string>
+    <string name="alert_dismiss">Dismiss reminder</string>
+    <string name="alert_dismiss_hint">Nothing else changes</string>
+
+    <string name="alert_snoozed">Snoozed until %1$s</string>
+    <string name="alert_dismissed">Reminder dismissed</string>
+    <string name="alert_finished">Session finished</string>
+    <string name="alert_completed">Task completed</string>
+    <string name="alert_advanced">Completed. Next due %1$s</string>
+
+    <style name="AlertTheme" parent="android:style/Theme.Material.Light.Dialog.NoActionBar.MinWidth">
+        <item name="android:colorAccent">#275EC8</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+    </style>
+    <style name="AlertText">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">24dp</item>
+        <item name="android:paddingEnd">24dp</item>
+    </style>
+</resources>
