@@ -91,6 +91,8 @@ export type SaveOptions = {
   group?: { view?: Entity; text: string }
   /** Runs after every attempt that was sent, including Retry from the error notice. */
   settled?: (outcome: SaveOutcome, retry: () => void, confirmed?: Confirmation) => void
+  /** The owner explicitly chose Retry, possibly on another screen. */
+  onRetry?: () => void
   build?: Build
   /** Review the refreshed records instead of showing a general error. */
   conflict?: () => void

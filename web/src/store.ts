@@ -444,7 +444,7 @@ async function change(
   action: Action,
   body: Record<string, unknown>,
   { allowLate, conflict, attempt }: Pick<SaveOptions, 'allowLate' | 'conflict' | 'attempt'> = {},
-  retry = () => void change(action, body),
+  retry: () => void = () => void change(action, body),
 ): Promise<Receipt | Exclude<SaveOutcome, 'saved'> | 'ignored'> {
   if (state.updated || state.busy || state.status !== 'ready') return 'ignored'
   const current = epoch
@@ -546,7 +546,10 @@ export function useLibrary() {
           }
         }
         const body = { operation_id: attempt?.operation ?? uid(), ...batch, alert: options.alert }
-        const retry = () => void send()
+        const retry = () => {
+          options.onRetry?.()
+          void send()
+        }
         const send = async () => {
           const result = batch.steps.length ? await change('batch', body, options, retry) : 'saved'
           if (typeof result === 'object') {

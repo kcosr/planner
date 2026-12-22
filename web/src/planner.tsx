@@ -1407,8 +1407,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           captureDay +
           (missedCondition(saved, scope) ? ' · Hidden by ' + scope.name : '')
         const current = visit.current
+        let confirmationVisit = current
         return storeSave(library, message(task), {
           attempt: sent,
+          // A new Retry can show feedback here. The original input and
+          // filters still belong to the visit that submitted the draft.
+          onRetry() {
+            confirmationVisit = visit.current
+          },
           item: { id: sent.id, value: { ...task, id: sent.id } },
           addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
           // Retry in the error notice can confirm this after the first attempt failed.
@@ -1416,14 +1422,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             // An empty input can retire the Retry row as soon as the task
             // arrives. Still acknowledge the save on the same screen.
             const removed = outcome === 'saved' && !stillSaved(sent.id)
-            if (outcome === 'saved' && !removed && current === visit.current) {
+            if (outcome === 'saved' && !removed && confirmationVisit === visit.current) {
               const replay = unconfirmed.includes(sent) && confirmed?.library.items.find((i) => i.id === sent.id)
               notify(message(replay || task))
             }
             if (sent.ended) return dismissRetry(retry)
             if (removed) {
               endEntry(sent)
-              return notify('This task was added, then deleted elsewhere. Add it again if you still need it.')
+              if (confirmationVisit === visit.current)
+                notify('This task was added, then deleted elsewhere. Add it again if you still need it.')
+              return
             }
             sent.retry = outcome === 'unknown' ? retry : undefined
             sent.scope = entryScope

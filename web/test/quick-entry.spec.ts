@@ -1290,6 +1290,7 @@ test('returning to a list can retry an undelivered title after another save', as
   await button(page, 'Inbox').click()
   await button(page, 'Retry adding Call dentist').click()
   await expect(listRows(page)).toHaveText(['Call dentist'])
+  await expect(page.locator('.toast')).toHaveText('Added to Inbox · Unscheduled')
   await expect(button(page, 'Retry adding Call dentist')).toHaveCount(0)
 })
 
@@ -1412,4 +1413,21 @@ test('retrying an undelivered title from the row confirms the save with an empty
   await expect(field(page)).toHaveValue('')
   await expect(button(page, 'Retry adding Milk')).toHaveCount(0)
   expect((await planner.state()).items).toHaveLength(2)
+})
+
+test('a retry started on another screen confirms the original destination and leaves its new draft alone', async ({
+  page,
+  planner,
+}) => {
+  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await field(page).fill('Call dentist')
+  await field(page).press('Enter')
+  await expect(button(page, 'Retry')).toBeVisible()
+  await tab(page, 'Day').click()
+  await field(page).fill('Tea')
+  await button(page, 'Retry').click()
+  await expect(page.locator('.toast')).toHaveText('Added to Inbox · Unscheduled')
+  await expect(rows(page)).toHaveCount(0)
+  await expect(field(page)).toHaveValue('Tea')
+  expect((await planner.state()).items).toMatchObject([{ title: 'Call dentist', plans: [] }])
 })
