@@ -625,7 +625,7 @@ function TaskFilters({ value, change }: { value: TaskFilter; change: (next: Task
   )
 }
 
-export function TaskLists({ o, addButton }: { o: Organize; addButton: ReactNode }) {
+export function TaskLists({ o }: { o: Organize }) {
   const viewKey = JSON.stringify([o.selected, o.tag])
   const previous = o.listState.current
   const returning = previous.key === viewKey
@@ -734,7 +734,6 @@ export function TaskLists({ o, addButton }: { o: Organize; addButton: ReactNode 
                 Clear tag
               </button>
             )}
-            {addButton}
           </div>
           <small>
             {o.tag ? 'Across matching lists · ' : ''}
@@ -930,7 +929,6 @@ export function DayAgenda({
   showSource,
   taskFilter,
   setTaskFilter,
-  addButton,
   attention,
 }: {
   o: Organize
@@ -939,7 +937,6 @@ export function DayAgenda({
   showSource: boolean
   taskFilter: TaskFilter
   setTaskFilter: (next: TaskFilter) => void
-  addButton: ReactNode
   attention: ReactNode
 }) {
   const entries = useRows('.agendaTask', '.listTitle')
@@ -1025,7 +1022,6 @@ export function DayAgenda({
               <span className="count grow">
                 {standalone.length - doneCount} open{doneCount > 0 && ' · ' + doneCount + ' done'}
               </span>
-              {addButton}
             </header>
             <QuickEntry capture={o.capture} />
             <TaskFilters value={taskFilter} change={setTaskFilter} />

@@ -470,7 +470,7 @@ test('a filtered list inherits the saved view, appointments use the same tags an
   await expect(button(page, 'All tasks')).toHaveAttribute('title', 'All tasks · 1 open tasks')
   await nav(page, 'Day')
   await expect(page.locator('.agendaTitle')).toHaveCount(0)
-  await button(page, 'Add task to Today').click()
+  await button(page, 'New task').click()
   const editor = dialog(page)
   await button(editor, 'Appointment').click()
   await editor.getByLabel('Title', { exact: true }).fill('Planning meeting')

@@ -28,7 +28,7 @@ async function typeAfterAdd(page: Page, planner: Planner, mobile: boolean) {
   await open(mobile ? 'New item' : 'New task', 'Make a list')
   await expect(page.locator('.entries .listTitle')).toHaveText('Make a list')
   await tab(page, 'Day').click()
-  await open('Add task to Today', 'Review plans')
+  await open(mobile ? 'Add task to Today' : 'New task', 'Review plans')
   await expect(rows(page)).toHaveText('Review plans')
   const { items } = await planner.state()
   expect(items.find((i) => i.title === 'Make a list')?.plans).toEqual([])
@@ -99,7 +99,7 @@ test('Add to top follows quick entry and the editor, keeping Day and list order 
   await expect(button(page, 'Remove from Today · Second')).toBeVisible()
   await tab(page, 'Day').click()
   await expect(rows(page)).toHaveText(['Second', 'First'])
-  await button(page, 'Add task to Today').click()
+  await button(page, 'New task').click()
   await expect(top).toBeChecked()
   await submit('Day editor')
   await quick('Day quick')
@@ -148,7 +148,7 @@ test('Add to top in Calendar and the existing-task picker only orders that date'
   const planned = await planner.op('create_task', { list_id, title: 'Walk' })
   await planner.op('add_to_day_list', { task_id: planned.id })
   await tab(page, 'Day').click()
-  await button(page, 'Add task to Today').click()
+  await button(page, 'New task').click()
   await button(page, 'Existing task').click()
   await page.getByRole('combobox', { name: 'Existing task' }).selectOption(existing.id)
   const editor = page.getByRole('dialog')
@@ -187,13 +187,13 @@ test('Add to top in Calendar and the existing-task picker only orders that date'
   ])
 })
 
-test('the Lists header keeps the pencil by the title and opens the task editor from the far right', async ({
+test('the Lists heading keeps only the pencil and New task uses the selected list', async ({
   page,
   planner,
 }, info) => {
   const errands = await planner.op('create_list', { name: 'Errands' })
   await button(page, 'Errands').click()
-  const plus = button(page, 'Add task to Errands')
+  const newTask = page.locator('.topbar').getByRole('button', { name: 'New task', exact: true })
   const pencil = button(page, 'Edit list')
   const header = page.locator('.catalogHead')
   const checkPencil = async () => {
@@ -204,13 +204,11 @@ test('the Lists header keeps the pencil by the title and opens the task editor f
     expect(gap).toBeLessThanOrEqual(12)
     expect(Math.abs(edit.y + edit.height / 2 - (title.y + title.height / 2))).toBeLessThan(1)
   }
-  await expect(plus).toBeVisible()
+  await expect(newTask).toBeVisible()
+  await expect(header.getByRole('button')).toHaveCount(1)
   await checkPencil()
-  const bounds = (await header.boundingBox())!
-  const add = (await plus.boundingBox())!
-  expect(add.x + add.width).toBeCloseTo(bounds.x + bounds.width)
-  await page.screenshot({ path: info.outputPath('lists-plus.png'), animations: 'disabled' })
-  await plus.click()
+  await page.screenshot({ path: info.outputPath('lists-toolbar.png'), animations: 'disabled' })
+  await newTask.click()
   const modal = page.getByRole('dialog', { name: 'New item' })
   await expect(modal.getByLabel('List', { exact: true })).toHaveValue('Errands')
   await expect(modal.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused()

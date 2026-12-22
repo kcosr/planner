@@ -265,7 +265,7 @@ test('browsing an existing task leaves no changes to discard, but editing its pl
     'Add a task to Inbox',
   )
   const pick = async () => {
-    await button(page, 'Add task to Today').click()
+    await button(page, 'New task').click()
     await button(page, 'Existing task').click()
     await page.getByRole('combobox', { name: 'Existing task' }).selectOption(id)
   }
@@ -288,7 +288,7 @@ test('Existing task adds just the new plan to a task renamed and planned elsewhe
   const list_id = (await planner.state()).lists[0].id
   const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
   await nav(page, 'Day')
-  await button(page, 'Add task to Today').click()
+  await button(page, 'New task').click()
   await button(page, 'Existing task').click()
   const picker = page.getByRole('combobox', { name: 'Existing task' })
   await picker.selectOption(id)
@@ -323,7 +323,7 @@ test('checking Existing task preserves a new draft, its date and the discard war
   const list_id = (await planner.state()).lists[0].id
   const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
   await nav(page, 'Day')
-  await button(page, 'Add task to Today').click()
+  await button(page, 'New task').click()
   const title = page.getByLabel('Title', { exact: true })
   const date = page.getByLabel('Move to date', { exact: true })
   await title.fill('New errand')
@@ -360,7 +360,7 @@ test('Existing task hides entries added elsewhere and still allows scheduling a 
   const list_id = (await planner.state()).lists[0].id
   const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
   await nav(page, 'Day')
-  await button(page, 'Add task to Today').click()
+  await button(page, 'New task').click()
   await button(page, 'Existing task').click()
   const picker = page.getByRole('combobox', { name: 'Existing task' })
   await picker.selectOption(id)

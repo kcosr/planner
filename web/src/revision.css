@@ -375,17 +375,8 @@ button.noteIcon svg.lucide {
   .oneDay .timeGrid {
     margin-bottom: 8px;
   }
-  .topbar .currentView {
-    min-width: 0;
-  }
   .topbar:has(.headerAdd) {
     gap: 2px;
-  }
-  .topbar:has(.headerAdd) .currentView {
-    max-width: calc(100cqw - 209px);
-  }
-  .topbar .currentView .clip {
-    min-width: 0;
   }
 }
 @container layout (max-width:370px) {

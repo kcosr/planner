@@ -199,6 +199,20 @@ test('keyboard focus follows remaining unscheduled tasks and returns to the empt
 
 test.describe('Phone', () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 384, height: 730 } })
+
+  test('the phone toolbar leaves tab names to the bottom navigation', async ({ page, planner }) => {
+    await planner.op('create_list', { name: 'Travel' })
+    const header = page.locator('.topbar')
+    for (const dest of ['Lists', 'Day', 'Calendar']) {
+      await tab(page, dest).tap()
+      await expect(tab(page, dest)).toHaveAttribute('aria-current', 'page')
+      await expect(button(header, dest)).toHaveCount(0)
+      await button(header, 'Toggle sidebar').tap()
+      await expect(button(page.getByRole('complementary'), 'Travel')).toBeVisible()
+      await button(page, 'Dismiss sidebar').tap()
+    }
+  })
+
   test('Calendar can add a task while collapsed and keep Settings above the bottom bar', async ({
     page,
     planner,
@@ -534,7 +548,7 @@ test('reopening follows a renamed view by ID, drops a deleted one and starts fre
   await page.goto(planner.origin + '/#day')
   await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.activeView')).toHaveCount(0)
-  await expect(button(page, 'Add task to ' + name(today() + 1))).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Choose date/ })).toContainText(name(today() + 1))
   await page.goto('about:blank')
   await planner.pair(page)
   await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')

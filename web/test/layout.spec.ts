@@ -29,6 +29,12 @@ test('Day and Lists leave the same space around quick entry and the task filters
     expect(lists).toEqual(width <= 760 ? [16, 16, 12] : [24, 24, 19])
     expect(await gaps('Day')).toEqual(lists)
     await expect(page.locator('.groupTitle:has(+ .entryInput)')).toHaveCSS('border-bottom-width', '0px')
+    if (width === 1280) {
+      const headings = await page
+        .locator('.groupTitle h2')
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+      expect(headings[0]).toBeCloseTo(headings[1])
+    }
     await expect(page.locator('.agendaTitle')).toHaveText(title)
     expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     await page.getByRole('button', { name: 'Show ' + title + ' on calendar' }).click({ trial: true })
@@ -392,7 +398,10 @@ test('lists, week view, Day and phone schedules fit and keep their source tasks'
     expect(await scroll.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   }
   await expect(page.locator('button.fab')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Add task to Today' })).toBeVisible()
+  const dayHeader = page.locator('.groupTitle').filter({ hasText: 'Day list' })
+  await expect(dayHeader).toBeVisible()
+  await expect(dayHeader.getByRole('button')).toHaveCount(0)
+  await expect(page.locator('.topbar').getByRole('button', { name: 'New task' })).toBeVisible()
   await check('today')
   await nav.getByRole('button', { name: 'Lists' }).click()
   await expect(page.locator('.entries .listTitle')).toHaveCount(10)

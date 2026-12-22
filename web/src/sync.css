@@ -62,10 +62,6 @@ button.syncControl {
     padding-inline: 3px;
     gap: 0;
   }
-  .toolbar.topbar:has(.syncControl) .currentView {
-    gap: 1px;
-    padding-inline: 1px;
-  }
 }
 .syncReview,
 .syncDetails {

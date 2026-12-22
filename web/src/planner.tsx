@@ -30,7 +30,6 @@ import {
   Bell,
   BellOff,
   CalendarDays,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Keyboard,
@@ -1353,16 +1352,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       : name(day, { month: 'long', year: 'numeric' })
   const destinations = <Destinations selected={main} choose={(dest) => navigate(dest, true)} />
   const filtered = activeId !== 'Everything' || !!activeList
-  const addTarget = main === 'Day' ? (agendaDay === today ? 'Today' : name(agendaDay)) : !mobile && activeList
-  const addButton = (
-    <IconButton
-      label={addTarget ? 'Add task to ' + addTarget : 'New item'}
-      className={mobile ? 'primary fab' : 'icon addTask'}
-      onClick={newTask}
-    >
-      <Plus />
-    </IconButton>
-  )
   return (
     <ShellLayout ref={sidebar.frame} toast={toast} message={notify}>
       <header className="toolbar topbar">
@@ -1407,12 +1396,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               </button>
             )}
           </div>
-        )}
-        {mobile && (
-          <button className="currentView" onClick={toggleSidebar}>
-            <span className="clip">{main}</span>
-            <ChevronDown />
-          </button>
         )}
         <span className="grow" />
         {canUndo && (
@@ -1526,11 +1509,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {sidebar.separator}
         <main className="planner">
           {main === 'Lists' ? (
-            <TaskLists
-              key={JSON.stringify([selected, tag, jump?.key])}
-              o={organizer}
-              addButton={!mobile && defaultList && addButton}
-            />
+            <TaskLists key={JSON.stringify([selected, tag, jump?.key])} o={organizer} />
           ) : main === 'Day' ? (
             <DayAgenda
               o={{ ...organizer, items: tasks }}
@@ -1539,7 +1518,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               showSource={!activeList}
               taskFilter={dayFilter}
               setTaskFilter={setDayFilter}
-              addButton={!mobile && addButton}
               attention={attention}
             />
           ) : (
@@ -1652,7 +1630,17 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               )}
             </>
           )}
-          {mobile && main !== 'Calendar' && addButton}
+          {mobile && main !== 'Calendar' && (
+            <IconButton
+              label={
+                main === 'Day' ? 'Add task to ' + (agendaDay === today ? 'Today' : name(agendaDay)) : 'New item'
+              }
+              className="primary fab"
+              onClick={newTask}
+            >
+              <Plus />
+            </IconButton>
+          )}
         </main>
       </div>
       {notice}
