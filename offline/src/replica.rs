@@ -83,6 +83,8 @@ struct Action {
     // Checklist order by task, kept only while a removed step may come back.
     #[serde(skip_serializing_if = "Option::is_none")]
     confirmed: Option<BTreeMap<Uuid, Vec<Uuid>>>,
+    /// Why a review can only keep the server's history or save a copy.
+    limit: Option<completions::Limit>,
 }
 
 fn parse<T: DeserializeOwned>(v: Value) -> Result<T> {
@@ -156,10 +158,14 @@ impl State {
                 let problem = a.conflict.as_ref()?;
                 let current = a.project(self.base.as_ref().unwrap_or(&self.working));
                 let fields = a.fields();
+                let limit = match self.base {
+                    Some(_) => a.limit,
+                    None => a.history_limit(&self.working),
+                };
                 Some(json!({
                     "id":a.id,"action":a.action,"title":a.title(),"reason":problem.message,"code":problem.code,
                     "original":a.before,"phone":a.proposed,"server":current,
-                    "fields":fields,"review_seq":self.generation,
+                    "fields":fields,"limit":limit,"review_seq":self.generation,
                 }))
             })
             .collect();

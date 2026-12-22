@@ -142,6 +142,7 @@ impl State {
             conflict: None,
             blocked_by: None,
             confirmed: None,
+            limit: None,
         };
         self.working = inverse.inverse(&self.working, self.generation, now)?;
         if self.base.is_some() {
@@ -216,6 +217,9 @@ impl State {
         if choice != "server" {
             let (kind, body) = match choice {
                 "phone" | "edit" => {
+                    if a.history_limit(&self.working).is_some() {
+                        return Err(completions::limited());
+                    }
                     a.aliases(&self.working, &mut aliases, true)?;
                     let Some(mut body) = a.body_for(&self.working, now, true)? else {
                         return Err(conflict(

@@ -28,6 +28,7 @@ type Conflict = {
   title: string
   reason: string
   fields: string[]
+  limit: 'removed' | 'superseded' | null
   review_seq: number
   original: Data
   phone: Data
@@ -100,6 +101,7 @@ function validConflict(c: Conflict) {
     !!c.id &&
     !!c.action &&
     strings(c.fields) &&
+    [null, 'removed', 'superseded'].includes(c.limit) &&
     count(c.review_seq) &&
     validData(c.original) &&
     validData(c.phone) &&
@@ -401,18 +403,6 @@ function removed(from: Data, to: Data) {
     return from[key].some((r) => !ids.has(r.id))
   })
 }
-// Only an entry the server still has can be corrected. A completion can't be
-// put back in the middle of its history.
-function lostCompletion({ original, phone, server }: Conflict) {
-  const history = (data: Data, id: string) => data.items.find((i) => i.id === id)?.completions
-  return phone.items.some((i) => {
-    const live = history(server, i.id)
-    const corrected = history(original, i.id)?.filter((c) =>
-      i.completions.some((e) => e.id === c.id && e.completed_on !== c.completed_on),
-    )
-    return !!live && !!corrected?.some((c) => !live.some((e) => e.id === c.id))
-  })
-}
 function fieldName(field: string) {
   const path = field.split('/')
   if (path[0] === 'alarm') return 'Reminder'
@@ -464,14 +454,17 @@ function SyncHistory({ item, conflict }: { item: Data['items'][number]; conflict
     (data) => data.items.find((i) => i.id === item.id)?.completions ?? [],
   )
   const differs = item.completions.filter(
-    (c) => !versions.every((entries) => entries.some((e) => e.id === c.id && e.completed_on === c.completed_on)),
+    (c) =>
+      !versions.every((entries) =>
+        entries.some((e) => e.id === c.id && e.completed_on === c.completed_on && e.next_due === c.next_due),
+      ),
   )
   return (
     <p>
       {item.completions.length === 1 ? 'Completed once' : 'Completed ' + item.completions.length + ' times'}
       {differs.slice(-5).map((c) => (
         <small key={c.id}>
-          Completed {c.completed_on} · Due {c.due}
+          Completed {c.completed_on} · Due {c.due} · Then due {c.next_due}
         </small>
       ))}
     </p>
@@ -669,8 +662,7 @@ function Review({
   const deletes = removed(c.original, c.phone)
   const deletedOnServer = removed(c.original, c.server) && !deletes
   const canCopy = isImport || !!c.phone.items.length || !!named.length
-  const lost = !deletedOnServer && lostCompletion(c)
-  const canApply = !deletedOnServer && !lost
+  const canApply = !deletedOnServer && !c.limit
   const canEdit = canApply && (!!item || name !== undefined)
   const mayMove =
     item && (!c.original.items.some((i) => i.id === item.id) || c.fields.some((f) => f.endsWith('/list')))
@@ -763,10 +755,12 @@ function Review({
         <div>
           <h3>{c.title}</h3>
           <p>{c.reason}</p>
-          {lost && (
+          {c.limit && !deletedOnServer && (
             <p>
-              The server removed a completion that this change corrects. Keep the server version, or save the
-              phone’s task and history as a copy.
+              {c.limit === 'removed'
+                ? 'The server removed a completion that this change corrects.'
+                : 'This task was completed again after the completion that this change corrects.'}{' '}
+              Keep the server version, or save the phone’s task and history as a copy.
             </p>
           )}
           {!isImport && c.phone.items.length > 1 && (

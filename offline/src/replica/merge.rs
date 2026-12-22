@@ -101,19 +101,20 @@ fn item_fields(old: &Item, i: &Item) -> Fields {
             json!([i.done, i.due, i.due_repeat, i.due_alert]),
         ),
     ]);
-    // Existing entries keep their IDs. New ones are compared by the deadline
+    // Existing entries keep their IDs. The next deadline an entry led to also
+    // decides which dates read as done. New ones are compared by the deadline
     // they settled, so two devices recording one occurrence meet.
     let known: BTreeSet<_> = old.completions.iter().map(|c| c.id).collect();
     let mut repeated = BTreeMap::new();
     for c in &i.completions {
-        let key = if known.contains(&c.id) {
-            c.id.to_string()
+        let (key, value) = if known.contains(&c.id) {
+            (c.id.to_string(), json!([c.completed_on, c.next_due]))
         } else {
             let n: &mut u32 = repeated.entry(c.due).or_default();
             *n += 1;
-            format!("{}/{}", c.due, *n - 1)
+            (format!("{}/{}", c.due, *n - 1), json!(c.completed_on))
         };
-        fields.insert(format!("completion/{key}"), json!(c.completed_on));
+        fields.insert(format!("completion/{key}"), value);
     }
     for tag in &i.tags {
         fields.insert(format!("tag/{tag}"), json!(true));
@@ -370,6 +371,7 @@ impl Action {
             conflict: None,
             blocked_by: None,
             confirmed: None,
+            limit: None,
         };
         if save.action == "import" {
             // These rows were mapped in the preview. Keep the same originals

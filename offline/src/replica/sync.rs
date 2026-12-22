@@ -290,6 +290,8 @@ impl State {
                     Err(problem) => a.conflict = Some(problem),
                 }
             }
+            // This is the plan a review of the change would start from.
+            a.limit = a.conflict.as_ref().and_then(|_| a.history_limit(&data));
             if a.conflict.is_some() || a.blocked_by.is_some() {
                 blocked.push(self.queue.len());
             }
