@@ -677,11 +677,12 @@ fn a_correction_of_a_removed_completion_keeps_a_way_out() {
                 .contains(&json!(format!("{TASK}/completion/{PLAN}")))
         );
         // Applying it has nothing to correct. A refusal keeps the review.
+        assert_eq!(conflict["limit"], "removed");
         for refused in ["phone", "edit"] {
             let before = s.clone();
             let arg = json!({"id":conflict["id"],"review_seq":status["generation"],
                 "choice":refused,"title":"Combined"});
-            assert_eq!(call(&mut s, "resolve", arg).unwrap_err().code, "not_found");
+            assert_eq!(call(&mut s, "resolve", arg).unwrap_err().code, "conflict");
             assert_eq!(s, before);
         }
         keep(&mut s, choice);
@@ -708,6 +709,365 @@ fn a_correction_of_a_removed_completion_keeps_a_way_out() {
             assert_eq!(copies[0]["title"], "Phone title");
             assert_eq!(copies[0]["completions"][1]["completed_on"], "2026-12-28");
             assert_eq!(copies[0]["due_repeat"], base["due_repeat"]);
+        }
+    }
+}
+
+/// Done on January 10 with a deadline that counts seven days from it.
+fn counted() -> Value {
+    let mut base = repeating(
+        "2027-01-17",
+        json!({"every":"after_completion","days":7}),
+        40,
+    );
+    base["done"] = json!(false);
+    base["completions"] = json!([entry(OTHER, "2027-01-10", "2027-01-10", "2027-01-17")]);
+    base
+}
+
+/// Move the deadline to January 20 and correct the completion to January 1,
+/// in one save or two. Moving it first keeps the date the entry led to.
+fn move_and_correct(s: &mut Value, move_first: bool, together: bool) {
+    let mut names = ["set_due_date", "update_completion"];
+    if !move_first {
+        names.reverse();
+    }
+    let mut steps = Vec::new();
+    for name in names {
+        let revision = s["working"]["items"][0]["revision"].clone();
+        let mut args = json!({"id":TASK,"expected_revision":revision});
+        if name == "set_due_date" {
+            args["due"] = json!("2027-01-20");
+        } else {
+            args["completion_id"] = json!(OTHER);
+            args["completed_on"] = json!("2027-01-01");
+        }
+        steps.push(step(name, args));
+        if !together {
+            call(s, "edit", batch(json!(steps))).unwrap();
+            steps.clear();
+        }
+    }
+    if together {
+        call(s, "edit", batch(json!(steps))).unwrap();
+    }
+}
+
+#[test]
+fn equal_dates_that_led_to_different_deadlines_need_a_decision() {
+    for move_first in [true, false] {
+        for together in [true, false] {
+            for choice in ["phone", "server", "copy"] {
+                let label = format!("{move_first} {together} {choice}");
+                let (mine, theirs) = if move_first {
+                    ("2027-01-17", "2027-01-08")
+                } else {
+                    ("2027-01-08", "2027-01-17")
+                };
+                let mut s = paired(json!([counted()]));
+                move_and_correct(&mut s, move_first, together);
+                let phone = live(&mut s);
+                assert_eq!(phone["due"], "2027-01-20");
+                assert_eq!(phone["completions"][0]["next_due"], mine, "{label}");
+                let mut desktop = counted();
+                desktop["revision"] = json!(41);
+                desktop["due"] = json!("2027-01-20");
+                desktop["completions"] = json!([entry(OTHER, "2027-01-10", "2027-01-01", theirs)]);
+                pull(&mut s, 41, json!([desktop]));
+                let status = get(&mut s, "status");
+                assert_eq!(status["conflicts"].as_array().unwrap().len(), 1, "{label}");
+                assert!(
+                    status["conflicts"][0]["fields"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!(format!("{TASK}/completion/{OTHER}")))
+                );
+                // Each save that disagrees is a decision of its own.
+                while !get(&mut s, "status")["conflicts"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+                {
+                    let status = get(&mut s, "status");
+                    let arg = json!({"id":status["conflicts"][0]["id"],
+                        "review_seq":status["generation"],"choice":choice});
+                    call(&mut s, "resolve", arg).unwrap();
+                }
+                let rows = get(&mut s, "snapshot")["items"].clone();
+                let find = |same: bool| {
+                    let rows = rows.as_array().unwrap();
+                    rows.iter().find(|i| (i["id"] == TASK) == same).cloned()
+                };
+                let original = find(true).unwrap();
+                assert_eq!(original["due"], "2027-01-20", "{label}");
+                assert_eq!(original["due_repeat"], desktop["due_repeat"]);
+                assert_eq!(original["completions"][0]["completed_on"], "2027-01-01");
+                let kept = if choice == "phone" { mine } else { theirs };
+                assert_eq!(original["completions"][0]["next_due"], kept, "{label}");
+                if choice == "server" {
+                    assert_eq!(get(&mut s, "status")["pending"], 0);
+                }
+                if choice == "copy" {
+                    let copy = find(false).unwrap();
+                    assert_eq!(copy["completions"][0]["completed_on"], "2027-01-01");
+                    assert_eq!(copy["completions"][0]["next_due"], mine, "{label}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_identical_correction_and_move_still_converge() {
+    for move_first in [true, false] {
+        let mut s = paired(json!([counted()]));
+        move_and_correct(&mut s, move_first, true);
+        let mut desktop = live(&mut s);
+        desktop["revision"] = json!(41);
+        pull(&mut s, 41, json!([desktop]));
+        let status = get(&mut s, "status");
+        assert_eq!(status["conflicts"], json!([]));
+        assert_eq!(status["pending"], 0);
+    }
+}
+
+#[test]
+fn a_correction_never_counts_from_a_deadline_the_phone_did_not_show() {
+    // The deadline was moved before both devices went their own way, so a
+    // correction left it alone. The desktop then moved it back.
+    let mut base = counted();
+    base["due"] = json!("2027-01-20");
+    let mut s = paired(json!([base]));
+    let revision = s["working"]["items"][0]["revision"].clone();
+    edit(
+        &mut s,
+        "update_completion",
+        json!({"id":TASK,"expected_revision":revision,"completion_id":OTHER,"completed_on":"2027-01-01"}),
+    );
+    let mut desktop = counted();
+    desktop["revision"] = json!(41);
+    pull(&mut s, 41, json!([desktop]));
+    assert_eq!(
+        get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+        1
+    );
+    keep(&mut s, "phone");
+    let row = live(&mut s);
+    assert_eq!(row["completions"][0]["completed_on"], "2027-01-01");
+    assert_eq!(row["completions"][0]["next_due"], "2027-01-17");
+    // Only the desktop chose a deadline.
+    assert_eq!(row["due"], "2027-01-17");
+}
+
+#[test]
+fn a_later_completion_on_the_server_limits_what_can_be_kept() {
+    let later = entry(PLAN, "2027-01-20", "2027-01-20", "2027-01-27");
+    let desktop = |on: &str, next: &str| {
+        let mut row = counted();
+        row["revision"] = json!(41);
+        row["due"] = json!("2027-01-27");
+        row["completions"] = json!([entry(OTHER, "2027-01-10", on, next), later.clone()]);
+        row
+    };
+    // Only the date the entry led to differs, and a later one now decides the
+    // deadline. Applying the phone's version would change nothing.
+    let mut s = paired(json!([counted()]));
+    move_and_correct(&mut s, true, true);
+    pull(&mut s, 41, json!([desktop("2027-01-01", "2027-01-08")]));
+    let status = get(&mut s, "status");
+    let arg = json!({"id":status["conflicts"][0]["id"],"review_seq":status["generation"],"choice":"phone"});
+    let before = s.clone();
+    assert_eq!(status["conflicts"][0]["limit"], "superseded");
+    assert_eq!(call(&mut s, "resolve", arg).unwrap_err().code, "conflict");
+    assert_eq!(s, before);
+    keep(&mut s, "copy");
+    assert_eq!(
+        get(&mut s, "snapshot")["items"].as_array().unwrap().len(),
+        2
+    );
+
+    // A corrected date still applies to the server's longer history.
+    let mut s = paired(json!([counted()]));
+    move_and_correct(&mut s, false, true);
+    pull(&mut s, 41, json!([desktop("2027-01-10", "2027-01-17")]));
+    keep(&mut s, "phone");
+    let row = live(&mut s);
+    assert_eq!(row["completions"][0]["completed_on"], "2027-01-01");
+    assert_eq!(row["completions"][1], later);
+}
+
+#[test]
+fn a_correction_saved_with_the_next_completion_keeps_both() {
+    // One save corrects January 10 and completes January 20.
+    let mut s = paired(json!([counted()]));
+    let args = json!({"id":TASK,"expected_revision":s["working"]["items"][0]["revision"]});
+    let (mut deadline, mut fix, mut done) = (args.clone(), args.clone(), args);
+    deadline["due"] = json!("2027-01-20");
+    fix["completion_id"] = json!(OTHER);
+    fix["completed_on"] = json!("2027-01-01");
+    done["occurrence"] = json!("2027-01-20");
+    done["completed_on"] = json!("2027-01-01");
+    done["completion_id"] = json!(PLAN);
+    let steps = json!([
+        step("set_due_date", deadline),
+        step("update_completion", fix),
+        step("complete_task", done)
+    ]);
+    call(&mut s, "edit", batch(steps)).unwrap();
+    let phone = live(&mut s);
+    let mut desktop = counted();
+    desktop["revision"] = json!(41);
+    desktop["due"] = json!("2027-01-20");
+    desktop["completions"] = json!([entry(OTHER, "2027-01-10", "2027-01-01", "2027-01-08")]);
+    pull(&mut s, 41, json!([desktop]));
+    assert!(get(&mut s, "status")["conflicts"][0]["limit"].is_null());
+    keep(&mut s, "phone");
+    let row = live(&mut s);
+    assert_eq!(row["completions"], phone["completions"]);
+    assert_eq!(row["due"], phone["due"]);
+}
+
+#[test]
+fn random_edits_on_two_devices_never_lose_a_correction_silently() {
+    // A small generator with a fixed seed keeps failures reproducible.
+    let mut seed: u64 = 20270113;
+    let mut pick = |n: u64| {
+        seed = seed * 48271 % 2147483647;
+        seed % n
+    };
+    // One save has up to three steps. A narrow range of dates makes both
+    // devices meet often.
+    let mut random_save = |s: &mut Value, ids: &mut u128| {
+        let revision = s["working"]["items"][0]["revision"].clone();
+        let mut scratch = s.clone();
+        let mut steps = Vec::new();
+        for _ in 0..1 + pick(3) {
+            let row = live(&mut scratch);
+            let history = row["completions"].as_array().unwrap().clone();
+            let start = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+            let mut date = |from: u64, n: u64| json!(start + chrono::Days::new(from + pick(n)));
+            let (on, due) = (date(0, 30), date(20, 20));
+            let any = history
+                .get(pick(history.len().max(1) as u64) as usize)
+                .map(|c| c["id"].clone());
+            let mut args = json!({"id":TASK,"expected_revision":row["revision"]});
+            let name = match (pick(6), any) {
+                (0, _) => {
+                    *ids += 1;
+                    args["completion_id"] = json!(Uuid::from_u128(*ids));
+                    args["completed_on"] = on;
+                    "complete_task"
+                }
+                (1, Some(_)) => "reopen_task",
+                (2, Some(id)) => {
+                    args["completion_id"] = id;
+                    "delete_completion"
+                }
+                (3 | 4, Some(id)) => {
+                    args["completion_id"] = id;
+                    args["completed_on"] = on;
+                    "update_completion"
+                }
+                _ => {
+                    args["due"] = due;
+                    "set_due_date"
+                }
+            };
+            if call(
+                &mut scratch,
+                "edit",
+                batch(json!([step(name, args.clone())])),
+            )
+            .is_ok()
+            {
+                args["expected_revision"] = revision.clone();
+                steps.push(step(name, args));
+            }
+        }
+        if !steps.is_empty() {
+            call(s, "edit", batch(json!(steps))).unwrap();
+        }
+    };
+    let rule = json!({"every":"after_completion","days":7});
+    let mut base = repeating("2026-12-27", rule, 40);
+    base["done"] = json!(false);
+    base["completions"] = json!([
+        entry(PLAN, "2026-12-13", "2026-12-13", "2026-12-20"),
+        entry(OTHER, "2026-12-20", "2026-12-20", "2026-12-27"),
+    ]);
+    let entry = |row: &Value, id: &Value| {
+        let rows = row["completions"].as_array().unwrap();
+        rows.iter().find(|c| c["id"] == *id).cloned()
+    };
+    let mut ids = 1 << 64;
+    for round in 0..100 {
+        let mut s = paired(json!([base]));
+        let mut other = paired(json!([base]));
+        for _ in 0..1 + round % 3 {
+            random_save(&mut s, &mut ids);
+        }
+        for _ in 0..1 + round / 3 % 2 {
+            random_save(&mut other, &mut ids);
+        }
+        let phone = live(&mut s);
+        let mut desktop = live(&mut other);
+        desktop["revision"] = json!(41);
+        pull(&mut s, 41, json!([desktop]));
+        let mut kept = true;
+        // With a later completion in place, only the date can be corrected.
+        let mut dated = Vec::new();
+        for decision in 0.. {
+            assert!(decision < 10, "{round}");
+            let status = get(&mut s, "status");
+            let conflict = &status["conflicts"][0];
+            if conflict.is_null() {
+                break;
+            }
+            let current = live(&mut s);
+            let last = current["completions"].as_array().unwrap().last().cloned();
+            for c in conflict["phone"]["items"][0]["completions"]
+                .as_array()
+                .unwrap()
+            {
+                if last.as_ref().is_none_or(|last| last["id"] != c["id"]) {
+                    dated.push(c["id"].clone());
+                }
+            }
+            // Every offered choice works, and the others are refused.
+            let mut arg = json!({"id":conflict["id"],"review_seq":status["generation"]});
+            arg["choice"] = json!("phone");
+            let answer = call(&mut s, "resolve", arg.clone());
+            assert_eq!(
+                answer.is_ok(),
+                conflict["limit"].is_null(),
+                "{round} {answer:?}\n{conflict}"
+            );
+            if answer.is_err() {
+                kept = false;
+                arg["choice"] = json!("server");
+                call(&mut s, "resolve", arg).unwrap();
+            }
+        }
+        let result = live(&mut s);
+        // With nothing left to send, the phone shows what the server has.
+        if get(&mut s, "attempt").is_null() {
+            for key in ["due", "due_repeat", "completions"] {
+                assert_eq!(result[key], desktop[key], "{round}");
+            }
+        }
+        for old in base["completions"].as_array().unwrap() {
+            let id = &old["id"];
+            let Some((mine, now)) = entry(&phone, id).zip(entry(&result, id)) else {
+                continue;
+            };
+            if !kept || mine == *old {
+                continue;
+            }
+            let label = format!("{round}\n{phone}\n{desktop}\n{result}");
+            assert_eq!(now["completed_on"], mine["completed_on"], "{label}");
+            if !dated.contains(id) {
+                assert_eq!(now["next_due"], mine["next_due"], "{label}");
+            }
         }
     }
 }

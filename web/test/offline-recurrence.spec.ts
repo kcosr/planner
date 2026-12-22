@@ -194,3 +194,60 @@ test('correcting a completion the desktop removed offers only choices that work'
   })
   await agree(phone, planner)
 })
+
+test('the same dates reached in a different order are compared by the deadline they led to', async ({
+  phone,
+  planner,
+}, info) => {
+  await filter(planner, date(-10), 7)
+  const { id, revision } = await only(planner)
+  await planner.op('complete_task', { id, expected_revision: revision, completed_on: date(-10) })
+  const p = phone.page
+  await p.setViewportSize({ width: 360, height: 720 })
+  phone.now = Date.now()
+  await phone.open(true)
+  // The phone moves the deadline first, so the completion no longer decides it.
+  await p.locator('.listTitle').click()
+  await dialog(p).getByLabel('Due date').fill(date(10))
+  await dialog(p).locator('.completionHistory summary').click()
+  await button(p, /^Change completion date/).click()
+  await dialog(p).getByLabel('Completed on').fill(date(-19))
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(p)).toHaveCount(0)
+  expect(phone.snapshot.items[0].completions[0].next_due).toBe(date(-3))
+  // The desktop corrects it first, which counts the deadline again.
+  const start = await only(planner)
+  const [{ id: completion_id }] = start.completions
+  await planner.op('update_completion', {
+    id,
+    expected_revision: start.revision,
+    completion_id,
+    completed_on: date(-19),
+  })
+  const corrected = await only(planner)
+  await planner.op('set_due_date', { id, expected_revision: corrected.revision, due: date(10) })
+  expect((await only(planner)).completions[0].next_due).toBe(date(-12))
+
+  await phone.pull()
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  for (const next of [date(-3), date(-12)])
+    await expect(review.locator('.syncVersions')).toContainText(
+      'Completed ' + date(-19) + ' · Due ' + date(-10) + ' · Then due ' + next,
+    )
+  await expect(review.getByRole('radio')).toHaveCount(4)
+  await review.getByText('Then due ' + date(-12)).scrollIntoViewIfNeeded()
+  await p.screenshot({ path: info.outputPath('order-360.png'), animations: 'disabled' })
+  await review.getByRole('radio', { name: /Use this phone/ }).check()
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  expect(await only(planner)).toMatchObject({
+    due: date(10),
+    due_repeat: { every: 'after_completion', days: 7 },
+    completions: [{ id: completion_id, completed_on: date(-19), next_due: date(-3) }],
+  })
+  await agree(phone, planner)
+})

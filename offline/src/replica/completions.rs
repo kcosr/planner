@@ -7,6 +7,22 @@ use chrono::NaiveDate;
 use merge::{Aliases, Fields};
 use std::mem::take;
 
+/// A correction needs its entry, and only the latest one can count the
+/// deadline again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Limit {
+    /// The server removed an entry that the phone corrected.
+    Removed,
+    /// Only the deadline an entry led to differs, and the server has completed
+    /// the task again since.
+    Superseded,
+}
+
+pub(super) fn limited() -> Error {
+    conflict("The server's history changed too much for this correction. Keep it or save a copy.")
+}
+
 fn context(now: DateTime<Utc>) -> Context {
     Context {
         now,
@@ -103,6 +119,30 @@ impl Action {
         }
     }
 
+    /// Whether applying this change to the current plan can keep what the
+    /// phone showed for the completions it corrected.
+    pub(super) fn history_limit(&self, data: &Data) -> Option<Limit> {
+        if self.action != "batch" {
+            return None;
+        }
+        self.proposed.items.iter().find_map(|after| {
+            let id = Some(after.id);
+            let (before, live) = (find(&self.before, id)?, find(data, id)?);
+            let kept =
+                |c: &&Completion| entry(before, c.id).is_none() || entry(after, c.id).is_some();
+            let latest = live.completions.iter().rfind(kept);
+            before.completions.iter().find_map(|old| {
+                let mine = entry(after, old.id).filter(|mine| *mine != old)?;
+                let Some(theirs) = entry(live, old.id) else {
+                    return Some(Limit::Removed);
+                };
+                let unchanged =
+                    theirs.completed_on == mine.completed_on && theirs.next_due != mine.next_due;
+                (unchanged && latest != Some(theirs)).then_some(Limit::Superseded)
+            })
+        })
+    }
+
     /// Completions this action added, corrected or removed.
     pub(super) fn completions(&self) -> BTreeSet<Uuid> {
         let entries = |data: &Data| -> BTreeMap<Uuid, Completion> {
@@ -154,6 +194,15 @@ impl Action {
                 // The save itself reports the error.
                 out.send(step);
                 continue;
+            }
+            let proposed = find(&self.proposed, id).unwrap_or(live);
+            // A new completion takes over the deadline from the one before.
+            if force && name == "complete_task" {
+                for c in &proposed.completions {
+                    if entry(old, c.id).is_some_and(|old| old != c) {
+                        out.recount(c);
+                    }
+                }
             }
             match name {
                 "complete_task" if before.due_repeat.is_some() && !before.done => {
@@ -224,13 +273,21 @@ impl Action {
                     }
                 }
                 "update_completion" => {
-                    let id = step["arguments"]["completion_id"].clone();
+                    let id = uuid(&step["arguments"]["completion_id"])?;
+                    let wanted = entry(proposed, id);
+                    if entry(out.theirs.item(), id).is_none()
+                        && (wanted.is_none() || wanted == entry(old, id))
+                    {
+                        continue; // The save left nothing to correct.
+                    }
+                    let untouched = out.theirs.item().clone();
                     out.send(step);
                     // A later completion on the server counts for more than a
                     // corrected date that no longer decides the deadline.
-                    let last = out.theirs.item().completions.last().map(|c| c.id);
-                    if force && before.due != after.due && json!(last) == id {
-                        out.restore(after);
+                    let last = out.theirs.item().completions.last();
+                    if force && last.is_some_and(|c| c.id == id) {
+                        let moved = before.due != after.due;
+                        out.restore(if moved { after } else { &untouched });
                     }
                 }
                 "delete_completion" => {
@@ -257,6 +314,15 @@ impl Action {
                         out.restore(after);
                     }
                 }
+            }
+        }
+        for (id, (_, theirs, moved_on)) in &mut sides {
+            let id = Some(*id);
+            if let (Some(before), Some(after)) = (find(&self.before, id), find(&self.proposed, id))
+                && !*moved_on
+            {
+                let mut out = Outgoing { theirs, steps };
+                out.settle_history(before, after, force)?;
             }
         }
         Ok(())
@@ -361,6 +427,10 @@ impl Side {
     }
 }
 
+fn entry(item: &Item, id: Uuid) -> Option<&Completion> {
+    item.completions.iter().find(|c| c.id == id)
+}
+
 struct Outgoing<'a> {
     theirs: &'a mut Side,
     steps: &'a mut Vec<Value>,
@@ -376,6 +446,55 @@ impl Outgoing<'_> {
         arguments["id"] = json!(item.id);
         arguments["expected_revision"] = json!(item.revision);
         self.send(json!({"name":name,"arguments":arguments}));
+    }
+    /// The next deadline an entry led to depends on the order of the edits, and
+    /// the server may have followed another one. Arrive at the entries the
+    /// phone showed, or ask. With a later completion only the date applies.
+    fn settle_history(&mut self, before: &Item, after: &Item, force: bool) -> Result<()> {
+        for c in &after.completions {
+            let old = entry(before, c.id);
+            let theirs = entry(self.theirs.item(), c.id);
+            if old == Some(c) || theirs.is_none_or(|theirs| theirs == c) {
+                continue;
+            }
+            if force {
+                self.recount(c);
+            } else if old.is_some() {
+                return Err(changed());
+            }
+        }
+        Ok(())
+    }
+    /// Count the deadline from the latest entry as the phone did, then put the
+    /// deadline back.
+    fn recount(&mut self, c: &Completion) {
+        let saved = self.theirs.item().clone();
+        let last = saved.completions.last();
+        let Some(last) = last.filter(|last| last.id == c.id && last.next_due != c.next_due) else {
+            return;
+        };
+        let on = c.completed_on.min(c.next_due - Duration::days(1));
+        let days = c.next_due - on;
+        self.edit(
+            "set_due_date",
+            json!({"due":last.completed_on + days,
+                "due_repeat":{"every":"after_completion","days":days.num_days()}}),
+        );
+        let fix = |on| json!({"completion_id":c.id,"completed_on":on});
+        self.edit("update_completion", fix(on));
+        if on != c.completed_on || saved.due_repeat.is_none() {
+            self.edit("delete_recurrence", json!({}));
+        }
+        if on != c.completed_on {
+            self.edit("update_completion", fix(c.completed_on));
+        }
+        match saved.due {
+            Some(due) => self.edit(
+                "set_due_date",
+                json!({"due":due,"due_repeat":saved.due_repeat}),
+            ),
+            None => self.edit("clear_due_date", json!({})),
+        }
     }
     /// Bring the server's deadline to the one the phone's step started from or
     /// left behind. An ordinary deadline keeps the server's date.
