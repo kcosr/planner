@@ -28,9 +28,10 @@ pub(crate) fn check_sync_protocol(server: i64, phone: i64) -> Result<()> {
 }
 
 macro_rules! record{
-    ($name:ident {$($body:tt)*})=>{
+    ($(#[$attr:meta])* $name:ident {$($body:tt)*})=>{
         #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,JsonSchema,Default)]
         #[serde(deny_unknown_fields)]
+        $(#[$attr])*
         pub struct $name { $($body)* }
     }
 }
@@ -90,7 +91,9 @@ pub fn matches_tags(tags: &[Uuid], all: &[Uuid], any: &[Uuid], none: &[Uuid]) ->
         && (any.is_empty() || any.iter().any(|id| tags.contains(id)))
         && !none.iter().any(|id| tags.contains(id))
 }
-record!(Item {
+// Derive the field codec on Item itself so every read (SQLite, Undo,
+// sync and the phone's working copies) can canonicalize the same rule.
+record!(#[serde(remote = "Self")] Item {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub title:String,pub list:Uuid,
     #[serde(default)]pub order:i64,#[serde(default)]pub tags:Vec<Uuid>,#[serde(default)]pub plans:Vec<Plan>,
     #[serde(default)]pub event:bool,#[serde(default)]pub done:bool,#[serde(default)]pub focus:bool,
@@ -106,6 +109,25 @@ record!(Item {
     /// Null when the original capture time was never recorded.
     pub created_at:Option<DateTime<Utc>>,
 });
+impl Serialize for Item {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Item {
+    fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> std::result::Result<Self, D::Error> {
+        let mut item = Self::deserialize(reader)?;
+        if let (Some(rule), Some(due)) = (item.due_repeat, item.due) {
+            item.due_repeat = Some(rule.canonical(due));
+        }
+        Ok(item)
+    }
+}
+
 impl Item {
     /// A repeating deadline or any repeating session or appointment.
     pub fn recurring(&self) -> bool {

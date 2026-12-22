@@ -1885,3 +1885,54 @@ fn an_open_task_correction_can_match_an_earlier_entry_without_coalescing_it() {
         }
     }
 }
+
+#[test]
+fn stored_yearly_anchors_survive_a_phone_restart_without_server_rows() {
+    let mut s = paired(json!([repeating(
+        "2027-02-28",
+        json!({"every":"yearly","day":29}),
+        40
+    )]));
+    for slot in ["base", "working"] {
+        s[slot]["items"][0]["due_repeat"]["day"] = json!(31);
+    }
+    assert_eq!(live(&mut s)["due_repeat"]["day"], 29);
+    update(&mut s, "Filter", "Edited offline");
+    pull(&mut s, 41, json!([]));
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(live(&mut s)["notes"], "Edited offline");
+    assert_eq!(sent(&mut s)[0]["name"], "update_task");
+}
+
+#[test]
+fn queued_yearly_moves_keep_their_saved_leap_day_when_rebuilt() {
+    for explicit in [false, true] {
+        let mut s = paired(json!([repeating(
+            "2027-01-31",
+            json!({"every":"yearly","day":31}),
+            40
+        )]));
+        edit(
+            &mut s,
+            "set_due_date",
+            json!({"id":TASK,"expected_revision":40,"due":"2027-02-28",
+            "due_repeat":{"every":"yearly","day":29}}),
+        );
+        // Earlier copies clipped day 31 to the end of every February.
+        s["working"]["items"][0]["due_repeat"]["day"] = json!(31);
+        let action = &mut s["queue"][0];
+        action["proposed"]["items"][0]["due_repeat"]["day"] = json!(31);
+        let args = &mut action["body"]["steps"][0]["arguments"];
+        if explicit {
+            args["due_repeat"]["day"] = json!(31);
+        } else {
+            args.as_object_mut().unwrap().remove("due_repeat");
+        }
+        pull(&mut s, 41, json!([]));
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        assert_eq!(live(&mut s)["due_repeat"]["day"], 29);
+        let msg = sent(&mut s);
+        assert_eq!(msg[0]["arguments"]["due_repeat"]["day"], 29);
+        assert_eq!(sent(&mut s), msg);
+    }
+}

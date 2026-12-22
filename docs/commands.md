@@ -180,7 +180,7 @@ A repeating deadline keeps one task. `complete_task` records a completion and mo
 | `{"every":"yearly","day":29}` | The deadline's month each year on the intended day, or its last day |
 | `{"every":"after_completion","days":90}` | A number of days after the actual completion date |
 
-`day` defaults to the due date's day. Supply it when a short month hides the one you mean, such as `31` with a February 28 deadline.
+`day` defaults to the due date's day. For monthly deadlines, supply `31` with February 28 to continue on March 31. For yearly deadlines the intended day must exist in that month. Supply `29` with February 28 in a non-leap year to follow February 29 in leap years.
 
 ```json
 {

@@ -706,8 +706,7 @@ test('Day orders sessions by resolved start and shows Day details on the first r
     source: 'plan',
     clock: '08:15',
   })
-  const session = (start: string) =>
-    planner.op('schedule_session', { task_id: id, day, start, minutes: 10 })
+  const session = (start: string) => planner.op('schedule_session', { task_id: id, day, start, minutes: 10 })
   const skipped = await session('02:20')
   const earlier = await session('03:05')
   const changed = await page.request.post(planner.origin + '/api/preference', {

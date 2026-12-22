@@ -63,6 +63,21 @@ impl DueRepeat {
         }
     }
 
+    /// The intended day may be clipped to the end of this month. A yearly
+    /// rule never leaves that month, so its highest meaningful day is 29
+    /// for February or 30 for April, June, September and November. Preserve
+    /// every projected date. A mismatched day must still fail validation.
+    pub(crate) fn canonical(self, due: NaiveDate) -> Self {
+        match self {
+            Self::Yearly { day } if day > due.day() && in_month(due, day) == Some(due) => {
+                Self::Yearly {
+                    day: if due.month() == 2 { 29 } else { due.day() },
+                }
+            }
+            _ => self,
+        }
+    }
+
     /// Keep an intended day that a shorter month hides. Any other date is a
     /// new anchor.
     pub fn anchored(self, due: NaiveDate) -> Self {

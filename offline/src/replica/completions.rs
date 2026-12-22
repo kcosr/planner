@@ -246,7 +246,10 @@ impl Action {
         force: bool,
     ) -> Result<()> {
         let mut sides = BTreeMap::new();
-        for step in take(steps) {
+        for mut step in take(steps) {
+            if let Some(name) = step["name"].as_str().map(str::to_owned) {
+                batch::canonical_yearly(&name, &mut step["arguments"]);
+            }
             let id = uuid(&step["arguments"]["id"]).ok();
             let (Some(name), Some(old), Some(live)) =
                 (deadline_step(&step), find(&self.before, id), find(data, id))
@@ -266,6 +269,19 @@ impl Action {
                 continue;
             }
             let before = mine.item().clone();
+            // A move that omitted the repeat still saved a specific calendar
+            // projection. Carry the recorded leap day across a later replay.
+            if name == "set_due_date"
+                && step["arguments"]["due_repeat"].is_null()
+                && let Some(saved) = find(&self.proposed, id)
+                && let (Some(due), Some(rule @ DueRepeat::Yearly { .. })) =
+                    (saved.due, before.due_repeat)
+                && step["arguments"]["due"] == json!(due)
+                && saved.due_repeat == Some(rule.canonical(due))
+                && saved.due_repeat != Some(rule.anchored(due))
+            {
+                step["arguments"]["due_repeat"] = json!(saved.due_repeat);
+            }
             let understood = mine.run(&step);
             let after = mine.item();
             let mut out = Outgoing { theirs, steps };

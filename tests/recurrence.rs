@@ -1089,3 +1089,94 @@ fn a_changed_rule_does_not_recount_a_manually_replaced_deadline() {
         assert_eq!(p.item().completions[0].next_due, day("2027-01-02"));
     }
 }
+
+#[tokio::test]
+async fn stored_yearly_month_ends_survive_restore_and_unrelated_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stored.sqlite");
+    let backup = dir.path().join("backup.sqlite");
+    let target = dir.path().join("restored.sqlite");
+    let db = Database::open(&path, chrono_tz::UTC).await.unwrap();
+    let inbox: String = sqlx::query_scalar("SELECT id FROM lists")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    let cases = [
+        ("2027-02-28", 31, 29, "2028-02-29"),
+        ("2028-02-29", 30, 29, "2029-02-28"),
+        ("2027-04-30", 31, 30, "2028-04-30"),
+        ("2027-02-28", 28, 28, "2028-02-28"),
+    ];
+    for (index, (due, anchor, _, _)) in cases.iter().enumerate() {
+        let id = Uuid::from_u128(100 + index as u128);
+        let row = json!({"id":id,"title":"Old deadline","revision":1,"list":inbox,"due":due,
+            "due_repeat":{"every":"yearly","day":anchor}});
+        sqlx::query("INSERT INTO items(id,body) VALUES(?,?)")
+            .bind(id.to_string())
+            .bind(row.to_string())
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+    db.backup(&backup).await.unwrap();
+    Database::restore(&backup, &target).await.unwrap();
+    let restored = Database::open(&target, chrono_tz::UTC).await.unwrap();
+    for db in [db, restored] {
+        let mut tx = db.write().await.unwrap();
+        let snap = db.snapshot(&mut tx).await.unwrap();
+        let mut p = Plans::new("2027-01-01T00:00:00Z");
+        p.data = (*snap.data).clone();
+        p.call(
+            "create_task",
+            json!({"list_id":inbox,"title":"Unrelated task"}),
+        );
+        for (item, (due, _, canonical, next)) in p.data.items.iter().zip(cases) {
+            assert_eq!(item.due, Some(day(due)));
+            assert_eq!(item.due_repeat, Some(DueRepeat::Yearly { day: canonical }));
+            assert_eq!(
+                time::next_due(item, day(due).succ_opt().unwrap()),
+                Some(day(next))
+            );
+        }
+    }
+}
+
+#[test]
+fn yearly_month_end_normalization_rejects_a_bad_day_or_date() {
+    for (due, anchor) in [
+        ("2027-02-28", 32),
+        ("2028-02-28", 31),
+        ("2027-04-29", 31),
+        ("2027-02-28", 27),
+        ("2027-01-31", 0),
+    ] {
+        let stored = repeating(due, DueRepeat::Yearly { day: anchor });
+        let decoded: Item = serde_json::from_value(json!(stored)).unwrap();
+        assert_eq!(decoded, stored);
+        assert!(time::validate_item(&decoded).is_err());
+    }
+}
+
+#[test]
+fn a_recorded_owner_batch_uses_the_same_yearly_month_end_as_saved_items() {
+    for (due, anchor, expected) in [
+        ("2027-02-28", 31, Some(29)),
+        ("2027-04-30", 31, Some(30)),
+        ("2027-02-28", 32, None),
+        ("2028-02-28", 31, None),
+    ] {
+        let mut p = Plans::with(
+            "2027-01-01T00:00:00Z",
+            repeating("2027-01-31", DueRepeat::Yearly { day: 31 }),
+        );
+        let args = json!({"id":TASK,"expected_revision":5,"due":due,"due_repeat":{"every":"yearly","day":anchor}});
+        let batch = json!({"steps":[{"name":"set_due_date","arguments":args}]});
+        let result = planner::batch::run(&mut p.data, &p.ctx, batch);
+        if let Some(day) = expected {
+            result.unwrap();
+            assert_eq!(p.item().due_repeat, Some(DueRepeat::Yearly { day }));
+        } else {
+            assert_eq!(result.unwrap_err().code, "invalid_input");
+        }
+    }
+}

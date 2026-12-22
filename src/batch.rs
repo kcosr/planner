@@ -116,6 +116,21 @@ fn check_group(data: &Data, ctx: &Context, group: &Group, guard: &[Guard]) -> Re
     Ok(())
 }
 
+/// An owner save may have been recorded offline before delivery. Apply the
+/// same month-end rule as for saved items to a copy of the step, leaving
+/// the original request and its operation identity unchanged.
+pub(crate) fn canonical_yearly(name: &str, args: &mut Value) {
+    if matches!(name, "create_task" | "set_due_date")
+        && args["due_repeat"]["every"] == "yearly"
+        && let Some(due) = args["due"].as_str().and_then(|v| v.parse().ok())
+        && let Ok(rule) = serde_json::from_value::<DueRepeat>(args["due_repeat"].clone())
+        && let canonical = rule.canonical(due)
+        && rule != canonical
+    {
+        args["due_repeat"] = json!(canonical);
+    }
+}
+
 pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
     if ctx.grants.is_some() {
         return Err(crate::registry::forbidden());
@@ -131,8 +146,9 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
         return Err(time::stale_alert());
     }
     let mut labels = vec![];
-    for (idx, step) in req.steps.into_iter().enumerate() {
+    for (idx, mut step) in req.steps.into_iter().enumerate() {
         let mut label = step.name;
+        canonical_yearly(&label, &mut step.arguments);
         let result = match label.as_str() {
             // One batch is already atomic. Single-task steps keep the merge,
             // review and Undo of each task separate on a phone.

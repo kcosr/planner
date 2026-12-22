@@ -147,6 +147,8 @@ Use a repeating deadline for one job that comes back, such as a bill or a filter
 | Monthly, Yearly | The same intended day. Shorter months use their last day, so January 31 is followed by February 28 or 29, then March 31. February 29 falls on February 28 between leap years. |
 | Days after completion | That many days after the date you actually finished |
 
+A yearly deadline uses a day that exists in its month. Moving a January 31 yearly deadline to February 28 sets it to February 28. Choose February 29 to follow leap years. Saved yearly rules that were clipped to a month's end keep their schedule. Planner reads a February 30 or 31 rule as February 29, and an April, June, September or November 31 rule as the 30th.
+
 Fixed dates follow the calendar however late you finish. Each completion settles one date, so a late one never skips a deadline. To catch up, choose **Skip to…** in the task or its **⋯** menu. In **Needs attention**, choose **Skip missed dates · Due …**. Both move to the first date that is today or later. Skipping adds nothing to the history, and Planner never skips by itself.
 
 **Completion history** in the task shows each completion with the deadline it settled. The dates use Planner's time zone. A phone keeps the date you finished even if it syncs days later. Completing leaves checked steps checked, so clear them yourself for the next round.
