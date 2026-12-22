@@ -786,6 +786,34 @@ fn settled_dates_survive_stopping_clearing_and_restarting() {
 }
 
 #[test]
+fn a_late_completion_stays_settled_after_skipping_ahead_and_clearing() {
+    let mut item = repeating("2027-01-10", DueRepeat::Daily {});
+    item.plans = vec![Plan {
+        id: Uuid::from_u128(20),
+        day: day("2027-01-13"),
+        alert: "18:00".into(),
+        ..Plan::default()
+    }];
+    let mut p = Plans::with("2027-01-13T12:00:00Z", item);
+    p.edit("complete_task", json!({}));
+    assert_eq!(p.item().due, Some(day("2027-01-11")));
+    assert!(!time::settled(p.item(), day("2027-01-13")));
+    p.edit("set_due_date", json!({"due":"2027-01-20"}));
+    let through = p.ctx.now + Duration::days(1);
+    for command in ["", "delete_recurrence", "clear_due_date"] {
+        if !command.is_empty() {
+            p.edit(command, json!({}));
+        }
+        assert!(time::settled(p.item(), day("2027-01-13")), "{command}");
+        assert!(
+            time::alarms(&p.data, p.ctx.now, through).is_empty(),
+            "{command}"
+        );
+    }
+    assert!(!time::settled(p.item(), day("2027-01-14")));
+}
+
+#[test]
 fn an_unbounded_search_finds_a_missed_date_after_settled_ones() {
     let mut item = repeating("2027-01-04", DueRepeat::Weekly {});
     item.plans = vec![Plan {

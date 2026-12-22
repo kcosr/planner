@@ -157,11 +157,14 @@ pub fn due_dates(item: &Item, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> 
 
 /// The date through which a completion left nothing behind. A late completion
 /// that stopped short of the present only settles its own deadline, unless the
-/// owner has since moved the deadline past it.
+/// owner has since moved the deadline past it or cleared it.
 fn caught_up(item: &Item) -> Option<NaiveDate> {
     item.completions
         .iter()
-        .filter(|c| c.completed_on < item.due.map_or(c.next_due, |due| due.max(c.next_due)))
+        .filter(|c| {
+            item.due
+                .is_none_or(|due| c.completed_on < due.max(c.next_due))
+        })
         .map(|c| c.completed_on)
         .max()
 }
