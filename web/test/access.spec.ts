@@ -73,7 +73,7 @@ test.describe('Phone', () => {
     await expect(mode).toHaveValue('custom')
     const deletion = panel.getByRole('checkbox', { name: 'delete_task' })
     await expect(deletion).not.toBeChecked()
-    await expect(panel.getByRole('checkbox', { name: 'create_task' })).toBeChecked()
+    await expect(panel.getByRole('checkbox', { name: 'create_task', exact: true })).toBeChecked()
     await panel.getByRole('button', { name: 'Clear all' }).click()
     await panel.getByRole('searchbox').fill('list_tasks')
     await panel.getByRole('checkbox', { name: 'list_tasks' }).check()

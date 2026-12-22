@@ -141,6 +141,7 @@ export function Finder({
     [
       i.list,
       i.notes,
+      ...i.checklist.map((s) => s.title),
       i.url,
       ...i.tags.map((t) => '#' + t),
       i.done ? 'done completed' : 'open',
@@ -161,6 +162,7 @@ export function Finder({
       command(i.event ? 'Edit appointment' : 'Edit task', i.title, () => o.open(i, p))
       if (!i.event) {
         command('Task actions', i.title, () => o.more(i, { placement: p }))
+        command(i.checklist.length ? 'Checklist' : 'Add checklist', i.title, () => o.checklist(i))
         command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
         command(i.done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i))
         if (!i.done) {

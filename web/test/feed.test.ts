@@ -56,6 +56,7 @@ function initial() {
     notes: '',
     url: '',
     timing: '',
+    checklist: [],
   }))
   full.settings = { zone: 'UTC', appearance: 'dark' }
   return applyPull(undefined, full)

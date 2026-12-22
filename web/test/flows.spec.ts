@@ -293,6 +293,8 @@ test('keyboard-only ordering, completion, menus, scheduling, shortcut search and
   await page.keyboard.press('ArrowDown')
   await expect(actions.getByRole('menuitem', { name: 'Edit task and tags' })).toBeFocused()
   await page.keyboard.press('ArrowDown')
+  await expect(actions.getByRole('menuitem', { name: 'Add checklist' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(actions.getByRole('menuitem', { name: 'Add to Today' })).toBeFocused()
   await page.keyboard.press('End')
   await expect(actions.getByRole('menuitem', { name: 'Delete task' })).toBeFocused()

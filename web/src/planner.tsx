@@ -10,6 +10,7 @@ import {
   type Organize,
   type Destination,
 } from './organizer'
+import { ChecklistDialog } from './checklistField'
 import { shortcuts } from './catalogNames'
 import type { DuplicateActions } from './duplicateLink'
 import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
@@ -53,7 +54,7 @@ import { Confirm, Dialog, IconButton, ShellLayout } from './app/ui'
 import './app/styles.css'
 import './app/shell.css'
 import './planner.css'
-import { Preferences, usePreferences, Notifications, FieldSettings } from './preferences'
+import { Preferences, usePreferences, Notifications, FieldSettings, type Field } from './preferences'
 import './revision.css'
 import './workspace.css'
 import { ViewEditor } from './views'
@@ -118,6 +119,7 @@ type Editing = {
   newSession?: Plan
   suggestTime?: boolean
   showPlan?: boolean
+  field?: Field
   source?: Plan
   item: Item
   selected?: string
@@ -267,6 +269,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     setScreen(next)
   }
   const [edit, setEdit] = useState<Editing | null>(null)
+  const [checklistId, showChecklist] = useState<string>()
+  const listed = checklistId ? items.find((i) => i.id === checklistId) : undefined
   const [rescheduling, setRescheduling] = useState<(Entry & { day: number }) | null>(null)
   const [warn, warning] = useState<Update | null>(null)
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
@@ -309,6 +313,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     setRescheduling(null)
     ask(null)
     setEdit(null)
+    showChecklist(undefined)
     setListEditor(null)
     options(null)
     notify('')
@@ -500,7 +505,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       newSession,
       suggestTime,
       showPlan = !!p,
-    }: { newSession?: Plan; suggestTime?: boolean; showPlan?: boolean } = {},
+      field,
+    }: { newSession?: Plan; suggestTime?: boolean; showPlan?: boolean; field?: Field } = {},
   ) {
     close()
     const source = p?.repeat && !p.series ? upcoming(p) : p
@@ -518,9 +524,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       source,
       fresh: false,
       showPlan: showPlan || !!newSession,
+      field,
       newSession,
       suggestTime,
     })
+  }
+  function checklist(i: Item) {
+    if (!i.checklist.length) return open(i, undefined, { field: 'checklist' })
+    close()
+    showChecklist(i.id)
   }
   function schedule(i: Item, p?: Plan) {
     const date = p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
@@ -1000,6 +1012,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     save,
     complete,
     open,
+    checklist,
     capture: {
       view: taskView,
       lists: eligible,
@@ -1682,6 +1695,18 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             if (readClock(zone).day !== rescheduling.day) return notify('The day changed. Review the dates again.')
             move(rescheduling.i, rescheduling.p, d, t, undefined, { reminder, once: true })
           }}
+        />
+      )}
+      {listed && (
+        <ChecklistDialog
+          key={listed.id}
+          i={listed}
+          busy={busy}
+          save={(checklist) =>
+            storeSave(library, 'Checklist updated', { item: { id: listed.id, value: { ...listed, checklist } } })
+          }
+          edit={() => open(listed, undefined, { field: 'checklist' })}
+          close={close}
         />
       )}
       {question}

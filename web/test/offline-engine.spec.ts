@@ -354,6 +354,64 @@ test('offline Calendar keeps scheduling pins and can undo a task deletion after 
   expect(phone.network).toEqual([])
 })
 
+test('a step moved offline keeps its place when a step renamed on the phone and removed on desktop is restored', async ({
+  phone,
+  planner,
+}, info) => {
+  const list_id = (await planner.state()).lists[0].id
+  const checklist = ['Pack', 'Book', 'Print', 'Leave'].map((title) => ({ title }))
+  await planner.op('create_task', { title: 'Trip', list_id, checklist })
+  const p = phone.page
+  await p.setViewportSize({ width: 360, height: 720 })
+  await phone.open(true)
+  const edit = async (change: () => Promise<void>) => {
+    await p.locator('.stepsLink').click()
+    await dialog(p).getByRole('button', { name: 'Edit checklist' }).click()
+    await change()
+    await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(p.getByRole('dialog')).toHaveCount(0)
+  }
+  await edit(() => dialog(p).getByLabel('Step 2').fill('Book the night train'))
+  await edit(async () => {
+    const grip = dialog(p).getByRole('button', { name: 'Move Leave', exact: true })
+    await grip.press('ArrowUp')
+    await grip.press('ArrowUp')
+  })
+  await p.locator('.stepsLink').click()
+  await dialog(p).getByLabel('Print').check()
+  await dialog(p).getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(p.locator('.stepsLink')).toHaveText('1/4')
+  expect(phone.status.pending).toBe(3)
+  const titles = (items: Snapshot['items']) => items[0].checklist.map((s) => (s.done ? '*' : '') + s.title)
+  const shown = ['Pack', 'Leave', 'Book the night train', '*Print']
+  expect(titles(phone.snapshot.items)).toEqual(shown)
+
+  const book = (await planner.state()).items[0].checklist[1]
+  await planner.op('delete_step', { id: book.id, expected_revision: book.revision })
+  await phone.pull()
+  // The unrelated check is delivered. The move waits with the restored step.
+  await phone.settleLostReply()
+  expect(titles((await planner.state()).items)).toEqual(['Pack', '*Print', 'Leave'])
+  expect(phone.status).toMatchObject({ pending: 2, conflicts: [expect.anything()] })
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  await expect(review).toContainText('Checklist steps')
+  await expect(review.locator('.syncVersion.phone .savedSteps')).toContainText('Book the night train')
+  await expect(review.locator('.syncVersion.server .savedSteps')).not.toContainText('Book')
+  await p.screenshot({ path: info.outputPath('review.png') })
+  await review.getByRole('radio', { name: /Use this phone/ }).check()
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  expect(titles(phone.snapshot.items)).toEqual(shown)
+  while (phone.status.pending) await phone.settleLostReply()
+  expect(titles((await planner.state()).items)).toEqual(shown)
+  // Local revisions count the phone's own edits. Everything else matches.
+  const content = (items: Snapshot['items']) => items[0].checklist.map(({ revision: _, ...step }) => step)
+  expect(content(phone.snapshot.items)).toEqual(content((await planner.state()).items))
+  expect(phone.network).toEqual([])
+})
+
 test('both shared filters fit beside offline controls and survive a phone restart', async ({
   phone,
   planner,

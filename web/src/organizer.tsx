@@ -1,3 +1,4 @@
+import { ChecklistLink } from './checklistField'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
 import { useLibrary } from './store'
@@ -61,7 +62,7 @@ import { ListColorPicker, ListDot, Origin } from './listMarker'
 import type { List } from './records'
 import { validColor } from './themes/presets'
 import { Month } from './schedule'
-import { usePreferences } from './preferences'
+import { usePreferences, type Field } from './preferences'
 import { markInsertion, useTaskDrag } from './taskDrag'
 import type { MenuContext } from './taskMenu'
 import { ChooseTag } from './views'
@@ -92,7 +93,8 @@ export type Organize = {
   highlight: string
   browse: (list: string, tag?: string, id?: string) => void
   newList: (list?: string) => void
-  open: (i: Item, p?: Plan, options?: { showPlan: boolean }) => void
+  open: (i: Item, p?: Plan, options?: { showPlan?: boolean; field?: Field }) => void
+  checklist: (i: Item) => void
   complete: (i: Item) => void
   capture: {
     view?: View
@@ -501,6 +503,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
                 <NotebookPen />
               </button>
             )}
+            <ChecklistLink i={i} open={() => o.checklist(i)} />
             {o.selected !== i.list && <Source o={o} i={i} />}
             {i.tags.map((t) => (
               <button
@@ -597,7 +600,10 @@ function taskPredicate({ status, query }: TaskFilter) {
   return (i: Item) =>
     (i.event || status === 'All' || (status === 'Done') === i.done) &&
     (!text ||
-      [i.title, i.notes, i.url, i.list, ...i.tags.map((tag) => '#' + tag)].join(' ').toLowerCase().includes(text))
+      [i.title, i.notes, ...i.checklist.map((s) => s.title), i.url, i.list, ...i.tags.map((tag) => '#' + tag)]
+        .join(' ')
+        .toLowerCase()
+        .includes(text))
 }
 
 function TaskFilters({ value, change }: { value: TaskFilter; change: (next: TaskFilter) => void }) {
@@ -1047,8 +1053,9 @@ export function DayAgenda({
                     <LinkedTitle item={i}>
                       <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
                     </LinkedTitle>
-                    {(showSource || p.alert || i.due !== null) && (
+                    {(showSource || p.alert || i.due !== null || i.checklist.length > 0) && (
                       <div className="itemMeta">
+                        <ChecklistLink i={i} open={() => o.checklist(i)} />
                         {showSource && <Source o={o} i={i} />}
                         <DayDetails i={i} entry={p} />
                       </div>
@@ -1113,6 +1120,7 @@ export function DayAgenda({
                       {p.finished ? ' · Finished' : isMissed(i, p) ? ' · Missed' : ''}
                     </small>
                     {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
+                    {!i.event && <ChecklistLink i={i} open={() => o.checklist(i)} />}
                     {!i.event && firstSession.get(i.id) === p && <DayDetails i={i} entry={dayEntries.get(i.id)} />}
                     <span className="sessionActions">
                       {!i.event && <button onClick={() => o.removeFromRow(i, p)}>Unschedule</button>}
