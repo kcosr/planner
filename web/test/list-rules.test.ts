@@ -128,6 +128,15 @@ test('a date that a completion settled is not an upcoming plan', () => {
   }
   assert.equal(next('Last week settled'), undefined)
   assert.equal(next('Next week open'), fromISO('2027-01-20'))
+
+  // The skipped hour leaves a full-day session running at 00:30 the next day.
+  const fullDay = [on('2027-03-14', 0, 1440)]
+  const night = [
+    paid('Running', fullDay, '2027-03-21', []),
+    paid('Settled', fullDay, '2027-03-21', [['2027-03-14', '2027-03-14', '2027-03-21']]),
+  ]
+  updateClock(zone, new Date('2027-03-15T04:30:00Z'))
+  assert.deepEqual(found(night, everything({ noUpcoming: true })), ['Settled'])
 })
 
 test('a session runs for its elapsed minutes when the clocks change', () => {

@@ -310,6 +310,42 @@ fn keeping_the_phone_version_restores_a_step_removed_elsewhere() {
 }
 
 #[test]
+fn removing_a_step_changed_elsewhere_asks_before_it_deletes_the_edit() {
+    for detached in [false, true] {
+        for (choice, expected) in [
+            ("phone", "Pack Leave"),
+            ("server", "Pack Book flights* Leave"),
+        ] {
+            let mut s = paired(json!([original()]));
+            change(&mut s, "delete_step", BOOK, json!({}));
+            let mut desktop = original();
+            desktop["revision"] = json!(41);
+            desktop["checklist"][1] = row(BOOK, "Book flights", true, 2048, 41);
+            pull(&mut s, 41, desktop);
+            assert_eq!(titles(&mut s), "Pack Book flights* Leave");
+            if detached {
+                call(&mut s, "detach", json!({})).unwrap();
+            }
+            assert_eq!(conflicts(&mut s), 1);
+            resolve(&mut s, choice);
+            assert_eq!(titles(&mut s), expected);
+            assert_eq!(conflicts(&mut s), 0);
+            if choice == "phone" && !detached {
+                assert_eq!(
+                    sent(&mut s),
+                    [(
+                        "delete_step".into(),
+                        json!({"id":BOOK,"expected_revision":41})
+                    )]
+                );
+            } else {
+                assert_eq!(get(&mut s, "status")["pending"], 0);
+            }
+        }
+    }
+}
+
+#[test]
 fn separate_edits_to_a_removed_step_restore_it_once() {
     // Each save changes something else about the step, so neither depends on
     // the other until the step is gone.

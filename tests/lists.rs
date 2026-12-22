@@ -232,6 +232,34 @@ fn a_session_stays_upcoming_for_its_elapsed_minutes_across_dst() {
 }
 
 #[test]
+fn a_session_running_past_midnight_is_upcoming_until_a_completion_settles_it() {
+    let mut rows = vec![task(11, "Running"), task(12, "Settled")];
+    for (row, n) in rows.iter_mut().zip(31..) {
+        row.plans = vec![Plan {
+            minutes: 1440,
+            ..plan(n, "2027-03-14", Some(0))
+        }];
+        row.due = Some(day("2027-03-21"));
+        row.due_repeat = Some(DueRepeat::Weekly {});
+    }
+    rows[1].completions = vec![Completion {
+        id: id(33),
+        due: day("2027-03-14"),
+        completed_on: day("2027-03-14"),
+        next_due: day("2027-03-21"),
+    }];
+    let (data, mut ctx) = fixture(rows);
+    // 00:30 the next day. web/test/list-rules.test.ts checks the same instant.
+    ctx.now = at("2027-03-15T04:30:00Z");
+    for (placement, expected) in [("upcoming", "Running"), ("no_upcoming", "Settled")] {
+        assert_eq!(
+            tasks(&data, &ctx, json!({"placement":placement})),
+            [expected]
+        );
+    }
+}
+
+#[test]
 fn title_order_folds_letters_and_keeps_leading_spaces() {
     let titles = ["Apple", "\u{1f600}", "\u{ff21}", "σασα", "ΣΑΣ", " Zebra"];
     let rows = titles.iter().zip(11..).map(|(t, n)| task(n, t)).collect();
