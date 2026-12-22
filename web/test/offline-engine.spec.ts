@@ -156,6 +156,87 @@ test('offline Day list review rechecks changed deadlines across additions, moves
   expect(phone.network).toEqual([])
 })
 
+test('pasted lines, a group change and a copy each undo as one step in the phone engine', async ({ phone }) => {
+  await phone.open()
+  const p = phone.page
+  await p.getByRole('textbox', { name: 'New task', exact: true }).evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', '- Pack\n- Book train\n- Print tickets')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await button(p, 'Add 3 tasks').click()
+  await expect(p.locator('.listTitle')).toHaveText(['Pack', 'Book train', 'Print tickets'])
+  await p.locator('.listTitle').first().focus()
+  await p.keyboard.press('x')
+  await p.keyboard.press('Shift+ArrowDown')
+  await p.keyboard.press('t')
+  await button(p, 'Add 2 to Today').click()
+  await expect(p.locator('.toast')).toHaveText('2 tasks added to Today')
+  expect(phone.snapshot.items.map((i) => i.plans.map((x) => x.day))).toEqual([['2030-02-01'], ['2030-02-01'], []])
+  await p.reload()
+  await button(p, 'Undo last change').click()
+  await expect(p.locator('.dayBadge')).toHaveCount(0)
+  expect(phone.snapshot.items.every((i) => !i.plans.length)).toBe(true)
+
+  await scheduleTask(p, 'Pack')
+  await dialog(p).getByLabel('Start time').fill('10:00')
+  await button(p, 'Add to Calendar').click()
+  await expect(dialog(p)).toHaveCount(0)
+  await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Lists' }).click()
+  await button(p, 'Actions for Pack').click()
+  await p.getByRole('menuitem', { name: 'Duplicate task' }).click()
+  await dialog(p).getByLabel('Title').fill('Pack again')
+  await dialog(p).getByRole('checkbox', { name: 'Include schedule details' }).check()
+  await button(p, 'Duplicate').click()
+  await expect(p.locator('.toast')).toHaveText('Duplicated in Inbox')
+  const [source, copy] = ['Pack', 'Pack again'].map((t) => phone.snapshot.items.find((i) => i.title === t)!)
+  expect(copy.plans).toMatchObject([{ day: source.plans[0].day, start: 600 }])
+  expect(copy.plans[0].id).not.toBe(source.plans[0].id)
+  await p.reload()
+  await button(p, 'Undo last change').click()
+  await expect(p.locator('.listTitle')).toHaveText(['Pack', 'Book train', 'Print tickets'])
+  expect(phone.snapshot.items).toHaveLength(3)
+  expect(phone.network).toEqual([])
+})
+
+test('a paired phone delivers a group and a copy after the desktop edits other fields', async ({
+  phone,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const create = (title: string) => planner.op('create_task', { title, list_id, notes: 'Original' })
+  await create('Alpha')
+  const beta = await create('Beta')
+  const work = await planner.op('create_list', { name: 'Work' })
+  await phone.open(true)
+  const p = phone.page
+  await p.locator('.listTitle').first().focus()
+  await p.keyboard.press('x')
+  await p.keyboard.press('Control+a')
+  await p.keyboard.press('m')
+  await dialog(p).getByLabel('Move to list').selectOption('Work')
+  await button(p, 'Move 2 to Work').click()
+  await expect(p.locator('.toast')).toHaveText('2 tasks moved to Work')
+  await button(p, 'Actions for Beta').click()
+  await p.getByRole('menuitem', { name: 'Duplicate task' }).click()
+  await button(p, 'Duplicate').click()
+  await expect(p.locator('.listTitle').filter({ hasText: 'Beta' })).toHaveCount(2)
+  expect(phone.status.pending).toBe(2)
+  // The desktop changes the source's notes before the phone reconnects.
+  await planner.op('update_task', { id: beta.id, expected_revision: beta.revision, notes: 'Desktop notes' })
+  await phone.pull()
+  await phone.settleLostReply()
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  const { items } = await planner.state()
+  expect(items).toHaveLength(3)
+  expect(items.every((i) => i.list === work.id)).toBe(true)
+  // The copy is what the phone showed when it was made.
+  const copies = items.filter((i) => i.title === 'Beta')
+  expect(copies.find((i) => i.id === beta.id)!.notes).toBe('Desktop notes')
+  expect(copies.find((i) => i.id !== beta.id)!.notes).toBe('Original')
+})
+
 test('offline Calendar keeps scheduling pins and can undo a task deletion after a restart', async ({ phone }) => {
   await phone.open()
   const p = phone.page

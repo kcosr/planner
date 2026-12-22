@@ -261,7 +261,7 @@ type Props = {
 
 // React's autoFocus runs while the dialog is still closed. Let showModal()
 // focus the title natively when the new item editor becomes interactive.
-function focusTitleOnOpen(input: HTMLInputElement | null) {
+export function focusTitleOnOpen(input: HTMLInputElement | null) {
   if (input) input.autofocus = true
 }
 

@@ -121,9 +121,9 @@ export function complete<T extends Repeating>(item: T, id: string, completedOn: 
   return { ...item, due: next, completions: [...item.completions, { id, due, completedOn, nextDue: next }] }
 }
 // The task once its work is done today. A repeating task stays open.
-export function finished<T extends Repeating & Pick<Item, 'done'>>(item: T): T | undefined {
+export function finished<T extends Repeating & Pick<Item, 'done'>>(item: T, id = ''): T | undefined {
   if (!item.dueRepeat) return { ...item, done: true }
-  return recorded(item, today) ? item : complete(item, '', today)
+  return recorded(item, today) ? item : complete(item, id, today)
 }
 // An early completion can count forward to the date it settled. The same work
 // on the same day is still one completion.

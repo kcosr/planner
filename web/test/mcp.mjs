@@ -605,6 +605,9 @@ async function checkRecurring({ write, call }, { faq }) {
 // goes through the client's output schema validation.
 async function checkGroups(agent) {
   const { write, call, grants, unavailable } = agent
+  // A copy leaves out sessions before today, so these dates move with the test run.
+  const later = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10)
+  const due = later(30)
   const inbox = await write('create_list', { name: 'Group inbox' })
   const target = await write('create_list', { name: 'Group target' })
   const tag = await write('create_tag', { name: 'grouped' })
@@ -612,8 +615,8 @@ async function checkGroups(agent) {
     operation_id: randomUUID(),
     list_id: inbox.id,
     tags: [tag.id],
-    day: '2027-01-20',
-    tasks: [{ title: 'First' }, { title: 'Second', due: friday }, { title: 'Third', due: friday }],
+    day: later(35),
+    tasks: [{ title: 'First' }, { title: 'Second', due }, { title: 'Third', due }],
   }
   // Two new tasks with the same deadline and day need separate decisions.
   const warning = await write('create_tasks', input, 'deadline_warning')
@@ -681,8 +684,8 @@ async function checkGroups(agent) {
     title: 'Plan review',
     notes: phrase,
     tags: [tag.id],
-    due: friday,
-    session: { day: friday, start: '16:00', minutes: 30 },
+    due,
+    session: { day: due, start: '16:00', minutes: 30 },
   })
   const copyArgs = { operation_id: randomUUID(), ...edit(source), title: 'Next review' }
   const plain = await write('duplicate_task', copyArgs)
@@ -701,7 +704,7 @@ async function checkGroups(agent) {
   assert.ok(scheduled.overlaps.some((hit) => hit.item_id === source.id))
   const before = await call('get_task', { id: source.id })
   const after = await call('get_task', { id: scheduled.id })
-  assert.equal(after.due, friday)
+  assert.equal(after.due, due)
   assert.deepEqual(
     after.schedules.map((p) => [p.day, p.start, p.minutes]),
     before.schedules.map((p) => [p.day, p.start, p.minutes]),

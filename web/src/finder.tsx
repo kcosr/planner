@@ -85,6 +85,7 @@ type Popup = 'settings' | 'reminders' | 'access' | 'appearance' | 'shortcuts' | 
 export function Finder({
   o,
   selection,
+  several,
   undo,
   go,
   goToday,
@@ -94,7 +95,9 @@ export function Finder({
   showDate,
 }: {
   o: Organize
-  selection: { id: string; placement?: string } | null
+  selection: { id: string; placement?: string; selectable: boolean } | null
+  /** Add several tasks to the list or date on screen. */
+  several?: () => void
   undo?: () => void
   go: (v: Destination) => void
   goToday: () => void
@@ -167,6 +170,8 @@ export function Finder({
         command('Task actions', i.title, () => o.more(i, { placement: p }))
         command(i.checklist.length ? 'Checklist' : 'Add checklist', i.title, () => o.checklist(i))
         command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
+        command('Duplicate task', i.title, () => o.duplicate(i))
+        if (selection.selectable) command('Select tasks', i.title, () => o.select(i))
         const keep = keepAction(i, keptLists)
         if (keep) command(keep.label, i.title, () => o.save(keep.next, keep.message))
         command(doneOn(i, p) ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i, p))
@@ -310,6 +315,17 @@ export function Finder({
       icon: <ListTodo />,
       action: create,
     },
+    ...(several
+      ? [
+          {
+            text: 'Add several tasks',
+            kind: 'Commands',
+            hint: 'One task per line',
+            icon: <ListTodo />,
+            action: several,
+          },
+        ]
+      : []),
     { text: 'New list', kind: 'Commands', hint: 'Create a list', icon: <Folder />, action: () => o.newList() },
     {
       text: 'Save a view',

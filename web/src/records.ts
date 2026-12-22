@@ -32,7 +32,7 @@ type RawPlan = Entity & {
   until: string | null
   skip: string[]
 }
-type RawItem = Entity & {
+export type RawItem = Entity & {
   title: string
   list: string
   order: number
@@ -63,12 +63,21 @@ export type Snapshot = {
   views: RawView[]
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
+export type Step = { name: string; arguments: Record<string, unknown> }
+export type Batch = { steps: Step[]; guard: { id: string; revision: number }[] }
+/** Commands for a change that isn't an edited form, built from the latest confirmed records. */
+export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => Batch
 // After an unknown outcome the change may have been saved. Only the identical
 // request is safe to repeat, so hold the text behind it until that settles.
 export type SaveOutcome = 'saved' | 'rejected' | 'unknown'
 export type SaveOptions = {
   /** Runs after every attempt that was sent, including Retry from the error notice. */
   settled?: (outcome: SaveOutcome, retry: () => void) => void
+  build?: Build
+  /** Review the refreshed records instead of showing a general error. */
+  conflict?: () => void
+  /** Repeat an unconfirmed save under its original identity. */
+  operation?: string
   item?: { id: string; value: Item | null }
   appendNote?: { id: string; text: string; url: string }
   addToTop?: 'task' | 'day_entry'
@@ -288,7 +297,6 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
 
 // Convert a form into named operations with individual revision checks. The
 // server applies all steps in one transaction and determines series exceptions.
-type Step = { name: string; arguments: Record<string, unknown> }
 function slot(p: RawPlan) {
   return {
     day: p.day,
@@ -309,14 +317,15 @@ export function commandsFor(
   lib: Library,
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
-) {
+): Batch {
+  if (options.build) return options.build(state, index)
   if (options.appendNote) {
     // The server adds to its latest notes, so this needs no revision guard.
     // The link chose this task, so it must still be there when the note lands.
     const { id, text, url } = options.appendNote
     if (!(index ? index.get(id) : state.items.find((i) => i.id === id)))
       throw Error('This task was deleted. Go back to choose another action.')
-    return { steps: [{ name: 'append_note', arguments: { id, text, expected_url: url } }] as Step[], guard: [] }
+    return { steps: [{ name: 'append_note', arguments: { id, text, expected_url: url } }], guard: [] }
   }
   if (options.dayList) {
     // One reviewed batch gives the whole selection one Undo. Bind each
