@@ -1016,9 +1016,14 @@ impl Action {
         Ok(false)
     }
 
+    pub(super) fn snooze_conflict(&self) -> bool {
+        self.action == "snooze_reminder"
+            && self.conflict.as_ref().is_some_and(|e| e.code == "conflict")
+    }
+
     /// A dismissal or a changed trigger has no new time to compare.
     fn snooze_times(&self, data: &Data) -> Option<(i64, i64)> {
-        if self.action != "snooze_reminder" || self.conflict.as_ref()?.code != "conflict" {
+        if !self.snooze_conflict() {
             return None;
         }
         let id = self.body["id"].as_str()?;
@@ -1047,6 +1052,9 @@ impl Action {
         let Some(alarm) = time::alarm(data, id) else {
             return Ok(None);
         };
+        if self.action == "dismiss_reminder" && alarm.at < time::override_cutoff(now) {
+            return Ok(None);
+        }
         if self.action == "snooze_reminder" {
             let until = self.body["until"]
                 .as_i64()

@@ -278,7 +278,7 @@ impl State {
         while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
             a.rebase_orders(base, &data, &aliases, &positioned);
-            if a.expired(now) {
+            if a.expired(now) || a.obsolete_dismissal(&data, now) {
                 if self.flight.as_ref().is_some_and(|f| f.action_id == a.id) {
                     // Its receipt decides. Show the time it was sent with.
                     a.keep(&mut data, self.generation);
@@ -310,13 +310,9 @@ impl State {
                     .map(|(i, _)| self.queue[*i].id)
                     .or_else(|| shared.map(|prior| prior.id));
             }
-            if removed
-                || (a.conflict.is_some()
-                    && a.competing_snooze(&data)
-                        .is_some_and(|at| at <= now.timestamp_millis()))
-            {
-                // Ask again only if the first decision leaves a question,
-                // or the other device's snooze is still in the future.
+            if removed || a.snooze_conflict() {
+                // Recheck against the latest trigger. A matching time, a
+                // dismissal or a removed source leaves nothing to review.
                 a.conflict = None;
             }
             if a.blocked_by.is_none() && a.conflict.is_none() {
@@ -374,10 +370,17 @@ impl State {
         Ok(())
     }
 
-    /// Drop a conflicting snooze once its time has passed. It would otherwise
-    /// ask for a decision without effect and hold back later edits.
+    /// Retire expired snoozes and obsolete dismissals. Leaving them under
+    /// review would ask for a decision without effect and hold back edits.
     pub(super) fn settle(&mut self, now: DateTime<Utc>) -> Result<()> {
-        let over = |a: &Action| a.expired(now) && (a.conflict.is_some() || a.blocked_by.is_some());
+        let over = |a: &Action| {
+            (a.conflict.is_some() || a.blocked_by.is_some())
+                && (a.expired(now)
+                    || self
+                        .base
+                        .as_ref()
+                        .is_some_and(|data| a.obsolete_dismissal(data, now)))
+        };
         let rang = |a: &Action| {
             a.conflict.is_some()
                 && self

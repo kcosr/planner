@@ -18,6 +18,8 @@ pub(super) struct Shown {
 /// A repeat counted from an early completion can return to the same date.
 #[derive(Serialize, Deserialize, Default, PartialEq)]
 struct Basis {
+    /// Compare the whole title without putting unbounded text in an Android intent.
+    title_digest: Option<String>,
     /// Start and minutes of the timed block.
     session: Option<(i32, i32)>,
     /// The current deadline, how completing the task advances it and the last
@@ -28,6 +30,7 @@ struct Basis {
 impl Basis {
     fn new(item: &Item, alarm: &time::Alarm) -> Self {
         Self {
+            title_digest: Some(format!("{:x}", Sha256::digest(item.title.as_bytes()))),
             session: item
                 .plans
                 .iter()
@@ -300,7 +303,9 @@ impl State {
                     .iter()
                     .find(|p| alarm.kind == "session" && Some(p.id) == alarm.plan_id)
                     .ok_or_else(|| Error::invalid("This reminder has no work session."))?;
-                if basis.session != act.shown.basis.session {
+                if basis.session != act.shown.basis.session
+                    || basis.title_digest != act.shown.basis.title_digest
+                {
                     return Err(time::stale_alert());
                 }
                 let mut args = json!({"id":plan.id,"expected_revision":plan.revision});
@@ -363,6 +368,16 @@ impl Action {
             && self.body["until"]
                 .as_i64()
                 .is_some_and(|until| until <= now.timestamp_millis())
+    }
+
+    /// A server snooze can keep a very old trigger actionable. Use its
+    /// effective time rather than the original time encoded in its ID.
+    pub(super) fn obsolete_dismissal(&self, data: &Data, now: DateTime<Utc>) -> bool {
+        self.action == "dismiss_reminder"
+            && self
+                .alarm_id()
+                .and_then(|id| time::alarm(data, id))
+                .is_some_and(|alarm| alarm.at < time::override_cutoff(now))
     }
 
     pub(super) fn keep(&self, data: &mut Data, seq: i64) {

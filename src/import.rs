@@ -15,6 +15,7 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields)]
 struct Override {
     at: Value,
+    dismissed_snooze: Option<i64>,
     #[serde(rename = "revision")]
     _revision: i64,
 }
@@ -92,7 +93,14 @@ pub fn apply(data: &mut Data, actor: Uuid, mut additions: Data, seq: i64) -> Res
                         .ok_or_else(|| Error::invalid("Invalid snooze time."))?,
                 )
             };
-            // Reconstruct the actual trigger, including occurrence and zone.
+            // Reconstruct a dismissed snooze through the ordinary rules.
+            // This checks the original trigger and the effective snooze time.
+            if let Some(ms) = record.dismissed_snooze {
+                let snooze = DateTime::from_timestamp_millis(ms)
+                    .filter(|_| until.is_none())
+                    .ok_or_else(|| Error::invalid("Invalid dismissed snooze."))?;
+                time::set_override(data, &id, Some(snooze), seq)?;
+            }
             time::set_override(data, &id, until, seq)?;
         }
     }

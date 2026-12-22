@@ -184,6 +184,20 @@ public final class AlertActionTest {
         }
     }
 
+    @Test public void aCompletionHeldDuringUnlockCannotCompleteRenamedWork() throws Exception {
+        String due = LocalDate.now(ZoneOffset.UTC).plusDays(1).toString();
+        command("create_task", new JSONObject().put("id", item).put("list_id", list).put("title", "Review memo")
+                .put("due", due));
+        remind("deadline", "on_date", "when_due");
+        var held = button(alerts().get(0), "complete");
+        command("update_task", new JSONObject().put("id", item).put("title", "Send tax return")
+                .put("expected_revision", item().getLong("revision")));
+        stale(held);
+        assertFalse(item().optBoolean("done"));
+        apply("alert_action", button(alerts().get(0), "complete"));
+        assertTrue(item().getBoolean("done"));
+    }
+
     @Test public void anOlderCompletionOntoTheSameDateIsNotRepeated() throws Exception {
         String due = LocalDate.now(ZoneOffset.UTC).plusDays(1).toString();
         command("create_task", new JSONObject().put("id", item).put("list_id", list).put("title", "Water plants"));

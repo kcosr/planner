@@ -723,3 +723,59 @@ fn a_renamed_server_tag_cannot_merge_opposing_view_groups() {
     assert_eq!(added.tags[0].name, "New trips");
     merge(&remote, &added, Uuid::new_v4(), 4).unwrap();
 }
+
+#[test]
+fn importing_a_dismissed_long_snooze_retains_its_effective_time() {
+    let mut phone = plan("UTC", "Work");
+    let remote = phone.clone();
+    let jan = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
+    let snooze = Utc.with_ymd_and_hms(2027, 2, 5, 9, 0, 0).unwrap();
+    let mut item = task(&phone);
+    item.plans[0] = Plan {
+        id: Uuid::new_v4(),
+        day: jan.date_naive(),
+        start: Some(540),
+        minutes: 30,
+        alert: "0".into(),
+        revision: 3,
+        ..Plan::default()
+    };
+    phone.items.push(item);
+    let original = time::alarms(&phone, jan, jan + chrono::Duration::days(1))
+        .pop()
+        .unwrap();
+    time::set_override(&mut phone, &original.id, Some(snooze), 5).unwrap();
+    time::set_override(&mut phone, &original.id, None, 6).unwrap();
+
+    let summary = preview(&phone, &remote, &json!({}), None).unwrap();
+    assert_eq!(summary["untransferred"], 0);
+    let additions = build(&phone, &remote, &json!({"stamp":summary["stamp"]}), None).unwrap();
+    // Import must not bypass the normal check for a later snooze or
+    // apply a dismissal marker to an alert that is still scheduled.
+    for (at, prior) in [
+        (Value::Null, original.at),
+        (json!(snooze.timestamp_millis()), snooze.timestamp_millis()),
+    ] {
+        let mut bad = additions.clone();
+        let record = &mut bad.settings.get_mut("reminder_overrides").unwrap()[&original.id];
+        record["at"] = at;
+        record["dismissed_snooze"] = json!(prior);
+        assert!(merge(&remote, &bad, Uuid::new_v4(), 7).is_err());
+    }
+    let mut merged = merge(&remote, &additions, Uuid::new_v4(), 7).unwrap();
+    time::prune_overrides(&mut merged, snooze + chrono::Duration::days(1));
+    assert_eq!(
+        merged
+            .settings
+            .get("reminder_overrides")
+            .and_then(|v| v.get(&original.id)),
+        Some(&json!({"at":null, "revision":7, "dismissed_snooze":snooze.timestamp_millis()}))
+    );
+    time::prune_overrides(&mut merged, snooze + chrono::Duration::days(31));
+    assert!(
+        merged
+            .settings
+            .get("reminder_overrides")
+            .is_none_or(|v| v.get(&original.id).is_none())
+    );
+}

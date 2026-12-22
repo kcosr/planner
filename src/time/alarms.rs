@@ -315,10 +315,16 @@ pub fn imported_overrides(
                 return None;
             }
             let new_id = build(item, plan, key.day, at, trigger).id;
-            Some((
-                new_id,
-                json!({"at":value["at"],"revision":value["revision"]}),
-            ))
+            let mut record = json!({"at":value["at"],"revision":value["revision"]});
+            // A dismissal expires relative to the snoozed time, even when
+            // the original trigger was more than 30 days before import.
+            if value["at"].is_null()
+                && let Some(ms) = value["dismissed_snooze"].as_i64()
+                && ms > at
+            {
+                record["dismissed_snooze"] = json!(ms);
+            }
+            Some((new_id, record))
         })
         .collect()
 }

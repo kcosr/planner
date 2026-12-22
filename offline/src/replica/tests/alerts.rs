@@ -1143,3 +1143,110 @@ fn only_schedule_changes_advance_the_local_alarm_clock() {
     call(&mut s, "alert_action", tap(&alarm, "dismiss")).unwrap();
     assert!(version(&mut s) > undone);
 }
+
+#[test]
+fn completing_or_finishing_renamed_work_requires_its_current_notification() {
+    for (start, action) in [(Value::Null, "complete"), (json!(600), "finish")] {
+        let mut base = task(json!([plan(
+            json!({"start":start,"alert":if action=="complete" {"09:00"} else {"0"}})
+        )]));
+        let mut s = paired(json!([base]));
+        let row = rows(&mut s, NOW)[0].clone();
+        let held = tap(&row, action);
+        base["title"] = json!("Send tax return");
+        base["revision"] = json!(41);
+        at(&mut s, NOW, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+        let latest = rows(&mut s, NOW)[0].clone();
+        assert_eq!(latest["id"], row["id"]);
+        assert_eq!(latest["at"], row["at"]);
+        assert_eq!(
+            at(&mut s, NOW, "alert_action", held).unwrap_err().code,
+            "stale_alert"
+        );
+        assert_eq!(get(&mut s, "status")["pending"], 0);
+        at(&mut s, NOW, "alert_action", tap(&latest, action)).unwrap();
+    }
+}
+
+#[test]
+fn a_snooze_review_ends_if_another_device_matches_or_dismisses_it() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let id = row["id"].as_str().unwrap();
+    let start = row["at"].as_i64().unwrap();
+    let mine = start + 120 * MINUTE;
+    at(&mut s, start, "alert_action", snooze(&row, mine)).unwrap();
+    let mut other = feed(Some(40), 41, json!([]));
+    other["settings"][OVERRIDES] = json!({id:{"at":start+60*MINUTE,"revision":41}});
+    at(&mut s, start + MINUTE, "pull", other).unwrap();
+    assert_eq!(
+        get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+        1
+    );
+
+    for target in [json!(mine), Value::Null] {
+        let mut s = s.clone();
+        let now = start + 2 * MINUTE;
+        let mut next = feed(Some(41), 42, json!([]));
+        next["settings"][OVERRIDES] = json!({id:{"at":target,"revision":42}});
+        at(&mut s, now, "pull", next).unwrap();
+        assert_eq!(get(&mut s, "status")["pending"], 0);
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        assert!(at(&mut s, now, "attempt", json!({})).unwrap().is_null());
+        let current = rows(&mut s, now);
+        assert_eq!(current.len(), usize::from(!target.is_null()));
+        if !target.is_null() {
+            assert_eq!(current[0]["at"], mine);
+        }
+    }
+}
+
+#[test]
+fn an_old_dismissal_retires_without_upload_or_review_but_keeps_a_pending_receipt() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    let late = start + 31 * DAY;
+    at(&mut s, start, "alert_action", tap(&row, "dismiss")).unwrap();
+    for pull in [false, true] {
+        let mut s = s.clone();
+        if pull {
+            at(&mut s, late, "pull", feed(Some(40), 41, json!([]))).unwrap();
+        }
+        assert!(at(&mut s, late, "attempt", json!({})).unwrap().is_null());
+        let status = get(&mut s, "status");
+        assert_eq!(status["pending"], 0);
+        assert_eq!(status["conflicts"], json!([]));
+    }
+
+    let sent = at(&mut s, start + 30 * DAY, "attempt", json!({})).unwrap();
+    let msg: Value = serde_json::from_str(sent.as_str().unwrap()).unwrap();
+    let title = update(&mut s, "Renamed", "");
+    let undo = json!({"operation_id":Uuid::new_v4(),"action":"undo","body":{"undo_id":title}});
+    at(&mut s, late, "edit", undo).unwrap();
+    assert_eq!(at(&mut s, late, "attempt", json!({})).unwrap(), sent);
+    assert_eq!(get(&mut s, "status")["pending"], 1);
+    let rejected = json!({"operation_id":msg["operation_id"],
+        "error":{"code":"stale_alert","message":"This reminder changed.","retryable":false}});
+    at(&mut s, late, "receipt", rejected).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+}
+
+#[test]
+fn dismissal_expiry_uses_the_effective_server_time() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    at(&mut s, start, "alert_action", tap(&row, "dismiss")).unwrap();
+    let id = row["id"].as_str().unwrap();
+    let now = start + 31 * DAY;
+    let mut remote = feed(Some(40), 41, json!([]));
+    remote["settings"][OVERRIDES] = json!({id:{"at":now+DAY,"revision":41}});
+    at(&mut s, now, "pull", remote).unwrap();
+    assert!(rows(&mut s, now).is_empty());
+    let sent = at(&mut s, now, "attempt", json!({})).unwrap();
+    let msg: Value = serde_json::from_str(sent.as_str().unwrap()).unwrap();
+    assert_eq!(msg["action"], "dismiss_reminder");
+    assert_eq!(msg["body"]["expected_revision"], 41);
+}
