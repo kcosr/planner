@@ -74,6 +74,9 @@ fn tool_result(result: Result<Value>) -> CallToolResult {
                         ""
                     }
                 )
+            } else if let Some(tasks) = v["tasks"].as_array() {
+                let changed = tasks.iter().filter(|t| t["changed"] == true).count();
+                format!("Saved {changed} of {} tasks.", tasks.len())
             } else {
                 format!(
                     "{} {}",

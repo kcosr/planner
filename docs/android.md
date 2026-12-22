@@ -70,7 +70,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-The Android app and server must use the same sync protocol, currently 3. It adds checklists, saved view conditions, creation times, **Keep on list** and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+The Android app and server must use the same sync protocol, currently 3. It adds checklists, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.

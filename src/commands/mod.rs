@@ -12,13 +12,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod bulk;
 mod catalog;
 mod checklist;
+mod duplicate;
 mod notes;
 mod recurrence;
 mod reminders;
 mod schedule;
 mod tasks;
+pub(crate) use duplicate::insert_copy;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -88,7 +91,7 @@ struct Change {
     due: Option<NaiveDate>,
     /// The affected entry in a repeating task's history.
     completion_id: Option<Uuid>,
-    /// Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.
+    /// Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.
     overlaps: Option<Vec<Overlap>>,
     /// Trigger affected by dismiss_reminder or snooze_reminder.
     alarm_id: Option<String>,
@@ -171,12 +174,16 @@ impl Change {
         minutes: i32,
     ) -> Self {
         if ctx.can_all(&["list_events", "list_sessions"]) {
-            self.overlaps = Some(
-                time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)))
-                    .into_iter()
-                    .map(Overlap::from)
-                    .collect(),
-            );
+            let found = time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)));
+            let rows = self.overlaps.get_or_insert_default();
+            for o in found.into_iter().map(Overlap::from) {
+                if !rows
+                    .iter()
+                    .any(|r| r.plan_id == o.plan_id && r.day == o.day)
+                {
+                    rows.push(o);
+                }
+            }
         }
         self
     }
@@ -246,7 +253,7 @@ fn changed(current: i64, differs: bool, ctx: &Context) -> i64 {
     if differs { ctx.seq + 1 } else { current }
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Edit {
     /// Stable ID of the record being changed.
@@ -256,8 +263,8 @@ pub(super) struct Edit {
 }
 
 macro_rules! commands {
-    ($($access:ident $module:ident::$op:ident($args:ty) => $description:literal;)*) => {
-        crate::registry::command_catalog! { $($access $op($args) => $description;)* }
+    ($($access:ident $module:ident::$op:ident($args:ty) $(-> $out:ty)? => $description:literal;)*) => {
+        crate::registry::command_catalog! { $($access $op($args) $(-> $out)? => $description;)* }
 
         pub fn run(name:&str,args:Value,data:&mut Data,ctx:&Context)->Result<Value>{
             ctx.require(name)?;
@@ -298,6 +305,9 @@ commands! {
     write recurrence::reopen_task(Edit) => "Mark a completed task open again without changing its plans. For a repeating task, remove the latest completion and restore the deadline it settled, which also requires delete_completion.";
     write recurrence::update_completion(recurrence::Correct) => "Correct the actual completion date in a repeating task's history. If the current deadline was counted from that completion, it moves too and requires set_due_date.";
     delete recurrence::delete_completion(recurrence::Forget) => "Remove one entry from a repeating task's history. Leaves the task and its current deadline alone. Use reopen_task to undo the latest completion.";
+    write bulk::create_tasks(bulk::CreateTasks) -> bulk::TaskChanges => "Create several tasks in one list, all or none, in the given order. Also requires create_task and the permission for each tag, star, deadline or Day list effect.";
+    write bulk::update_tasks(bulk::UpdateTasks) -> bulk::TaskChanges => "Move, tag, star, add to a day, complete or reopen several tasks, all or none. Keeps existing plans and checklist steps. Completing or reopening a repeating task works as in complete_task and reopen_task. Each effect also requires its own single-task permission.";
+    write duplicate::duplicate_task(duplicate::Duplicate) => "Copy a task as a new open task with its notes, URL, star, keep-on-list choice, tags and checklist, all steps unchecked. Optionally copy its deadline with the repeat and unfinished plans from today on. Never copies completions or other history. Also requires get_task, create_task and the permissions for what it copies.";
     delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, checklist, deadline, completion history and associated reminders.";
     write checklist::create_step(checklist::CreateStep) => "Add one checklist step to a task, at the end or next to an existing step. Steps have no schedule, deadline or reminder of their own.";
     write checklist::rename_step(checklist::RenameStep) => "Replace the full text of one checklist step. Keeps its position and whether it is checked.";

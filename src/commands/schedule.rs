@@ -22,10 +22,10 @@ impl Frequency {
 
 /// A decision is bound to the task revision and proposed schedule. Echo only
 /// after deciding to proceed despite the deadline. A changed proposal warns again.
-#[derive(Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Deadline {
-    task_id: Option<Uuid>,
+    pub(super) task_id: Option<Uuid>,
     revision: i64,
     due: NaiveDate,
     day: NaiveDate,
@@ -33,6 +33,12 @@ pub(super) struct Deadline {
     minutes: Option<i32>,
     repeat: Option<String>,
     until: Option<NaiveDate>,
+    /// Position in the tasks of create_tasks, starting at 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) row: Option<u32>,
+    /// Plan of the source task that duplicate_task copies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) source_plan_id: Option<Uuid>,
 }
 
 pub(super) fn deadline(item: &Item, p: &Plan, ack: Option<Deadline>, ctx: &Context) -> Result<()> {
@@ -62,6 +68,8 @@ pub(super) fn deadline(item: &Item, p: &Plan, ack: Option<Deadline>, ctx: &Conte
         minutes: p.start.map(|_| p.minutes),
         repeat: p.repeat.clone(),
         until: p.until,
+        row: None,
+        source_plan_id: None,
     };
     if ack.as_ref() != Some(&warning) {
         return Err(Error::new(
@@ -70,6 +78,57 @@ pub(super) fn deadline(item: &Item, p: &Plan, ack: Option<Deadline>, ctx: &Conte
         ).details(json!({"confirm_past_due":warning})));
     }
     Ok(())
+}
+
+/// Collect the decision each plan of a group needs, so the caller can review
+/// them together. New records have no ID to bind to yet, so two of them can
+/// propose the same schedule. The caller identifies which one each is for.
+pub(super) struct Decisions {
+    given: Vec<Deadline>,
+    missing: Vec<Deadline>,
+}
+
+impl Decisions {
+    pub(super) fn new(given: Vec<Deadline>) -> Self {
+        Self {
+            given,
+            missing: Vec::new(),
+        }
+    }
+    /// Run one plan's rule. None means that it still waits for a decision.
+    pub(super) fn plan<T>(
+        &mut self,
+        identify: impl FnOnce(&mut Deadline),
+        mut run: impl FnMut(Option<Deadline>) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let error = match run(None) {
+            Ok(value) => return Ok(Some(value)),
+            Err(error) if error.code == "deadline_warning" => error,
+            Err(error) => return Err(error),
+        };
+        let warning: Deadline = error
+            .details
+            .and_then(|mut d| input(d["confirm_past_due"].take()).ok())
+            .ok_or_else(|| Error::new("contract_error", "Unable to read this decision"))?;
+        let mut decision = warning.clone();
+        identify(&mut decision);
+        if self.given.contains(&decision) {
+            return run(Some(warning)).map(Some);
+        }
+        self.missing.push(decision);
+        Ok(None)
+    }
+    pub(super) fn finish(mut self) -> Result<()> {
+        self.missing.sort_by_key(|d| d.row);
+        if self.missing.is_empty() {
+            return Ok(());
+        }
+        Err(Error::new(
+            "deadline_warning",
+            "Some plans go past the deadline. To keep the deadlines and proceed, repeat the request with the supplied confirm_past_due list.",
+        )
+        .details(json!({"confirm_past_due":self.missing})))
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -111,14 +170,14 @@ impl Slot {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct AddDay {
-    id: Option<Uuid>,
-    task_id: Uuid,
+    pub(super) id: Option<Uuid>,
+    pub(super) task_id: Uuid,
     /// Local date. Defaults to today in Planner.
-    day: Option<NaiveDate>,
+    pub(super) day: Option<NaiveDate>,
     /// Insert a new entry first on this date. Existing entries keep their position.
     #[serde(default)]
-    at_top: bool,
-    confirm_past_due: Option<Deadline>,
+    pub(super) at_top: bool,
+    pub(super) confirm_past_due: Option<Deadline>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -305,7 +364,7 @@ pub(super) struct Defer {
     confirm_past_due: Option<Deadline>,
 }
 
-fn day_order(data: &Data, day: NaiveDate, at_top: bool) -> Result<i64> {
+pub(super) fn day_order(data: &Data, day: NaiveDate, at_top: bool) -> Result<i64> {
     catalog::insertion_order(
         data.items
             .iter()

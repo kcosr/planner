@@ -58,6 +58,18 @@ pub(super) struct Complete {
     completion_id: Option<Uuid>,
 }
 
+impl From<Edit> for Complete {
+    fn from(task: Edit) -> Self {
+        Self {
+            id: task.id,
+            expected_revision: task.expected_revision,
+            occurrence: None,
+            completed_on: None,
+            completion_id: None,
+        }
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Correct {

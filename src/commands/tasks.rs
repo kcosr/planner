@@ -7,36 +7,36 @@ use schedule::{Deadline, Frequency, Slot};
 #[serde(deny_unknown_fields)]
 pub(super) struct CreateTask {
     /// A new UUID if the client needs to know the ID before sending.
-    id: Option<Uuid>,
+    pub(super) id: Option<Uuid>,
     /// Stable UUID of the home list.
-    list_id: Uuid,
+    pub(super) list_id: Uuid,
     /// Insert first in the home list. Defaults to appending at the end.
     #[serde(default)]
-    at_top: bool,
+    pub(super) at_top: bool,
     #[schemars(length(min = 1))]
-    title: String,
+    pub(super) title: String,
     /// Full plain text or Markdown.
     #[serde(default)]
-    notes: String,
+    pub(super) notes: String,
     /// Optional absolute HTTP or HTTPS link.
     #[serde(default)]
-    url: String,
+    pub(super) url: String,
     /// Existing tag IDs. Requires attach_tag.
     #[serde(default)]
-    tags: Vec<Uuid>,
+    pub(super) tags: Vec<Uuid>,
     /// Checklist steps in order, all unchecked. Requires create_step.
     #[serde(default)]
-    checklist: Vec<checklist::NewStep>,
+    pub(super) checklist: Vec<checklist::NewStep>,
     /// Optional deadline. Requires set_due_date.
-    due: Option<NaiveDate>,
+    pub(super) due: Option<NaiveDate>,
     /// Repeat that deadline. Requires set_recurrence.
-    due_repeat: Option<Repeat>,
+    pub(super) due_repeat: Option<Repeat>,
     /// Also book a first block. Requires schedule_session.
-    session: Option<Slot>,
+    pub(super) session: Option<Slot>,
     /// Echo only after deciding to plan beyond the deadline.
-    confirm_past_due: Option<Deadline>,
+    pub(super) confirm_past_due: Option<Deadline>,
     /// When the task was first captured, if that was earlier than this request. Defaults to now. A future time is recorded as now.
-    created_at: Option<DateTime<Utc>>,
+    pub(super) created_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -99,17 +99,17 @@ pub(super) struct EventEdit {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct MoveList {
-    id: Uuid,
-    expected_revision: i64,
-    list_id: Uuid,
+    pub(super) id: Uuid,
+    pub(super) expected_revision: i64,
+    pub(super) list_id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Star {
-    id: Uuid,
-    expected_revision: i64,
-    starred: bool,
+    pub(super) id: Uuid,
+    pub(super) expected_revision: i64,
+    pub(super) starred: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -131,7 +131,7 @@ pub(super) fn checked_title(title: String) -> Result<String> {
 
 /// Milliseconds are enough to sort by, and match the phone's clock. A phone
 /// running ahead must not date its captures after everyone else's.
-fn capture_time(claimed: Option<DateTime<Utc>>, ctx: &Context) -> Option<DateTime<Utc>> {
+pub(super) fn capture_time(claimed: Option<DateTime<Utc>>, ctx: &Context) -> Option<DateTime<Utc>> {
     Some(
         claimed
             .map_or(ctx.now, |at| at.min(ctx.now))

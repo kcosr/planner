@@ -45,6 +45,35 @@ If you chose the item by its link, also send that link as `expected_url`. Planne
 
 `append_note` has its own permission. An agent with that grant alone cannot rewrite notes or read them. `expected_url` also needs `list_tasks` for a task or `list_events` for an appointment. To check for an existing task by its link first, see [Check for a saved link](queries.md#check-for-a-saved-link).
 
+## Change several tasks at once
+
+`create_tasks` adds a group to one list. `update_tasks` changes a group of existing tasks. Both save everything or nothing, and one retry with the same operation ID covers the whole group. New positions follow the order of `tasks`, including with `at_top` or `day_at_top`.
+
+```json
+{
+  "operation_id": "f2a7c4f1-5a0e-4c0e-9a51-0d6f0a5a7a11",
+  "tasks": [
+    { "id": "367665a9-b611-4ab0-8bfd-372401f9d036", "expected_revision": 21 },
+    { "id": "8a1df1c2-5f0e-4f5c-8b8e-6f3d3b0c5a77", "expected_revision": 19 }
+  ],
+  "list_id": "30c56cde-f29d-4486-a03e-947304d7e5a2",
+  "add_tags": ["d73be23a-ad98-4527-a71f-f6b30e8d6dce"],
+  "day": "2027-01-14"
+}
+```
+
+- `update_tasks` accepts `list_id`, `add_tags`, `remove_tags`, `starred`, `day` and `done`. Supply at least one. `day` adds an untimed entry and keeps every other plan. `done: true` completes each task exactly like `complete_task`, so a repeating task records one completion and moves to its next deadline. `done: false` reopens each task exactly like `reopen_task`. For a repeating task that removes the latest completion and also needs `delete_completion`.
+- `create_tasks` accepts a shared `list_id`, `tags`, `starred` and `day`. Each task has a `title` and optional `id`, `notes`, `url`, `tags` and `due`.
+- The group tool and the single-task tool of each effect must both be granted. The example needs `update_tasks`, `move_task_to_list`, `attach_tag` and `add_to_day_list`.
+- The result lists each task's `id`, next `revision`, whether it `changed`, and its Day entry when `day` was used. A repeating task also returns its `due` date and the `completion_id` that `done` added or removed.
+- On `conflict`, `error.details` lists the IDs in `changed` and `missing`. Read those tasks again, then send the reviewed group with a new operation ID.
+
+## Duplicate a task
+
+Call `duplicate_task` with the source's `id` and `expected_revision`. The copy is a new open task in the same list with the same title, notes, URL, star, **Keep on list** choice and tags. Its checklist has the same steps, all unchecked. Set `title`, `list_id` or `at_top` to change it, or `include_tags: false` to leave tags out. The source stays as it is.
+
+Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A repeating session continues from its next occurrence. Completion history, finished sessions, plans already dealt with, and snoozed or dismissed alerts are never copied. Copying needs permission to read and to create each kind of data. See the [permission rules](../design/mcp.md#tool-matrix).
+
 ## Manage lists and saved views
 
 A list owns tasks and events. A saved view selects items from one or more lists. Both have durable IDs. Use these tools with an explicit grant for each deletion.
@@ -94,6 +123,7 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 - Catalog version 7 adds `set_keep_on_list` and `set_list_keep_on_list` as separate write permissions. Use `"keep_on_list": true` on a task, or on a list for all of its current and future tasks, to leave them out of Calendar's **Unscheduled** sidebar and its count. They remain in their lists, search and saved views, and scheduling works as usual. The task setting survives a change to the list. Appointments have no such setting.
 - Catalog version 7 also adds conditions to saved views, the `starred` and `created` sorts, the `keep_on_list` filter and `created_at` on tasks and appointments. `create_task` and `create_event` accept an optional `created_at` for work captured earlier. Omit it to use the current time. A later time becomes the current time. No command changes it afterwards.
 - Catalog version 7 adds `append_note` and the `url` filter. Restart pagination with the new catalog.
+- Catalog version 7 adds `create_tasks`, `update_tasks` and `duplicate_task`. An agent with the read/write preset receives them automatically. For a Custom agent, grant them along with the permission for each effect.
 - Catalog version 6 separates lists from views. Discover home lists with `list_lists` and use the `list` filter for them. Use `list_views` and the `view` filter for built-in and saved views. Restart pagination with the new catalog.
 - Catalog version 5 adds the optional boolean `at_top` to `create_task` and `add_to_day_list`. Set it to `true` to insert first in the home list or first on the requested date, respectively. Omit it to append. Adding an existing Day entry again keeps its position. The editor preference applies only to its paired device.
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.
@@ -108,9 +138,9 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 
 ## Scheduling decisions and alerts
 
-**Overlap.** Planner allows overlapping blocks. A write to scheduled time reports overlaps for the requested date when the caller has both `list_sessions` and `list_events`. A null result means the check wasn't applicable or the caller lacks access. An empty array means no matches.
+**Overlap.** Planner allows overlapping blocks. A write to scheduled time reports overlaps for the requested date when the caller has both `list_sessions` and `list_events`. A null result means the check wasn't applicable or the caller lacks access. An empty array means no matches. `duplicate_task` reports overlaps for every session it copies, including the source's own session at the same time.
 
-**Deadline.** A plan extending past the task's deadline returns `deadline_warning` without saving. Explain the conflict. If the owner chooses to go ahead, add `error.details.confirm_past_due` as `confirm_past_due` and submit the revised request with a new operation ID. The warning binds the task revision, due date and proposed time. An existing task requires `get_task` or `list_tasks` to resolve that decision. The deadline stays in place.
+**Deadline.** A plan extending past the task's deadline returns `deadline_warning` without saving. Explain the conflict. If the owner chooses to go ahead, add `error.details.confirm_past_due` as `confirm_past_due` and submit the revised request with a new operation ID. The warning binds the task revision, due date and proposed time. An existing task requires `get_task` or `list_tasks` to resolve that decision. The deadline stays in place. For `create_tasks`, `update_tasks` and `duplicate_task`, `confirm_past_due` is a list with one decision per affected plan. A new task is identified by `row`, its position in `tasks` starting at 0. A copied plan is identified by `source_plan_id`. Return only the decisions the owner accepted. Anything missing is reported again and nothing is saved.
 
 **Defer.** `defer_plan` requires the appropriate move permission. `later_today` finds a free start in 15-minute increments between 09:00 and 17:00. This requires access to both collections. If none fits, `no_opening` invites manual scheduling. For an untimed entry, this shortcut keeps it untimed and sets a clock reminder two hours ahead, capped at 23:59. That action requires `set_reminder`. `next_week` preserves the weekday, any start and duration.
 

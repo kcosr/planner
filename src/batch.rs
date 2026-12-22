@@ -18,7 +18,7 @@ struct Request {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Guard {
+pub(crate) struct Guard {
     id: Uuid,
     revision: i64,
 }
@@ -29,26 +29,42 @@ struct Step {
     arguments: Value,
 }
 
+pub(crate) fn check_guard(data: &Data, guard: &[Guard]) -> Result<()> {
+    let current = |g: &Guard| {
+        data.items
+            .iter()
+            .any(|i| i.id == g.id && i.revision == g.revision)
+    };
+    if guard.iter().all(current) {
+        return Ok(());
+    }
+    Err(Error::new(
+        "conflict",
+        "This item changed. Reopen it to see the new version.",
+    ))
+}
+
 pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
     if ctx.grants.is_some() {
         return Err(crate::registry::forbidden());
     }
     let req: Request = input(args)?;
-    for guard in req.guard {
-        if !data
-            .items
-            .iter()
-            .any(|i| i.id == guard.id && i.revision == guard.revision)
-        {
-            return Err(Error::new(
-                "conflict",
-                "This item changed. Reopen it to see the new version.",
-            ));
-        }
-    }
+    check_guard(data, &req.guard)?;
     let mut labels = vec![];
     for (idx, step) in req.steps.into_iter().enumerate() {
-        let result = commands::run(&step.name, step.arguments, data, ctx);
+        let mut label = step.name;
+        let result = match label.as_str() {
+            // One batch is already atomic. Single-task steps keep the merge,
+            // review and Undo of each task separate on a phone.
+            "create_tasks" | "update_tasks" => {
+                return Err(Error::invalid("List each task as its own step."));
+            }
+            "insert_copy" => {
+                label = "duplicate_task".into();
+                commands::insert_copy(step.arguments, data, ctx)
+            }
+            name => commands::run(name, step.arguments, data, ctx).map(drop),
+        };
         if let Err(mut e) = result {
             if e.code == "deadline_warning" {
                 let details = e.details.get_or_insert(json!({}));
@@ -56,8 +72,8 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
             }
             return Err(e);
         }
-        if !labels.contains(&step.name) {
-            labels.push(step.name)
+        if !labels.contains(&label) {
+            labels.push(label)
         }
     }
     Ok(labels.join(", "))

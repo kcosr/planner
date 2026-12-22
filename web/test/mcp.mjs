@@ -463,6 +463,123 @@ async function checkRecurring({ write, call }, { faq }) {
   assert.deepEqual((await call('get_task', { id: faq.id })).schedules, [])
 }
 
+// Groups and copies use the grants of their single-task tools. Each call here
+// goes through the client's output schema validation.
+async function checkGroups(agent) {
+  const { write, call, grants, unavailable } = agent
+  const inbox = await write('create_list', { name: 'Group inbox' })
+  const target = await write('create_list', { name: 'Group target' })
+  const tag = await write('create_tag', { name: 'grouped' })
+  const input = {
+    operation_id: randomUUID(),
+    list_id: inbox.id,
+    tags: [tag.id],
+    day: '2027-01-20',
+    tasks: [{ title: 'First' }, { title: 'Second', due: friday }, { title: 'Third', due: friday }],
+  }
+  // Two new tasks with the same deadline and day need separate decisions.
+  const warning = await write('create_tasks', input, 'deadline_warning')
+  const decisions = warning.details.confirm_past_due
+  assert.deepEqual(
+    decisions.map((d) => d.row),
+    [1, 2],
+  )
+  const partial = await write('create_tasks', { ...input, confirm_past_due: [decisions[0]] }, 'deadline_warning')
+  assert.deepEqual(partial.details.confirm_past_due, [decisions[1]])
+  const listed = async (list) => titles(await call('list_tasks', { list: list.id }))
+  assert.deepEqual(await listed(inbox), [])
+  const confirmed = { ...input, confirm_past_due: decisions }
+  const created = await write('create_tasks', confirmed)
+  assert.deepEqual(await write('create_tasks', confirmed), created)
+  await write('create_tasks', { ...confirmed, starred: true }, 'operation_mismatch')
+  assert.deepEqual(await listed(inbox), ['First', 'Second', 'Third'])
+  const planned = await compare(agent, 'get_day_list', { list: inbox.id, date: input.day })
+  assert.deepEqual(
+    ids(planned),
+    created.tasks.map((t) => t.day_entry_id),
+  )
+
+  const group = [created.tasks[2], created.tasks[0]].map(edit)
+  const change = {
+    operation_id: randomUUID(),
+    tasks: group,
+    list_id: target.id,
+    remove_tags: [tag.id],
+    starred: true,
+  }
+  const browse = ['list_lists', 'list_tasks', 'get_task', 'get_day_list', 'list_tags']
+  await grants('custom', [...browse, 'move_task_to_list', 'detach_tag', 'set_starred'])
+  await unavailable('update_tasks', change)
+  await grants('custom', [...browse, 'update_tasks', 'move_task_to_list', 'set_starred'])
+  await write('update_tasks', change, 'forbidden')
+  assert.deepEqual(await listed(target), [])
+  await grants('custom', [...browse, 'update_tasks', 'move_task_to_list', 'set_starred', 'detach_tag'])
+  const changed = await write('update_tasks', change)
+  assert.deepEqual(await write('update_tasks', change), changed)
+  assert.ok(changed.tasks.every((t) => t.changed))
+  assert.deepEqual(await listed(target), ['Third', 'First'])
+  assert.deepEqual(await listed(inbox), ['Second'])
+  const third = await call('get_task', { id: group[0].id })
+  assert.equal(third.starred, true)
+  assert.deepEqual(third.tags, [])
+  assert.deepEqual(
+    third.schedules.map((p) => p.plan_id),
+    [created.tasks[2].day_entry_id],
+  )
+  await grants('custom', [...browse, 'update_tasks', 'move_task_to_list', 'set_starred'])
+  await write('update_tasks', change, 'grants_changed')
+  // One stale task refuses the whole group and names only that task.
+  const stale = await write(
+    'update_tasks',
+    { tasks: [edit(changed.tasks[0]), group[1]], starred: false },
+    'conflict',
+  )
+  assert.deepEqual(stale.details, { changed: [group[1].id], missing: [] })
+  assert.equal((await call('get_task', { id: group[0].id })).starred, true)
+
+  await grants('write', [], writes)
+  const source = await write('create_task', {
+    list_id: inbox.id,
+    title: 'Plan review',
+    notes: phrase,
+    tags: [tag.id],
+    due: friday,
+    session: { day: friday, start: '16:00', minutes: 30 },
+  })
+  const copyArgs = { operation_id: randomUUID(), ...edit(source), title: 'Next review' }
+  const plain = await write('duplicate_task', copyArgs)
+  assert.deepEqual(await write('duplicate_task', copyArgs), plain)
+  const plainTask = await call('get_task', { id: plain.id })
+  assert.equal(plainTask.title, 'Next review')
+  assert.equal(plainTask.notes, phrase)
+  assert.equal(plainTask.due, undefined)
+  assert.deepEqual(plainTask.schedules, [])
+  assert.deepEqual(
+    plainTask.tags.map((t) => t.id),
+    [tag.id],
+  )
+  const full = { ...edit(source), include_schedule: true }
+  const scheduled = await write('duplicate_task', full)
+  assert.ok(scheduled.overlaps.some((hit) => hit.item_id === source.id))
+  const before = await call('get_task', { id: source.id })
+  const after = await call('get_task', { id: scheduled.id })
+  assert.equal(after.due, friday)
+  assert.deepEqual(
+    after.schedules.map((p) => [p.day, p.start, p.minutes]),
+    before.schedules.map((p) => [p.day, p.start, p.minutes]),
+  )
+  assert.notEqual(after.schedules[0].plan_id, before.schedules[0].plan_id)
+  assert.equal(before.revision, source.revision)
+  // The overlap report needs both calendar reads. Copying plans needs their own.
+  const copying = ['duplicate_task', 'get_task', 'create_task', 'list_tags', 'attach_tag']
+  const reading = ['list_sessions', 'get_day_list', 'list_reminders']
+  await grants('custom', copying)
+  await write('duplicate_task', full, 'forbidden')
+  await grants('custom', [...copying, ...reading, 'set_due_date', 'schedule_session'])
+  assert.equal((await write('duplicate_task', full)).overlaps, null)
+  await grants('write', [], writes)
+}
+
 async function checkPermissions(planner, week, args) {
   const { call, write, grants, unavailable } = planner
   const { brief, faq } = week
@@ -589,6 +706,7 @@ async function run() {
   const booked = await checkLifecycle(planner, week)
   await checkPermissions(planner, week, booked)
   await checkRecurring(planner, week)
+  await checkGroups(planner)
   await checkDelete(planner, week)
   // Compare the remaining delete schemas too. These grants affect only the test database.
   await planner.grants('custom', all)

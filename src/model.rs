@@ -8,9 +8,9 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Earlier replicas reject the repeating deadlines, completion history, view
-// conditions, creation times, keep-on-list flags, checklists and added notes
-// carried by protocol 3 records and commands.
+// Earlier replicas and servers reject the repeating deadlines, completion
+// history, view conditions, creation times, keep-on-list flags, checklists,
+// added notes and copied tasks carried by protocol 3 records and commands.
 pub(crate) const SYNC_PROTOCOL: i64 = 3;
 
 // A version mismatch uses the same settlement path as a format change.

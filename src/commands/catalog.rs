@@ -52,9 +52,9 @@ pub(super) struct Position {
 #[serde(deny_unknown_fields)]
 pub(super) struct Label {
     /// Task or event ID.
-    id: Uuid,
-    expected_revision: i64,
-    tag_id: Uuid,
+    pub(super) id: Uuid,
+    pub(super) expected_revision: i64,
+    pub(super) tag_id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]
