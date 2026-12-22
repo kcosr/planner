@@ -98,7 +98,12 @@ impl State {
                 });
             }
         }
-        alarms.sort_by_key(|a| a.at);
+        // The plan can have another alert for the same occurrence at that
+        // moment. They count as one. Keep the one already on screen.
+        let on_screen = |a: &time::Alarm| active.iter().any(|s| s.id == a.id && s.at == a.at);
+        alarms.sort_by_key(|a| (a.at, !on_screen(a)));
+        let mut rung = BTreeSet::new();
+        alarms.retain(|a| rung.insert((a.at, a.item_id, a.plan_id, a.day)));
         let items: BTreeMap<_, _> = self.working.items.iter().map(|i| (i.id, i)).collect();
         alarms
             .into_iter()

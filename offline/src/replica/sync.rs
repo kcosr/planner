@@ -291,14 +291,17 @@ impl State {
     /// Drop a conflicting snooze once its time has passed. It would otherwise
     /// ask for a decision without effect and hold back later edits.
     pub(super) fn settle(&mut self, now: DateTime<Utc>) -> Result<()> {
-        if self
-            .queue
-            .iter()
-            .any(|a| a.expired(now) && (a.conflict.is_some() || a.blocked_by.is_some()))
-        {
-            self.generation = self.next()?;
-            self.replay(now)?;
+        let over = |a: &Action| a.expired(now) && (a.conflict.is_some() || a.blocked_by.is_some());
+        if !self.queue.iter().any(over) {
+            return Ok(());
         }
+        self.generation = self.next()?;
+        if self.base.is_some() {
+            return self.replay(now);
+        }
+        // A detached copy keeps its differences for review but has no server
+        // plan to rebuild from. Its working plan already stands by itself.
+        self.queue.retain(|a| !over(a));
         Ok(())
     }
 

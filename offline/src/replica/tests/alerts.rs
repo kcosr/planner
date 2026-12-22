@@ -498,3 +498,90 @@ fn an_expired_snooze_in_flight_waits_for_its_receipt() {
         (&json!(0), &json!([]))
     );
 }
+
+#[test]
+fn a_detached_plan_drops_an_expired_snooze_and_keeps_saving() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    let mine = start + 10 * MINUTE;
+    at(&mut s, start, "alert_action", snooze(&row, mine)).unwrap();
+    update(&mut s, "Phone title", "");
+    let mut remote = feed(Some(40), 41, json!([item("Desktop title", "", 41)]));
+    remote["items"][0]["plans"] = json!([plan(json!({}))]);
+    let id = row["id"].as_str().unwrap();
+    remote["settings"][OVERRIDES] = json!({id:{"at":start + 60 * MINUTE,"revision":41}});
+    at(&mut s, start + MINUTE, "pull", remote).unwrap();
+    at(&mut s, start + MINUTE, "detach", json!({})).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["mode"], "local");
+    assert_eq!(status["conflicts"].as_array().unwrap().len(), 2);
+    let before = get(&mut s, "snapshot");
+
+    let create = batch(json!([step(
+        "create_task",
+        json!({"id":OTHER,"title":"Later","list_id":LIST})
+    )]));
+    at(&mut s, mine, "edit", create).unwrap();
+    let after = get(&mut s, "snapshot");
+    assert_eq!(after["items"][0], before["items"][0]);
+    assert_eq!(after["items"][1]["title"], "Later");
+    // Only the snooze had an end. The title still needs a decision.
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        status["conflicts"][0]["phone"]["items"][0]["title"],
+        "Phone title"
+    );
+    // The reminder on this copy can be used again.
+    let current = rows(&mut s, mine)[0].clone();
+    assert_eq!(current["at"], start + 60 * MINUTE);
+    at(&mut s, mine, "alert_action", tap(&current, "dismiss")).unwrap();
+}
+
+#[test]
+fn a_restored_snooze_replaces_another_alert_of_the_same_occurrence() {
+    const APPOINTMENT: &str = "00000000-0000-4000-8000-000000000007";
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let rang = row["at"].as_i64().unwrap() + 30 * MINUTE;
+    at(
+        &mut s,
+        rang - 30 * MINUTE,
+        "alert_action",
+        snooze(&row, rang),
+    )
+    .unwrap();
+    // The desktop keeps a 9:30 clock on that session. A separate appointment
+    // starts at 9:30 too.
+    let mut next = task(json!([plan(json!({"revision":41,"carry":"09:30"}))]));
+    next["revision"] = json!(41);
+    let mut event = item("Review", "", 41);
+    event["id"] = json!(OTHER);
+    event["event"] = json!(true);
+    event["plans"] = json!([plan(json!({"id":APPOINTMENT,"revision":41,"start":570}))]);
+    let now = rang + MINUTE;
+    at(
+        &mut s,
+        now,
+        "pull",
+        feed(Some(40), 41, json!([next, event])),
+    )
+    .unwrap();
+    let from = now - 30 * MINUTE;
+    let open = |s: &mut Value, active: Value| {
+        let arg = json!({"from":from,"active":active});
+        let list = at(s, now, "alarms", arg).unwrap()["alarms"].clone();
+        let list = list.as_array().unwrap().iter();
+        list.filter(|a| a["at"] == rang)
+            .map(|a| a["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    let fresh = open(&mut s, json!([]));
+    assert_eq!(fresh.len(), 2);
+    assert!(!fresh.contains(&row["id"]));
+    let shown = open(&mut s, json!([{"id":row["id"],"at":rang}]));
+    assert_eq!(shown.len(), 2);
+    assert_eq!(shown[0], row["id"]);
+    assert!(shown[1].as_str().unwrap().starts_with(OTHER));
+}
