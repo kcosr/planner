@@ -361,7 +361,8 @@ export function Details({
   const hasTarget = !existingMode || !!picked
   const history = corrected(draft, correction)
   const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
-  const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates)
+  const edited = history.changed || JSON.stringify(initial) !== JSON.stringify(draft)
+  const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates, edited)
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
@@ -387,10 +388,7 @@ export function Details({
   }
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
   const touched =
-    !!picked ||
-    (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) ||
-    history.changed ||
-    JSON.stringify(initial) !== JSON.stringify(draft)
+    !!picked || (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) || edited
   // A suggested time is an unsaved change to the plan, but closing its
   // editor should only warn after the user actually changes the proposal.
   const dirty =

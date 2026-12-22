@@ -336,6 +336,120 @@ for (const from of ['error notice', 'draft'])
     expect((await planner.state()).items).toHaveLength(1)
   })
 
+async function addSteps(page: Page, steps: string[]) {
+  await button(editor(page), 'More options').tap()
+  await editor(page).getByLabel('New step').tap()
+  for (const text of steps) {
+    await page.keyboard.type(text)
+    await page.keyboard.press('Enter')
+  }
+}
+/** The saved note is gone from the draft, and everything else is still there to add. */
+async function addKeptDraft(page: Page, planner: Planner, steps: string[]) {
+  await expect(noteDialog(page)).toHaveCount(0)
+  await expect(page.getByText('New task not saved yet')).toBeVisible()
+  await expect(unfinished(page)).toHaveCount(0)
+  await expect(button(panel(page), 'Add note to Article')).toBeEnabled()
+  await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Separate')
+  for (const [n, text] of steps.entries())
+    await expect(editor(page).getByLabel('Step ' + (n + 1), { exact: true })).toHaveValue(text)
+  // The steps are unsaved work, but the note no longer is.
+  await button(editor(page), 'Cancel').tap()
+  await expect(question(page, 'Discard changes?')).not.toContainText('note')
+  await button(question(page, 'Discard changes?'), 'Cancel').tap()
+  await button(editor(page), 'Add separate task').tap()
+  await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Next')
+  const { items } = await planner.state()
+  expect(items).toHaveLength(2)
+  expect(items.find((i) => i.title === 'Separate')).toMatchObject({
+    url,
+    notes: 'A quote',
+    checklist: steps.map((title) => ({ title, done: false })),
+  })
+}
+
+test('checklist steps in the draft stay after its note is added to the saved task', async ({ page, planner }) => {
+  const saved = await save(planner, 'Article', { notes: 'Original' })
+  await android(page, planner, { subject: 'Separate', text: url + '\nA quote' })
+  await share(page, { subject: 'Next', text: 'https://other.example.test/' })
+  await addSteps(page, ['Read it', 'Reply'])
+  await button(panel(page), 'Add note to Article').tap()
+  await noteDialog(page).getByLabel('Note to add').fill('For the saved task')
+  await button(noteDialog(page), 'Add note').tap()
+  await addKeptDraft(page, planner, ['Read it', 'Reply'])
+  expect((await find(planner, saved.id)).notes).toBe('Original\n\nFor the saved task')
+})
+
+for (const from of ['error notice', 'draft'])
+  test(`steps added after an unconfirmed note stay when a retry from the ${from} saves it`, async ({
+    page,
+    planner,
+  }) => {
+    const saved = await save(planner, 'Article', { notes: 'Original' })
+    await android(page, planner, { subject: 'Separate', text: url + '\nA quote' })
+    await share(page, { subject: 'Next', text: 'https://other.example.test/' })
+    await button(panel(page), 'Add note to Article').tap()
+    await noteDialog(page).getByLabel('Note to add').fill('Only once')
+    const bodies = await loseReplies(page, true)
+    await button(noteDialog(page), 'Add note').tap()
+    await expect(button(noteDialog(page), 'Retry')).toBeVisible()
+    await button(noteDialog(page), 'Back').tap()
+    await addSteps(page, ['Read it', 'Reply'])
+    await page.unroute('**/api/batch')
+    const settled = page.waitForRequest('**/api/batch')
+    if (from === 'draft') await button(unfinished(page), 'Try again').tap()
+    else {
+      // The error notice moves to the open dialog with the next plan update.
+      const other = await save(planner, 'From another device', { url: '' })
+      await expect(button(editor(page), 'Retry')).toBeVisible()
+      await planner.op('delete_task', { id: other.id, expected_revision: other.revision })
+      await button(editor(page), 'Retry').tap()
+    }
+    expect((await settled).postData()).toBe(bodies[0])
+    await addKeptDraft(page, planner, ['Read it', 'Reply'])
+    expect((await find(planner, saved.id)).notes).toBe('Original\n\nOnly once')
+  })
+
+for (const [field, change, value] of [
+  ['title', (page: Page) => editor(page).getByLabel('Title', { exact: true }).fill('Mine'), { title: 'Mine' }],
+  [
+    'deadline',
+    (page: Page) => editor(page).getByLabel('Due date', { exact: true }).fill('2030-02-07'),
+    { due: '2030-02-07' },
+  ],
+  ['star', (page: Page) => button(editor(page), 'Add to Focus').tap(), { focus: true }],
+] as const)
+  test(`a changed ${field} keeps the draft open after its note is saved`, async ({ page, planner }) => {
+    const saved = await save(planner, 'Article')
+    await android(page, planner, { subject: 'Separate', text: url })
+    await change(page)
+    await button(panel(page), 'Add note to Article').tap()
+    await noteDialog(page).getByLabel('Note to add').fill('For the saved task')
+    await button(noteDialog(page), 'Add note').tap()
+    await expect(page.getByText('New task not saved yet')).toBeVisible()
+    await button(editor(page), 'Add separate task').tap()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const { items } = await planner.state()
+    expect(items).toHaveLength(2)
+    expect(items.find((i) => i.id !== saved.id)).toMatchObject(value)
+    expect((await find(planner, saved.id)).notes).toBe('For the saved task')
+  })
+
+test('a change that was undone, or shared text alone, does not keep the draft open', async ({ page, planner }) => {
+  const saved = await save(planner, 'Article')
+  await android(page, planner, { subject: 'Separate', text: url + '\nA quote' })
+  const title = editor(page).getByLabel('Title', { exact: true })
+  await title.fill('Mine')
+  await title.fill('Separate')
+  await addSteps(page, ['Read it'])
+  await button(editor(page), 'Remove Read it').tap()
+  await button(panel(page), 'Add note to Article').tap()
+  await button(noteDialog(page), 'Add note').tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await find(planner, saved.id)).notes).toBe('Separate\n\nA quote')
+  expect((await planner.state()).items).toHaveLength(1)
+})
+
 test('a refused retry unlocks the note for another choice', async ({ page, planner }) => {
   const saved = await save(planner, 'Article')
   await android(page, planner, { subject: 'Separate', text: url })

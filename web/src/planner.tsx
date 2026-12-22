@@ -506,6 +506,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   )
   // Neither action moves the screen behind the draft, even when the saved task
   // is outside the active view. The next queued share opens once this closes.
+  // A draft with other changes stays open, since only its note was saved.
   const appendNote: DuplicateActions['append'] = (i, text, settled) => {
     let message = 'Note added to ' + i.title
     if (i.done) message += ' · Still completed'
@@ -515,10 +516,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       appendNote: { id: i.id, text, url: i.url! },
       settled(outcome, retry) {
         // Retry can finish long after the user left this draft for something else.
-        const waiting = settled(outcome, retry)
+        const draft = settled(outcome, retry)
         if (outcome !== 'saved') return
-        if (waiting) close()
-        notify(message)
+        if (draft === 'done') close()
+        notify(draft === 'edited' ? message + ' · New task not saved yet' : message)
       },
     })
   }

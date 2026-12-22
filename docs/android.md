@@ -102,6 +102,7 @@ Planner checks the shared link against every task on the phone, including comple
 - Open tasks come first. If more than three match, tap **Show more**.
 - The whole address must match, including anything after `?` or `#`. Capital letters in the site name make no difference. Planner never opens the page or combines tasks for you.
 - **Back** in **Add note** returns to the draft and keeps your text under **Unfinished note**. Add it to any of the saved tasks, or tap **Use in new task**. Planner asks before you leave it behind. **Undo** removes a note you just added.
+- The draft closes after **Add note**. If you changed anything else in it, such as adding checklist steps, it stays open so you can add it or cancel.
 - If Planner cannot confirm that a note was saved, the text stays locked. Tap **Try again** or **Retry**. The note is never added twice.
 - If the notes also changed on another device before the phone syncs, Planner keeps both. If the task was deleted or given another link there, the note waits in **Sync details** for you to decide.
 
