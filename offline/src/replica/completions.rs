@@ -310,11 +310,15 @@ impl Action {
                     out.send(step);
                 }
                 "set_due_date" => {
-                    // The server already completed the date this step chose.
-                    // Its deadline is newer unless the phone also chose a rule.
-                    if step["arguments"]["due_repeat"].is_null()
-                        && added(old, live).any(|c| Some(c.due) == after.due)
-                    {
+                    if let Some((due, rule)) = carried(old, after, live)? {
+                        if rule != live.due_repeat && out.theirs.item().done && !after.done {
+                            out.edit("reopen_task", json!({}));
+                        }
+                        // An earlier step can have stopped or moved it.
+                        let current = out.theirs.item();
+                        if (current.due, current.due_repeat) != (due, rule) {
+                            out.put_deadline(due, rule);
+                        }
                         continue;
                     }
                     out.send(step);
@@ -387,6 +391,33 @@ fn passed(before: &Item, after: &Item, live: &Item) -> bool {
             live.due_alert == after.due_alert,
         )
         && added(before, live).any(|o| after.due == Some(o.due) || after.due == Some(o.next_due))
+}
+
+/// Where a deadline the phone chose is now, if the server has completed that
+/// date since. The server's deadline is newer. A rule that only the phone
+/// chose carries on past the completed dates.
+fn carried(
+    before: &Item,
+    after: &Item,
+    live: &Item,
+) -> Result<Option<(Option<NaiveDate>, Option<DueRepeat>)>> {
+    let mut done: Vec<_> = added(before, live).collect();
+    if !done.iter().any(|c| Some(c.due) == after.due) {
+        return Ok(None);
+    }
+    let rule = after.due_repeat;
+    if rule == live.due_repeat || rule == before.due_repeat {
+        return Ok(Some((live.due, live.due_repeat)));
+    }
+    if rule.is_none() {
+        return Ok(Some((live.due, None)));
+    }
+    let mut next = after.clone();
+    while let Some(i) = done.iter().position(|c| Some(c.due) == next.due) {
+        let c = done.remove(i);
+        time::complete(&mut next, c.id, c.completed_on)?;
+    }
+    Ok(Some((next.due, rule)))
 }
 
 fn changed() -> Error {
