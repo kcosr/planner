@@ -397,8 +397,10 @@ async function change(action: Action, body: Record<string, unknown>, approved = 
     return current === epoch
   } catch (e) {
     if (current === epoch) {
-      if (e instanceof ApiError && e.problem.code === 'conflict') void recover()
-      fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(action, body))
+      const code = e instanceof ApiError ? e.problem.code : undefined
+      if (code === 'conflict' || code === 'stale_alert') void recover()
+      if (code === 'stale_alert') alertChanged()
+      else fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(action, body))
     }
     return false
   } finally {
@@ -419,7 +421,7 @@ export function useLibrary() {
         if (current !== epoch) return false
         const batch = commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
-        return change('batch', { operation_id: uid(), ...batch }, options.allowLate)
+        return change('batch', { operation_id: uid(), ...batch, alert: options.alert }, options.allowLate)
       } catch (e) {
         fail(e)
         return false

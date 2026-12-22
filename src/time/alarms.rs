@@ -263,6 +263,12 @@ fn lookup(data: &Data, id: &str, key: AlarmKey, item: &Item) -> Option<Alarm> {
     Some(alarm)
 }
 
+/// A dismissed or moved alert keeps its ID and leaves its work unchanged, so
+/// anything that acts on one compares what was on screen.
+pub fn stale_alert() -> Error {
+    Error::new("stale_alert", "This reminder changed. Check it in Planner.")
+}
+
 /// Move a phone's exceptions with newly imported items. Dismissals and
 /// snoozes refer to a civil occurrence and a particular timing rule, not just
 /// an instant. Rebuild keys in the receiving plan's zone, including DST gaps.

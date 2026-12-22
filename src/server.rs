@@ -123,7 +123,7 @@ impl IntoResponse for Error {
             "request_too_large" => 413,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
             | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "rollback" | "stale_head"
-            | "cancelled" => 409,
+            | "cancelled" | "stale_alert" => 409,
             "contract_error" | "internal" | "invalid_record" | "backup_error" => 500,
             "storage_error" => 503,
             _ => 400,

@@ -44,6 +44,47 @@ async function overrides(page: Page, planner: Planner) {
   return alarms as { id: string; at: number; day: string; kind: string }[]
 }
 
+/** A session at 10 AM. Its Day list clock stays at 9 AM when the session moves. */
+async function fixedClock(planner: Planner) {
+  const work = await task(planner, { title: 'Draft agenda' })
+  const entry = await planner.op('add_to_day_list', { task_id: work.id, day: day(1) })
+  const alert = await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: entry.revision,
+    source: 'plan',
+    clock: '09:00',
+  })
+  const session = await planner.op('schedule_day_entry', {
+    id: alert.id,
+    expected_revision: alert.revision,
+    start: '10:00',
+    minutes: 30,
+  })
+  await planner.op('set_reminder', {
+    id: session.id,
+    expected_revision: session.revision,
+    source: 'plan',
+    off: true,
+  })
+  return {
+    ...work,
+    move: async (start: string) => {
+      const { id, revision } = (await work.read()).plans[0]
+      await planner.op('reschedule_session', { id, expected_revision: revision, day: day(1), start })
+    },
+  }
+}
+/** Hold the next save between its checks in this tab and the server. */
+async function holdSave(page: Page) {
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/batch', async (route) => {
+    await gate
+    await route.continue()
+  })
+  return release
+}
+
 test('Finish on a card ends one occurrence and keeps the series and its deadline', async ({ page, planner }) => {
   const work = await task(planner, {
     title: 'Practice',
@@ -191,36 +232,101 @@ test('Reschedule moves only the occurrence that rang', async ({ page, planner })
   )
 })
 
+for (const choice of ['Finish session', 'Complete task'] as const)
+  for (const handled of ['dismissed', 'snoozed'] as const)
+    test(`a delayed ${choice} changes nothing once another device ${handled} the reminder`, async ({
+      page,
+      planner,
+    }) => {
+      const work = await task(planner, { title: 'Call', session: { day: day(1), start: '09:00', minutes: 30 } })
+      await remindAtStart(planner, work.id)
+      await deliver(page, at(1, '09:00'))
+      const [alert] = await overrides(page, planner)
+      const release = await holdSave(page)
+      const request = page.waitForRequest('**/api/batch')
+      if (choice === 'Complete task') {
+        await cards(page).getByRole('button', { name: 'More…' }).click()
+        await options(page)
+          .getByRole('button', { name: /^Complete task/ })
+          .click()
+      } else await cards(page).getByRole('button', { name: choice }).click()
+      expect((await request).postDataJSON().alert).toEqual({ id: alert.id, at: alert.at })
+      // This leaves the revisions of the task and its session alone.
+      const before = await work.read()
+      const args = { id: alert.id, expected_revision: before.revision }
+      if (handled === 'dismissed') await planner.op('dismiss_reminder', args)
+      else await planner.op('snooze_reminder', { ...args, until: at(1, '15:00') })
+      release()
+      await expect(page.locator('.plannerFault')).toContainText('This reminder changed')
+      await expect(page.locator('.plannerFault').getByRole('button', { name: 'Retry' })).toHaveCount(0)
+      expect(await work.read()).toEqual(before)
+      await expect(cards(page)).toHaveCount(0)
+    })
+
+test('a delayed Finish still saves once when nothing else handled the reminder', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Call', session: { day: day(1), start: '09:00', minutes: 30 } })
+  await remindAtStart(planner, work.id)
+  await deliver(page, at(1, '09:00'))
+  // The first response is lost after the server saved it.
+  let sent = 0
+  await page.route('**/api/batch', async (route) => {
+    if (sent++) return route.continue()
+    await route.fetch()
+    await route.abort()
+  })
+  await cards(page).getByRole('button', { name: 'Finish session' }).click()
+  await expect(toast(page)).toContainText('Session finished')
+  await expect(cards(page)).toHaveCount(0)
+  expect(sent).toBe(2)
+  expect((await work.read()).plans[0].finished).toBe(true)
+})
+
+test('open choices follow a session that moves under its reminder', async ({ page, planner }) => {
+  const work = await fixedClock(planner)
+  await deliver(page, at(1, '09:00'))
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  await expect(options(page)).toContainText('10 – 10:30 AM')
+  await work.move('11:00')
+  await expect(options(page)).toContainText('11 – 11:30 AM')
+  await options(page)
+    .getByRole('button', { name: /^Finish session/ })
+    .click()
+  await expect(toast(page)).toContainText('Session finished')
+  expect((await work.read()).plans[0].finished).toBe(true)
+})
+
+test('open choices keep their times and offers current', async ({ page, planner }) => {
+  const { lists } = await planner.state()
+  const event = randomUUID()
+  await planner.op('create_event', {
+    id: event,
+    list_id: lists[0].id,
+    title: 'Studio visit',
+    day: day(1),
+    start: '14:00',
+    minutes: 60,
+  })
+  await remindAtStart(planner, event, [15])
+  await deliver(page, at(1, '13:45'))
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  const choice = (name: string) => options(page).getByRole('button', { name: new RegExp('^' + name) })
+  await expect(choice('10 minutes')).toContainText('1:55 PM')
+  await choice('30 minutes').focus()
+  await page.clock.runFor(7 * 60000)
+  await expect(choice('10 minutes')).toContainText('2:02 PM')
+  await expect(choice('30 minutes')).toBeFocused()
+  await expect(choice('When it starts')).toBeVisible()
+  await page.clock.runFor(8 * 60000)
+  await expect(choice('10 minutes')).toContainText('2:10 PM')
+  await expect(choice('When it starts')).toHaveCount(0)
+  await expect(choice('30 minutes')).toBeFocused()
+})
+
 test('a card never finishes a session that moved after it appeared', async ({ page, planner }) => {
-  // The Day list clock stays at 9 AM when its session moves.
-  const work = await task(planner, { title: 'Draft agenda' })
-  const entry = await planner.op('add_to_day_list', { task_id: work.id, day: day(1) })
-  const alert = await planner.op('set_reminder', {
-    id: entry.id,
-    expected_revision: entry.revision,
-    source: 'plan',
-    clock: '09:00',
-  })
-  const session = await planner.op('schedule_day_entry', {
-    id: alert.id,
-    expected_revision: alert.revision,
-    start: '10:00',
-    minutes: 30,
-  })
-  const off = await planner.op('set_reminder', {
-    id: session.id,
-    expected_revision: session.revision,
-    source: 'plan',
-    off: true,
-  })
+  const work = await fixedClock(planner)
   await deliver(page, at(1, '09:00'))
   await page.route('**/api/alarms?*', (r) => r.abort())
-  await planner.op('reschedule_session', {
-    id: session.id,
-    expected_revision: off.revision,
-    day: day(1),
-    start: '11:00',
-  })
+  await work.move('11:00')
   await expect(page.locator('.plannerFault')).toContainText('Could not refresh reminders')
   await page.unroute('**/api/alarms?*')
   await cards(page).getByRole('button', { name: 'Finish session' }).click()
