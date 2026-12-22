@@ -45,7 +45,7 @@ test('reminder leads, simultaneous starts, snooze and dismissal survive refresh 
   await page.clock.fastForward(300000)
   await expect(alerts).toHaveCount(2)
   const sync = alerts.filter({ hasText: 'Team sync' })
-  await sync.getByText('Dismiss').click()
+  await sync.getByRole('button', { name: 'Dismiss' }).click()
   await expect(sync).toHaveCount(0)
   const report = alerts.filter({ hasText: 'Write report' })
   await report.getByText('Snooze 10 min').click()
@@ -54,7 +54,7 @@ test('reminder leads, simultaneous starts, snooze and dismissal survive refresh 
   await expect(alerts).toHaveCount(0)
   await page.clock.fastForward(11000)
   await expect(report).toHaveCount(1)
-  await report.getByText('Dismiss').click()
+  await report.getByRole('button', { name: 'Dismiss' }).click()
   await expect(alerts).toHaveCount(0)
 })
 test('pause skips triggers without cancelling the next session or replaying recent missed alerts', async ({
@@ -176,7 +176,7 @@ test('a failed schedule refresh keeps visible cards, blocks stale writes and off
   await expect(page.locator('.plannerFault')).toContainText('Could not refresh reminders')
   await expect(report).toBeVisible()
   const failed = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/alarms'))
-  await report.getByText('Dismiss').click()
+  await report.getByRole('button', { name: 'Dismiss' }).click()
   await failed
   expect(writes).toHaveLength(0)
   await page.unroute('**/api/alarms?*')

@@ -46,6 +46,9 @@ test('phone-only capture, Undo after restart, preferences and foreground alerts 
     title: first.title,
     at: Date.now(),
     body: 'Time for work',
+    plan_id: null,
+    day: '2027-01-14',
+    kind: 'due',
   }
   let dismissed = false
   const actions: string[] = []
@@ -151,7 +154,7 @@ test('phone-only capture, Undo after restart, preferences and foreground alerts 
     for (let n = 0; n < 2; n++) bridge.onmessage({ data: JSON.stringify({ event: 'alarm', alarm }) })
   }, alarm)
   await expect(alerts).toHaveCount(1)
-  await alerts.getByText('Dismiss').click()
+  await alerts.getByRole('button', { name: 'Dismiss' }).click()
   await expect(alerts).toHaveCount(0)
   await expect.poll(() => dismissed).toBe(true)
   const input = page.getByRole('textbox', { name: 'New task', exact: true })
