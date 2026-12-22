@@ -1,6 +1,7 @@
 //! One read evaluator for HTTP, CLI and MCP. Grants are checked before name
 //! resolution or filtering, and projected again when including related data.
 mod availability;
+mod conditions;
 mod contracts;
 mod evaluate;
 mod layouts;

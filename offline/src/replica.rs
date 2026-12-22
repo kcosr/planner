@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 mod actions;
+#[cfg(test)]
+mod list_tests;
 mod merge;
 mod sync;
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use super::*;
-use chrono::Datelike;
+use chrono::{DateTime, Datelike, SubsecRound, Utc};
 use schedule::{Deadline, Frequency, Slot};
 
 #[derive(Deserialize, JsonSchema)]
@@ -29,6 +29,8 @@ pub(super) struct CreateTask {
     session: Option<Slot>,
     /// Echo only after deciding to plan beyond the deadline.
     confirm_past_due: Option<Deadline>,
+    /// When the task was first captured, if that was earlier than this request. Defaults to now. A future time is recorded as now.
+    created_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -59,6 +61,8 @@ pub(super) struct CreateEvent {
     repeat: Option<Frequency>,
     /// Last possible date, inclusive.
     until: Option<NaiveDate>,
+    /// When the appointment was first captured, if earlier than this request. Defaults to now. A future time is recorded as now.
+    created_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -104,6 +108,16 @@ pub(super) struct Star {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Keep {
+    /// Task ID.
+    id: Uuid,
+    expected_revision: i64,
+    /// True leaves this task out of Calendar's Unscheduled section. False returns it unless its whole list is kept.
+    keep_on_list: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Due {
     /// Task ID.
     id: Uuid,
@@ -119,6 +133,16 @@ fn checked_title(title: String) -> Result<String> {
         return Err(Error::invalid("A title is required."));
     }
     Ok(title)
+}
+
+/// Milliseconds are enough to sort by, and match the phone's clock. A phone
+/// running ahead must not date its captures after everyone else's.
+fn capture_time(claimed: Option<DateTime<Utc>>, ctx: &Context) -> Option<DateTime<Utc>> {
+    Some(
+        claimed
+            .map_or(ctx.now, |at| at.min(ctx.now))
+            .trunc_subsecs(3),
+    )
 }
 
 fn add(
@@ -176,6 +200,7 @@ pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Resu
         url: a.url.trim().to_owned(),
         tags: a.tags,
         due: a.due,
+        created_at: capture_time(a.created_at, ctx),
         ..Default::default()
     };
     add(data, ctx, item, a.at_top, a.session, a.confirm_past_due)
@@ -190,6 +215,7 @@ pub(super) fn create_event(a: CreateEvent, data: &mut Data, ctx: &Context) -> Re
         url: a.url.trim().to_owned(),
         tags: a.tags,
         event: true,
+        created_at: capture_time(a.created_at, ctx),
         ..Default::default()
     };
     let slot = Slot {
@@ -284,6 +310,12 @@ pub(super) fn move_task_to_list(a: MoveList, data: &mut Data, ctx: &Context) -> 
 pub(super) fn set_starred(a: Star, data: &mut Data, ctx: &Context) -> Result<Change> {
     edit(data, ctx, a.id, a.expected_revision, None, |i| {
         i.focus = a.starred;
+        Ok(())
+    })
+}
+pub(super) fn set_keep_on_list(a: Keep, data: &mut Data, ctx: &Context) -> Result<Change> {
+    edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
+        i.keep_on_list = a.keep_on_list;
         Ok(())
     })
 }

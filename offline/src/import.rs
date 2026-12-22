@@ -220,7 +220,17 @@ impl<'a> Catalog<'a> {
 }
 
 fn same_filters(a: &View, b: &View) -> bool {
-    a.focus == b.focus
+    let conditions = |v: &View| {
+        (
+            v.focus,
+            v.overdue,
+            v.due_within_days,
+            v.no_upcoming,
+            v.untagged,
+            v.recurring,
+        )
+    };
+    conditions(a) == conditions(b)
         && [
             (&a.lists, &b.lists),
             (&a.exclude_lists, &b.exclude_lists),
@@ -244,12 +254,17 @@ fn catalog_copies(
 ) -> HashMap<Uuid, String> {
     let mut copies = HashMap::new();
     let mut offer =
-        |id: Uuid, kind: Kind, name: &str, before: &str, current: &str, extra: Option<&str>| {
+        |id: Uuid, kind: Kind, name: &str, before: &str, current: &str, extra: &[(&str, bool)]| {
             let mut changes = vec![];
             if name != before && name != current {
                 changes.push("name");
             }
-            changes.extend(extra);
+            changes.extend(
+                extra
+                    .iter()
+                    .filter(|(_, edited)| *edited)
+                    .map(|(key, _)| *key),
+            );
             if changes.is_empty() {
                 return;
             }
@@ -271,19 +286,21 @@ fn catalog_copies(
         {
             let color = !list.color.eq_ignore_ascii_case(&old.color)
                 && !list.color.eq_ignore_ascii_case(&live.color);
+            let keep =
+                list.keep_on_list != old.keep_on_list && list.keep_on_list != live.keep_on_list;
             offer(
                 list.id,
                 Kind::List,
                 &list.name,
                 &old.name,
                 &live.name,
-                color.then_some("color"),
+                &[("color", color), ("keep_on_list", keep)],
             );
         }
     }
     for tag in &phone.tags {
         if let (Some(old), Some(live)) = (original.tags.get(&tag.id), server.tags.get(&tag.id)) {
-            offer(tag.id, Kind::Tag, &tag.name, &old.name, &live.name, None);
+            offer(tag.id, Kind::Tag, &tag.name, &old.name, &live.name, &[]);
         }
     }
     for view in &phone.views {
@@ -296,7 +313,7 @@ fn catalog_copies(
                 &view.name,
                 &old.name,
                 &live.name,
-                filters.then_some("filters"),
+                &[("filters", filters)],
             );
         }
     }
@@ -309,6 +326,8 @@ fn same_item(phone: &Item, server: &Item) -> bool {
     }
     let mut candidate = phone.clone();
     candidate.revision = server.revision;
+    // An older copy has no capture time. That is not a phone edit.
+    candidate.created_at = server.created_at;
     for (p, other) in candidate.plans.iter_mut().zip(&server.plans) {
         p.revision = other.revision;
     }
@@ -565,10 +584,24 @@ fn plan(
             map.translate(group);
         }
     }
+    let kept_lists: HashSet<_> = phone
+        .lists
+        .iter()
+        .filter(|l| l.keep_on_list)
+        .map(|l| l.id)
+        .collect();
     for item in &mut added.items {
         map.copy_id(&mut item.id);
-        if let Some(list) = map.ids.get(&item.list) {
-            item.list = *list;
+        if let Some(&list) = map.ids.get(&item.list) {
+            // Joining an existing list adopts its settings. Tasks that were
+            // out of Unscheduled on the phone must not all reappear there.
+            if !item.event
+                && kept_lists.contains(&item.list)
+                && server.lists.get(&list).is_some_and(|l| !l.keep_on_list)
+            {
+                item.keep_on_list = true;
+            }
+            item.list = list;
         }
         map.translate(&mut item.tags);
         for p in &mut item.plans {

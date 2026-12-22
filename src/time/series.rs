@@ -81,7 +81,7 @@ pub fn due_dates(item: &Item, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> 
     let Some(day) = item.due else {
         return Vec::new();
     };
-    if !item.monthly {
+    if !recurring_deadline(item) {
         return if (from..=to).contains(&day) {
             vec![day]
         } else {
@@ -98,6 +98,17 @@ pub fn due_dates(item: &Item, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> 
         from,
         to,
     )
+}
+
+/// Does completing this task move its deadline to another date? This and
+/// `due_dates` are the only places that know the kinds of repeating deadline.
+pub fn recurring_deadline(item: &Item) -> bool {
+    item.monthly
+}
+
+/// A repeating deadline or any repeating placement makes an item recurring.
+pub fn recurring(item: &Item) -> bool {
+    recurring_deadline(item) || item.plans.iter().any(|p| p.repeat.is_some())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

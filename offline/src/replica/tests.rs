@@ -1,14 +1,14 @@
 use super::*;
 
-const NOW: i64 = 1_798_761_600_000;
-const LIST: &str = "00000000-0000-4000-8000-000000000001";
-const DEVICE: &str = "00000000-0000-4000-8000-000000000002";
-const EPOCH: &str = "00000000-0000-4000-8000-000000000003";
-const TASK: &str = "00000000-0000-4000-8000-000000000004";
-const PLAN: &str = "00000000-0000-4000-8000-000000000005";
-const OTHER: &str = "00000000-0000-4000-8000-000000000006";
+pub(super) const NOW: i64 = 1_798_761_600_000;
+pub(super) const LIST: &str = "00000000-0000-4000-8000-000000000001";
+pub(super) const DEVICE: &str = "00000000-0000-4000-8000-000000000002";
+pub(super) const EPOCH: &str = "00000000-0000-4000-8000-000000000003";
+pub(super) const TASK: &str = "00000000-0000-4000-8000-000000000004";
+pub(super) const PLAN: &str = "00000000-0000-4000-8000-000000000005";
+pub(super) const OTHER: &str = "00000000-0000-4000-8000-000000000006";
 
-fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
+pub(super) fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     let mut v = json!({
         "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":SYNC_PROTOCOL,"complete":true,
         "after":after,"items":items,"lists":[],"views":[],"tags":[],"settings":{},
@@ -21,11 +21,11 @@ fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     v
 }
 
-fn item(name: &str, notes: &str, revision: i64) -> Value {
+pub(super) fn item(name: &str, notes: &str, revision: i64) -> Value {
     json!({"id":TASK,"revision":revision,"title":name,"notes":notes,"list":LIST})
 }
 
-fn call(state: &mut Value, op: &str, arg: Value) -> Result<Value> {
+pub(super) fn call(state: &mut Value, op: &str, arg: Value) -> Result<Value> {
     // Every call crosses the persistence boundary like a process restart.
     let response = run(json!({"state":state,"op":op,"arg":arg,"now":NOW}))?;
     if let Some(next) = response.get("state") {
@@ -35,31 +35,31 @@ fn call(state: &mut Value, op: &str, arg: Value) -> Result<Value> {
     Ok(response["result"].clone())
 }
 
-fn get(s: &mut Value, op: &str) -> Value {
+pub(super) fn get(s: &mut Value, op: &str) -> Value {
     call(s, op, json!({})).unwrap()
 }
 
-fn paired(items: Value) -> Value {
+pub(super) fn paired(items: Value) -> Value {
     let mut s = Value::Null;
     call(&mut s, "pull", feed(None, 40, items)).unwrap();
     s
 }
 
-fn step(name: &str, args: Value) -> Value {
+pub(super) fn step(name: &str, args: Value) -> Value {
     json!({"name":name,"arguments":args})
 }
 
-fn batch(steps: Value) -> Value {
+pub(super) fn batch(steps: Value) -> Value {
     json!({"operation_id":Uuid::new_v4(),"action":"batch","body":{"guard":[],"steps":steps}})
 }
 
-fn edit(s: &mut Value, name: &str, args: Value) -> Value {
+pub(super) fn edit(s: &mut Value, name: &str, args: Value) -> Value {
     let action = batch(json!([step(name, args)]));
     call(s, "edit", action.clone()).unwrap();
     action["operation_id"].clone()
 }
 
-fn update(s: &mut Value, title: &str, notes: &str) -> Value {
+pub(super) fn update(s: &mut Value, title: &str, notes: &str) -> Value {
     edit(
         s,
         "update_task",
@@ -67,11 +67,11 @@ fn update(s: &mut Value, title: &str, notes: &str) -> Value {
     )
 }
 
-fn attempt(s: &mut Value) -> Value {
+pub(super) fn attempt(s: &mut Value) -> Value {
     serde_json::from_str(get(s, "attempt").as_str().unwrap()).unwrap()
 }
 
-fn ack(s: &mut Value, msg: &Value, seq: i64, undoable: bool) {
+pub(super) fn ack(s: &mut Value, msg: &Value, seq: i64, undoable: bool) {
     call(
         s,
         "receipt",
@@ -80,7 +80,7 @@ fn ack(s: &mut Value, msg: &Value, seq: i64, undoable: bool) {
     .unwrap();
 }
 
-fn undo(s: &mut Value, id: Value) -> Result<Value> {
+pub(super) fn undo(s: &mut Value, id: Value) -> Result<Value> {
     call(
         s,
         "edit",

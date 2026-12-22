@@ -34,7 +34,7 @@ Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags
 
 A list and a saved view can both be named **Work**. `get_list` looks up the list and `get_view` looks up the view. In `list_tasks`, `query_view` or `get_calendar`, use `{"list":"Work"}` for items in the home list, `{"view":"Work"}` for items matching the view, or `{"list":"Work","view":"Work"}` for their intersection. Search can return both records with separate IDs and kinds.
 
-Supply a built-in or saved view name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view selects specific `lists` or uses `all_lists: true` to include future lists too, omitting any `exclude_lists`. Its `tags_all`, `tags_any`, `tags_none` and `focus` rules apply together. Additional filters only narrow the current call.
+Supply a built-in or saved view name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view selects specific `lists` or uses `all_lists: true` to include future lists too, omitting any `exclude_lists`. Its tag groups, `focus` and [conditions](#conditions-in-saved-views) apply together. Additional filters only narrow the current call.
 
 `get_view` describes these groups as arrays of labels with IDs and names. It also returns Planner’s time zone and local date, the default layouts and each layout’s record kinds, grouping, sort keys and date rule. Without `list_lists` the source fields are null, and without `list_tags` the three tag groups are null. Running a view with explicit list or tag references, including exclusions, requires the corresponding collection grants.
 
@@ -63,12 +63,37 @@ Use `text` for case-insensitive, Unicode-normalized word matching. All words mus
 | `tags_all`, `tags_any`, `tags_none`, `untagged` | Arrays of tag names or IDs for all, any or excluded matches. Use the boolean `untagged` to test for no labels. |
 | `item_id`, `plan_id` | Restrict to the task or event UUID, or to one placement or series UUID. |
 | `starred`, `status`, `session_status` | A boolean star, task state `open` or `completed`, and independent work state `planned` or `finished`. Session filters apply to the same occurrence as date and time filters. |
+| `keep_on_list` | `true` selects tasks kept on their list, either individually or through a list that keeps every task. `false` selects the rest. |
 | `placement` | `none` means no placements at all. `day`, `session` and `both` filter by placement type. `upcoming` includes in-progress work. `no_upcoming` also includes tasks with only past or finished plans. |
 | `has_due`, `due_from`, `due_to`, `overdue` | Deadline presence, inclusive deadline bounds and whether the open task is past due. Monthly deadlines can match later months. |
 | `missed`, `recurring` | Test unfinished past placements or repeating schedules. On tasks without placement filters, recurring includes a monthly deadline. |
 | `date`, or `from` and `to` | One date or inclusive occurrence range. Use YYYY-MM-DD, today, yesterday or tomorrow. `date` also accepts `this_week`, `last_week` and `next_week` starting Monday. |
 | `start`, `end` | Local HH:MM interval with an inclusive start and exclusive end. Blocks match when they overlap the interval. Reminder filters use the trigger instant. |
-| `sort`, `descending` | Override order with `manual`, `title`, `due`, `time` or `kind`. IDs break ties. |
+| `sort`, `descending` | Override order with `manual`, `title`, `due`, `starred`, `created`, `time` or `kind`. See [sorting](#sort-a-list). |
+
+### Conditions in saved views
+
+`get_view` returns the conditions of a saved view as `untagged`, `overdue`, `due_within_days`, `no_upcoming` and `recurring`. Planner evaluates them again for every request in its own time zone, so a view changes its matches at midnight without an edit.
+
+| Condition | Matches |
+| --- | --- |
+| `due_within_days` | Open tasks with a deadline from today through that many days later. `0` means today and `7` reaches the same weekday next week. A repeating deadline matches on any date in the range. |
+| `overdue` | Open tasks past their deadline. Together with `due_within_days`, a task matching either one is included. |
+| `no_upcoming` | Open tasks with no plan left: nothing scheduled, or only past and finished plans. A task planned for today or in progress has an upcoming plan. |
+| `untagged` | Tasks and appointments with no labels. |
+| `recurring` | Repeating schedules and tasks with a repeating deadline. |
+
+All other conditions narrow the view. The two deadline conditions and `no_upcoming` leave out appointments. A view with `no_upcoming` needs both placement grants, `get_day_list` and `list_sessions`, so a restricted agent cannot mistake a hidden plan for an unplanned task. The equivalent query filters are `due_from` and `due_to`, `overdue`, `"placement":"no_upcoming"`, `untagged` and `recurring`.
+
+### Match the Unscheduled sidebar
+
+Calendar's **Unscheduled** sidebar shows open tasks without placements and leaves out those kept on their list. Reproduce it with `list_tasks` and `{"status":"open","placement":"none","keep_on_list":false}`, adding the same `view` or `list`. The built-in Unscheduled view stays literal and includes kept tasks. Task rows report their own setting as `keep_on_list`, and list rows report the setting for the whole list. A kept task remains in its list, search and every other query. It can be scheduled at any time.
+
+### Sort a list
+
+Sorting changes only the returned order. The stored manual order stays as it was. `due` starts with the earliest deadline, `starred` puts starred tasks first and `created` starts with the oldest. `descending` reverses the values. Tasks without a deadline or a known creation date come last in both directions, and ties follow the manual order.
+
+`created_at` is `null` when Planner does not know when an item was created, for example after an import from a file that has no dates. Planner never substitutes an estimate.
 
 ## Schedules and reminders
 

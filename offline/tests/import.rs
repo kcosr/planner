@@ -596,3 +596,54 @@ fn catalog_review_ignores_revisions_reordering_and_already_synced_edits() {
         json!([])
     );
 }
+
+#[test]
+fn import_carries_keep_choices_capture_times_and_view_conditions() {
+    let captured = Utc.with_ymd_and_hms(2026, 11, 2, 9, 0, 0).unwrap();
+    let mut phone = plan("UTC", "Trips");
+    phone.lists[0].keep_on_list = true;
+    phone.items.push(Item {
+        created_at: Some(captured),
+        ..task(&phone)
+    });
+    phone.views.push(View {
+        id: Uuid::new_v4(),
+        name: "This week".into(),
+        due_within_days: Some(7),
+        overdue: true,
+        ..View::default()
+    });
+    let remote = plan("UTC", "Work");
+    let mut args = preview(&phone, &remote, &json!({}), None).unwrap();
+    let choose = |choice: Value| json!({phone.lists[0].id.to_string():choice});
+
+    // A renamed copy keeps the list setting and leaves the task alone.
+    args["choices"] = choose(json!({"rename":"Phone inbox"}));
+    let copy = build(&phone, &remote, &args, None).unwrap();
+    assert!(copy.lists[0].keep_on_list && !copy.items[0].keep_on_list);
+    assert_eq!(copy.items[0].created_at, Some(captured));
+    assert_eq!(copy.views[0].due_within_days, Some(7));
+    assert!(copy.views[0].overdue);
+    merge(&remote, &copy, Uuid::new_v4(), 9).unwrap();
+
+    // The existing server list keeps its own setting. The task keeps its place.
+    args["choices"] = choose(json!({"target":remote.lists[0].id}));
+    let joined = build(&phone, &remote, &args, None).unwrap();
+    assert!(joined.lists.is_empty());
+    assert!(joined.items[0].keep_on_list);
+}
+
+#[test]
+fn recovery_reviews_keep_and_condition_edits_but_not_a_learned_capture_time() {
+    let confirmed = with_catalog();
+    let mut remote = confirmed.clone();
+    remote.items[0].created_at = Some(Utc.with_ymd_and_hms(2026, 11, 2, 9, 0, 0).unwrap());
+    let mut phone = confirmed.clone();
+    let same = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(same["differing"], json!([]));
+    phone.lists[0].keep_on_list = true;
+    phone.views[0].no_upcoming = true;
+    let summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(summary["differing"][0]["changes"], json!(["keep_on_list"]));
+    assert_eq!(summary["differing"][1]["changes"], json!(["filters"]));
+}

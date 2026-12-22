@@ -1,0 +1,613 @@
+//! Keep on list, capture times, list sorting and the view conditions that
+//! follow today's date. Each case goes through the published tool schemas.
+use chrono::{DateTime, Days, NaiveDate, Utc};
+use planner::{
+    changes, commands,
+    db::Database,
+    model::{Data, Item, List, Plan, Result, Tag, View},
+    queries,
+    registry::{Context, tool},
+};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+fn id(n: u128) -> Uuid {
+    Uuid::from_u128(n)
+}
+fn day(s: &str) -> NaiveDate {
+    s.parse().unwrap()
+}
+fn at(s: &str) -> DateTime<Utc> {
+    s.parse().unwrap()
+}
+fn plan(n: u128, d: &str, start: Option<i32>) -> Plan {
+    Plan {
+        id: id(n),
+        revision: 1,
+        day: day(d),
+        start,
+        minutes: 60,
+        ..Default::default()
+    }
+}
+fn task(n: u128, title: &str) -> Item {
+    Item {
+        id: id(n),
+        revision: 1,
+        title: title.into(),
+        list: id(1),
+        order: n as i64,
+        ..Default::default()
+    }
+}
+
+/// 11:15 on Wednesday 13 January in New York.
+fn fixture(items: Vec<Item>) -> (Data, Context) {
+    let lists = ["Inbox", "Someday"].into_iter().zip(1..);
+    let data = Data {
+        lists: lists
+            .map(|(name, n)| List {
+                id: id(n),
+                revision: 1,
+                name: name.into(),
+                order: n as i64,
+                ..Default::default()
+            })
+            .collect(),
+        tags: vec![Tag {
+            id: id(5),
+            revision: 1,
+            name: "design".into(),
+        }],
+        items,
+        settings: [("zone".into(), json!("America/New_York"))].into(),
+        ..Default::default()
+    };
+    let ctx = Context {
+        now: at("2027-01-13T16:15:00Z"),
+        seq: 1,
+        epoch: id(1000),
+        grants: None,
+    };
+    changes::validate(&data).unwrap();
+    (data, ctx)
+}
+fn allow(ctx: &Context, grants: &[&str]) -> Context {
+    Context {
+        grants: Some(grants.iter().map(|s| s.to_string()).collect()),
+        ..ctx.clone()
+    }
+}
+fn read(data: &Data, ctx: &Context, name: &str, args: Value) -> Result<Value> {
+    let schema = tool(name).unwrap();
+    schema.validate_input(&args)?;
+    let result = queries::run(name, args, data, ctx);
+    if let Ok(value) = &result {
+        schema.validate_output(value).unwrap();
+    }
+    result
+}
+fn write(data: &mut Data, ctx: &Context, name: &str, args: Value) -> Result<Value> {
+    let schema = tool(name).unwrap();
+    let mut wire = args.clone();
+    wire["operation_id"] = json!(Uuid::new_v4());
+    schema.validate_input(&wire)?;
+    let value = commands::run(name, args, data, ctx)?;
+    schema.validate_output(&value).unwrap();
+    changes::validate(data).unwrap();
+    Ok(value)
+}
+fn titles(page: Value) -> Vec<String> {
+    page["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["title"].as_str().unwrap().into())
+        .collect()
+}
+fn tasks(data: &Data, ctx: &Context, args: Value) -> Vec<String> {
+    titles(read(data, ctx, "list_tasks", args).unwrap())
+}
+
+#[test]
+fn keeping_a_task_or_list_only_changes_the_calendar_backlog_query() {
+    let mut other = task(12, "Someday idea");
+    other.list = id(2);
+    let mut meeting = task(13, "Meeting");
+    meeting.event = true;
+    meeting.plans = vec![plan(30, "2027-01-14", Some(540))];
+    let (mut data, ctx) = fixture(vec![task(11, "Buy paint"), other, meeting]);
+    let backlog = json!({"status":"open","placement":"none","keep_on_list":false});
+    assert_eq!(
+        tasks(&data, &ctx, backlog.clone()),
+        ["Buy paint", "Someday idea"]
+    );
+
+    let keep = |keep: bool| json!({"id":id(11),"expected_revision":1,"keep_on_list":keep});
+    let denied = allow(&ctx, &["set_starred", "set_list_keep_on_list"]);
+    let refused = write(&mut data, &denied, "set_keep_on_list", keep(true)).unwrap_err();
+    assert_eq!(refused.code, "forbidden");
+    let one = allow(&ctx, &["set_keep_on_list"]);
+    let receipt = write(&mut data, &one, "set_keep_on_list", keep(true)).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(tasks(&data, &ctx, backlog.clone()), ["Someday idea"]);
+    // Setting the same choice again is a no-op with the same revision.
+    let again = write(&mut data, &one, "set_keep_on_list", keep(true)).unwrap();
+    assert_eq!(again["revision"], 1);
+
+    let whole = json!({"id":id(2),"expected_revision":1,"keep_on_list":true});
+    let refused = write(&mut data, &one, "set_list_keep_on_list", whole.clone()).unwrap_err();
+    assert_eq!(refused.code, "forbidden");
+    write(&mut data, &ctx, "set_list_keep_on_list", whole).unwrap();
+    assert!(tasks(&data, &ctx, backlog).is_empty());
+
+    // Everything else still finds both tasks, including the literal view.
+    for args in [
+        json!({}),
+        json!({"placement":"none"}),
+        json!({"view":"Unscheduled"}),
+        json!({"keep_on_list":true}),
+        json!({"text":"unscheduled"}),
+    ] {
+        assert_eq!(tasks(&data, &ctx, args), ["Buy paint", "Someday idea"]);
+    }
+    let row = read(&data, &ctx, "get_task", json!({"id":"Someday idea"})).unwrap();
+    assert_eq!(row["keep_on_list"], false, "only its list is kept");
+    let list = read(&data, &ctx, "get_list", json!({"id":"Someday"})).unwrap();
+    assert_eq!(list["keep_on_list"], true);
+
+    // A kept task can still be planned, and planning keeps the choice.
+    write(
+        &mut data,
+        &ctx,
+        "schedule_session",
+        json!({"task_id":id(11),"day":"2027-01-14","start":"10:00","minutes":30}),
+    )
+    .unwrap();
+    assert!(data.items[0].keep_on_list);
+    let day = read(&data, &ctx, "get_calendar", json!({"date":"2027-01-14"})).unwrap();
+    assert_eq!(titles(day), ["Meeting", "Buy paint"]);
+
+    // Appointments are never in the backlog, so there is nothing to keep.
+    let event = json!({"id":id(13),"expected_revision":1,"keep_on_list":true});
+    assert_eq!(
+        write(&mut data, &ctx, "set_keep_on_list", event)
+            .unwrap_err()
+            .code,
+        "not_found"
+    );
+    let blind = allow(&ctx, &["list_tasks", "get_day_list", "list_sessions"]);
+    assert_eq!(
+        read(&data, &blind, "list_tasks", json!({"keep_on_list":true}))
+            .unwrap_err()
+            .code,
+        "forbidden",
+        "the filter would reveal a list setting"
+    );
+}
+
+#[test]
+fn sorting_keeps_manual_order_for_ties_and_puts_missing_values_last() {
+    let mut rows = vec![
+        task(11, "banana"),
+        task(12, "Apple"),
+        task(13, "cherry"),
+        task(14, "Date"),
+    ];
+    rows[0].due = Some(day("2027-02-01"));
+    rows[2].due = Some(day("2027-01-20"));
+    rows[3].due = Some(day("2027-02-01"));
+    rows[1].focus = true;
+    rows[3].focus = true;
+    rows[0].created_at = Some(at("2027-01-03T10:00:00Z"));
+    rows[1].created_at = Some(at("2027-01-01T10:00:00Z"));
+    rows[3].created_at = Some(at("2027-01-02T10:00:00.250Z"));
+    let (data, ctx) = fixture(rows);
+    let before = data.clone();
+    for (sort, descending, expected) in [
+        ("manual", false, ["banana", "Apple", "cherry", "Date"]),
+        ("title", false, ["Apple", "banana", "cherry", "Date"]),
+        ("due", false, ["cherry", "banana", "Date", "Apple"]),
+        ("due", true, ["banana", "Date", "cherry", "Apple"]),
+        ("starred", false, ["Apple", "Date", "banana", "cherry"]),
+        ("starred", true, ["banana", "cherry", "Apple", "Date"]),
+        ("created", false, ["Apple", "Date", "banana", "cherry"]),
+        ("created", true, ["banana", "Date", "Apple", "cherry"]),
+    ] {
+        let args = json!({"sort":sort,"descending":descending});
+        assert_eq!(
+            tasks(&data, &ctx, args.clone()),
+            expected,
+            "{sort} {descending}"
+        );
+        // Paging through a snapshot keeps the same total order.
+        let mut paged = Vec::new();
+        let mut next = args;
+        next["limit"] = json!(1);
+        loop {
+            let page = read(&data, &ctx, "list_tasks", next.clone()).unwrap();
+            next["cursor"] = page["next_cursor"].clone();
+            paged.extend(titles(page));
+            if next["cursor"].is_null() {
+                break;
+            }
+        }
+        assert_eq!(paged, expected);
+    }
+    assert_eq!(data, before);
+    let known = read(&data, &ctx, "get_task", json!({"id":id(14)})).unwrap();
+    assert_eq!(known["created_at"], "2027-01-02T10:00:00.250Z");
+    let unknown = read(&data, &ctx, "get_task", json!({"id":id(13)})).unwrap();
+    assert!(unknown.get("created_at").is_none());
+}
+
+#[test]
+fn capture_time_defaults_to_now_and_never_exceeds_it() {
+    let (mut data, mut ctx) = fixture(vec![]);
+    ctx.now = at("2027-01-13T16:15:00.123456789Z");
+    for (n, claimed, expected) in [
+        (20, None, "2027-01-13T16:15:00.123Z"),
+        (21, Some("2027-01-12T08:00:00Z"), "2027-01-12T08:00:00Z"),
+        (22, Some("2030-01-01T00:00:00Z"), "2027-01-13T16:15:00.123Z"),
+    ] {
+        let mut args = json!({"id":id(n),"list_id":id(1),"title":"Captured"});
+        if let Some(claimed) = claimed {
+            args["created_at"] = json!(claimed);
+        }
+        write(&mut data, &ctx, "create_task", args).unwrap();
+        assert_eq!(data.items.last().unwrap().created_at, Some(at(expected)));
+    }
+    write(
+        &mut data,
+        &ctx,
+        "create_event",
+        json!({"list_id":id(1),"title":"Meet","day":"2027-01-14","start":"09:00"}),
+    )
+    .unwrap();
+    assert!(data.items.last().unwrap().created_at.is_some());
+}
+
+fn view(n: u128, name: &str, set: impl FnOnce(&mut View)) -> View {
+    let mut view = View {
+        id: id(n),
+        revision: 1,
+        name: name.into(),
+        ..Default::default()
+    };
+    set(&mut view);
+    view
+}
+
+#[test]
+fn view_conditions_follow_the_owner_date_and_combine_with_fixed_filters() {
+    let due = |n, title: &str, date: &str| Item {
+        due: Some(day(date)),
+        ..task(n, title)
+    };
+    let mut done = due(16, "Paid", "2027-01-12");
+    done.done = true;
+    let mut rent = due(17, "Rent", "2026-12-20");
+    rent.monthly = true;
+    let mut tagged = due(18, "Poster", "2027-01-15");
+    tagged.tags = vec![id(5)];
+    let (mut data, ctx) = fixture(vec![
+        due(11, "Yesterday", "2027-01-12"),
+        due(12, "Today", "2027-01-13"),
+        due(13, "Seventh day", "2027-01-20"),
+        due(14, "Eighth day", "2027-01-21"),
+        task(15, "No deadline"),
+        done,
+        rent,
+        tagged,
+    ]);
+    data.views = vec![
+        view(40, "Week", |v| v.due_within_days = Some(7)),
+        view(41, "Late", |v| v.overdue = true),
+        view(42, "Late or today", |v| {
+            v.overdue = true;
+            v.due_within_days = Some(0);
+        }),
+        view(43, "Loose week", |v| {
+            v.due_within_days = Some(7);
+            v.untagged = true;
+        }),
+        view(44, "Design week", |v| {
+            v.due_within_days = Some(7);
+            v.tags_all = vec![id(5)];
+        }),
+        view(45, "Repeats", |v| v.recurring = true),
+    ];
+    let names = |ctx: &Context, view: &str| tasks(&data, ctx, json!({"view":view}));
+    // Rent was last due in December and repeats on the 20th of January.
+    assert_eq!(
+        names(&ctx, "Week"),
+        ["Today", "Seventh day", "Rent", "Poster"]
+    );
+    assert_eq!(names(&ctx, "Late"), ["Yesterday", "Rent"]);
+    assert_eq!(names(&ctx, "Late or today"), ["Yesterday", "Today", "Rent"]);
+    assert_eq!(names(&ctx, "Loose week"), ["Today", "Seventh day", "Rent"]);
+    assert_eq!(names(&ctx, "Design week"), ["Poster"]);
+    assert_eq!(names(&ctx, "Repeats"), ["Rent"]);
+    // The same tasks as the direct date filter.
+    assert_eq!(
+        names(&ctx, "Week"),
+        tasks(
+            &data,
+            &ctx,
+            json!({"due_from":"today","due_to":"2027-01-20"})
+        )
+    );
+
+    // One minute to midnight in New York is already the 14th in UTC.
+    let mut clock = ctx.clone();
+    clock.now = at("2027-01-14T04:59:00Z");
+    assert_eq!(names(&clock, "Late"), ["Yesterday", "Rent"]);
+    clock.now = at("2027-01-14T05:00:00Z");
+    assert_eq!(names(&clock, "Late"), ["Yesterday", "Today", "Rent"]);
+    assert_eq!(
+        names(&clock, "Week"),
+        ["Seventh day", "Eighth day", "Rent", "Poster"]
+    );
+}
+
+#[test]
+fn no_upcoming_plan_tracks_the_clock_and_agrees_with_the_placement_filter() {
+    let with = |n, title: &str, plans: Vec<Plan>| Item {
+        plans,
+        ..task(n, title)
+    };
+    let weekly = |n, d: &str| Plan {
+        repeat: Some("weekly".into()),
+        ..plan(n, d, Some(540))
+    };
+    let mut meeting = with(19, "Meeting", vec![plan(39, "2027-01-04", Some(540))]);
+    meeting.event = true;
+    let (mut data, ctx) = fixture(vec![
+        with(11, "Nothing", vec![]),
+        with(12, "Missed", vec![plan(31, "2027-01-12", Some(540))]),
+        with(13, "Today list", vec![plan(32, "2027-01-13", None)]),
+        with(14, "Running", vec![plan(33, "2027-01-13", Some(660))]),
+        with(
+            15,
+            "Finished",
+            vec![Plan {
+                finished: true,
+                ..plan(34, "2027-01-15", Some(540))
+            }],
+        ),
+        with(16, "Weekly", vec![weekly(35, "2027-01-06")]),
+        with(
+            17,
+            "Weekly ended",
+            vec![Plan {
+                until: Some(day("2027-01-13")),
+                ..weekly(36, "2027-01-06")
+            }],
+        ),
+        meeting,
+    ]);
+    data.views = vec![
+        view(40, "To plan", |v| v.no_upcoming = true),
+        view(41, "Repeats", |v| v.recurring = true),
+    ];
+    let expected = ["Nothing", "Missed", "Finished", "Weekly ended"];
+    assert_eq!(tasks(&data, &ctx, json!({"view":"To plan"})), expected);
+    assert_eq!(
+        tasks(&data, &ctx, json!({"placement":"no_upcoming"})),
+        expected
+    );
+    // The running session ends at noon.
+    let mut noon = ctx.clone();
+    noon.now = at("2027-01-13T17:00:00Z");
+    assert!(tasks(&data, &noon, json!({"view":"To plan"})).contains(&"Running".into()));
+
+    // Past appointments have nothing left to plan, so the view leaves them out.
+    let agenda = |view: &str, from: &str, to: &str| {
+        titles(
+            read(
+                &data,
+                &ctx,
+                "query_view",
+                json!({"view":view,"layout":"calendar","from":from,"to":to}),
+            )
+            .unwrap(),
+        )
+    };
+    assert_eq!(
+        agenda("To plan", "2027-01-04", "2027-01-15"),
+        ["Weekly ended", "Missed", "Weekly ended", "Finished"]
+    );
+    assert_eq!(
+        agenda("Repeats", "2027-01-13", "2027-01-20"),
+        ["Weekly", "Weekly ended", "Weekly"]
+    );
+}
+
+#[test]
+fn agents_save_replace_and_read_conditions_with_matching_grants() {
+    let (mut data, ctx) = fixture(vec![task(11, "Write")]);
+    for (bad, code) in [
+        (json!({"untagged":true,"tags_any":[id(5)]}), "invalid_input"),
+        (json!({"due_within_days":367}), "invalid_input"),
+        (json!({"due_within_days":-1}), "invalid_input"),
+        (json!({"due_within_days":"seven"}), "invalid_input"),
+        (json!({"stale":true}), "invalid_input"),
+    ] {
+        let mut args = json!({"name":"Bad","all_lists":true});
+        args.as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        let error = write(&mut data, &ctx, "create_view", args).unwrap_err();
+        assert_eq!(error.code, code, "{bad}");
+    }
+    let mut args = json!({"id":id(40),"name":"Plan me","all_lists":true,"exclude_lists":[id(2)],
+        "due_within_days":7,"overdue":true,"no_upcoming":true,"untagged":true,"recurring":true,
+        "tags_none":[id(5)]});
+    write(&mut data, &ctx, "create_view", args.clone()).unwrap();
+    let info = read(&data, &ctx, "get_view", json!({"id":"Plan me"})).unwrap();
+    for (key, value) in [
+        ("due_within_days", json!(7)),
+        ("overdue", json!(true)),
+        ("no_upcoming", json!(true)),
+        ("untagged", json!(true)),
+        ("recurring", json!(true)),
+    ] {
+        assert_eq!(info["view"][key], value, "{key}");
+    }
+    let found = read(
+        &data,
+        &ctx,
+        "search",
+        json!({"kinds":["view"],"text":"due within 7 days recurring"}),
+    )
+    .unwrap();
+    assert_eq!(titles(found), ["Plan me"]);
+
+    // Replacing the filter clears omitted conditions, like the other filters.
+    args = json!({"id":id(40),"expected_revision":data.views[0].revision,"all_lists":true,"recurring":true});
+    write(&mut data, &ctx, "update_view", args).unwrap();
+    let saved = &data.views[0];
+    assert!(saved.recurring && !saved.untagged && !saved.overdue && !saved.no_upcoming);
+    assert_eq!(saved.due_within_days, None);
+
+    let base = ["query_view", "list_views", "list_tasks"];
+    for (set, missing) in [
+        (json!({"untagged":true}), vec!["list_tags"]),
+        (
+            json!({"no_upcoming":true}),
+            vec!["get_day_list", "list_sessions"],
+        ),
+        (
+            json!({"recurring":true}),
+            vec!["get_day_list", "list_sessions"],
+        ),
+        (json!({"overdue":true}), vec![]),
+    ] {
+        let mut args =
+            json!({"id":id(40),"expected_revision":data.views[0].revision,"all_lists":true});
+        args.as_object_mut()
+            .unwrap()
+            .extend(set.as_object().unwrap().clone());
+        write(&mut data, &ctx, "update_view", args).unwrap();
+        let query = json!({"view":"Plan me","kinds":["task"]});
+        for hole in &missing {
+            let grants: Vec<_> = base
+                .iter()
+                .chain(missing.iter().filter(|g| *g != hole))
+                .copied()
+                .collect();
+            let error = read(&data, &allow(&ctx, &grants), "query_view", query.clone());
+            assert_eq!(error.unwrap_err().code, "forbidden", "{set} without {hole}");
+        }
+        let all: Vec<_> = base.iter().chain(&missing).copied().collect();
+        read(&data, &allow(&ctx, &all), "query_view", query).unwrap();
+    }
+    let events = allow(&ctx, &["query_view", "list_views", "list_events"]);
+    let query = json!({"view":"Plan me","kinds":["event"],"date":"today"});
+    assert_eq!(
+        read(&data, &events, "query_view", query).unwrap_err().code,
+        "forbidden",
+        "an overdue condition is about tasks"
+    );
+}
+
+#[tokio::test]
+async fn upgrade_dates_logged_items_and_leaves_phone_imports_unknown() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("before.sqlite");
+    let mut old = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true),
+    )
+    .await
+    .unwrap();
+    let mut migrations = sqlx::migrate!("./migrations");
+    migrations.migrations.to_mut().retain(|m| m.version < 8);
+    migrations.run(&mut old).await.unwrap();
+    let body = |n: u128, title: &str| json!({"id":id(n),"revision":3,"title":title,"list":id(1),"plans":[],"due":null,"month_anchor":null});
+    let inbox = json!({"id":id(1),"revision":1,"name":"Inbox"});
+    for (table, record) in [
+        ("lists", inbox),
+        ("items", body(11, "Typed")),
+        ("items", body(12, "Imported")),
+    ] {
+        sqlx::query(&format!("INSERT INTO {table}(id,body) VALUES(?,?)"))
+            .bind(record["id"].as_str())
+            .bind(record.to_string())
+            .execute(&mut old)
+            .await
+            .unwrap();
+    }
+    let undo = json!([[
+        {"kind":"items","id":id(11),"revision":3,"value":body(11, "Before")},
+        {"kind":"items","id":id(12),"revision":3,"value":null},
+        {"kind":"items","id":id(13),"revision":0,"value":body(13, "Deleted")},
+        {"kind":"lists","id":id(1),"revision":3,"value":{"id":id(1),"name":"Old","revision":1}}
+    ],{"keep":"intact"}]);
+    for sql in [
+        "INSERT INTO meta VALUES(1,'00000000-0000-4000-8000-000000000003',5)",
+        "INSERT INTO settings VALUES('zone','\"UTC\"')",
+        "INSERT INTO devices(id,name,kind,registered,token_hash,grants) VALUES('a','Browser','device','2027-01-13',x'00','[]')",
+        "INSERT INTO changes VALUES(2,'a','o2','create_task','2027-01-02T10:11:12.345678901+00:00'),(3,'a','o3','update_task','2027-01-03T00:00:00+00:00'),(4,'a','o4','import','2027-01-04T00:00:00+00:00'),(5,'a','o5','batch','2027-01-05T00:00:00+00:00')",
+    ] {
+        sqlx::query(sql).execute(&mut old).await.unwrap();
+    }
+    for (seq, n, removed) in [
+        (2, 11, 0),
+        (3, 11, 0),
+        (4, 12, 0),
+        (5, 12, 0),
+        (3, 13, 0),
+        (5, 13, 1),
+    ] {
+        sqlx::query("INSERT INTO change_records VALUES(?,'items',?,?)")
+            .bind(seq)
+            .bind(id(n).to_string())
+            .bind(removed)
+            .execute(&mut old)
+            .await
+            .unwrap();
+    }
+    sqlx::query("INSERT INTO receipts VALUES('a','op',x'00',x'00','{}',?,5)")
+        .bind(undo.to_string())
+        .execute(&mut old)
+        .await
+        .unwrap();
+    old.close().await.unwrap();
+
+    let db = Database::open(&path, chrono_tz::UTC).await.unwrap();
+    let mut tx = db.write().await.unwrap();
+    let data = db.snapshot(&mut tx).await.unwrap().data;
+    changes::validate(&data).unwrap();
+    let created = |n| {
+        data.items
+            .iter()
+            .find(|i| i.id == id(n))
+            .unwrap()
+            .created_at
+    };
+    assert_eq!(created(11), Some(at("2027-01-02T10:11:12.346Z")));
+    assert_eq!(created(12), None, "an import only tells when it arrived");
+    assert!(data.items.iter().all(|i| i.revision == 3));
+    let stored: String = sqlx::query_scalar("SELECT undo FROM receipts")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let stored: Value = serde_json::from_str(&stored).unwrap();
+    let mut expected = undo;
+    expected[0][0]["value"]["created_at"] = json!("2027-01-02T10:11:12.346Z");
+    expected[0][2]["value"]["created_at"] = json!("2027-01-03T00:00:00.000Z");
+    assert_eq!(stored, expected);
+}
+
+#[test]
+fn a_year_ahead_is_the_furthest_deadline_condition() {
+    let (mut data, ctx) = fixture(vec![]);
+    let mut far = task(11, "Renew");
+    far.due = day("2027-01-13").checked_add_days(Days::new(366));
+    data.items.push(far);
+    data.views = vec![view(40, "Year", |v| v.due_within_days = Some(366))];
+    assert_eq!(tasks(&data, &ctx, json!({"view":"Year"})), ["Renew"]);
+}
