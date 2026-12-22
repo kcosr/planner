@@ -109,13 +109,15 @@ test('deadline removal clears its own reminder and recurrence in the same guarde
     ['delete_reminder', 'delete_recurrence', 'clear_due_date'],
   )
 })
-test('appending sends only the added text, without a guard that a newer edit would fail', () => {
+test('appending sends the added text and the link that chose the task, without a guard a newer edit would fail', () => {
   const raw = data(),
     ui = library(raw)
   const append = (id: string) =>
-    commandsFor(raw, ui, { appendNote: { id, text: ' Line\n', operation: 'retry-with-this' } })
+    commandsFor(raw, ui, { appendNote: { id, text: ' Line\n', url: 'https://example.test/' } })
   assert.deepEqual(append('first'), {
-    steps: [{ name: 'append_note', arguments: { id: 'first', text: ' Line\n' } }],
+    steps: [
+      { name: 'append_note', arguments: { id: 'first', text: ' Line\n', expected_url: 'https://example.test/' } },
+    ],
     guard: [],
   })
   assert.throws(() => append('missing'), /deleted/)

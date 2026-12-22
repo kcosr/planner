@@ -299,6 +299,122 @@ fn appended_note_waits_for_review_if_the_task_was_deleted_or_also_rewritten() {
     assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
 }
 
+const LINK: &str = "https://example.test/read?a=1#top";
+
+fn linked(url: &str, notes: &str, revision: i64) -> Value {
+    let mut row = item("A", notes, revision);
+    row["url"] = json!(url);
+    row
+}
+
+/// Add a note chosen by its link, then receive the desktop copy of the task.
+fn append_by_link(remote: Value) -> Value {
+    let mut s = paired(json!([linked(LINK, "Original", 40)]));
+    edit(
+        &mut s,
+        "append_note",
+        json!({"id":TASK,"text":"Phone","expected_url":LINK}),
+    );
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Original\n\nPhone"
+    );
+    call(&mut s, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    s
+}
+
+fn resolve(s: &mut Value, mut choice: Value) -> Result<Value> {
+    let status = get(s, "status");
+    choice["id"] = status["conflicts"][0]["id"].clone();
+    choice["review_seq"] = status["generation"].clone();
+    call(s, "resolve", choice)
+}
+
+#[test]
+fn note_chosen_by_link_joins_desktop_notes_while_the_address_is_the_same() {
+    let mut s = append_by_link(linked("https://EXAMPLE.test/read?a=1#top", "Desktop", 41));
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nPhone"
+    );
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"][0]["arguments"],
+        json!({"id":TASK,"text":"Phone","expected_url":LINK})
+    );
+}
+
+#[test]
+fn note_chosen_by_link_waits_for_review_when_the_address_changes() {
+    let other = "https://example.test/other";
+    for (url, notes) in [(other, "Original"), (other, "Desktop"), ("", "Original")] {
+        let mut s = append_by_link(linked(url, notes, 41));
+        let status = get(&mut s, "status");
+        let conflict = &status["conflicts"][0];
+        assert!(conflict["reason"].as_str().unwrap().contains("link"));
+        assert_eq!(conflict["fields"], json!([format!("{TASK}/notes")]));
+        assert_eq!(conflict["phone"]["items"][0]["notes"], "Original\n\nPhone");
+        let row = get(&mut s, "snapshot")["items"][0].clone();
+        assert_eq!((&row["url"], &row["notes"]), (&json!(url), &json!(notes)));
+        assert_eq!(get(&mut s, "attempt"), Value::Null);
+
+        // Applying it anyway accepts the reviewed link, and only that one.
+        resolve(&mut s, json!({"choice":"phone"})).unwrap();
+        assert_eq!(
+            get(&mut s, "snapshot")["items"][0]["notes"],
+            format!("{notes}\n\nPhone")
+        );
+        let args = attempt(&mut s)["body"]["steps"][0]["arguments"].clone();
+        assert_eq!(args["text"], "Phone");
+        assert_eq!(
+            args.get("expected_url").map_or(json!(""), Value::clone),
+            url
+        );
+    }
+
+    let mut s = append_by_link(linked(other, "Desktop", 41));
+    resolve(&mut s, json!({"choice":"edit","notes":"Combined"})).unwrap();
+    let row = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(row["notes"], "Combined");
+    assert_eq!(row["url"], other);
+
+    let mut s = append_by_link(linked(other, "Desktop", 41));
+    resolve(&mut s, json!({"choice":"server"})).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+}
+
+#[test]
+fn plain_append_ignores_a_link_change_and_a_later_phone_link_edit_keeps_the_note() {
+    let mut s = paired(json!([linked(LINK, "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"Phone"}));
+    let other = linked("https://example.test/other", "Desktop", 41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([other]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nPhone"
+    );
+
+    // Changing the link on this phone after adding the note is not a conflict.
+    let mut s = paired(json!([linked(LINK, "Original", 40)]));
+    let append = json!({"id":TASK,"text":"Phone","expected_url":LINK});
+    edit(&mut s, "append_note", append);
+    let rev = s["working"]["items"][0]["revision"].clone();
+    edit(
+        &mut s,
+        "update_task",
+        json!({"id":TASK,"expected_revision":rev,"url":"https://example.test/new"}),
+    );
+    let remote = linked(LINK, "Desktop", 41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let row = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(row["notes"], "Desktop\n\nPhone");
+    assert_eq!(row["url"], "https://example.test/new");
+    assert_eq!(attempt(&mut s)["body"]["steps"][0]["name"], "append_note");
+}
+
 #[test]
 fn later_rewrite_of_an_appended_note_is_reviewed_after_a_desktop_edit() {
     let mut s = paired(json!([item("A", "Original", 40)]));

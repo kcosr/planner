@@ -1,6 +1,7 @@
 //! Add to a note without replacing it. The text already in the record always
 //! stays, so a caller holding an older copy can still append safely.
 use super::*;
+use crate::links::Link;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +13,8 @@ pub(super) struct Append {
     text: String,
     /// Omit to add to the latest notes, including edits since your last read. Supply a revision to refuse if anything on the item changed.
     expected_revision: Option<i64>,
+    /// Supply the link you searched for to refuse if the item no longer has that address. The comparison follows the url filter. Needs list_tasks for a task or list_events for an event.
+    expected_url: Option<String>,
 }
 
 fn append(notes: &mut String, text: &str) {
@@ -32,8 +35,22 @@ pub(super) fn append_note(a: Append, data: &mut Data, ctx: &Context) -> Result<C
     if a.text.trim().is_empty() {
         return Err(Error::invalid("Enter the text to add."));
     }
-    let current = data.items[item_index(data, a.id)?].revision;
-    let revision = a.expected_revision.unwrap_or(current);
+    let item = &data.items[item_index(data, a.id)?];
+    if let Some(url) = &a.expected_url {
+        // A refusal tells the caller about the address, so reading it must be allowed.
+        ctx.require(if item.event {
+            "list_events"
+        } else {
+            "list_tasks"
+        })?;
+        if !Link::parse(url)?.matches(&item.url) {
+            return Err(Error::new(
+                "conflict",
+                "The link on this item changed. Check that the note still belongs here.",
+            ));
+        }
+    }
+    let revision = a.expected_revision.unwrap_or(item.revision);
     tasks::edit(data, ctx, a.id, revision, None, |i| {
         append(&mut i.notes, &a.text);
         Ok(())

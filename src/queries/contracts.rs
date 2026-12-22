@@ -112,7 +112,7 @@ pub(super) struct Filter {
     pub untagged: Option<bool>,
     /// All words must occur in the title, notes, URL, labels or other visible fields.
     pub text: Option<String>,
-    /// Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.
+    /// Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.
     pub url: Option<String>,
     /// Limit a mixed collection to these result kinds.
     #[serde(default)]

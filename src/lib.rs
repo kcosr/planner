@@ -4,6 +4,7 @@ pub mod changes;
 pub mod commands;
 pub mod db;
 mod import;
+mod links;
 pub mod mcp;
 pub mod model;
 pub mod operations;

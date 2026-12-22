@@ -8,6 +8,8 @@ const button = (scope: Page | Locator, name: string) => scope.getByRole('button'
 const editor = (page: Page) => page.getByRole('dialog', { name: 'Add shared task' })
 const noteDialog = (page: Page) => page.getByRole('dialog', { name: 'Add note to existing task' })
 const panel = (page: Page) => page.getByRole('region', { name: /^You already saved this link/ })
+const unfinished = (page: Page) => page.getByRole('region', { name: 'Unfinished note' })
+const question = (page: Page, name: string) => page.getByRole('dialog', { name })
 const back = (page: Page) => page.evaluate(() => window.plannerBack!())
 const url = 'https://reading.example.test/story?q=one%20two&part=2#top'
 
@@ -119,7 +121,10 @@ test('every match is reachable, open work comes first and a separate task is sti
   await android(page, planner, { subject: 'Separate', text: url })
   const rows = panel(page).getByRole('listitem')
   await expect(panel(page).getByRole('heading')).toHaveText('You already saved this link in 4 tasks')
-  await expect(rows.locator('.duplicateTask > b')).toHaveText(['Third', 'Second', long])
+  // Changes received together can tie, so only the group order is promised.
+  expect((await rows.locator('.duplicateTask > b').allTextContents()).sort()).toEqual(
+    [long, 'Second', 'Third'].sort(),
+  )
   await button(panel(page), 'Show 1 more').tap()
   await expect(rows.last()).toContainText('Finished copy')
   await expect(rows).toHaveCount(4)
@@ -168,9 +173,9 @@ test('queued shares see earlier additions, wait behind an opened task and follow
   expect((await planner.state()).items.map((i) => i.title)).toEqual(['First'])
 })
 
-test('a task deleted on another device keeps the typed note and the share', async ({ page, planner }) => {
+test('a note outlives its deleted task and cannot be left behind silently', async ({ page, planner }, info) => {
   const saved = await save(planner, 'Temporary')
-  await android(page, planner, { subject: 'Keep me', text: url })
+  await android(page, planner, { subject: 'Keep me', text: url + '\nA quote' })
   await button(panel(page), 'Add note to Temporary').tap()
   const note = noteDialog(page).getByLabel('Note to add')
   await note.fill('Important detail')
@@ -180,34 +185,198 @@ test('a task deleted on another device keeps the typed note and the share', asyn
   await expect(button(noteDialog(page), 'Add note')).toBeDisabled()
   await button(noteDialog(page), 'Back').tap()
   await expect(panel(page)).toHaveCount(0)
-  // The typed note is unsaved work, so leaving asks first.
+  // The note stays visible and editable without a saved task to add it to.
+  const left = unfinished(page).getByLabel('Unfinished note')
+  await expect(left).toHaveValue('Important detail')
+  await expect(unfinished(page)).toContainText('No saved task has this link now')
+  await left.fill('Important detail, edited')
+  await page.screenshot({ path: info.outputPath('unfinished.png'), animations: 'disabled' })
   await button(editor(page), 'Cancel').tap()
-  await button(page.getByRole('dialog', { name: 'Discard changes?' }), 'Cancel').tap()
+  await expect(question(page, 'Discard changes?')).toContainText('unfinished note')
+  await button(question(page, 'Discard changes?'), 'Cancel').tap()
+  await button(editor(page), 'Add').tap()
+  await expect(question(page, 'Add without this note?')).toBeVisible()
+  expect((await planner.state()).items).toEqual([])
+  await button(question(page, 'Add without this note?'), 'Cancel').tap()
+  await expect(left).toHaveValue('Important detail, edited')
+  await button(unfinished(page), 'Use in new task').tap()
+  await expect(unfinished(page)).toHaveCount(0)
+  await expect(editor(page).getByLabel('Notes', { exact: true })).toBeFocused()
   await button(editor(page), 'Add').tap()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect((await planner.state()).items).toMatchObject([{ title: 'Keep me', url }])
+  expect((await planner.state()).items).toMatchObject([
+    { title: 'Keep me', url, notes: 'A quote\n\nImportant detail, edited' },
+  ])
 })
 
-test('a failed save keeps the note, and a retry adds it once', async ({ page, planner }) => {
+test('a note follows the user to another match when the link on the first one changes', async ({
+  page,
+  planner,
+}) => {
+  const first = await save(planner, 'First', { notes: 'One' })
+  const second = await save(planner, 'Second', { notes: 'Two' })
+  await android(page, planner, { subject: 'Separate', text: url })
+  await button(panel(page), 'Add note to First').tap()
+  await noteDialog(page).getByLabel('Note to add').fill('Written once')
+  await planner.op('update_task', { id: first.id, expected_revision: first.revision, url: url + '-moved' })
+  await expect(noteDialog(page).getByRole('alert')).toContainText('its link changed')
+  expect(await back(page)).toBe(true)
+  await expect(unfinished(page).getByLabel('Unfinished note')).toHaveValue('Written once')
+  // Adding separately with a saved match left still asks about the note.
+  await button(editor(page), 'Add separate task').tap()
+  await button(question(page, 'Add without this note?'), 'Cancel').tap()
+  await button(panel(page), 'Add note to Second').tap()
+  await expect(noteDialog(page).getByLabel('Note to add')).toHaveValue('Written once')
+  await button(noteDialog(page), 'Add note').tap()
+  await expect(page.getByText('Note added to Second')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await find(planner, second.id)).notes).toBe('Two\n\nWritten once')
+  expect((await find(planner, first.id)).notes).toBe('One')
+
+  // Leaving the note out is still possible, but only as an explicit choice.
+  await share(page, { subject: 'Separate', text: url })
+  await button(panel(page), 'Add note to Second').tap()
+  await noteDialog(page).getByLabel('Note to add').fill('Not needed')
+  await button(noteDialog(page), 'Back').tap()
+  await button(editor(page), 'Add separate task').tap()
+  await button(question(page, 'Add without this note?'), 'Add without note').tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const { items } = await planner.state()
+  expect(items).toHaveLength(3)
+  expect(JSON.stringify(items)).not.toContain('Not needed')
+})
+
+for (const change of ['task deleted', 'link changed'])
+  test(`Open keeps an edited draft (${change} while asking to discard it)`, async ({ page, planner }) => {
+    const saved = await save(planner, 'Article')
+    await android(page, planner, { subject: 'Draft', text: url })
+    await editor(page).getByLabel('Title', { exact: true }).fill('Edited draft')
+    await button(panel(page), 'Open Article').tap()
+    const target = { id: saved.id, expected_revision: saved.revision }
+    if (change === 'task deleted') await planner.op('delete_task', target)
+    else await planner.op('update_task', { ...target, url: url + '-moved' })
+    await expect(panel(page)).toHaveCount(0)
+    await button(question(page, 'Discard changes?'), 'Discard changes').tap()
+    await expect(question(page, 'Discard changes?')).toHaveCount(0)
+    await expect(editor(page).getByRole('alert')).toContainText('“Article” was deleted or its link changed')
+    await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Edited draft')
+    await button(editor(page), 'Add').tap()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect((await planner.state()).items.map((i) => i.title)).toContain('Edited draft')
+  })
+
+test('Open uses the latest version of a task that was edited while asking', async ({ page, planner }) => {
   const saved = await save(planner, 'Article')
   await android(page, planner, { text: url })
-  await button(panel(page), 'Add note to Article').tap()
-  await noteDialog(page).getByLabel('Note to add').fill('Only once')
-  // Commit the change but lose the reply, including the automatic retry.
-  let sent = 0
+  await editor(page).getByLabel('Title', { exact: true }).fill('Edited draft')
+  await button(panel(page), 'Open Article').tap()
+  await planner.op('update_task', { id: saved.id, expected_revision: saved.revision, title: 'Renamed' })
+  await expect(panel(page)).toContainText('Renamed')
+  await button(question(page, 'Discard changes?'), 'Discard changes').tap()
+  const existing = page.getByRole('dialog', { name: 'Unscheduled task' })
+  await expect(existing.getByLabel('Title', { exact: true })).toHaveValue('Renamed')
+  await existing.getByLabel('Title', { exact: true }).fill('Saved')
+  await button(existing, 'Save').tap()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await find(planner, saved.id)).title).toBe('Saved')
+})
+
+// Fail each send twice, since the app repeats a dropped request once by itself.
+async function loseReplies(page: Page, commit: boolean) {
+  const bodies: string[] = []
   await page.route('**/api/batch', async (route) => {
-    if (sent++ === 0) await route.fetch()
+    bodies.push(route.request().postData()!)
+    if (commit && bodies.length === 1) await route.fetch()
     await route.abort()
   })
+  return bodies
+}
+
+for (const from of ['error notice', 'draft'])
+  test(`one successful retry from the ${from} finishes the share and adds one undoable note`, async ({
+    page,
+    planner,
+  }) => {
+    const saved = await save(planner, 'Article', { notes: 'Original' })
+    await android(page, planner, { text: url })
+    await share(page, { subject: 'Next', text: 'https://other.example.test/' })
+    await button(panel(page), 'Add note to Article').tap()
+    const note = noteDialog(page).getByLabel('Note to add')
+    await note.fill('Only once')
+    const bodies = await loseReplies(page, true)
+    await button(noteDialog(page), 'Add note').tap()
+    await expect(button(noteDialog(page), 'Retry')).toBeVisible()
+    // An edit now could add both versions, so the text waits for an answer.
+    await expect(note).toHaveValue('Only once')
+    await expect(note).not.toBeEditable()
+    await expect(noteDialog(page).getByText('could not confirm')).toBeVisible()
+    if (from === 'draft') {
+      // The draft offers the same retry and no way to send the note elsewhere.
+      await button(noteDialog(page), 'Back').tap()
+      await expect(unfinished(page).getByLabel('Unfinished note')).not.toBeEditable()
+      await expect(button(panel(page), 'Add note to Article')).toBeDisabled()
+      await button(editor(page), 'Add separate task').tap()
+      await expect(question(page, 'Add without this note?')).toContainText('could not confirm')
+      await button(question(page, 'Add without this note?'), 'Cancel').tap()
+    }
+    await page.unroute('**/api/batch')
+    const settled = page.waitForRequest('**/api/batch')
+    if (from === 'draft') await button(unfinished(page), 'Try again').tap()
+    else await button(noteDialog(page), 'Retry').tap()
+    bodies.push((await settled).postData()!)
+    // The note is saved, so the next share takes this draft's place.
+    await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Next')
+    await expect(noteDialog(page)).toHaveCount(0)
+    expect(bodies).toHaveLength(3)
+    expect(new Set(bodies).size).toBe(1)
+    expect((await find(planner, saved.id)).notes).toBe('Original\n\nOnly once')
+    await button(editor(page), 'Cancel').tap()
+    await button(page, 'Undo last change').tap()
+    await expect.poll(async () => (await find(planner, saved.id)).notes).toBe('Original')
+    expect((await planner.state()).items).toHaveLength(1)
+  })
+
+test('a refused retry unlocks the note for another choice', async ({ page, planner }) => {
+  const saved = await save(planner, 'Article')
+  await android(page, planner, { subject: 'Separate', text: url })
+  await button(panel(page), 'Add note to Article').tap()
+  const note = noteDialog(page).getByLabel('Note to add')
+  await note.fill('Mine')
+  await loseReplies(page, false)
   await button(noteDialog(page), 'Add note').tap()
-  await expect(noteDialog(page).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
-  await expect(noteDialog(page).getByLabel('Note to add')).toHaveValue('Only once')
+  await expect(note).not.toBeEditable()
+  // The task now holds a different page. The held note must not land on it.
+  await planner.op('update_task', { id: saved.id, expected_revision: saved.revision, url: url + '-moved' })
   await page.unroute('**/api/batch')
-  await button(noteDialog(page), 'Retry').tap()
-  await expect(noteDialog(page).getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
-  expect((await find(planner, saved.id)).notes).toBe('Only once')
-  await button(noteDialog(page), 'Add note').tap()
+  await button(noteDialog(page), 'Try again').tap()
+  await expect(note).toBeEditable()
+  await expect(noteDialog(page).getByText('The link on this item changed')).toBeVisible()
+  await button(noteDialog(page), 'Back').tap()
+  await button(unfinished(page), 'Use in new task').tap()
+  await button(editor(page), 'Add').tap()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await find(planner, saved.id)).notes).toBe('')
+  expect((await planner.state()).items.map((i) => [i.title, i.notes])).toContainEqual(['Separate', 'Mine'])
+})
+
+test('a retry that finishes after leaving the draft does not close the next one', async ({ page, planner }) => {
+  const saved = await save(planner, 'Article')
+  await android(page, planner, { text: url })
+  await share(page, { subject: 'Next', text: 'https://other.example.test/' })
+  await button(panel(page), 'Add note to Article').tap()
+  await noteDialog(page).getByLabel('Note to add').fill('Late')
+  await loseReplies(page, false)
+  await button(noteDialog(page), 'Add note').tap()
+  await expect(button(noteDialog(page), 'Retry')).toBeVisible()
+  await button(noteDialog(page), 'Back').tap()
+  await button(editor(page), 'Cancel').tap()
+  await button(question(page, 'Discard changes?'), 'Discard changes').tap()
+  await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Next')
+  await page.unroute('**/api/batch')
+  // The error notice moves to the open dialog with the next plan update.
+  await save(planner, 'From another device', { url: '' })
+  await button(editor(page), 'Retry').tap()
+  await expect.poll(async () => (await find(planner, saved.id)).notes).toBe('Late')
   await expect(page.getByText('Note added to Article')).toBeVisible()
-  expect((await find(planner, saved.id)).notes).toBe('Only once')
+  await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Next')
 })

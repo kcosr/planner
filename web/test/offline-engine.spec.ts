@@ -443,3 +443,45 @@ test('an offline share finds the saved task, and its note joins a later desktop 
   expect(phone.snapshot.items).toMatchObject([{ title: 'Renamed', notes: item.notes }])
   expect(phone.status.pending).toBe(0)
 })
+
+test('an offline note waits for review when its task moved to another link, then keeps both notes', async ({
+  phone,
+  planner,
+}) => {
+  const url = 'https://example.test/article'
+  const list = (await planner.state()).lists[0]
+  const saved = await planner.op('create_task', { list_id: list.id, title: 'Article', url, notes: 'Original' })
+  await phone.open(true)
+  const p = phone.page
+  await p.evaluate((text) => {
+    const data = JSON.stringify({ type: 'planner.share', subject: 'Headline', text })
+    window.dispatchEvent(new MessageEvent('message', { data }))
+  }, url)
+  await button(p, 'Add note to Article').click()
+  await dialog(p).getByLabel('Note to add').fill('From the train')
+  await dialog(p).getByRole('button', { name: 'Add note', exact: true }).click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  const other = 'https://example.test/other'
+  await planner.op('update_task', {
+    id: saved.id,
+    expected_revision: saved.revision,
+    url: other,
+    notes: 'About the other page',
+  })
+  await phone.pull()
+  expect(phone.status.conflicts).toHaveLength(1)
+  expect(phone.snapshot.items).toMatchObject([{ url: other, notes: 'About the other page' }])
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  await expect(review).toContainText('The link on this item changed')
+  await expect(review.locator('.syncVersion.phone')).toContainText(url)
+  await expect(review.locator('.syncVersion.server')).toContainText(other)
+  await review.getByRole('radio', { name: /Use this phone/ }).check()
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  await phone.settleLostReply()
+  const [item] = (await planner.state()).items
+  expect(item).toMatchObject({ url: other, notes: 'About the other page\n\nFrom the train' })
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+})

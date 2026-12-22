@@ -554,6 +554,12 @@ async function checkLinks(planner, reader, { home }) {
   assert.equal(row.notes, 'Original\n\n- Found it again')
   assert.equal(row.done, true)
   assert.equal(row.title, 'Story')
+  // Require the link that found the task, and the permission to read it.
+  const byLink = { id: saved.id, text: 'Same page', expected_url: url }
+  await write('append_note', byLink)
+  await write('append_note', { ...byLink, expected_url: url + '-b' }, 'conflict')
+  await grants('custom', ['append_note'])
+  await write('append_note', byLink, 'forbidden')
   await grants('custom', all)
 }
 

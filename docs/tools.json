@@ -4669,7 +4669,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -6406,7 +6406,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -8143,7 +8143,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -9880,7 +9880,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -11617,7 +11617,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -13354,7 +13354,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -14396,7 +14396,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -15438,7 +15438,7 @@
             ]
           },
           "url": {
-            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.",
             "type": [
               "string",
               "null"
@@ -20760,6 +20760,13 @@
             "format": "int64",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "expected_url": {
+            "description": "Supply the link you searched for to refuse if the item no longer has that address. The comparison follows the url filter. Needs list_tasks for a task or list_events for an event.",
+            "type": [
+              "string",
               "null"
             ]
           },
