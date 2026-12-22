@@ -55,7 +55,8 @@ struct Receipt {
 #[derive(Serialize, Deserialize)]
 struct LocalReceipt {
     input: String,
-    result: Receipt,
+    /// The whole reply. A repeated request must not lose any of it.
+    result: Value,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -169,7 +170,7 @@ impl State {
 
     fn alarms(&self, now: DateTime<Utc>, arg: &Value) -> Result<Value> {
         let from = arg.get("from").map(instant).transpose()?.unwrap_or(now);
-        let active: Vec<String> = arg
+        let active: Vec<alerts::Shown> = arg
             .get("active")
             .cloned()
             .map(parse)
@@ -180,7 +181,7 @@ impl State {
             .ok_or_else(|| Error::invalid("Invalid time."))?;
         Ok(json!({
             "alarm_seq":self.generation,"enabled":self.working.enabled(),"through":through.timestamp_millis(),
-            "alarms":self.alarm_rows(time::alarms_with_active(&self.working,from,through,&active))
+            "alarms":self.alarm_rows(from,through,now,&active)
         }))
     }
 }

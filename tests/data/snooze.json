@@ -18,7 +18,7 @@
       "zone": "America/New_York",
       "now": "2027-01-13T18:45:20Z",
       "at": "2027-01-13T18:45:00Z",
-      "session": { "day": "2027-01-13", "start": 840, "alert": "15" },
+      "session": { "day": "2027-01-13", "start": 840, "alert": "15", "rings": [] },
       "expected": {
         "10m": "2027-01-13T18:55:20Z",
         "at_start": "2027-01-13T19:00:00Z",
@@ -33,7 +33,89 @@
       "zone": "America/New_York",
       "now": "2027-01-13T18:45:00Z",
       "at": "2027-01-13T18:45:00Z",
-      "session": { "day": "2027-01-13", "start": 840, "alert": "15,0" },
+      "session": { "day": "2027-01-13", "start": 840, "alert": "15,0", "rings": ["2027-01-13T19:00:00Z"] },
+      "expected": {
+        "10m": "2027-01-13T18:55:00Z",
+        "30m": "2027-01-13T19:15:00Z",
+        "1h": "2027-01-13T19:45:00Z",
+        "later_today": "2027-01-13T22:00:00Z",
+        "tomorrow": "2027-01-14T14:00:00Z"
+      }
+    },
+    {
+      "name": "a clock kept from the Day list already rings at the start",
+      "zone": "America/New_York",
+      "now": "2027-01-13T18:45:00Z",
+      "at": "2027-01-13T18:45:00Z",
+      "session": {
+        "day": "2027-01-13",
+        "start": 840,
+        "alert": "15",
+        "carry": "14:00",
+        "rings": ["2027-01-13T19:00:00Z"]
+      },
+      "expected": {
+        "10m": "2027-01-13T18:55:00Z",
+        "30m": "2027-01-13T19:15:00Z",
+        "1h": "2027-01-13T19:45:00Z",
+        "later_today": "2027-01-13T22:00:00Z",
+        "tomorrow": "2027-01-14T14:00:00Z"
+      }
+    },
+    {
+      "name": "a dismissed start alert can be chosen again",
+      "zone": "America/New_York",
+      "now": "2027-01-13T18:45:00Z",
+      "at": "2027-01-13T18:45:00Z",
+      "session": {
+        "day": "2027-01-13",
+        "start": 840,
+        "alert": "15,0",
+        "handled": { "2027-01-13T19:00:00Z": null },
+        "rings": []
+      },
+      "expected": {
+        "10m": "2027-01-13T18:55:00Z",
+        "at_start": "2027-01-13T19:00:00Z",
+        "30m": "2027-01-13T19:15:00Z",
+        "1h": "2027-01-13T19:45:00Z",
+        "later_today": "2027-01-13T22:00:00Z",
+        "tomorrow": "2027-01-14T14:00:00Z"
+      }
+    },
+    {
+      "name": "a start alert already snoozed to later leaves the start free",
+      "zone": "America/New_York",
+      "now": "2027-01-13T18:45:00Z",
+      "at": "2027-01-13T18:45:00Z",
+      "session": {
+        "day": "2027-01-13",
+        "start": 840,
+        "alert": "15,0",
+        "handled": { "2027-01-13T19:00:00Z": "2027-01-13T20:00:00Z" },
+        "rings": ["2027-01-13T20:00:00Z"]
+      },
+      "expected": {
+        "10m": "2027-01-13T18:55:00Z",
+        "at_start": "2027-01-13T19:00:00Z",
+        "30m": "2027-01-13T19:15:00Z",
+        "1h": "2027-01-13T19:45:00Z",
+        "later_today": "2027-01-13T22:00:00Z",
+        "tomorrow": "2027-01-14T14:00:00Z"
+      }
+    },
+    {
+      "name": "another alert snoozed to the start already rings then",
+      "zone": "America/New_York",
+      "now": "2027-01-13T18:45:00Z",
+      "at": "2027-01-13T18:45:00Z",
+      "session": {
+        "day": "2027-01-13",
+        "start": 840,
+        "alert": "30,15",
+        "handled": { "2027-01-13T18:30:00Z": "2027-01-13T19:00:00Z" },
+        "rings": ["2027-01-13T19:00:00Z"]
+      },
       "expected": {
         "10m": "2027-01-13T18:55:00Z",
         "30m": "2027-01-13T19:15:00Z",

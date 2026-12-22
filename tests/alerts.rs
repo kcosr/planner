@@ -122,6 +122,7 @@ fn quick_choices_match_the_cases_shared_with_the_web_app() {
         let name = case["name"].as_str().unwrap();
         let plan = case.get("session").map(|s| Plan {
             alert: s["alert"].as_str().unwrap().into(),
+            carry: s["carry"].as_str().map(Into::into),
             ..session(
                 s["day"].as_str().unwrap(),
                 s["start"].as_i64().unwrap() as i32,
@@ -129,7 +130,7 @@ fn quick_choices_match_the_cases_shared_with_the_web_app() {
         });
         let now = utc(&case["now"]);
         let day = plan.as_ref().map_or(now.date_naive(), |p| p.day);
-        let plans = Plans::new(
+        let mut plans = Plans::new(
             case["zone"].as_str().unwrap(),
             now,
             Item {
@@ -137,6 +138,22 @@ fn quick_choices_match_the_cases_shared_with_the_web_app() {
                 ..Item::default()
             },
         );
+        // Alerts of this occurrence that were snoozed or dismissed by now.
+        for (original, until) in case["session"]["handled"].as_object().into_iter().flatten() {
+            let original = utc(&json!(original));
+            let id = time::alarms(&plans.data, original, original).remove(0).id;
+            let until = (!until.is_null()).then(|| utc(until));
+            time::set_override(&mut plans.data, &id, until, 2).unwrap();
+        }
+        if let Some(rings) = case["session"]["rings"].as_array() {
+            let later: Vec<_> = plans.alarms().iter().map(|a| a.at).collect();
+            let rings = rings.iter().map(|at| utc(at).timestamp_millis());
+            let own = utc(&case["at"]).timestamp_millis();
+            assert!(
+                later.into_iter().filter(|at| *at != own).eq(rings),
+                "{name}"
+            );
+        }
         let alarm = time::Alarm {
             id: "trigger".into(),
             at: utc(&case["at"]).timestamp_millis(),

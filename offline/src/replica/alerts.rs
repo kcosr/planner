@@ -6,14 +6,36 @@ use chrono::NaiveDate;
 
 const STALE: &str = "stale_alert";
 
-/// What the notification showed. A snooze keeps the ID and moves the time.
+/// What a notification or card showed.
 #[derive(Deserialize)]
-struct Shown {
+pub(super) struct Shown {
     id: String,
     at: i64,
-    /// The task's deadline at that moment. A monthly completion advances it
-    /// while an alert for the task's Day entry stays valid.
-    due: Option<NaiveDate>,
+    #[serde(default)]
+    basis: Basis,
+}
+
+/// The records behind its one-tap completion. An alert with a fixed clock
+/// keeps its ID when its session moves, and a deadline when its rule changes.
+#[derive(Serialize, Deserialize, Default, PartialEq)]
+struct Basis {
+    /// Start and minutes of the timed block.
+    session: Option<(i32, i32)>,
+    /// The current deadline and how completing the task advances it.
+    task: Option<(Option<NaiveDate>, bool, Option<u32>)>,
+}
+
+impl Basis {
+    fn new(item: &Item, alarm: &time::Alarm) -> Self {
+        Self {
+            session: item
+                .plans
+                .iter()
+                .find(|p| Some(p.id) == alarm.plan_id)
+                .and_then(|p| Some((p.start?, p.minutes))),
+            task: Some((item.due, item.monthly, item.month_anchor)),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -49,37 +71,65 @@ fn primary(item: &Item, alarm: &time::Alarm) -> Option<&'static str> {
     }
 }
 
+fn stale() -> Error {
+    Error::new(STALE, "This reminder changed. Check it in Planner.")
+}
+
 impl State {
-    /// Each scheduled alert with what its notification can offer.
-    pub(super) fn alarm_rows(&self, alarms: Vec<time::Alarm>) -> Vec<Value> {
+    /// Each scheduled alert with what its notification can offer, and those
+    /// `active` ones on screen that are still valid at the time they showed.
+    pub(super) fn alarm_rows(
+        &self,
+        from: DateTime<Utc>,
+        through: DateTime<Utc>,
+        now: DateTime<Utc>,
+        active: &[Shown],
+    ) -> Vec<Value> {
+        let ids: Vec<_> = active.iter().map(|a| a.id.clone()).collect();
+        let mut alarms = time::alarms_with_active(&self.working, from, through, &ids);
+        for shown in active {
+            if !alarms.iter().any(|a| a.id == shown.id && a.at == shown.at)
+                && let Ok((alarm, _)) = self.shown(shown, now)
+            {
+                alarms.retain(|a| a.id != shown.id);
+                alarms.push(time::Alarm {
+                    at: shown.at,
+                    ..alarm
+                });
+            }
+        }
+        alarms.sort_by_key(|a| a.at);
         let items: BTreeMap<_, _> = self.working.items.iter().map(|i| (i.id, i)).collect();
         alarms
             .into_iter()
             .map(|alarm| {
                 let mut row = json!(alarm);
                 if let Some(item) = items.get(&alarm.item_id) {
-                    row["due"] = json!(item.due);
                     row["primary"] = json!(primary(item, &alarm));
+                    row["basis"] = json!(Basis::new(item, &alarm));
                 }
                 row
             })
             .collect()
     }
 
-    fn shown(&self, shown: &Shown) -> Result<(time::Alarm, &Item)> {
+    /// A delivered alert stands until it is dismissed, moved later or loses
+    /// its source. A snooze that rang offline is never sent, so the plan can
+    /// return to an earlier time while that notification is still open.
+    fn shown(&self, shown: &Shown, now: DateTime<Utc>) -> Result<(time::Alarm, &Item)> {
         time::alarm(&self.working, &shown.id)
-            .filter(|a| a.at == shown.at)
+            .filter(|a| a.at == shown.at || (a.at < shown.at && shown.at <= now.timestamp_millis()))
             .and_then(|a| {
                 let item = self.working.items.iter().find(|i| i.id == a.item_id)?;
                 Some((a, item))
             })
-            .ok_or_else(|| Error::new(STALE, "This reminder changed. Check it in Planner."))
+            .ok_or_else(stale)
     }
 
     /// Everything a native picker needs, without opening the web interface.
     pub(super) fn alert(&self, arg: Value, now: DateTime<Utc>) -> Result<Value> {
         let shown: Shown = parse(arg)?;
-        let (alarm, item) = self.shown(&shown)?;
+        let (alarm, item) = self.shown(&shown, now)?;
         let next_due = item.due.filter(|_| item.monthly).and_then(|due| {
             let anchor = item.month_anchor.unwrap_or(chrono::Datelike::day(&due));
             time::next_month(due, anchor)
@@ -88,7 +138,8 @@ impl State {
             "zone":self.working.zone().name(),
             "snooze":time::snooze_choices(&self.working, &alarm, now),
             "event":item.event,"finish":alarm.kind == "session",
-            "due":item.due,"next_due":next_due,"alarm":alarm,
+            "due":item.due,"next_due":next_due,
+            "basis":Basis::new(item, &alarm),"alarm":alarm,
         }))
     }
 
@@ -97,8 +148,10 @@ impl State {
         if let Some(prior) = self.saved(id, &input)? {
             return Ok(prior);
         }
+        self.settle(now)?;
         let act: Act = parse(arg)?;
-        let (alarm, item) = self.shown(&act.shown)?;
+        let (alarm, item) = self.shown(&act.shown, now)?;
+        let basis = Basis::new(item, &alarm);
         let guard = json!({"id":alarm.id,"expected_revision":alarm.revision});
         let step = |name: &str, arguments: Value| {
             json!({
@@ -124,11 +177,8 @@ impl State {
                 if item.event {
                     return Err(Error::invalid("An appointment has no completion."));
                 }
-                if item.due != act.shown.due {
-                    return Err(Error::new(
-                        STALE,
-                        "This task's deadline changed. Check it in Planner.",
-                    ));
+                if basis.task != act.shown.basis.task {
+                    return Err(stale());
                 }
                 (
                     "batch",
@@ -144,6 +194,9 @@ impl State {
                     .iter()
                     .find(|p| alarm.kind == "session" && Some(p.id) == alarm.plan_id)
                     .ok_or_else(|| Error::invalid("This reminder has no work session."))?;
+                if basis.session != act.shown.basis.session {
+                    return Err(stale());
+                }
                 let mut args = json!({"id":plan.id,"expected_revision":plan.revision});
                 if plan.repeat.is_some() {
                     args["occurrence"] = json!(alarm.day);
@@ -160,6 +213,7 @@ impl State {
         {
             result["next_due"] = json!(item.due);
         }
+        self.receipts.get_mut(&id).expect("committed above").result = result.clone();
         Ok(result)
     }
 }
@@ -202,12 +256,22 @@ impl Action {
                 .as_i64()
                 .is_some_and(|until| until <= now.timestamp_millis())
     }
+
+    pub(super) fn keep(&self, data: &mut Data, seq: i64) {
+        let until = self.body["until"]
+            .as_i64()
+            .and_then(DateTime::from_timestamp_millis);
+        if let Some(id) = self.alarm_id() {
+            // An alert that lost its source since has no time to keep.
+            let _ = time::set_override(data, id, until, seq);
+        }
+    }
 }
 
 /// An offline phone can snooze the same alert several times. Once an earlier
 /// step expires unsent, the next one starts from what the server last had.
-pub(super) fn relink(retired: &Action, rest: &mut [Action], server: &Data, now: DateTime<Utc>) {
-    let Some(id) = retired.alarm_id().filter(|_| retired.expired(now)) else {
+pub(super) fn relink(retired: &Action, rest: &mut [Action], server: &Data) {
+    let Some(id) = retired.alarm_id() else {
         return;
     };
     let at = |data: &Data| {

@@ -17,7 +17,7 @@ impl State {
                 "operation_mismatch",
                 "This save identifier was already used.",
             )),
-            prior => Ok(prior.map(|p| json!(p.result))),
+            prior => Ok(prior.map(|p| p.result.clone())),
         }
     }
 
@@ -26,6 +26,7 @@ impl State {
         if let Some(prior) = self.saved(id, &input)? {
             return Ok(prior);
         }
+        self.settle(now)?;
         let kind = arg["action"]
             .as_str()
             .ok_or_else(|| Error::invalid("Missing action."))?
@@ -94,13 +95,18 @@ impl State {
                 self.working = next;
             }
         }
-        let result = Receipt {
+        let result = json!(Receipt {
             seq: self.generation,
             undoable,
-        };
-        let response = json!(result);
-        self.receipts.insert(id, LocalReceipt { input, result });
-        Ok(response)
+        });
+        self.receipts.insert(
+            id,
+            LocalReceipt {
+                input,
+                result: result.clone(),
+            },
+        );
+        Ok(result)
     }
 
     fn undo(&mut self, id: Uuid, target: Uuid, now: DateTime<Utc>) -> Result<()> {

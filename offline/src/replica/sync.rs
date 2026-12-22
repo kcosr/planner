@@ -1,5 +1,6 @@
 use super::*;
 use merge::Aliases;
+use std::collections::VecDeque;
 
 const FIRST_SYNC_FORMAT: i64 = 6;
 
@@ -224,10 +225,20 @@ impl State {
             .clone();
         let mut aliases = Aliases::new();
         let mut blocked = Vec::<usize>::new();
-        let mut rest = std::mem::take(&mut self.queue);
-        rest.reverse();
-        while let Some(mut a) = rest.pop() {
+        let mut rest = VecDeque::from(std::mem::take(&mut self.queue));
+        while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
+            if a.expired(now) {
+                if self.flight.as_ref().is_some_and(|f| f.action_id == a.id) {
+                    // Its receipt decides. Show the time it was sent with.
+                    a.keep(&mut data, self.generation);
+                    self.queue.push(a);
+                } else {
+                    // Nothing is left to choose, even after a conflict.
+                    alerts::relink(&a, rest.make_contiguous(), &data);
+                }
+                continue;
+            }
             a.blocked_by = blocked
                 .iter()
                 .map(|i| &self.queue[*i])
@@ -247,9 +258,6 @@ impl State {
                         if self.undo.as_ref().is_some_and(|u| u.action.id == a.id) {
                             self.undo = None;
                         }
-                        rest.reverse();
-                        alerts::relink(&a, &mut rest, &data, now);
-                        rest.reverse();
                         continue;
                     }
                     Ok(Some(next)) => {
@@ -280,7 +288,22 @@ impl State {
         Ok(())
     }
 
+    /// Drop a conflicting snooze once its time has passed. It would otherwise
+    /// ask for a decision without effect and hold back later edits.
+    pub(super) fn settle(&mut self, now: DateTime<Utc>) -> Result<()> {
+        if self
+            .queue
+            .iter()
+            .any(|a| a.expired(now) && (a.conflict.is_some() || a.blocked_by.is_some()))
+        {
+            self.generation = self.next()?;
+            self.replay(now)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn attempt(&mut self, now: DateTime<Utc>) -> Result<Value> {
+        self.settle(now)?;
         while let Some(base) = &self.base {
             let Some(index) = self
                 .queue
@@ -307,7 +330,9 @@ impl State {
                             self.undo = None;
                         }
                         let retired = self.queue.remove(index);
-                        alerts::relink(&retired, &mut self.queue[index..], base, now);
+                        if retired.expired(now) {
+                            alerts::relink(&retired, &mut self.queue[index..], base);
+                        }
                     }
                     self.generation = self.next()?;
                     self.replay(now)?;

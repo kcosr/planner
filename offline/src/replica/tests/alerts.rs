@@ -36,7 +36,7 @@ fn rows(s: &mut Value, now: i64) -> Vec<Value> {
 }
 
 fn tap(row: &Value, action: &str) -> Value {
-    json!({"operation_id":Uuid::new_v4(),"id":row["id"],"at":row["at"],"due":row["due"],"action":action})
+    json!({"operation_id":Uuid::new_v4(),"id":row["id"],"at":row["at"],"basis":row["basis"],"action":action})
 }
 
 fn snooze(row: &Value, until: i64) -> Value {
@@ -57,7 +57,7 @@ fn a_second_tap_or_restart_saves_once() {
     assert_eq!(first["until"], now + 10 * MINUTE);
     // Android can deliver the same tap again after the process is replaced.
     let again = at(&mut s, now + 5_000, "alert_action", save.clone()).unwrap();
-    assert_eq!(again["seq"], first["seq"]);
+    assert_eq!(again, first);
     assert_eq!(get(&mut s, "status")["pending"], 1);
     assert_eq!(rows(&mut s, now)[0]["at"], first["until"]);
     // Another button of that notification no longer describes this alert.
@@ -133,15 +133,14 @@ fn monthly_completion_advances_only_the_deadline_that_was_shown() {
     let now = NOW + 30 * DAY;
     let list = rows(&mut s, now);
     let row = list[0].clone();
-    assert_eq!(
-        (&row["primary"], &row["due"]),
-        (&json!("complete"), &json!("2027-01-31"))
-    );
+    assert_eq!(row["primary"], "complete");
     let shown = json!({"id":row["id"],"at":row["at"]});
     let details = at(&mut s, now, "alert", shown).unwrap();
     assert_eq!(details["next_due"], "2027-02-28");
-    let first = at(&mut s, now, "alert_action", tap(&row, "complete")).unwrap();
+    let save = tap(&row, "complete");
+    let first = at(&mut s, now, "alert_action", save.clone()).unwrap();
     assert_eq!(first["next_due"], "2027-02-28");
+    assert_eq!(at(&mut s, now, "alert_action", save).unwrap(), first);
     let e = at(&mut s, now, "alert_action", tap(&row, "complete")).unwrap_err();
     assert_eq!(e.code, "stale_alert");
     assert_eq!(get(&mut s, "snapshot")["items"][0]["due"], "2027-02-28");
@@ -315,4 +314,187 @@ fn choices_match_the_shared_rules() {
             "invalid_input"
         );
     }
+}
+
+#[test]
+fn finish_applies_only_to_the_session_time_that_was_shown() {
+    // A Day list clock kept on a session does not move with it.
+    let mut s = paired(json!([task(json!([plan(
+        json!({"start":600,"alert":"off","carry":"09:00"})
+    )]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    assert_eq!(row["primary"], "finish");
+    let mut next = task(json!([plan(
+        json!({"revision":41,"start":660,"alert":"off","carry":"09:00"})
+    )]));
+    next["revision"] = json!(41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([next]))).unwrap();
+    let current = rows(&mut s, NOW)[0].clone();
+    assert_eq!((&current["id"], &current["at"]), (&row["id"], &row["at"]));
+    let e = call(&mut s, "alert_action", tap(&row, "finish")).unwrap_err();
+    assert_eq!(e.code, "stale_alert");
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    // The reminder is the same one, and its refreshed notification works.
+    call(&mut s.clone(), "alert_action", tap(&row, "dismiss")).unwrap();
+    call(&mut s, "alert_action", tap(&current, "finish")).unwrap();
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["plans"][0]["finished"],
+        true
+    );
+}
+
+#[test]
+fn complete_applies_only_to_the_deadline_rule_that_was_shown() {
+    let mut base = item("Rent", "", 40);
+    base["due"] = json!("2027-01-05");
+    base["due_alert"] = json!("on");
+    base["monthly"] = json!(true);
+    base["month_anchor"] = json!(5);
+    let mut s = paired(json!([base]));
+    let row = rows(&mut s, NOW)[0].clone();
+    // The same date no longer repeats. Complete would close the task.
+    let mut next = base.clone();
+    next["revision"] = json!(41);
+    next["monthly"] = json!(false);
+    next["month_anchor"] = Value::Null;
+    call(&mut s, "pull", feed(Some(40), 41, json!([next]))).unwrap();
+    let e = call(&mut s, "alert_action", tap(&row, "complete")).unwrap_err();
+    assert_eq!(e.code, "stale_alert");
+    let current = rows(&mut s, NOW)[0].clone();
+    assert_eq!((&current["id"], &current["at"]), (&row["id"], &row["at"]));
+    let done = call(&mut s, "alert_action", tap(&current, "complete")).unwrap();
+    assert!(done["next_due"].is_null());
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["done"], true);
+}
+
+#[test]
+fn a_conflicting_snooze_stops_asking_once_its_time_passes() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    let mine = start + 10 * MINUTE;
+    let theirs = start + 60 * MINUTE;
+    at(&mut s, start, "alert_action", snooze(&row, mine)).unwrap();
+    let id = row["id"].as_str().unwrap();
+    let mut remote = feed(Some(40), 41, json!([]));
+    remote["settings"][OVERRIDES] = json!({id:{"at":theirs,"revision":41}});
+    at(&mut s, start + 5 * MINUTE, "pull", remote).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"].as_array().unwrap().len(), 1);
+
+    // Before then the owner still has to choose.
+    let current = rows(&mut s, start + 5 * MINUTE)[0].clone();
+    assert_eq!(current["at"], theirs);
+    let blocked = snooze(&current, theirs + MINUTE);
+    let e = at(&mut s, start + 5 * MINUTE, "alert_action", blocked.clone()).unwrap_err();
+    assert_eq!(e.code, "conflict");
+
+    let clear = |s: &mut Value, pending: i64| {
+        let status = get(s, "status");
+        assert_eq!(
+            (&status["conflicts"], &status["pending"]),
+            (&json!([]), &json!(pending))
+        );
+    };
+    // Any later sync step clears it.
+    let mut pulled = s.clone();
+    at(&mut pulled, mine, "pull", feed(Some(41), 41, json!([]))).unwrap();
+    clear(&mut pulled, 0);
+    let mut sent = s.clone();
+    assert!(at(&mut sent, mine, "attempt", json!({})).unwrap().is_null());
+    clear(&mut sent, 0);
+    // So does the next choice on this phone, still offline.
+    at(&mut s, mine, "alert_action", blocked).unwrap();
+    clear(&mut s, 1);
+    assert_eq!(rows(&mut s, mine)[0]["at"], theirs + MINUTE);
+    assert_eq!(attempt(&mut s)["body"]["until"], theirs + MINUTE);
+}
+
+#[test]
+fn an_expired_conflict_releases_the_snooze_that_followed_it() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    let first = start + 10 * MINUTE;
+    let last = start + 90 * MINUTE;
+    at(&mut s, start, "alert_action", snooze(&row, first)).unwrap();
+    let rung = rows(&mut s, start)[0].clone();
+    at(&mut s, start + MINUTE, "alert_action", snooze(&rung, last)).unwrap();
+    // Another phone's shorter snooze reached the server and already rang.
+    let mut remote = feed(Some(40), 41, json!([]));
+    let id = row["id"].as_str().unwrap();
+    remote["settings"][OVERRIDES] = json!({id:{"at":start + 5 * MINUTE,"revision":41}});
+    at(&mut s, start + 6 * MINUTE, "pull", remote).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(
+        (
+            status["conflicts"].as_array().unwrap().len(),
+            &status["blocked"]
+        ),
+        (1, &json!(1))
+    );
+    // The first choice expires. The second now differs from the server by
+    // itself, so it is the one to review.
+    at(&mut s, first, "pull", feed(Some(41), 41, json!([]))).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(
+        (&status["pending"], &status["blocked"]),
+        (&json!(1), &json!(0))
+    );
+    assert_eq!(
+        status["conflicts"][0]["phone"]["settings"][OVERRIDES][id]["at"],
+        last
+    );
+}
+
+#[test]
+fn a_snooze_that_rang_offline_keeps_its_notification_through_sync() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    let rang = start + 10 * MINUTE;
+    at(&mut s, start, "alert_action", snooze(&row, rang)).unwrap();
+    let delivered = rows(&mut s, rang)[0].clone();
+    assert_eq!(delivered["at"], rang);
+    let now = rang + MINUTE;
+    at(&mut s, now, "pull", feed(Some(40), 41, json!([]))).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    let active = json!({"from":now - 30 * MINUTE,"active":[{"id":delivered["id"],"at":rang}]});
+    let open = at(&mut s, now, "alarms", active).unwrap()["alarms"].clone();
+    // One row, at the time it rang. Never offer the original for delivery again.
+    assert_eq!(open.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&open[0]["id"], &open[0]["at"]),
+        (&delivered["id"], &json!(rang))
+    );
+    at(&mut s, now, "alert_action", tap(&delivered, "finish")).unwrap();
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"][0]["name"],
+        "finish_session"
+    );
+}
+
+#[test]
+fn an_expired_snooze_in_flight_waits_for_its_receipt() {
+    let mut s = paired(json!([task(json!([plan(json!({}))]))]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap();
+    let until = start + 10 * MINUTE;
+    at(&mut s, start, "alert_action", snooze(&row, until)).unwrap();
+    let sent = at(&mut s, start, "attempt", json!({})).unwrap();
+    let msg: Value = serde_json::from_str(sent.as_str().unwrap()).unwrap();
+    let title = update(&mut s, "Renamed", "");
+    // Undo replays the queue while the reply is still outstanding.
+    let back = json!({"operation_id":Uuid::new_v4(),"action":"undo","body":{"undo_id":title}});
+    at(&mut s, until + 1, "edit", back).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 1);
+    ack(&mut s, &msg, 41, false);
+    let mut remote = feed(Some(40), 41, json!([]));
+    remote["settings"][OVERRIDES] = json!({row["id"].as_str().unwrap():{"at":until,"revision":41}});
+    at(&mut s, until + 2, "pull", remote).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(
+        (&status["pending"], &status["conflicts"]),
+        (&json!(0), &json!([]))
+    );
 }
