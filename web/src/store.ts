@@ -86,6 +86,12 @@ function fail(e: unknown, retry?: () => void) {
 export function dismissError() {
   emit(state.fault ? { fault: undefined } : { alarmFault: undefined })
 }
+/** Whether the plan still has an item just saved. Without a fresh copy, assume that it does. */
+export const stillSaved = (id: string) => state.offline || feed.byId.has(id)
+/** Withdraw the notice that offers this retry. Any other error stays. */
+export function dismissRetry(retry?: () => void) {
+  if (retry && state.fault?.retry === retry) dismissError()
+}
 function disconnect() {
   source?.close()
   window.clearInterval(timer)

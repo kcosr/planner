@@ -56,7 +56,8 @@ import {
   type Plan,
 } from './calendar'
 import { ListColorPicker, ListDot, Origin } from './listMarker'
-import type { List } from './records'
+import type { List, SaveOutcome } from './records'
+import type { SentEntry } from './attempt'
 import { doneOn } from './deadlines'
 import { DueDate } from './recurrence'
 import { validColor } from './themes/presets'
@@ -111,7 +112,18 @@ export type Organize = {
     defaultList?: string
     /** Why the active view would hide a task entered here. */
     hidden?: string
-    add: (title: string, list: string, tag: string | undefined, saved: () => void) => Promise<unknown>
+    /** Pass the unconfirmed entry if this draft sent it, so the same task repeats that request. */
+    add: (
+      title: string,
+      list: string,
+      tag: string | undefined,
+      unconfirmed: SentEntry | undefined,
+      settled: (outcome: SaveOutcome, sent: SentEntry) => void,
+    ) => Promise<unknown>
+    /** The last entry whose replies were lost, and whether its task has shown up in the plan. */
+    unconfirmed?: { sent: SentEntry; arrived: boolean }
+    /** Stop offering to repeat an entry. */
+    end: (sent: SentEntry) => void
     /** Review several lines, starting with text that replaces the draft in quick entry. */
     several: (text: string, from: { draft: string; list: string }) => void
     /** The latest lines added from that review. */
@@ -566,6 +578,15 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   const scope = view?.id ?? view?.name
   const [choosing, choose] = useState(false)
   const [submitting, post] = useState(false)
+  // Adding this draft again repeats a save whose reply was lost. After an
+  // answer, the same title is another task. So is one typed into an emptied
+  // field once the first task is there to see.
+  const [sent, own] = useState<SentEntry>()
+  const unconfirmed = sent && capture.unconfirmed?.sent === sent ? sent : undefined
+  const finished = !!unconfirmed && capture.unconfirmed!.arrived && !text.trim()
+  useEffect(() => {
+    if (finished) capture.end(unconfirmed!)
+  }, [finished])
   const shown = useRef(false)
   useLayoutEffect(() => {
     shown.current = true
@@ -573,17 +594,24 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
       shown.current = false
     }
   }, [])
-  const list =
-    preferred && preferred.scope === scope && lists.includes(preferred.list) ? preferred.list : defaultList
+  // A list renamed elsewhere stays the destination.
+  const { catalog } = useLibrary()
+  const chosen = preferred?.scope === scope && catalog.lists.find((l) => l.id === preferred?.list)?.name
+  const list = chosen && lists.includes(chosen) ? chosen : defaultList
+  const destination = (name: string) => ({ scope, list: catalog.lists.find((l) => l.name === name)!.id })
 
   async function create(choice?: string) {
     if (!text.trim() || submitting || !list) return
     if (!choice && view?.tagsAny && view.tagsAny.length > 1) return choose(true)
     choose(false)
     post(true)
-    await capture.add(text.trim(), list, choice, () => {
+    await capture.add(text.trim(), list, choice, unconfirmed, (outcome, entry) => {
+      own(outcome === 'unknown' ? entry : undefined)
+      // The default can change with a rename or a new order. This draft was for one list.
+      if (outcome === 'unknown' && lists.length > 1)
+        assign((current) => (current === preferred ? destination(list) : current))
       // Another list or view has its own entry and filters by now.
-      if (!shown.current) return
+      if (outcome !== 'saved' || !shown.current) return
       set((current) => (current === text ? '' : current))
       onAdded?.()
     })
@@ -631,7 +659,7 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
           placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
         />
         {lists.length > 1 && (
-          <select value={list} onChange={(e) => assign({ scope, list: e.target.value })} aria-label="Save in list">
+          <select value={list} onChange={(e) => assign(destination(e.target.value))} aria-label="Save in list">
             {lists.map((l) => (
               <option key={l}>{l}</option>
             ))}

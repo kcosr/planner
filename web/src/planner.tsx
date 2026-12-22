@@ -28,7 +28,16 @@ import {
   skipTo,
   skipped,
 } from './deadlines'
-import { useLibrary, useSettingsData, useAlarms, alertChanged, findAlarm, type Alarm } from './store'
+import {
+  useLibrary,
+  useSettingsData,
+  useAlarms,
+  alertChanged,
+  dismissRetry,
+  findAlarm,
+  stillSaved,
+  type Alarm,
+} from './store'
 import {
   AlertOptions,
   Alerts,
@@ -46,7 +55,7 @@ import { initialNavigation, listName, useNavigation, type Mode } from './navigat
 import { Finder } from './finder'
 import { copyOf, createTasks, duplicateTask } from './bulk'
 import { BulkEntry } from './bulkEntry'
-import type { Sent } from './attempt'
+import { entryAttempt, type Sent, type SentEntry } from './attempt'
 import { DuplicateTask } from './duplicate'
 import { useSelection } from './selection'
 import { counted } from './taskReview'
@@ -548,6 +557,21 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       focus: !!taskView?.focus || (main === 'Lists' && selected === 'Starred'),
     })
   }
+  // The last quick entry whose replies were lost. Repeating it is safe until an
+  // answer arrives, and useless once its task was added and then deleted.
+  const [unconfirmed, hold] = useState<SentEntry>()
+  const arrived = !!unconfirmed && items.some((i) => i.id === unconfirmed.id)
+  function endEntry(sent: SentEntry) {
+    sent.ended = true
+    hold((current) => (current === sent ? undefined : current))
+    dismissRetry(sent.retry)
+    sent.retry = undefined
+  }
+  useEffect(() => {
+    if (!unconfirmed) return
+    if (arrived) unconfirmed.arrived = true
+    else if (unconfirmed.arrived) endEntry(unconfirmed)
+  }, [unconfirmed, arrived])
   const captureDay = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
   function enterSeveral(text: string, from?: { draft: string; list: string }) {
     close()
@@ -1153,8 +1177,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       lists: eligible,
       defaultList,
       hidden: defaultList && hiddenHere(draftTask('', defaultList, taskView.tagsAny?.[0])),
-      add: (title, list, choice, saved) => {
+      unconfirmed: unconfirmed && { sent: unconfirmed, arrived },
+      end: endEntry,
+      add: (title, list, choice, unconfirmed, settled) => {
         const task = draftTask(title, list, choice)
+        // Lists and tags can be renamed elsewhere before this is repeated.
+        const tags = task.tags.map((name) => tagId(name) ?? name).sort()
+        const sent = entryAttempt(unconfirmed, title, listIdFor(list), tags, task.focus, task.plans[0]?.day)
         const message =
           'Added to ' +
           list +
@@ -1163,13 +1192,21 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           (missedCondition(task, scope) ? ' · Hidden by ' + scope.name : '')
         const current = visit.current
         return storeSave(library, message, {
-          item: { id: task.id, value: task },
+          attempt: sent,
+          item: { id: sent.id, value: { ...task, id: sent.id } },
           addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
           // Retry in the error notice can confirm this after the first attempt failed.
-          settled(outcome) {
-            if (outcome !== 'saved') return
+          settled(outcome, retry) {
+            if (sent.ended) return dismissRetry(retry)
+            if (outcome === 'saved' && !stillSaved(sent.id)) {
+              endEntry(sent)
+              return notify('This task was added, then deleted elsewhere. Add it again if you still need it.')
+            }
+            sent.retry = outcome === 'unknown' ? retry : undefined
+            hold(outcome === 'unknown' ? sent : undefined)
             // Clear successfully submitted text even if the user has moved to another date.
-            saved()
+            settled(outcome, sent)
+            if (outcome !== 'saved') return
             if (current !== visit.current) return
             if (main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
             notify(message)

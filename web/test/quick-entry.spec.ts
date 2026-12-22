@@ -427,25 +427,48 @@ test('a slow save clears only its own title and leaves a task found or filtered 
   await expect(listRows(page)).toHaveText(['Read', 'First', 'Second', 'Third', 'Fourth', 'Fifth'])
 })
 
-test('Retry after lost replies adds a title once and clears only that draft', async ({ page, planner }) => {
-  await planner.op('create_list', { name: 'Errands' })
-  await planner.op('create_view', { name: 'Work', all_lists: true })
+/** Lose, hold or refuse the next saves. `sent` has the body of every request. */
+async function losses(page: Page) {
   const fault = page.locator('.plannerFault')
+  const sent: string[] = []
   let losing = 0
+  let refusing = false
+  let held: Promise<void> | undefined
   await page.route('**/api/batch', async (route) => {
+    sent.push(route.request().postData()!)
+    if (refusing) {
+      refusing = false
+      const error = { code: 'conflict', message: 'Check the latest changes.' }
+      return route.fulfill({ status: 409, json: { error } })
+    }
+    await held
     if (!losing) return route.continue()
     losing--
     await route.fetch()
     await route.abort()
   })
   // The server saves both sends of the next request, but neither reply arrives.
-  const lose = async (title: string) => {
+  const lose = async (title: string, submit = () => field(page).press('Enter')) => {
     losing = 2
     await field(page).fill(title)
-    await field(page).press('Enter')
+    await submit()
+    await expect.poll(() => losing).toBe(0)
     await expect(fault).toBeVisible()
     await expect(field(page)).toHaveValue(title)
   }
+  const refuse = () => (refusing = true)
+  const hold = () => {
+    let release = () => {}
+    held = new Promise<void>((resolve) => (release = resolve))
+    return () => release()
+  }
+  return { fault, sent, lose, refuse, hold }
+}
+
+test('Retry after lost replies adds a title once and clears only that draft', async ({ page, planner }) => {
+  await planner.op('create_list', { name: 'Errands' })
+  await planner.op('create_view', { name: 'Work', all_lists: true })
+  const { fault, lose } = await losses(page)
   const retry = async (title: string) => {
     const reply = page.waitForResponse('**/api/batch')
     await fault.getByRole('button', { name: 'Retry' }).click()
@@ -495,6 +518,243 @@ test('Retry after lost replies adds a title once and clears only that draft', as
   expect((await planner.state()).items).toHaveLength(6)
 })
 
+test('adding an unchanged title again after lost replies repeats that request until it is confirmed', async ({
+  page,
+  planner,
+}) => {
+  const { fault, sent, lose } = await losses(page)
+  const titled = async (title: string) => (await planner.state()).items.filter((i) => i.title === title)
+  const submits = { Enter: () => field(page).press('Enter'), Add: () => add(page).click() }
+  for (const view of ['Lists', 'Day'])
+    for (const [key, submit] of Object.entries(submits)) {
+      const title = view + ' ' + key
+      await tab(page, view).click()
+      await status(page, 'Done').click()
+      sent.length = 0
+      await lose(title, submit)
+      // Still unconfirmed after a second try. Changing the text and back is no new draft either.
+      await lose(title, submit)
+      await field(page).fill(title + ' tomorrow')
+      await field(page).fill(title)
+      await submit()
+      await settled(page)
+      await expect(field(page)).toHaveValue('')
+      await expect(fault).toHaveCount(0)
+      await expect(page.locator('.toast')).toHaveText(/^Added to Inbox/)
+      await expect(status(page, 'Open')).toHaveAttribute('aria-pressed', 'true')
+      expect(sent).toHaveLength(5)
+      expect(new Set(sent).size).toBe(1)
+      expect(await titled(title)).toHaveLength(1)
+
+      // The same title after a confirmed save is another task.
+      await field(page).fill(title)
+      await submit()
+      await settled(page)
+      await expect(field(page)).toHaveValue('')
+      expect(await titled(title)).toHaveLength(2)
+      expect(new Set(sent).size).toBe(2)
+    }
+})
+
+test('a changed or confirmed draft after lost replies is a new task', async ({ page, planner }) => {
+  const inbox = (await planner.state()).lists[0]
+  const errands = await planner.op('create_list', { name: 'Errands' })
+  const tags = [
+    await planner.op('create_tag', { name: 'call' }),
+    await planner.op('create_tag', { name: 'email' }),
+  ]
+  await planner.op('create_view', { name: 'Contact', all_lists: true, tags_any: tags.map((t) => t.id) })
+  const { fault, sent, lose } = await losses(page)
+  const titled = async (title: string) => (await planner.state()).items.filter((i) => i.title === title)
+  const submit = async () => {
+    await field(page).press('Enter')
+    await settled(page)
+    await expect(field(page)).toHaveValue('')
+    await expect(fault).toHaveCount(0)
+  }
+
+  await lose('Buy stamps')
+  await field(page).fill('Buy envelopes')
+  await submit()
+  expect(await titled('Buy stamps')).toHaveLength(1)
+  expect(await titled('Buy envelopes')).toHaveLength(1)
+
+  // Retry confirms the first one while the field holds newer text.
+  await lose('Water plants')
+  await field(page).fill('Newer')
+  await fault.getByRole('button', { name: 'Retry' }).click()
+  await settled(page)
+  await expect(field(page)).toHaveValue('Newer')
+  await field(page).fill('Water plants')
+  await submit()
+  expect(await titled('Water plants')).toHaveLength(2)
+
+  await lose('Post letter')
+  await destination(page).selectOption('Errands')
+  await submit()
+  expect((await titled('Post letter')).map((i) => i.list).sort()).toEqual([inbox.id, errands.id].sort())
+
+  await tab(page, 'Day').click()
+  await lose('Stretch')
+  await button(page, 'Next day').click()
+  await submit()
+  expect((await titled('Stretch')).map((i) => i.plans[0].day).sort()).toEqual([iso(today()), iso(today() + 1)])
+  await button(page, 'Jump to today').click()
+
+  await chooseView(page, 'Contact')
+  const tagged = (tag: string) => async () => {
+    await field(page).press('Enter')
+    await page
+      .getByRole('dialog', { name: 'Choose a tag' })
+      .getByRole('button', { name: '#' + tag })
+      .click()
+  }
+  sent.length = 0
+  await lose('Ask Sam', tagged('call'))
+  await tagged('call')()
+  await settled(page)
+  await expect(field(page)).toHaveValue('')
+  expect(new Set(sent).size).toBe(1)
+  expect((await titled('Ask Sam')).map((i) => i.tags)).toEqual([[tags[0].id]])
+  await lose('Ask Kim', tagged('call'))
+  await tagged('email')()
+  await settled(page)
+  await expect(field(page)).toHaveValue('')
+  expect((await titled('Ask Kim')).flatMap((i) => i.tags).sort()).toEqual(tags.map((t) => t.id).sort())
+})
+
+test('an unconfirmed title is added once after its list or tag is renamed elsewhere', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0]
+  const errands = await planner.op('create_list', { name: 'Errands' })
+  const call = await planner.op('create_tag', { name: 'call' })
+  const work = await planner.op('create_tag', { name: 'work' })
+  await planner.op('create_view', { name: 'Calls', all_lists: true, tags_all: [call.id, work.id] })
+  const { sent, lose } = await losses(page)
+  const addAgain = async (title: string) => {
+    await field(page).press('Enter')
+    await settled(page)
+    await expect(field(page)).toHaveValue('')
+    expect(new Set(sent).size).toBe(1)
+    const added = (await planner.state()).items.filter((i) => i.title === title)
+    expect(added).toHaveLength(1)
+    sent.length = 0
+    return added[0]
+  }
+
+  // The default list also stays, even when another one would now be the default.
+  await expect(destination(page)).toHaveValue('Inbox')
+  await lose('Read mail')
+  const home = await planner.op('rename_list', { id: inbox.id, expected_revision: inbox.revision, name: 'Home' })
+  await planner.op('reorder_list', { id: inbox.id, expected_revision: home.revision, after: errands.id })
+  await expect(destination(page).locator('option')).toHaveText(['Errands', 'Home'])
+  await expect(destination(page)).toHaveValue('Home')
+  expect((await addAgain('Read mail')).list).toBe(inbox.id)
+
+  await destination(page).selectOption('Errands')
+  await lose('Buy soap')
+  const { revision } = (await planner.state()).lists.find((l) => l.id === errands.id)!
+  await planner.op('rename_list', { id: errands.id, expected_revision: revision, name: 'Shops' })
+  await expect(destination(page)).toHaveValue('Shops')
+  expect((await addAgain('Buy soap')).list).toBe(errands.id)
+  await destination(page).selectOption('Home')
+  await expect(destination(page)).toHaveValue('Home')
+
+  await chooseView(page, 'Calls')
+  await tab(page, 'Day').click()
+  await lose('Ring Sam')
+  // Its new name also sorts after the other tag.
+  await planner.op('rename_tag', { id: call.id, expected_revision: call.revision, name: 'zoom' })
+  await expect(page.getByRole('button', { name: /^zoom/ })).toBeVisible()
+  expect((await addAgain('Ring Sam')).tags.sort()).toEqual([call.id, work.id].sort())
+})
+
+test('Retry leaves with the draft or the task it belongs to', async ({ page, planner }) => {
+  await planner.op('create_list', { name: 'Errands' })
+  await planner.op('create_task', { title: 'Read', list_id: (await planner.state()).lists[0].id })
+  const { fault, lose, refuse, hold } = await losses(page)
+  const titled = async (title: string) => (await planner.state()).items.filter((i) => i.title === title)
+  const row = (title: string) => listRows(page).filter({ hasText: title })
+  const remove = async (title: string) => {
+    const [{ id, revision }] = await titled(title)
+    await planner.op('delete_task', { id, expected_revision: revision })
+  }
+  const submit = async (title: string, count: number) => {
+    await field(page).press('Enter')
+    await settled(page)
+    await expect(field(page)).toHaveValue('')
+    await expect(row(title)).toHaveCount(count)
+    expect(await titled(title)).toHaveLength(count)
+  }
+  const retry = fault.getByRole('button', { name: 'Retry' })
+
+  // The task is in the list, so an emptied field starts over.
+  await lose('Sweep')
+  await expect(row('Sweep')).toHaveCount(1)
+  await field(page).fill('')
+  await expect(fault).toHaveCount(0)
+  await field(page).fill('Sweep')
+  await submit('Sweep', 2)
+
+  // The same while Retry is still waiting for its reply.
+  await lose('Iron')
+  await expect(row('Iron')).toHaveCount(1)
+  const release = hold()
+  await retry.click()
+  await expect(button(page, 'Undo last change')).toBeDisabled()
+  await field(page).fill('')
+  await field(page).fill('Iron')
+  release()
+  await settled(page)
+  await expect(field(page)).toHaveValue('Iron')
+  await submit('Iron', 2)
+
+  // Repeating the request for a deleted task would add nothing.
+  await lose('Dust')
+  await expect(row('Dust')).toHaveCount(1)
+  await remove('Dust')
+  await expect(row('Dust')).toHaveCount(0)
+  await expect(fault).toHaveCount(0)
+  await expect(field(page)).toHaveValue('Dust')
+  await submit('Dust', 1)
+
+  // Quick entry for this list is gone by the time the task is deleted.
+  await button(page, 'Inbox').click()
+  await lose('Mop')
+  await expect(row('Mop')).toHaveCount(1)
+  await button(page, 'Errands').click()
+  await expect(retry).toBeVisible()
+  await remove('Mop')
+  await expect(fault).toHaveCount(0)
+  await button(page, 'Inbox').click()
+  await expect(row('Mop')).toHaveCount(0)
+
+  // An error from something else stays.
+  await lose('Vacuum')
+  await expect(row('Vacuum')).toHaveCount(1)
+  refuse()
+  await button(page, 'Complete Read').click()
+  await expect(fault).toContainText('Check the latest changes.')
+  await field(page).fill('')
+  await field(page).fill('Vacuum')
+  await submit('Vacuum', 2)
+
+  // Deleted before this page could show it.
+  let cut = true
+  await page.route('**/api/sync/pull*', (route) => (cut ? route.abort() : route.continue()))
+  await lose('Polish')
+  await remove('Polish')
+  await expect(row('Polish')).toHaveCount(0)
+  cut = false
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText(/^This task was added, then deleted elsewhere/)
+  await expect(field(page)).toHaveValue('Polish')
+  await expect(fault).toHaveCount(0)
+  await submit('Polish', 1)
+})
+
 test('changing dates during a save preserves newly typed text without carrying the old task or toast forward', async ({
   page,
   planner,
@@ -537,10 +797,10 @@ test('a failed Day addition keeps the title and chosen list for resubmission', a
   await destination(page).selectOption('Work')
   await field(page).fill('Review proposal')
   // Removing a route can strand the refresh that follows the refusal, so this one stays.
-  let refused = false
+  const operations: string[] = []
   await page.route('**/api/batch', (route) => {
-    if (refused) return route.continue()
-    refused = true
+    operations.push(route.request().postDataJSON().operation_id)
+    if (operations.length > 1) return route.continue()
     return route.fulfill({
       status: 409,
       json: { error: { code: 'conflict', message: 'Check the latest changes.' } },
@@ -554,6 +814,8 @@ test('a failed Day addition keeps the title and chosen list for resubmission', a
   await field(page).press('Enter')
   await expect(rows(page)).toHaveText('Review proposal')
   await expect(field(page)).toHaveValue('')
+  // A refusal is an answer, so the next try is a new request.
+  expect(new Set(operations).size).toBe(2)
   expect((await planner.state()).items).toMatchObject([
     { list: work.id, plans: [{ day: iso(today()), start: null }] },
   ])
