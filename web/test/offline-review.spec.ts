@@ -54,3 +54,36 @@ test('applying a step deletion names the changed step and asks explicitly', asyn
   await phone.settleLostReply()
   expect((await planner.state()).items[0].checklist).toEqual([])
 })
+
+for (const timed of [false, true])
+  test(
+    'review names the changed ' + (timed ? 'session' : 'Day entry') + ' before deleting it',
+    async ({ phone, planner }) => {
+      const list_id = (await planner.state()).lists[0].id
+      const { id: task_id } = await planner.op('create_task', { title: 'Trip', list_id })
+      await planner.op(timed ? 'schedule_session' : 'add_to_day_list', {
+        task_id,
+        day: '2030-02-02',
+        ...(timed && { start: '09:00' }),
+      })
+      await phone.open(true)
+      const { id, revision: expected_revision } = phone.snapshot.items[0].plans[0]
+      phone.edit(timed ? 'unschedule_session' : 'remove_from_day_list', { id, expected_revision })
+      await planner.op(timed ? 'reschedule_session' : 'move_day_entry', {
+        id,
+        expected_revision,
+        day: '2030-02-03',
+        ...(timed && { start: '13:30' }),
+      })
+      await phone.pull()
+      const dialog = await review(phone.page)
+      await dialog.getByRole('radio', { name: /Use this phone/ }).check()
+      await expect(dialog.getByRole('alert')).toContainText(
+        timed ? 'session on 2030-02-03 at 13:30' : 'Day entry on 2030-02-03',
+      )
+      await dialog.getByRole('button', { name: 'Delete on server' }).click()
+      await expect(dialog).toHaveCount(0)
+      await phone.settleLostReply()
+      expect((await planner.state()).items[0].plans).toEqual([])
+    },
+  )

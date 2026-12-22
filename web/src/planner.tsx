@@ -167,8 +167,10 @@ type Editing = {
   fresh: boolean
 }
 type SeriesChange = { id: string; day: number; scope: Scope; change?: Plan; exceptionId?: string }
+type Catalog = ReturnType<typeof useLibrary>['catalog']
 type Update = {
   i: Item
+  catalog?: Catalog
   show?: Plan
   message: string
   why?: string
@@ -183,6 +185,22 @@ type Update = {
 type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert' | 'moveDraft' | 'removal'> & {
   occurrence?: Plan
   once?: boolean
+}
+
+// A warning can outlive the names that were selected at Save. Compare
+// only those references, including tags newly added to an existing task.
+function destinationChanged(i: Item, before: Catalog, after: Catalog) {
+  if (before === after) return false
+  const listId = (c: Catalog) => c.lists.find((l) => l.name === i.list)?.id
+  if (listId(before) !== listId(after)) return true
+  if (!i.tags.length || before.tags === after.tags) return false
+  const tags = (c: Catalog) => new Map(c.tags.map((t) => [nameKey(t.name), t.id]))
+  const selected = tags(before)
+  const current = tags(after)
+  return i.tags.some((name) => {
+    const key = nameKey(name.trim().replace(/^#/, ''))
+    return selected.get(key) !== current.get(key)
+  })
 }
 
 // Saving a title or notes from Reschedule → Edit doesn't act on the
@@ -443,6 +461,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [several, setSeveral] = useState<{ text: string; draft?: string; list?: string } | null>(null)
   const [added, setAdded] = useState<{ draft?: string }>()
   const [warn, warning] = useState<Update | null>(null)
+  // Series and removal choices can also invoke an earlier render's save.
+  const currentCatalog = useRef(catalog)
+  useLayoutEffect(() => {
+    currentCatalog.current = catalog
+  })
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
   const [builder, configure] = useState<View | null>(null)
   const keptLists = useKeptLists()
@@ -794,7 +817,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     alert,
     moveDraft,
     removal,
+    catalog: selectedCatalog = catalog,
   }: Update) {
+    if (destinationChanged(i, selectedCatalog, currentCatalog.current)) {
+      warning(null)
+      return notify('A selected list or tag changed. Review your choices before saving.')
+    }
     const existing = items.find((x) => x.id === i.id)
     // Renames can leave the item revision unchanged. Block a stale name
     // still in this request, but allow the owner to correct it in the form.
@@ -979,6 +1007,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (conflict)
       warning({
         ...update,
+        catalog,
         why: name(conflict.day) + (conflict.start !== null ? ' at ' + time(conflict.start) : ''),
       })
     else commit(update)

@@ -670,6 +670,8 @@ function Review({
     const history = new Set(proposed.completions.map((h) => h.id))
     const originalSteps = new Set(old.checklist.map((s) => s.id))
     const originalHistory = new Set(old.completions.map((h) => h.id))
+    const plans = new Set(proposed.plans.map((p) => p.id))
+    const originalPlans = new Set(old.plans.map((p) => p.id))
     return [
       ...current.checklist
         .filter((s) => originalSteps.has(s.id) && !steps.has(s.id))
@@ -677,6 +679,14 @@ function Review({
       ...current.completions
         .filter((h) => originalHistory.has(h.id) && !history.has(h.id))
         .map((h) => 'completion on ' + h.completed_on),
+      ...current.plans
+        .filter((p) => originalPlans.has(p.id) && !plans.has(p.id))
+        .map((p) => {
+          const kind = current.event ? 'appointment' : p.start === null ? 'Day entry' : 'session'
+          const label = p.repeat ? p.repeat + ' ' + kind + ' series starting ' : kind + ' on '
+          const time = p.start === null ? '' : ' at ' + clock(p.start)
+          return label + p.day + time + ' for “' + current.title + '”'
+        }),
     ]
   })
   const deletes = removed(c.original, c.phone) || deletedChildren.length > 0
