@@ -132,14 +132,26 @@ export function useFormDraft(...fields: unknown[]) {
       pendingRetry.current!.retry()
       return true
     },
-    remember(retry?: () => void, intent = 'save') {
+    offerRetry(message: string) {
+      const held = pendingRetry.current
+      if (!held) return false
+      emit({ fault: { message, retry: held.retry } })
+      return true
+    },
+    remember(retry?: () => void, intent = 'save', title?: string) {
       if (pendingRetry.current?.retry !== retry) discard()
       if (!retry) return
       if (!shown.current) {
         // Leaving while the request was in flight withdraws the action,
         // but a late delivery failure must remain visible.
-        if (state.fault?.retry === retry)
-          emit({ fault: { message: 'Could not confirm the save. Check the saved item before trying again.' } })
+        if (state.fault?.retry === retry) {
+          const item = title ? ' for “' + title + '”' : ''
+          emit({
+            fault: {
+              message: 'Could not confirm the save' + item + '. Check the saved item before trying again.',
+            },
+          })
+        }
       } else {
         pendingRetry.current = { retry, fields, intent }
         hold(true)

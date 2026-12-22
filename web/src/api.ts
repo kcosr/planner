@@ -35,7 +35,9 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
     const problem = await result.json().catch(() => null)
     throw new ApiError(
       result.status,
-      typeof problem?.error?.code === 'string' && typeof problem.error.message === 'string'
+      typeof problem?.error?.code === 'string' &&
+        typeof problem.error.message === 'string' &&
+        (result.status < 500 || typeof problem.error.retryable === 'boolean')
         ? problem.error
         : {
             code: 'request_failed',

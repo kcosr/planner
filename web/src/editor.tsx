@@ -416,13 +416,14 @@ export function Details({
   const hasTarget = !existingMode || !!picked
   const history = corrected(draft, correction)
   const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
-  const edited = history.changed || JSON.stringify(initial) !== JSON.stringify(draft)
+  const draftKey = JSON.stringify(draft)
+  const edited = history.changed || JSON.stringify(initial) !== draftKey
   // Shortcuts such as Unschedule can save from the editor or a nested dialog.
   // Capture the same draft for every path that can close this editor.
   // Undoing a typing change before pressing Add again is still the same
   // request. Compare fresh drafts by value, including the chosen placement.
   const guard = useFormDraft(
-    JSON.stringify(draft),
+    draftKey,
     JSON.stringify(correction),
     listId,
     JSON.stringify([...tagIds]),
@@ -466,8 +467,9 @@ export function Details({
   const dayEntries = i.plans.filter((x) => x.start === null)
   const occupied = new Set(dayEntries.map((x) => x.day))
   const taken = !!anotherDay && occupied.has(fromISO(anotherDay))
-  const tagKeys = [...new Set(i.tags.map(tagKey).filter(Boolean))]
-  const tags = tagKeys.map((key) => labels.get(key)?.name ?? key)
+  const typed = new Map(i.tags.map((tag) => [tagKey(tag), tag.trim().replace(/^#/, '').toLowerCase()]))
+  const tagKeys = [...typed.keys()].filter(Boolean)
+  const tags = tagKeys.map((key) => labels.get(key)?.name ?? typed.get(key)!)
   const staleTag =
     !existingMode && tagKeys.some((key) => tagIds.get(key) && tagIds.get(key) !== labels.get(key)?.id)
   const needsTag =
@@ -592,8 +594,9 @@ export function Details({
     !staleTag &&
     !needsTag &&
     !needsList
+  const canSubmit = canSave && !guard.matches('complete')
   function submit() {
-    if (!canSave) return
+    if (!canSubmit) return
     if (guard.retryUnchanged()) return
     let value =
       quick || existingMode
@@ -1164,7 +1167,7 @@ export function Details({
           ref={form}
           onSubmit={(e) => {
             e.preventDefault()
-            if (!canSave) return
+            if (!canSubmit) return
             if (duplicateLinks.warning) ask({ about: 'add' })
             else submit()
           }}
@@ -1331,10 +1334,10 @@ export function Details({
               <button
                 type="button"
                 className="doneButton"
-                disabled={!canSave || (repeating && !canComplete)}
+                disabled={!canSave || guard.matches() || (repeating && !canComplete)}
                 title={already ? 'Already completed today' : undefined}
                 onClick={() => {
-                  if (guard.retryUnchanged()) return
+                  if (guard.retryUnchanged('complete')) return
                   const checklist = tidy(i.checklist, item.checklist)
                   const finished = canComplete && complete(i, uid(), today)
                   if (finished) save({ ...finished, checklist }, completedMessage(finished))
@@ -1348,7 +1351,7 @@ export function Details({
             <button type="button" onClick={dismiss}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={!canSave}>
+            <button type="submit" className="primary" disabled={!canSubmit}>
               {quick ? 'Add to Calendar' : duplicateLinks.matched ? 'Add separate task' : fresh ? 'Add' : 'Save'}
             </button>
           </div>

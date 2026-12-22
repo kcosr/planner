@@ -256,12 +256,22 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     // An editor tracks its own nested choices, including the date picker.
     const dialogs = () => Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'))
     const opened = draft ? null : dialogs()
+    const value = options.item?.value
+    const original = draft?.item
+    // Complete and Reopen submit a changed copy without changing the form.
+    // Save must never repeat one of those actions (or vice versa).
+    if (
+      value &&
+      original?.id === value.id &&
+      (value.done !== original.done || value.completions.length > original.completions.length)
+    )
+      intent = 'complete'
     let retrying = false
     void storeSave(next, message, {
       ...options,
       verifyUnchanged: draft?.unconfirmed,
       settled(outcome, retry, confirmed) {
-        draft?.remember(outcome === 'unknown' ? retry : undefined, intent)
+        draft?.remember(outcome === 'unknown' ? retry : undefined, intent, value?.title)
         if (outcome === 'unknown') retrying = true
         if (outcome !== 'saved' || current !== visit.current) return
         if (
@@ -623,6 +633,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         const draft = settled(outcome, retry)
         if (outcome !== 'saved') return
         if (draft === 'done') close()
+        if (draft === 'edited' && editor.current?.offerRetry('Could not confirm the separate task.'))
+          return notify(message)
         notify(draft === 'edited' ? message + ' · New task not saved yet' : message)
       },
     })
