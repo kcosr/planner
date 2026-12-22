@@ -186,15 +186,16 @@ export function Dialog({
       }}
       onKeyDown={(e) => {
         const target = e.target
-        if (
-          !(target instanceof HTMLButtonElement) ||
-          e.defaultPrevented ||
-          e.altKey ||
-          e.ctrlKey ||
-          e.metaKey ||
-          e.nativeEvent.isComposing
-        )
+        if (e.defaultPrevented || e.nativeEvent.isComposing) return
+        if (e.key === 'Escape') {
+          // Let a search field clear itself first. Otherwise handle Escape here,
+          // before the browser can force a close on a later press.
+          if (target instanceof HTMLInputElement && target.type === 'search' && target.value) return
+          e.preventDefault()
+          if (!locked && !e.repeat) onBack()
           return
+        }
+        if (!(target instanceof HTMLButtonElement) || e.altKey || e.ctrlKey || e.metaKey) return
         if (
           !e.currentTarget.querySelector('.options, [role="menu"], .seriesPrompt') ||
           !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
@@ -218,8 +219,16 @@ export function Dialog({
       }}
       onCancel={(e) => {
         // React also passes on the cancel of a menu or dialog opened from here.
-        if (e.target !== e.currentTarget) return
+        if (e.target !== e.currentTarget || !e.cancelable) return
         e.preventDefault()
+        if (!locked) onBack()
+      }}
+      onClose={(e) => {
+        // A native close request can be noncancelable. Restore the still-mounted
+        // dialog before asking to go back, so a confirmation opens above it.
+        const dialog = e.currentTarget
+        if (e.target !== dialog || !dialog.isConnected || dialog.open) return
+        dialog.showModal()
         if (!locked) onBack()
       }}
     >
