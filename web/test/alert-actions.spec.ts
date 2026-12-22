@@ -189,6 +189,8 @@ test('a picked date and time uses the calendar zone and explains a skipped hour'
   await cards(page).getByRole('button', { name: 'More…' }).click()
   const form = options(page).locator('form')
   await expect(form.getByRole('status')).toHaveText('Times are in America/New_York.')
+  await expect(form.getByLabel('Date')).toHaveValue(day(1))
+  await expect(form.getByLabel('Time')).toHaveValue('11:00')
   await form.getByLabel('Date').fill(day(1))
   await form.getByLabel('Time').fill('09:59')
   await expect(form.getByRole('status')).toContainText('Choose a time after 10 AM')
@@ -376,34 +378,115 @@ test('Android can open the choices for one alert from a link or a running page',
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('upcoming reminders can be moved later from the schedule on a phone screen', async ({ page, planner }) => {
-  await page.setViewportSize({ width: 360, height: 740 })
-  const work = await task(planner, {
-    title: 'Prepare the quarterly planning review for everyone',
-    due: day(3),
-    session: { day: day(1), start: '09:00', minutes: 45, repeat: 'daily', until: day(3) },
+/** Whether the browser's own date and time text fits beside its picker icons. */
+async function readable(page: Page) {
+  const session = await page.context().newCDPSession(page)
+  await session.send('DOM.enable')
+  const { nodes } = await session.send('DOM.getFlattenedDocument', { depth: -1, pierce: true })
+  const widths = (part: string) =>
+    Promise.all(
+      nodes
+        .filter((n) => n.attributes?.includes(part))
+        .map(async ({ nodeId }) => (await session.send('DOM.getBoxModel', { nodeId })).model.width),
+    )
+  const space = await widths('-webkit-datetime-edit')
+  const text = await widths('-webkit-datetime-edit-fields-wrapper')
+  await session.detach()
+  expect(text).toHaveLength(2)
+  return text.every((width, k) => width <= space[k])
+}
+
+for (const width of [320, 360])
+  test(`upcoming reminders can be moved later from the schedule on a ${width}px phone`, async ({
+    page,
+    planner,
+  }) => {
+    await page.setViewportSize({ width, height: 740 })
+    const work = await task(planner, {
+      title: 'Prepare the quarterly planning review for everyone',
+      due: day(3),
+      session: { day: day(1), start: '09:00', minutes: 45, repeat: 'daily', until: day(3) },
+    })
+    await remindAtStart(planner, work.id, [15])
+    await deliver(page, at(1, '08:45'))
+    const fits = (selector: string) =>
+      page
+        .locator(selector)
+        .evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth)
+    expect(await fits('.plannerAlerts')).toBe(true)
+    const lefts = await cards(page)
+      .locator('.actions button')
+      .evaluateAll((all) => all.map((e) => ({ x: e.getBoundingClientRect().x, y: e.getBoundingClientRect().y })))
+    // A button that wraps starts at the left again.
+    for (const [k, { x, y }] of lefts.entries()) if (k && y > lefts[k - 1].y) expect(x).toBe(lefts[0].x)
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/card-phone.png' })
+    await cards(page).getByRole('button', { name: 'Dismiss' }).click()
+    await expect(cards(page)).toHaveCount(0)
+    await button(page, 'Reminders').click()
+    const row = page.locator('.scheduledReminder').first()
+    await expect(row).toBeVisible()
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/panel-phone.png' })
+    await row.getByRole('button', { name: 'Snooze or change' }).click()
+    await expect(options(page)).toContainText('Reminds Tomorrow, 8:45 AM')
+    expect(await fits('dialog[open]')).toBe(true)
+    const snooze = options(page).getByRole('button', { name: 'Snooze', exact: true })
+    await expect(options(page).getByLabel('Date')).toHaveValue(day(2))
+    await expect(options(page).getByLabel('Time')).toHaveValue('10:00')
+    await expect(options(page).getByRole('status')).not.toContainText('Choose a time after')
+    await expect(snooze).toBeEnabled()
+    expect(await readable(page)).toBe(true)
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/options-phone.png' })
+    await options(page).getByLabel('Date').fill(day(2))
+    await options(page).getByLabel('Time').fill('12:15')
+    expect(await readable(page)).toBe(true)
+    await snooze.click()
+    await expect(toast(page)).toContainText('Snoozed until Tomorrow, 12:15 PM')
+    expect((await overrides(page, planner)).map((a) => a.at)).toContain(at(2, '12:15'))
   })
+
+test('a late reminder suggests a time after midnight and changes nothing until it is sent', async ({
+  page,
+  planner,
+}) => {
+  const work = await task(planner, { title: 'Lock up', session: { day: day(2), start: '23:45', minutes: 15 } })
   await remindAtStart(planner, work.id, [15])
-  await deliver(page, at(1, '08:45'))
-  const fits = (selector: string) =>
-    page
-      .locator(selector)
-      .evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth)
-  expect(await fits('.plannerAlerts')).toBe(true)
-  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/card-phone.png' })
-  await cards(page).getByRole('button', { name: 'Dismiss' }).click()
-  await expect(cards(page)).toHaveCount(0)
-  await button(page, 'Reminders').click()
-  const row = page.locator('.scheduledReminder').first()
-  await expect(row).toBeVisible()
-  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/panel-phone.png' })
-  await row.getByRole('button', { name: 'Snooze or change' }).click()
-  await expect(options(page)).toContainText('Reminds Tomorrow, 8:45 AM')
-  expect(await fits('dialog[open]')).toBe(true)
-  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/options-phone.png' })
-  await options(page).getByLabel('Date').fill(day(2))
-  await options(page).getByLabel('Time').fill('12:15')
-  await options(page).getByRole('button', { name: 'Snooze', exact: true }).click()
-  await expect(toast(page)).toContainText('Snoozed until Tomorrow, 12:15 PM')
-  expect((await overrides(page, planner)).map((a) => a.at)).toContain(at(2, '12:15'))
+  const before = await work.read()
+  let sent = 0
+  page.on('request', (r) => (sent += Number(r.url().endsWith('/api/ops/snooze_reminder'))))
+  const choose = async () => {
+    await button(page, 'Reminders').click()
+    await page.locator('.scheduledReminder').getByRole('button', { name: 'Snooze or change' }).click()
+  }
+  const [date, time] = ['Date', 'Time'].map((name) => options(page).getByLabel(name))
+  const snooze = options(page).getByRole('button', { name: 'Snooze', exact: true })
+  await choose()
+  await expect(date).toHaveValue(day(3))
+  await expect(time).toHaveValue('00:30')
+  await expect(snooze).toBeEnabled()
+
+  // An edited time stays while the plan changes on another device.
+  await time.fill('06:15')
+  await planner.op('rename_list', {
+    id: before.list,
+    expected_revision: (await planner.state()).lists[0].revision,
+    name: 'Home',
+  })
+  const { revision } = await work.read()
+  await planner.op('update_task', { id: work.id, expected_revision: revision, title: 'Lock the shop' })
+  await expect(options(page)).toContainText('Lock the shop')
+  await expect(date).toHaveValue(day(3))
+  await expect(time).toHaveValue('06:15')
+  await page.keyboard.press('Escape')
+  await expect(options(page)).toHaveCount(0)
+  expect(sent).toBe(0)
+  expect((await overrides(page, planner)).map((a) => a.at)).toEqual([at(2, '23:30')])
+
+  await page.reload()
+  await choose()
+  await expect(time).toHaveValue('00:30')
+  await snooze.click()
+  await expect(toast(page)).toContainText('Snoozed until')
+  expect(sent).toBe(1)
+  expect((await overrides(page, planner)).map((a) => a.at)).toEqual([at(3, '00:30')])
+  expect((await work.read()).plans).toMatchObject([{ day: day(2), start: before.plans[0].start }])
 })

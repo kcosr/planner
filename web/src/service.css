@@ -166,7 +166,11 @@ dialog:has(> .plannerFault) > :is(.details, .checklistPanel) {
 }
 @media (max-width: 480px) {
   .snoozeUntil {
-    grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+    grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
+  }
+  .snoozeUntil input {
+    /* Leaves room for AM or PM beside the picker icon at 320px. */
+    padding-inline: 7px;
   }
   .snoozeUntil button {
     grid-column: 1 / -1;

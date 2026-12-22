@@ -17,7 +17,7 @@ import {
 } from './calendar'
 import { finished, sameRule, settled } from './deadlines'
 import { bundled, onAlarm } from './offline'
-import { choiceLabels, resolve, snoozeChoices } from './snooze'
+import { choiceLabels, resolve, snoozeChoices, suggestSnooze } from './snooze'
 import { actOnAlarm, trackAlerts, useStore, type Alarm } from './store'
 
 export type AlertRequest = Pick<Alarm, 'id' | 'at'> & { view?: 'snooze' | 'reschedule' }
@@ -249,11 +249,11 @@ export function AlertOptions({
   const note = useId()
   const dateField = useRef<HTMLInputElement>(null)
   const now = Date.now()
-  const { day: today, minute } = readClock(zone, new Date(now))
-  // Suggest the next half hour at least an hour away.
+  const { day: today } = readClock(zone, new Date(now))
+  // An upcoming reminder can only move later than its own time.
   const [draft, change] = useState(() => {
-    const next = Math.ceil((minute + 60) / 30) * 30
-    return { date: iso(today + Math.floor(next / 1440)), time: clock(next % 1440) }
+    const { day, minute } = suggestSnooze(zone, Math.max(now, opened.at))
+    return { date: iso(day), time: clock(minute) }
   })
   useEffect(() => trackAlerts([opened]), [opened])
   // A fixed clock keeps its alert when its session moves. Follow the edit.

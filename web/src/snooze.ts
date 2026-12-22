@@ -17,6 +17,22 @@ export function resolve(zone: string, day: number, minute: number) {
   return matches.length ? Math.min(...matches) : wall - before
 }
 
+/**
+ * The first suggestion for a picked time: an hour from the current or scheduled
+ * minute, rounded up to the next half hour. Seconds don't count, so 10:00:30
+ * suggests 11:00. Add the hour as elapsed time, since a clock change can repeat
+ * or skip it.
+ */
+export function suggestSnooze(zone: string, from: number) {
+  const earliest = (Math.floor(from / MINUTE) + 60) * MINUTE
+  const { day, minute } = readClock(zone, new Date(earliest))
+  let next = Math.ceil(minute / 30) * 30
+  // A repeated time means the first one, which can be too early.
+  while (resolve(zone, day, next) < earliest) next += 30
+  // Read a skipped time back as the one when the reminder will ring.
+  return readClock(zone, new Date(resolve(zone, day, next)))
+}
+
 export type SnoozeChoice = {
   choice: '10m' | '30m' | '1h' | 'at_start' | 'later_today' | 'tomorrow'
   /** Counted from the moment of the choice. Absent for a time of day. */

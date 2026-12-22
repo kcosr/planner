@@ -179,7 +179,7 @@ Snooze an alert for 10 minutes, 30 minutes or one hour, or choose one of these t
 | When it starts | The start of the session or appointment, if you have no other alert then |
 | Later today | About three hours from now on the half hour, between 9 AM and 9 PM. Hidden when that is less than 90 minutes away. |
 | Tomorrow morning | 9 AM on the next day |
-| Pick a date and time | Any later time |
+| Pick a date and time | Any later time. Starts an hour from now, or an hour after an alert that hasn’t rung yet, rounded up to the next half hour. |
 
 Planner uses its calendar zone for these times, even on a device set to another zone. The minute choices count elapsed time across a clock change. If a chosen local time is skipped by a clock change, the reminder moves forward by the skipped amount. If it occurs twice, the reminder uses the first. A snooze never moves the session, its repeats or the deadline.
 
