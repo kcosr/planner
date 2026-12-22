@@ -454,6 +454,9 @@ async fn deadline_decisions_are_collected_and_stay_bound_to_each_task() {
     let warnings = error.details.unwrap()["confirm_past_due"].clone();
     assert_eq!(warnings.as_array().unwrap().len(), 2);
     assert_eq!(warnings[0]["task_id"], json!(late[0]));
+    args["day_at_top"] = json!(true);
+    let top = h.reject("update_tasks", args.clone(), "deadline_warning");
+    assert_eq!(top.details.unwrap()["confirm_past_due"], warnings);
 
     args["confirm_past_due"] = json!([warnings[0]]);
     let error = h.reject("update_tasks", args.clone(), "deadline_warning");
@@ -1062,6 +1065,7 @@ async fn copying_needs_the_read_and_write_permission_of_everything_copied() {
         "list_sessions",
         "get_day_list",
         "list_reminders",
+        "list_completions",
     ];
     let writes = [
         "duplicate_task",
@@ -1174,6 +1178,7 @@ async fn a_scheduled_copy_reports_overlaps_only_with_both_calendar_grants() {
         "list_sessions",
         "get_day_list",
         "list_reminders",
+        "list_completions",
         "schedule_session",
         "add_to_day_list",
     ];
@@ -1216,4 +1221,213 @@ fn copied_records_are_an_owner_step_and_never_a_published_tool() {
     for name in ["create_tasks", "update_tasks", "duplicate_task"] {
         assert_eq!(tool(name).unwrap().kind, "write");
     }
+}
+
+#[tokio::test]
+async fn compound_commands_check_every_requested_grant_before_looking_up_records() {
+    let mut h = Harness::new().await;
+    let taken = h.inbox;
+    let missing = Uuid::new_v4();
+    let date = "2027-01-16";
+    for (grant, field) in [
+        (
+            "create_step",
+            json!({"checklist":[{"id":taken,"title":"Pack"}]}),
+        ),
+        ("attach_tag", json!({"tags":[missing]})),
+        ("set_due_date", json!({"due":date})),
+        (
+            "schedule_session",
+            json!({"session":{"day":date,"start":"09:00"}}),
+        ),
+        (
+            "set_recurrence",
+            json!({"due":date,"due_repeat":{"every":"daily"}}),
+        ),
+        (
+            "set_recurrence",
+            json!({"session":{"day":date,"start":"09:00","repeat":"weekly"}}),
+        ),
+    ] {
+        let mut args = json!({"title":"Test","id":taken,"list_id":missing});
+        args.as_object_mut()
+            .unwrap()
+            .extend(field.as_object().unwrap().clone());
+        h.allow(
+            &["create_task", "schedule_session", "set_due_date"]
+                .into_iter()
+                .filter(|g| *g != grant)
+                .collect::<Vec<_>>(),
+        );
+        let e = h.reject("create_task", args, "forbidden");
+        assert!(e.message.contains(grant), "{e:?}");
+    }
+    h.allow(&["create_tasks", "create_task"]);
+    for (grant, later) in [
+        ("attach_tag", json!({"title":"Second","tags":[missing]})),
+        ("set_due_date", json!({"title":"Second","due":date})),
+    ] {
+        let args = json!({"list_id":missing,"tasks":[{"id":taken,"title":"First"},later]});
+        let e = h.reject("create_tasks", args, "forbidden");
+        assert!(e.message.contains(grant), "{e:?}");
+    }
+    h.allow(&["create_event", "schedule_session"]);
+    for (command, args) in [
+        (
+            "create_event",
+            json!({"title":"Test","id":taken,"list_id":missing,"day":date,"start":"09:00","repeat":"weekly"}),
+        ),
+        (
+            "schedule_session",
+            json!({"task_id":missing,"day":date,"start":"09:00","repeat":"weekly"}),
+        ),
+    ] {
+        let e = h.reject(command, args, "forbidden");
+        assert!(e.message.contains("set_recurrence"), "{e:?}");
+    }
+    h.allow(&["reschedule_event", "reschedule_session"]);
+    for command in ["reschedule_event", "reschedule_session"] {
+        for (grant, rule) in [
+            ("set_recurrence", json!({"action":"set","repeat":"weekly"})),
+            ("delete_recurrence", json!({"action":"remove"})),
+        ] {
+            let e = h.reject(
+                command,
+                json!({"id":missing,"expected_revision":1,"day":date,"rule":rule}),
+                "forbidden",
+            );
+            assert!(e.message.contains(grant), "{e:?}");
+        }
+    }
+    h.allow(&[
+        "move_session_to_day_list",
+        "unschedule_session",
+        "add_to_day_list",
+    ]);
+    for (grant, field, value) in [
+        ("delete_reminder", "clear_timed_alert", json!(true)),
+        ("set_reminder", "reminder", json!("09:00")),
+    ] {
+        let mut args = json!({"id":missing,"expected_revision":1});
+        args[field] = value;
+        let e = h.reject("move_session_to_day_list", args, "forbidden");
+        assert!(e.message.contains(grant), "{e:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_link_guard_does_not_distinguish_missing_and_unreadable_items() {
+    let mut h = Harness::new().await;
+    let task = h.task("Task").await;
+    let event = id(&h
+        .call(
+            "create_event",
+            json!({"list_id":h.inbox,"title":"Event","day":"2027-01-16","start":"09:00"}),
+        )
+        .await);
+    let guard = |id| json!({"id":id,"text":"Append","expected_url":""});
+    for (grants, hidden) in [
+        (vec!["append_note"], vec![task, event]),
+        (vec!["append_note", "list_events"], vec![task]),
+        (vec!["append_note", "list_tasks"], vec![event]),
+    ] {
+        h.allow(&grants);
+        let missing = h.reject("append_note", guard(Uuid::new_v4()), "forbidden");
+        for id in hidden {
+            let error = h.reject("append_note", guard(id), "forbidden");
+            assert_eq!(error.message, missing.message);
+        }
+    }
+    h.allow(&["append_note", "list_events", "list_tasks"]);
+    h.reject("append_note", guard(Uuid::new_v4()), "not_found");
+    let (_, used) = h.used("append_note", guard(task)).await;
+    assert_eq!(
+        used,
+        BTreeSet::from(["append_note".into(), "list_tasks".into()])
+    );
+}
+
+#[tokio::test]
+async fn bulk_entry_and_edits_in_a_large_plan_preserve_order_and_unrelated_rows() {
+    let mut h = Harness::new().await;
+    let list = h.list("Work").await;
+    let tags = [h.tag("one").await, h.tag("two").await, h.tag("three").await];
+    // Exercise the command directly. Persisting the fixture would mostly
+    // measure SQLite I/O and the enclosing transaction's snapshot checks.
+    h.data.items.extend((0..10_000).map(|n| {
+        Item {
+            id: Uuid::new_v4(),
+            list: h.inbox,
+            title: format!("Existing {n}"),
+            order: (n + 1) * 1024,
+            plans: vec![Plan {
+                id: Uuid::new_v4(),
+                day: day("2027-01-16"),
+                minutes: 60,
+                order: (n + 1) * 1024,
+                ..Default::default()
+            }],
+            checklist: (0..2)
+                .map(|k| Step {
+                    id: Uuid::new_v4(),
+                    title: format!("Step {k}"),
+                    order: (k + 1) * 1024,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }));
+    let tasks: Vec<_> = (0..300)
+        .map(|n| json!({"title":format!("New {n}")}))
+        .collect();
+    let create =
+        json!({"list_id":h.inbox,"tasks":tasks,"at_top":true,"day":"2027-01-16","day_at_top":true});
+    let before = &h.data.items[9999];
+    let mut collision = create.clone();
+    collision["tasks"][299]["id"] = json!(before.checklist[1].id);
+    h.reject("create_tasks", collision, "conflict");
+    let result = commands::run("create_tasks", create, &mut h.data, &h.ctx).unwrap();
+    let ids: Vec<_> = result["tasks"].as_array().unwrap().iter().map(id).collect();
+    assert_eq!(ids.len(), 300);
+    let new = &h.data.items[10_000..];
+    assert!(new.windows(2).all(
+        |pair| pair[0].order < pair[1].order && pair[0].plans[0].order < pair[1].plans[0].order
+    ));
+    assert!(new[299].order < h.data.items[0].order);
+    assert!(new[299].plans[0].order < h.data.items[0].plans[0].order);
+    let edits: Vec<_> = ids
+        .iter()
+        .map(|id| json!({"id":id,"expected_revision":0}))
+        .collect();
+    let update = json!({"tasks":edits,"list_id":list,"add_tags":tags,"day":"2027-01-17"});
+    let result = commands::run("update_tasks", update.clone(), &mut h.data, &h.ctx).unwrap();
+    assert!(
+        result["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["changed"] == true)
+    );
+    for (i, item) in h.data.items[10_000..].iter().enumerate() {
+        assert_eq!(item.id, ids[i]);
+        assert_eq!(item.list, list);
+        assert_eq!(item.tags, tags);
+        assert_eq!(item.plans.len(), 2);
+        assert_eq!(item.order, (i as i64 + 1) * 1024);
+        assert_eq!(item.plans[1].order, item.order);
+    }
+    let again = commands::run("update_tasks", update, &mut h.data, &h.ctx).unwrap();
+    assert!(
+        again["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["changed"] == false)
+    );
+    assert!(
+        h.data.items[..10_000]
+            .iter()
+            .all(|i| i.tags.is_empty() && i.list == h.inbox && i.plans.len() == 1)
+    );
 }

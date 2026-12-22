@@ -4,7 +4,8 @@
 use super::*;
 use crate::model::Step;
 use schedule::{Deadline, Decisions};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap};
+use std::ops::Bound::{Excluded, Unbounded};
 
 fn yes() -> bool {
     true
@@ -26,7 +27,7 @@ pub(super) struct Duplicate {
     /// Copy the tags. Requires list_tags, and attach_tag if there are any.
     #[serde(default = "yes")]
     include_tags: bool,
-    /// Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating session continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list and list_reminders, and the write permission for each kind of plan present.
+    /// Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating session continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list, list_reminders and list_completions, and the write permission for each kind of plan present.
     #[serde(default)]
     include_schedule: bool,
     /// Insert the copy first in its list and on any copied Day lists.
@@ -39,41 +40,30 @@ pub(super) struct Duplicate {
 
 /// The first date from today on that is still ahead. Completing a repeating
 /// task settles its dates up to then, and a copy starts without that history.
-fn next_open(source: &Item, plan: &Plan, today: NaiveDate) -> Option<NaiveDate> {
+fn next_open(history: &time::Settled, plan: &Plan, today: NaiveDate) -> Option<NaiveDate> {
     let mut from = today;
     loop {
         let day = time::next_occurrence(plan, from)?;
-        from = time::next_unsettled(source, day)?;
+        from = history.next_unsettled(day)?;
         if from == day {
             return Some(day);
         }
     }
 }
 
-/// Dates after an open one that are settled all the same. Finishing early
-/// settles a later deadline and leaves the dates before it open. Past an open
-/// date only a deadline in the history can be settled, so this never expands
-/// the series, which can be endless.
-fn settled_after(source: &Item, day: NaiveDate) -> impl Iterator<Item = NaiveDate> + '_ {
-    let deadlines: BTreeSet<_> = source.completions.iter().map(|c| c.due).collect();
-    let mut open = day;
-    deadlines.into_iter().filter(move |due| {
-        // One lookup covers every deadline up to the next open date.
-        if *due > open {
-            open = time::next_unsettled(source, *due).unwrap_or(NaiveDate::MAX);
-        }
-        day < *due && *due < open
-    })
-}
-
 // Name every field of Item, Plan and Step in the functions below, never `..`.
 // A new field then needs a decision here on whether it belongs to a copy.
 /// The new plan and the source plan it came from.
-fn copy_plan(source: &Item, plan: &Plan, today: NaiveDate) -> Result<Option<(Uuid, Plan)>> {
+fn copy_plan(
+    history: &time::Settled,
+    deadlines: &BTreeSet<NaiveDate>,
+    plan: &Plan,
+    today: NaiveDate,
+) -> Result<Option<(Uuid, Plan)>> {
     if plan.finished {
         return Ok(None);
     }
-    let Some(day) = next_open(source, plan, today) else {
+    let Some(day) = next_open(history, plan, today) else {
         return Ok(None);
     };
     let mut rest = if day == plan.day {
@@ -87,12 +77,17 @@ fn copy_plan(source: &Item, plan: &Plan, today: NaiveDate) -> Result<Option<(Uui
             .pop()
             .ok_or_else(not_found)?
     };
-    // The copy has no history to settle these dates, so it must skip them.
-    let settled: Vec<_> = settled_after(source, day)
-        .filter(|due| time::occurs(&rest, *due))
-        .collect();
-    rest.skip.extend(settled);
-    rest.skip.sort_unstable();
+    // After the first open date only individual deadlines can already be
+    // settled. The new task has no history, so skip them on its series.
+    if rest.repeat.is_some() {
+        let settled: Vec<_> = deadlines
+            .range((Excluded(day), Unbounded))
+            .copied()
+            .filter(|due| time::occurs(&rest, *due))
+            .collect();
+        rest.skip.extend(settled);
+        rest.skip.sort_unstable();
+    }
     let Plan {
         id: _,
         revision: _,
@@ -170,37 +165,43 @@ fn copy_task(
         checklist,
         keep_on_list,
         created_at: _,
-    } = source.clone();
+    } = source;
     let mut copy = Item {
         id,
         revision: 0,
-        title: tasks::checked_title(a.title.clone().unwrap_or(title))?,
-        list: a.list_id.unwrap_or(list),
+        title: tasks::checked_title(a.title.as_ref().unwrap_or(title).clone())?,
+        list: a.list_id.unwrap_or(*list),
         order: 0,
-        tags: if a.include_tags { tags } else { Vec::new() },
+        tags: if a.include_tags {
+            tags.clone()
+        } else {
+            Vec::new()
+        },
         plans: Vec::new(),
         event: false,
         done: false,
-        focus,
+        focus: *focus,
         due: None,
         due_alert: String::new(),
         due_repeat: None,
         completions: Vec::new(),
-        notes,
-        url,
+        notes: notes.clone(),
+        url: url.clone(),
         timing: String::new(),
-        checklist: checklist.into_iter().map(copy_step).collect(),
-        keep_on_list,
+        checklist: checklist.iter().cloned().map(copy_step).collect(),
+        keep_on_list: *keep_on_list,
         created_at: None,
     };
     let mut sources = Vec::new();
     if a.include_schedule {
-        copy.due = due;
-        copy.due_alert = due_alert;
-        copy.due_repeat = due_repeat;
-        copy.timing = timing;
-        for plan in &plans {
-            if let Some((id, plan)) = copy_plan(source, plan, today)? {
+        copy.due = *due;
+        copy.due_alert.clone_from(due_alert);
+        copy.due_repeat = *due_repeat;
+        copy.timing.clone_from(timing);
+        let history = time::Settled::new(source);
+        let deadlines = history.deadlines().collect();
+        for plan in plans {
+            if let Some((id, plan)) = copy_plan(&history, &deadlines, plan, today)? {
                 sources.push(id);
                 copy.plans.push(plan);
             }
@@ -247,7 +248,12 @@ pub(super) fn duplicate_task(a: Duplicate, data: &mut Data, ctx: &Context) -> Re
         ctx.require("list_tags")?;
     }
     if a.include_schedule {
-        for grant in ["list_sessions", "get_day_list", "list_reminders"] {
+        for grant in [
+            "list_sessions",
+            "get_day_list",
+            "list_reminders",
+            "list_completions",
+        ] {
             ctx.require(grant)?;
         }
     }
@@ -278,8 +284,33 @@ fn insert(mut copy: Item, at_top: bool, data: &mut Data, ctx: &Context) -> Resul
             .map(|i| i.order),
         at_top,
     )?;
-    for plan in copy.plans.iter_mut().filter(|p| p.start.is_none()) {
-        plan.order = schedule::day_order(data, plan.day, at_top)?;
+    // A copy can include many dates. Find all their insertion points in
+    // one pass over the calendar.
+    let mut edges: HashMap<_, Option<i64>> = copy
+        .plans
+        .iter()
+        .filter(|p| p.start.is_none())
+        .map(|p| (p.day, None))
+        .collect();
+    if !edges.is_empty() {
+        for p in data
+            .items
+            .iter()
+            .flat_map(|i| &i.plans)
+            .filter(|p| p.start.is_none())
+        {
+            if let Some(edge) = edges.get_mut(&p.day) {
+                let old = edge.unwrap_or(p.order);
+                *edge = Some(if at_top {
+                    old.min(p.order)
+                } else {
+                    old.max(p.order)
+                });
+            }
+        }
+        for plan in copy.plans.iter_mut().filter(|p| p.start.is_none()) {
+            plan.order = catalog::insertion_order(edges[&plan.day].into_iter(), at_top)?;
+        }
     }
     // A copy is captured when it is made, not when its source was.
     copy.created_at = tasks::capture_time(copy.created_at.map(Some), ctx);
@@ -306,16 +337,18 @@ pub(crate) fn insert_copy(mut args: Value, data: &mut Data, ctx: &Context) -> Re
     let list = fields.remove("list_id").unwrap_or_default();
     fields.insert("list".into(), list);
     let copy: Item = input(args)?;
-    let mut ids = HashSet::new();
-    for (id, revision) in std::iter::once((copy.id, copy.revision))
-        .chain(copy.plans.iter().map(|p| (p.id, p.revision)))
-        .chain(copy.checklist.iter().map(|s| (s.id, s.revision)))
+    if copy.revision != 0
+        || copy.plans.iter().any(|p| p.revision != 0)
+        || copy.checklist.iter().any(|s| s.revision != 0)
     {
-        new_id(data, Some(id))?;
-        if revision != 0 || !ids.insert(id) {
-            return Err(Error::invalid("A copied task needs new identifiers."));
-        }
+        return Err(Error::invalid("A copied task needs new identifiers."));
     }
+    check_new_ids(
+        data,
+        std::iter::once(copy.id)
+            .chain(copy.plans.iter().map(|p| p.id))
+            .chain(copy.checklist.iter().map(|s| s.id)),
+    )?;
     if copy.event
         || copy.done
         || !copy.completions.is_empty()

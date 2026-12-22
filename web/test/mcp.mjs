@@ -907,7 +907,10 @@ async function checkGroups(agent) {
   const reading = ['list_sessions', 'get_day_list', 'list_reminders']
   await grants('custom', copying)
   await write('duplicate_task', full, 'forbidden')
-  await grants('custom', [...copying, ...reading, 'set_due_date', 'schedule_session'])
+  const withoutHistory = [...copying, ...reading, 'set_due_date', 'schedule_session']
+  await grants('custom', withoutHistory)
+  await write('duplicate_task', full, 'forbidden')
+  await grants('custom', [...withoutHistory, 'list_completions'])
   assert.equal((await write('duplicate_task', full)).overlaps, null)
   await grants('write', [], writes)
 }

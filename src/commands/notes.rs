@@ -35,26 +35,39 @@ pub(super) fn append_note(a: Append, data: &mut Data, ctx: &Context) -> Result<C
     if a.text.trim().is_empty() {
         return Err(Error::invalid("Enter the text to add."));
     }
-    let item = &data.items[item_index(data, a.id)?];
-    if let Some(url) = &a.expected_url {
-        // A refusal tells the caller about the address, so reading it must be allowed.
-        ctx.require(if item.event {
+    let item = if let Some(url) = &a.expected_url {
+        // Unknown IDs must look like unreadable items. Only record the read
+        // grant we actually use when the caller can see both kinds.
+        let readable = |name: &str| ctx.grants.as_ref().is_none_or(|g| g.contains(name));
+        let (tasks, events) = (readable("list_tasks"), readable("list_events"));
+        if !tasks && !events {
+            return Err(crate::registry::forbidden());
+        }
+        let link = (!url.is_empty()).then(|| Link::parse(url)).transpose()?;
+        let item = data.items.iter().find(|i| i.id == a.id).ok_or_else(|| {
+            if tasks && events {
+                not_found()
+            } else {
+                crate::registry::forbidden()
+            }
+        })?;
+        if !ctx.can(if item.event {
             "list_events"
         } else {
             "list_tasks"
-        })?;
-        let same = if url.is_empty() {
-            item.url.is_empty()
-        } else {
-            Link::parse(url)?.matches(&item.url)
-        };
-        if !same {
+        }) {
+            return Err(crate::registry::forbidden());
+        }
+        if !link.map_or_else(|| item.url.is_empty(), |l| l.matches(&item.url)) {
             return Err(Error::new(
                 "conflict",
                 "The link on this item changed. Check that the note still belongs here.",
             ));
         }
-    }
+        item
+    } else {
+        &data.items[item_index(data, a.id)?]
+    };
     let revision = a.expected_revision.unwrap_or(item.revision);
     tasks::edit(data, ctx, a.id, revision, None, |i| {
         append(&mut i.notes, &a.text);

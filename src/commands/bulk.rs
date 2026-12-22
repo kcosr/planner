@@ -1,6 +1,5 @@
-//! Changes to several tasks in one request. Every task goes through its
-//! single-task command, so permissions and planning rules stay identical. The
-//! work happens on a scratch copy that is kept only if every task succeeds.
+//! Prepare only the requested rows. Share validation, recurrence and deadline
+//! rules with single-task commands, and publish nothing until all rows pass.
 use super::*;
 use schedule::{Deadline, Decisions};
 use std::collections::{HashMap, HashSet};
@@ -103,7 +102,7 @@ struct TaskChange {
 }
 
 /// Name every stale or unavailable task at once instead of the first one.
-fn check_current(data: &Data, tasks: &[Edit]) -> Result<()> {
+fn check_current(data: &Data, tasks: &[Edit]) -> Result<Vec<usize>> {
     let mut seen = HashSet::new();
     if tasks.is_empty() || !tasks.iter().all(|t| seen.insert(t.id)) {
         return Err(Error::invalid("Choose one or more tasks, each only once."));
@@ -111,19 +110,23 @@ fn check_current(data: &Data, tasks: &[Edit]) -> Result<()> {
     let known: HashMap<_, _> = data
         .items
         .iter()
-        .filter(|i| !i.event)
-        .map(|i| (i.id, i.revision))
+        .enumerate()
+        .filter(|(_, i)| !i.event && seen.contains(&i.id))
+        .map(|(index, i)| (i.id, index))
         .collect();
+    let mut indices = Vec::with_capacity(tasks.len());
     let (mut changed, mut missing) = (Vec::new(), Vec::new());
     for task in tasks {
         match known.get(&task.id) {
             None => missing.push(task.id),
-            Some(revision) if *revision != task.expected_revision => changed.push(task.id),
-            Some(_) => {}
+            Some(&idx) if data.items[idx].revision != task.expected_revision => {
+                changed.push(task.id)
+            }
+            Some(&idx) => indices.push(idx),
         }
     }
     if changed.is_empty() && missing.is_empty() {
-        return Ok(());
+        return Ok(indices);
     }
     Err(Error::new(
         "conflict",
@@ -132,43 +135,132 @@ fn check_current(data: &Data, tasks: &[Edit]) -> Result<()> {
     .details(json!({"changed":changed,"missing":missing})))
 }
 
-fn add_to_day(
-    data: &mut Data,
-    ctx: &Context,
-    tasks: &[Uuid],
-    day: NaiveDate,
-    at_top: bool,
-    decisions: &mut Decisions,
-) -> Result<HashMap<Uuid, (Uuid, i64)>> {
-    let mut entries = HashMap::new();
-    let mut rows: Vec<_> = (0u32..).zip(tasks.iter().copied()).collect();
-    // Repeatedly inserting first reverses the group, so start with its end.
-    if at_top {
-        rows.reverse();
-    }
-    for (row, task_id) in rows {
-        let entry = decisions.plan(
-            // An existing task is already identified by its ID and revision.
-            |decision| decision.row = decision.task_id.is_none().then_some(row),
-            |confirm_past_due| {
-                schedule::add_to_day_list(
-                    schedule::AddDay {
-                        id: None,
-                        task_id,
-                        day: Some(day),
-                        at_top,
-                        confirm_past_due,
-                    },
-                    data,
-                    ctx,
-                )
-            },
-        )?;
-        if let Some(entry) = entry {
-            entries.insert(task_id, (entry.id, entry.revision));
+// Assign positions in display order. Only keys are reversed for a group
+// inserted first. Warnings, receipts and the tasks stay in request order.
+fn orders(values: impl Iterator<Item = i64>, top: bool, count: usize) -> Result<Vec<i64>> {
+    let mut orders = Vec::with_capacity(count);
+    if count != 0 {
+        let mut next = catalog::insertion_order(values, top)?;
+        orders.push(next);
+        for _ in 1..count {
+            next = catalog::insertion_order(std::iter::once(next), top)?;
+            orders.push(next);
+        }
+        if top {
+            orders.reverse();
         }
     }
-    Ok(entries)
+    Ok(orders)
+}
+
+struct Pending {
+    index: Option<usize>,
+    item: Item,
+    day_entry: Option<(Uuid, i64)>,
+    completion_id: Option<Uuid>,
+    due: Option<NaiveDate>,
+}
+
+impl Pending {
+    fn new(index: Option<usize>, item: Item) -> Self {
+        Self {
+            index,
+            item,
+            day_entry: None,
+            completion_id: None,
+            due: None,
+        }
+    }
+}
+
+fn finish(
+    data: &mut Data,
+    ctx: &Context,
+    mut rows: Vec<Pending>,
+    day: Option<NaiveDate>,
+    top: bool,
+    confirmations: Vec<Deadline>,
+) -> Result<TaskChanges> {
+    // Completing or reopening can move a deadline. Check the proposed
+    // placement against the deadline that will actually be saved.
+    for row in &rows {
+        time::validate_item(&row.item)?;
+    }
+    let mut created: Vec<_> = rows
+        .iter()
+        .filter(|r| r.index.is_none())
+        .map(|r| r.item.id)
+        .collect();
+    let mut decisions = Decisions::new(confirmations);
+    if let Some(day) = day {
+        let mut missing = 0;
+        for row in &mut rows {
+            if let Some(p) = row
+                .item
+                .plans
+                .iter()
+                .find(|p| p.day == day && p.start.is_none())
+            {
+                row.day_entry = Some((p.id, p.revision));
+            } else {
+                missing += 1;
+            }
+        }
+        let existing = data
+            .items
+            .iter()
+            .flat_map(|i| &i.plans)
+            .filter(|p| p.day == day && p.start.is_none())
+            .map(|p| p.order);
+        let positions = orders(existing, top, missing)?;
+        let new = rows
+            .iter_mut()
+            .enumerate()
+            .filter(|(_, row)| row.day_entry.is_none());
+        for ((number, row), order) in new.zip(positions) {
+            let plan = Plan {
+                id: Uuid::new_v4(),
+                day,
+                minutes: 60,
+                order,
+                ..Default::default()
+            };
+            time::validate_plan(&plan)?;
+            let accepted = decisions.plan(
+                |d| d.row = d.task_id.is_none().then_some(number as u32),
+                |ack| schedule::deadline(&row.item, &plan, ack, ctx),
+            )?;
+            if accepted.is_some() {
+                created.push(plan.id);
+                row.day_entry = Some((plan.id, ctx.seq + 1));
+                row.item.plans.push(plan);
+            }
+        }
+    }
+    // Reject collisions before asking for confirmations on an invalid group.
+    check_new_ids(data, created.into_iter())?;
+    decisions.finish()?;
+    let mut tasks = Vec::with_capacity(rows.len());
+    for row in rows {
+        let differs = row.index.is_none_or(|n| data.items[n] != row.item);
+        tasks.push(TaskChange {
+            id: row.item.id,
+            revision: changed(row.item.revision, differs, ctx),
+            changed: differs,
+            day_entry_id: row.day_entry.map(|e| e.0),
+            day_entry_revision: row.day_entry.map(|e| e.1),
+            due: row.due,
+            completion_id: row.completion_id,
+        });
+        if let Some(index) = row.index {
+            if differs {
+                data.items[index] = row.item;
+            }
+        } else {
+            data.items.push(row.item);
+        }
+    }
+    Ok(TaskChanges { tasks })
 }
 
 pub(super) fn update_tasks(a: UpdateTasks, data: &mut Data, ctx: &Context) -> Result<TaskChanges> {
@@ -198,75 +290,54 @@ pub(super) fn update_tasks(a: UpdateTasks, data: &mut Data, ctx: &Context) -> Re
     {
         return Err(Error::invalid("Choose each tag once, to add or remove."));
     }
-    check_current(data, &a.tasks)?;
-
-    let mut next = data.clone();
-    for task in &a.tasks {
-        let Edit {
-            id,
-            expected_revision,
-        } = *task;
-        if let Some(list_id) = a.list_id {
-            let step = tasks::MoveList {
-                id,
-                expected_revision,
-                list_id,
-            };
-            tasks::move_task_to_list(step, &mut next, ctx)?;
+    let indices = check_current(data, &a.tasks)?;
+    if !tags.is_empty() {
+        let known: HashSet<_> = data.tags.iter().map(|tag| tag.id).collect();
+        if !tags.iter().all(|t| known.contains(*t)) {
+            return Err(not_found());
         }
-        for (tag_ids, attach) in [(&a.add_tags, true), (&a.remove_tags, false)] {
-            for &tag_id in tag_ids {
-                let step = catalog::Label {
-                    id,
-                    expected_revision,
-                    tag_id,
-                };
-                if attach {
-                    catalog::attach_tag(step, &mut next, ctx)?;
-                } else {
-                    catalog::detach_tag(step, &mut next, ctx)?;
-                }
-            }
+    }
+    let mut rows: Vec<_> = indices
+        .into_iter()
+        .map(|idx| Pending::new(Some(idx), data.items[idx].clone()))
+        .collect();
+    if let Some(list) = a.list_id {
+        catalog::check_source(data, list, &[])?;
+        let existing = data
+            .items
+            .iter()
+            .filter(|i| i.list == list)
+            .map(|i| i.order);
+        let count = rows.iter().filter(|r| r.item.list != list).count();
+        let moved = rows.iter_mut().filter(|r| r.item.list != list);
+        for (row, order) in moved.zip(orders(existing, false, count)?) {
+            row.item.list = list;
+            row.item.order = order;
+        }
+    }
+    let removed: HashSet<_> = a.remove_tags.into_iter().collect();
+    let today = data.today(ctx.now);
+    for row in &mut rows {
+        if !removed.is_empty() {
+            row.item.tags.retain(|id| !removed.contains(id));
+        }
+        if !a.add_tags.is_empty() {
+            let present: HashSet<_> = row.item.tags.iter().copied().collect();
+            row.item
+                .tags
+                .extend(a.add_tags.iter().filter(|id| !present.contains(*id)));
         }
         if let Some(starred) = a.starred {
-            let step = tasks::Star {
-                id,
-                expected_revision,
-                starred,
-            };
-            tasks::set_starred(step, &mut next, ctx)?;
+            row.item.focus = starred;
+        }
+        if let Some(done) = a.done {
+            (row.completion_id, row.due) = recurrence::set_done(&mut row.item, done, today, ctx)?;
         }
     }
-    let ids: Vec<_> = a.tasks.iter().map(|t| t.id).collect();
-    let mut settled = HashMap::new();
-    for task in a.tasks {
-        let id = task.id;
-        // Each revision was current, so this is the occurrence that was read.
-        let change = match a.done {
-            Some(true) => recurrence::complete_task(task.into(), &mut next, ctx)?,
-            Some(false) => recurrence::reopen_task(task, &mut next, ctx)?,
-            None => continue,
-        };
-        settled.insert(id, (change.due, change.completion_id));
-    }
-    // Completing or reopening can move a deadline. Check the day against the
-    // deadline that will be saved with it.
-    let mut decisions = Decisions::new(a.confirm_past_due);
-    let entries = match a.day {
-        Some(day) => add_to_day(&mut next, ctx, &ids, day, a.day_at_top, &mut decisions)?,
-        None => HashMap::new(),
-    };
-    decisions.finish()?;
-    let mut receipt = receipts(data, &next, &ids, &entries, ctx)?;
-    for task in &mut receipt.tasks {
-        (task.due, task.completion_id) = settled.remove(&task.id).unwrap_or_default();
-    }
-    *data = next;
-    Ok(receipt)
+    finish(data, ctx, rows, a.day, a.day_at_top, a.confirm_past_due)
 }
 
 pub(super) fn create_tasks(a: CreateTasks, data: &mut Data, ctx: &Context) -> Result<TaskChanges> {
-    // Tags and deadlines are checked by create_task for the tasks that use them.
     ctx.require("create_task")?;
     if a.starred {
         ctx.require("set_starred")?;
@@ -274,82 +345,56 @@ pub(super) fn create_tasks(a: CreateTasks, data: &mut Data, ctx: &Context) -> Re
     if a.day.is_some() {
         ctx.require("add_to_day_list")?;
     }
+    let tagged = !a.tags.is_empty() || a.tasks.iter().any(|t| !t.tags.is_empty());
+    if tagged {
+        ctx.require("attach_tag")?;
+    }
+    if a.tasks.iter().any(|t| t.due.is_some()) {
+        ctx.require("set_due_date")?;
+    }
     if a.tasks.is_empty() {
         return Err(Error::invalid("Add one or more tasks."));
     }
-    let mut next = data.clone();
-    let mut tasks = a.tasks;
-    for task in &mut tasks {
-        task.id.get_or_insert_with(Uuid::new_v4);
-    }
-    let ids: Vec<_> = tasks.iter().filter_map(|t| t.id).collect();
-    if a.at_top {
-        tasks.reverse();
-    }
-    for task in tasks {
-        let mut tags = a.tags.clone();
-        tags.extend(task.tags.into_iter().filter(|t| !a.tags.contains(t)));
-        let step = tasks::CreateTask {
-            id: task.id,
-            list_id: a.list_id,
-            at_top: a.at_top,
-            title: task.title,
-            notes: task.notes,
-            url: task.url,
-            tags,
-            checklist: Vec::new(),
-            due: task.due,
-            due_repeat: None,
-            session: None,
-            confirm_past_due: None,
-            created_at: None,
-        };
-        let id = tasks::create_task(step, &mut next, ctx)?.id;
-        if a.starred {
-            let step = tasks::Star {
-                id,
-                expected_revision: 0,
-                starred: true,
-            };
-            tasks::set_starred(step, &mut next, ctx)?;
-        }
-    }
-    let mut decisions = Decisions::new(a.confirm_past_due);
-    let entries = match a.day {
-        Some(day) => add_to_day(&mut next, ctx, &ids, day, a.day_at_top, &mut decisions)?,
-        None => HashMap::new(),
+    catalog::check_source(data, a.list_id, &a.tags)?;
+    let shared: HashSet<_> = a.tags.iter().copied().collect();
+    let known: HashSet<_> = if tagged {
+        data.tags.iter().map(|t| t.id).collect()
+    } else {
+        HashSet::new()
     };
-    decisions.finish()?;
-    let receipt = receipts(data, &next, &ids, &entries, ctx)?;
-    *data = next;
-    Ok(receipt)
-}
-
-fn receipts(
-    before: &Data,
-    after: &Data,
-    ids: &[Uuid],
-    entries: &HashMap<Uuid, (Uuid, i64)>,
-    ctx: &Context,
-) -> Result<TaskChanges> {
-    let old: HashMap<_, _> = before.items.iter().map(|i| (i.id, i)).collect();
-    let new: HashMap<_, _> = after.items.iter().map(|i| (i.id, i)).collect();
-    let tasks = ids
+    let existing = data
+        .items
         .iter()
-        .map(|id| {
-            let item = new.get(id).ok_or_else(not_found)?;
-            let differs = old.get(id) != Some(item);
-            let entry = entries.get(id);
-            Ok(TaskChange {
-                id: *id,
-                revision: changed(item.revision, differs, ctx),
-                changed: differs,
-                day_entry_id: entry.map(|e| e.0),
-                day_entry_revision: entry.map(|e| e.1),
-                due: None,
-                completion_id: None,
-            })
-        })
-        .collect::<Result<_>>()?;
-    Ok(TaskChanges { tasks })
+        .filter(|i| i.list == a.list_id)
+        .map(|i| i.order);
+    let positions = orders(existing, a.at_top, a.tasks.len())?;
+    let mut rows = Vec::with_capacity(a.tasks.len());
+    for (task, order) in a.tasks.into_iter().zip(positions) {
+        let mut tags = a.tags.clone();
+        let mut added = HashSet::new();
+        for id in task.tags.into_iter().filter(|t| !shared.contains(t)) {
+            if !known.contains(&id) {
+                return Err(not_found());
+            }
+            if !added.insert(id) {
+                return Err(Error::invalid("Choose each tag once."));
+            }
+            tags.push(id);
+        }
+        let item = Item {
+            id: task.id.unwrap_or_else(Uuid::new_v4),
+            list: a.list_id,
+            order,
+            title: tasks::checked_title(task.title)?,
+            notes: task.notes,
+            url: task.url.trim().to_owned(),
+            tags,
+            due: task.due,
+            focus: a.starred,
+            created_at: tasks::capture_time(None, ctx),
+            ..Default::default()
+        };
+        rows.push(Pending::new(None, item));
+    }
+    finish(data, ctx, rows, a.day, a.day_at_top, a.confirm_past_due)
 }

@@ -189,26 +189,49 @@ impl Change {
     }
 }
 
+fn used_ids(data: &Data) -> impl Iterator<Item = Uuid> + '_ {
+    data.lists
+        .iter()
+        .map(|l| l.id)
+        .chain(data.tags.iter().map(|t| t.id))
+        .chain(data.views.iter().map(|v| v.id))
+        .chain(data.items.iter().flat_map(|item| {
+            std::iter::once(item.id)
+                .chain(item.plans.iter().map(|p| p.id))
+                .chain(item.checklist.iter().map(|s| s.id))
+        }))
+}
+
+fn id_in_use() -> Error {
+    Error::new("conflict", "The supplied identifier is already in use.")
+}
+
 fn new_id(data: &Data, id: Option<Uuid>) -> Result<Uuid> {
     let id = id.unwrap_or_else(Uuid::new_v4);
     if id.is_nil() {
         return Err(Error::invalid("Choose a nonzero UUID."));
     }
-    if data.lists.iter().any(|x| x.id == id)
-        || data.tags.iter().any(|x| x.id == id)
-        || data.views.iter().any(|x| x.id == id)
-        || data.items.iter().any(|x| {
-            x.id == id
-                || x.plans.iter().any(|p| p.id == id)
-                || x.checklist.iter().any(|s| s.id == id)
-        })
-    {
-        return Err(Error::new(
-            "conflict",
-            "The supplied identifier is already in use.",
-        ));
+    if used_ids(data).any(|used| used == id) {
+        return Err(id_in_use());
     }
     Ok(id)
+}
+
+/// Index only the incoming IDs, and walk the existing records once per group.
+fn check_new_ids(data: &Data, ids: impl Iterator<Item = Uuid>) -> Result<()> {
+    let mut requested = std::collections::HashSet::new();
+    for id in ids {
+        if id.is_nil() {
+            return Err(Error::invalid("Choose a nonzero UUID."));
+        }
+        if !requested.insert(id) {
+            return Err(id_in_use());
+        }
+    }
+    if !requested.is_empty() && used_ids(data).any(|id| requested.contains(&id)) {
+        return Err(id_in_use());
+    }
+    Ok(())
 }
 
 fn not_found() -> Error {

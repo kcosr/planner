@@ -62,17 +62,19 @@ fn receipt(item: &Item, step: Uuid, revision: i64, item_revision: i64) -> Change
 }
 
 pub(super) fn build(data: &Data, steps: Vec<NewStep>) -> Result<Vec<Step>> {
-    (1..)
+    let steps = (1..)
         .zip(steps)
         .map(|(n, step)| {
             Ok(Step {
-                id: new_id(data, step.id)?,
+                id: step.id.unwrap_or_else(Uuid::new_v4),
                 title: checked_title(step.title)?,
                 order: n * GAP,
                 ..Default::default()
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    check_new_ids(data, steps.iter().map(|s| s.id))?;
+    Ok(steps)
 }
 
 /// Move one step beside a neighbor. Returns whether anything moved. The named
