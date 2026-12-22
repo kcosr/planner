@@ -70,8 +70,9 @@ fn decision_content(name: &str, item: &Item) -> Value {
     value
 }
 
-// Atomic semantic fields. In particular a monthly completion changes the due
-// date, never 'done', and tag membership is independent for each tag.
+// Atomic semantic fields. Completing a repeating task changes the due date,
+// never 'done'. Its history is compared by the deadline each entry settled, so
+// two devices recording one occurrence meet. Tag membership is independent.
 fn item_fields(i: &Item) -> Fields {
     let mut fields = BTreeMap::from([
         ("title".into(), json!(i.title)),
@@ -84,9 +85,15 @@ fn item_fields(i: &Item) -> Fields {
         ("event".into(), json!(i.event)),
         (
             "deadline".into(),
-            json!([i.done, i.due, i.monthly, i.month_anchor, i.due_alert]),
+            json!([i.done, i.due, i.due_repeat, i.due_alert]),
         ),
     ]);
+    let mut repeated = BTreeMap::new();
+    for c in &i.completions {
+        let n: &mut u32 = repeated.entry(c.due).or_default();
+        fields.insert(format!("completion/{}/{n}", c.due), json!(c.completed_on));
+        *n += 1;
+    }
     for tag in &i.tags {
         fields.insert(format!("tag/{tag}"), json!(true));
     }
@@ -204,7 +211,7 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
     let steps = body["steps"]
         .as_array_mut()
         .ok_or_else(|| Error::invalid("Missing batch steps."))?;
-    for step in steps {
+    for step in steps.iter_mut() {
         let name = step["name"].as_str().unwrap_or("").to_owned();
         let args = &mut step["arguments"];
         if !args.is_object() {
@@ -243,6 +250,7 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
             args["exception_id"] = json!(Uuid::new_v4());
         }
     }
+    completions::capture(steps, data, now);
     Ok(())
 }
 
@@ -502,7 +510,8 @@ impl Action {
                 "Calendar or reminder settings changed. Check the time zone and alert choices before applying.",
             ));
         }
-        let local = self.writes();
+        let mut local = self.writes();
+        self.drop_settled(current, &mut local);
         let remote = delta(&self.before, &self.project(current));
         if local.iter().all(|(k, v)| remote.get(k) == Some(v)) {
             return Ok(true);
@@ -603,31 +612,21 @@ impl Action {
             {
                 args["expected_revision"] = json!(r);
             }
-            if let Some(old) = self.before.items.iter().find(|i| Some(i.id) == id) {
-                if name == "update_task" || name == "update_event" {
-                    let fields = args.as_object_mut().unwrap();
-                    for (key, val) in [
-                        ("title", json!(old.title)),
-                        ("notes", json!(old.notes)),
-                        ("url", json!(old.url)),
-                        ("list_id", json!(old.list)),
-                    ] {
-                        if fields.get(key) == Some(&val) {
-                            fields.remove(key);
-                        }
-                    }
-                    if fields.len() == 2 {
-                        return false;
+            if matches!(name.as_str(), "update_task" | "update_event")
+                && let Some(old) = self.before.items.iter().find(|i| Some(i.id) == id)
+            {
+                let fields = args.as_object_mut().unwrap();
+                for (key, val) in [
+                    ("title", json!(old.title)),
+                    ("notes", json!(old.notes)),
+                    ("url", json!(old.url)),
+                    ("list_id", json!(old.list)),
+                ] {
+                    if fields.get(key) == Some(&val) {
+                        fields.remove(key);
                     }
                 }
-                if name == "complete_task"
-                    && old.monthly
-                    && let Some(p) = self.proposed.items.iter().find(|i| Some(i.id) == id)
-                    && data
-                        .items
-                        .iter()
-                        .any(|i| Some(i.id) == id && p.due == i.due && p.monthly == i.monthly)
-                {
+                if fields.len() == 2 {
                     return false;
                 }
             }
@@ -642,6 +641,7 @@ impl Action {
             }
             true
         });
+        self.rebase_completions(steps, data, force);
         Ok((force || !steps.is_empty()).then_some(body))
     }
 }
@@ -694,6 +694,9 @@ fn remap_data(data: &mut Data, map: &Aliases) {
         for p in &mut i.plans {
             remap(&mut p.id, map);
         }
+        for c in &mut i.completions {
+            remap(&mut c.id, map);
+        }
     }
     if let Some(entries) = data
         .settings
@@ -711,8 +714,8 @@ fn remap_args(value: &mut Value, map: &Aliases) {
     if let Some(obj) = value.as_object_mut() {
         for (key, v) in obj.iter_mut() {
             match key.as_str() {
-                "id" | "task_id" | "plan_id" | "tag_id" | "list_id" | "exception_id" | "before"
-                | "after" => {
+                "id" | "task_id" | "plan_id" | "tag_id" | "list_id" | "exception_id"
+                | "completion_id" | "before" | "after" => {
                     if let Some(s) = v.as_str() {
                         *v = json!(remap_alarm(s, map));
                     }
@@ -764,6 +767,7 @@ impl Action {
             return Ok(());
         }
         let mut adopted = Aliases::new();
+        self.adopt_completions(current, &mut adopted, reviewed);
         let mut days = Vec::new();
         let mut replacements = Vec::new();
         for step in steps(&self.body) {

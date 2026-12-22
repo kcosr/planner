@@ -1,7 +1,7 @@
 use super::*;
 use merge::Aliases;
 
-const FIRST_SYNC_FORMAT: i64 = 6;
+const FIRST_SYNC_FORMAT: i64 = 7;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -16,7 +16,8 @@ struct Removed {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Pull {
-    protocol: i64,
+    #[serde(rename = "protocol")]
+    _protocol: i64,
     format: i64,
     device_id: Uuid,
     epoch: Uuid,
@@ -39,8 +40,10 @@ impl Pull {
         // The protocol versions the wire and command contract. The format number is
         // the SQL migration watermark. It may advance without changing the
         // protocol, but a changed watermark always requires a full pull.
+        // Compare it first, so an older record shape still says which side to update.
+        let protocol = arg["protocol"].as_i64().ok_or_else(incompatible)?;
+        check_sync_protocol(protocol, SYNC_PROTOCOL)?;
         let pull: Pull = serde_json::from_value(arg).map_err(|_| incompatible())?;
-        check_sync_protocol(pull.protocol, SYNC_PROTOCOL)?;
         if pull.format < FIRST_SYNC_FORMAT {
             return Err(incompatible());
         }

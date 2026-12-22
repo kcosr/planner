@@ -1,5 +1,7 @@
 use super::*;
 
+mod recurrence;
+
 const NOW: i64 = 1_798_761_600_000;
 const LIST: &str = "00000000-0000-4000-8000-000000000001";
 const DEVICE: &str = "00000000-0000-4000-8000-000000000002";
@@ -10,7 +12,7 @@ const OTHER: &str = "00000000-0000-4000-8000-000000000006";
 
 fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     let mut v = json!({
-        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":SYNC_PROTOCOL,"complete":true,
+        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":7,"protocol":SYNC_PROTOCOL,"complete":true,
         "after":after,"items":items,"lists":[],"views":[],"tags":[],"settings":{},
         "removed":{"items":[],"lists":[],"views":[],"tags":[],"settings":[]}
     });
@@ -342,31 +344,6 @@ fn simultaneous_day_capture_relinks_later_schedule_to_the_existing_id() {
 }
 
 #[test]
-fn monthly_completion_converges_once_even_when_mixed_with_a_title_edit() {
-    let mut base = item("Pay", "", 40);
-    base["due"] = json!("2027-01-31");
-    base["monthly"] = json!(true);
-    let mut s = paired(json!([base]));
-    let save = batch(json!([
-        step(
-            "update_task",
-            json!({"id":TASK,"title":"Pay now","expected_revision":40})
-        ),
-        step("complete_task", json!({"id":TASK,"expected_revision":40}))
-    ]));
-    call(&mut s, "edit", save).unwrap();
-    base["revision"] = json!(41);
-    base["due"] = json!("2027-02-28");
-    base["month_anchor"] = json!(31);
-    call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
-    assert_eq!(get(&mut s, "snapshot")["items"][0]["due"], "2027-02-28");
-    assert_eq!(
-        attempt(&mut s)["body"]["steps"].as_array().unwrap().len(),
-        1
-    );
-}
-
-#[test]
 fn remote_removal_never_resurrects_a_task_copy_uses_new_ids() {
     let mut s = paired(json!([item("A", "", 40)]));
     let id = update(&mut s, "Phone", "");
@@ -459,7 +436,7 @@ fn invalid_feeds_and_late_receipts_cannot_replace_the_last_complete_generation()
         ("epoch", json!(OTHER)),
         ("after", json!(39)),
         ("complete", json!(false)),
-        ("format", json!(7)),
+        ("format", json!(8)),
         ("seq", json!(39)),
     ] {
         let mut feed = feed(Some(40), 41, json!([]));
@@ -880,9 +857,9 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
     let mut s = paired(json!([item("A", "", 40)]));
     update(&mut s, "A", "Phone");
     let mut new = feed(None, 41, json!([item("Desktop", "", 41)]));
-    new["format"] = json!(7);
+    new["format"] = json!(8);
     let mut delta = feed(Some(40), 41, json!([]));
-    delta["format"] = json!(7);
+    delta["format"] = json!(8);
     assert!(call(&mut s, "pull", delta).is_err());
     for (version, target) in [(1, "server"), (SYNC_PROTOCOL + 1, "phone")] {
         let mut bad = new.clone();
@@ -907,16 +884,16 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
             "wrong_format",
             "{path}"
         );
-        assert_eq!(get(&mut s, "status")["format"], 6);
+        assert_eq!(get(&mut s, "status")["format"], 7);
         assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Phone");
     }
     call(&mut s, "pull", new).unwrap();
-    assert_eq!(get(&mut s, "status")["format"], 7);
+    assert_eq!(get(&mut s, "status")["format"], 8);
     let mut delta = feed(Some(41), 42, json!([]));
-    delta["format"] = json!(7);
+    delta["format"] = json!(8);
     call(&mut s, "pull", delta).unwrap();
     let sent = attempt(&mut s);
-    assert_eq!(sent["format"], 7);
+    assert_eq!(sent["format"], 8);
     assert_eq!(sent["after"], 42);
     assert_eq!(sent["body"]["steps"][0]["arguments"]["notes"], "Phone");
     assert_eq!(get(&mut s, "snapshot")["items"][0]["title"], "Desktop");
