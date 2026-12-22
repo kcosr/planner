@@ -753,7 +753,7 @@ function Review({
             <p>
               {c.limit === 'removed'
                 ? 'The server removed a completion that this change corrects.'
-                : 'The server completed this task again after the completion that this change corrects.'}{' '}
+                : 'This task was completed again after the completion that this change corrects.'}{' '}
               Keep the server version, or save the phone’s task and history as a copy.
             </p>
           )}

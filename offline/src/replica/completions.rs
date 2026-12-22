@@ -14,8 +14,8 @@ use std::mem::take;
 pub(super) enum Limit {
     /// The server removed an entry that the phone corrected.
     Removed,
-    /// Only the deadline an entry led to differs, and the server has completed
-    /// the task again since.
+    /// The deadline an entry led to differs, and a later completion decides the
+    /// current one.
     Superseded,
 }
 
@@ -136,9 +136,8 @@ impl Action {
                 let Some(theirs) = entry(live, old.id) else {
                     return Some(Limit::Removed);
                 };
-                let unchanged =
-                    theirs.completed_on == mine.completed_on && theirs.next_due != mine.next_due;
-                (unchanged && latest != Some(theirs)).then_some(Limit::Superseded)
+                (theirs.next_due != mine.next_due && latest != Some(theirs))
+                    .then_some(Limit::Superseded)
             })
         })
     }
@@ -275,10 +274,12 @@ impl Action {
                 "update_completion" => {
                     let id = uuid(&step["arguments"]["completion_id"])?;
                     let wanted = entry(proposed, id);
-                    if entry(out.theirs.item(), id).is_none()
-                        && (wanted.is_none() || wanted == entry(old, id))
+                    // The save left this entry as it was, or both sides removed
+                    // it. Never replace the server's own correction.
+                    if wanted == entry(old, id)
+                        || wanted.is_none() && entry(out.theirs.item(), id).is_none()
                     {
-                        continue; // The save left nothing to correct.
+                        continue;
                     }
                     let untouched = out.theirs.item().clone();
                     out.send(step);
@@ -308,12 +309,20 @@ impl Action {
                     }
                     out.send(step);
                 }
-                _ => {
+                "set_due_date" => {
+                    // The server already completed the date this step chose.
+                    // Its deadline is newer unless the phone also chose a rule.
+                    if step["arguments"]["due_repeat"].is_null()
+                        && added(old, live).any(|c| Some(c.due) == after.due)
+                    {
+                        continue;
+                    }
                     out.send(step);
-                    if force && name == "set_due_date" {
+                    if force {
                         out.restore(after);
                     }
                 }
+                _ => out.send(step),
             }
         }
         for (id, (_, theirs, moved_on)) in &mut sides {
@@ -323,6 +332,19 @@ impl Action {
             {
                 let mut out = Outgoing { theirs, steps };
                 out.settle_history(before, after, force)?;
+                // A form can move a deadline, correct its history and move it
+                // back. The server's deadline stands if the phone's did.
+                let completes = merge::steps(&self.body).iter().any(|s| {
+                    uuid(&s["arguments"]["id"]).ok() == id
+                        && (s["name"] == "complete_task" || s["name"] == "reopen_task")
+                });
+                if let Some(live) = find(data, id)
+                    && deadline(before) == deadline(after)
+                    && deadline(live) != deadline(out.theirs.item())
+                    && !completes
+                {
+                    out.put_deadline(live.due, live.due_repeat);
+                }
             }
         }
         Ok(())
@@ -449,7 +471,7 @@ impl Outgoing<'_> {
     }
     /// The next deadline an entry led to depends on the order of the edits, and
     /// the server may have followed another one. Arrive at the entries the
-    /// phone showed, or ask. With a later completion only the date applies.
+    /// phone showed, or ask.
     fn settle_history(&mut self, before: &Item, after: &Item, force: bool) -> Result<()> {
         for c in &after.completions {
             let old = entry(before, c.id);
@@ -482,17 +504,18 @@ impl Outgoing<'_> {
         );
         let fix = |on| json!({"completion_id":c.id,"completed_on":on});
         self.edit("update_completion", fix(on));
-        if on != c.completed_on || saved.due_repeat.is_none() {
-            self.edit("delete_recurrence", json!({}));
-        }
         if on != c.completed_on {
+            self.edit("delete_recurrence", json!({}));
             self.edit("update_completion", fix(c.completed_on));
         }
-        match saved.due {
-            Some(due) => self.edit(
-                "set_due_date",
-                json!({"due":due,"due_repeat":saved.due_repeat}),
-            ),
+        self.put_deadline(saved.due, saved.due_repeat);
+    }
+    fn put_deadline(&mut self, due: Option<NaiveDate>, rule: Option<DueRepeat>) {
+        if rule.is_none() && self.theirs.item().due_repeat.is_some() {
+            self.edit("delete_recurrence", json!({}));
+        }
+        match due {
+            Some(due) => self.edit("set_due_date", json!({"due":due,"due_repeat":rule})),
             None => self.edit("clear_due_date", json!({})),
         }
     }

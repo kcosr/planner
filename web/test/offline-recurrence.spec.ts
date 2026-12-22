@@ -251,3 +251,73 @@ test('the same dates reached in a different order are compared by the deadline t
   })
   await agree(phone, planner)
 })
+
+test('a correction the desktop has moved past keeps the server version or a copy', async ({
+  phone,
+  planner,
+}, info) => {
+  await filter(planner, date(-10), 7)
+  const { id, revision } = await only(planner)
+  await planner.op('complete_task', { id, expected_revision: revision, completed_on: date(-10) })
+  const p = phone.page
+  await p.setViewportSize({ width: 360, height: 720 })
+  phone.now = Date.now()
+  await phone.open(true)
+  await p.locator('.listTitle').click()
+  await dialog(p).locator('.completionHistory summary').click()
+  await button(p, /^Change completion date/).click()
+  await dialog(p).getByLabel('Completed on').fill(date(-19))
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(p)).toHaveCount(0)
+  expect(phone.snapshot.items[0]).toMatchObject({
+    due: date(-12),
+    completions: [{ completed_on: date(-19), next_due: date(-12) }],
+  })
+  // The desktop chooses another date, then completes the task again.
+  const start = await only(planner)
+  const [{ id: completion_id }] = start.completions
+  await planner.op('update_completion', {
+    id,
+    expected_revision: start.revision,
+    completion_id,
+    completed_on: date(-12),
+  })
+  const corrected = await only(planner)
+  await planner.op('complete_task', { id, expected_revision: corrected.revision, completed_on: date(-5) })
+  const server = await only(planner)
+  expect(server).toMatchObject({
+    due: date(2),
+    completions: [
+      { id: completion_id, completed_on: date(-12), next_due: date(-5) },
+      { due: date(-5), completed_on: date(-5), next_due: date(2) },
+    ],
+  })
+
+  await phone.pull()
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  await expect(review).toContainText(
+    'This task was completed again after the completion that this change corrects.',
+  )
+  await expect(review.getByRole('radio')).toHaveCount(2)
+  await expect(review.getByRole('radio', { name: /Use server/ })).toBeVisible()
+  await review.getByRole('radio', { name: /Save a copy/ }).check()
+  await review.getByRole('button', { name: 'Apply choice' }).scrollIntoViewIfNeeded()
+  await p.screenshot({ path: info.outputPath('superseded-360.png'), animations: 'disabled' })
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  const { items } = await planner.state()
+  expect(items).toHaveLength(2)
+  expect(items.find((i: { id: string }) => i.id === id)).toMatchObject({
+    due: server.due,
+    completions: server.completions,
+  })
+  expect(items.find((i: { id: string }) => i.id !== id)).toMatchObject({
+    due: date(-12),
+    completions: [{ due: date(-10), completed_on: date(-19), next_due: date(-12) }],
+  })
+  await agree(phone, planner)
+})
