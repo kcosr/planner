@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { Dialog, IconButton } from './app/ui'
-import { useFormDraft, type FormDraft } from './store'
+import { useFormDraft, useLibrary } from './store'
 import { uid, type Item } from './calendar'
 import { checked, moveStep, progress, progressLabel, splitStep, written, type Step } from './checklist'
 import './checklist.css'
@@ -74,17 +74,25 @@ export function ChecklistField({
   }
   const rows: Step[] = [...steps, { id: end, title: '', done: false }]
 
-  function edit(step: Step, text: string) {
+  function edit(step: Step, { value: text, selectionStart: caret }: HTMLTextAreaElement) {
     const added = step.id === end
     const all = added ? rows : steps
     const nextEnd = added ? uid() : end
-    if (!/[\r\n]/.test(text)) {
+    // An existing step can contain line breaks entered by an agent.
+    // Only split at breaks inserted in this edit, never at a saved one.
+    const before = step.title.replace(/\r\n?/g, '\n')
+    let start = 0
+    while (start < caret && text[start] === before[start]) start++
+    const lines = text.slice(start, caret).split('\n')
+    if (lines.length === 1) {
       if (added && !text) return
       change(all.map((s) => (s.id === step.id ? { ...s, title: text } : s)))
     } else {
       // An empty row has nothing to split.
       if (!text.trim()) return
-      const next = splitStep(all, step.id, text, nextEnd, uid)
+      lines[0] = text.slice(0, start) + lines[0]
+      lines[lines.length - 1] += text.slice(caret)
+      const next = splitStep(all, step.id, lines, nextEnd, uid)
       const pasted = next.steps.length > all.length + 1
       focus.current = { id: next.focus, start: !pasted }
       change(next.steps)
@@ -203,7 +211,7 @@ export function ChecklistField({
                   placeholder={added ? 'Add a step' : undefined}
                   enterKeyHint="next"
                   value={step.title}
-                  onChange={(e) => edit(step, e.target.value)}
+                  onChange={(e) => edit(step, e.target)}
                   onKeyDown={(e) => onKeyDown(e, step, k)}
                 />
               </span>
@@ -384,51 +392,63 @@ export function ChecklistSteps({ steps }: { steps: Pick<Step, 'id' | 'title' | '
 }
 
 /** Check steps off directly. Each change saves at once and can be undone. */
-export function ChecklistDialog({
-  i,
-  busy,
-  save,
-  edit,
-  close,
-}: {
-  i: Item
-  busy: boolean
-  save: (steps: Step[], guard: FormDraft) => Promise<boolean>
-  edit: () => void
-  close: () => void
-}) {
+export function ChecklistDialog({ i, edit, close }: { i: Item; edit: () => void; close: () => void }) {
+  const { library, busy, save, sequence, refresh } = useLibrary()
   // Taps can arrive faster than saves. Show each one now and send whatever
   // still differs when the current save finishes. After a failed save, keep
   // every choice and send nothing more until the user decides.
   const [wanted, want] = useState<ReadonlyMap<string, boolean>>(new Map())
-  const [failed, fail] = useState(false)
+  const [rejected, fail] = useState(false)
+  const [acknowledged, acknowledge] = useState(0)
+  const waiting = sequence < acknowledged
+  const failed = rejected || waiting
   const sending = useRef(false)
   const [leaving, leave] = useState<'edit' | 'close'>()
   const main = useRef<HTMLButtonElement>(null)
   const steps = i.checklist.map((s) => ({ ...s, done: wanted.get(s.id) ?? s.done }))
-  const unsaved = steps.filter((s, k) => s.done !== i.checklist[k].done).length
+  const changes = steps.filter((s, k) => s.done !== i.checklist[k].done)
+  const unsaved = changes.length
   const guard = useFormDraft()
   function discard() {
     guard.discard()
+    acknowledge(0)
     want(new Map())
     fail(false)
   }
   useEffect(() => {
-    if (busy || sending.current || !wanted.size) return
-    // Nothing is left to send, even if another device made the change.
+    // Don't compare a later tap to a snapshot from before the first one.
+    // An unconfirmed save must also be settled even if its effects arrived
+    // through the change stream while the reply was missing.
+    if (busy || sending.current || !wanted.size || failed) return
     if (!unsaved) return discard()
-    if (failed) return
     sending.current = true
-    void save(steps, guard).then((ok) => {
+    void save(library, 'Checklist updated', {
+      // Checking an independent step or editing the title in another tab
+      // leaves each affected step's own revision guard valid.
+      build: () => ({
+        guard: [],
+        steps: changes.map(({ id, revision, done }) => ({
+          name: done ? 'complete_step' : 'reopen_step',
+          arguments: { id, expected_revision: revision },
+        })),
+      }),
+      settled(outcome, retry, confirmation) {
+        guard.remember(outcome === 'unknown' ? retry : undefined)
+        fail(outcome !== 'saved')
+        if (confirmation) {
+          acknowledge(confirmation.seq)
+          want((current) => new Map([...current].filter(([id, done]) => wanted.get(id) !== done)))
+        }
+      },
+    }).then((ok) => {
       sending.current = false
-      if (ok) want((current) => new Map([...current].filter(([id, done]) => wanted.get(id) !== done)))
-      else fail(true)
+      if (!ok) fail(true)
     })
   }, [busy, failed, wanted, i])
   // The last taps still have to be saved or discarded before this closes.
   useEffect(() => {
     if (!leaving) return
-    if (!wanted.size) (leaving === 'edit' ? edit : close)()
+    if (!wanted.size && !waiting) (leaving === 'edit' ? edit : close)()
     else if (failed) main.current?.focus()
   }, [leaving, failed, wanted])
   function exit(to: 'edit' | 'close') {
@@ -466,7 +486,13 @@ export function ChecklistDialog({
         <div className="actions">
           {failed && (
             <small className="danger" role="alert">
-              {unsaved === 1 ? '1 change is not saved.' : unsaved + ' changes are not saved.'}
+              {waiting
+                ? 'Saved. Refresh to finish your changes.'
+                : guard.unconfirmed
+                  ? 'Could not confirm the last save.'
+                  : unsaved === 1
+                    ? '1 change is not saved.'
+                    : unsaved + ' changes are not saved.'}
             </small>
           )}
           {failed ? (
@@ -484,7 +510,11 @@ export function ChecklistDialog({
             ref={main}
             disabled={failed && busy}
             className="primary"
-            onClick={() => (failed ? fail(false) : exit('close'))}
+            onClick={() => {
+              if (waiting) void refresh(acknowledged)
+              else if (!failed) exit('close')
+              else if (!guard.retryUnchanged()) fail(false)
+            }}
           >
             {failed ? 'Try again' : 'Done'}
           </button>

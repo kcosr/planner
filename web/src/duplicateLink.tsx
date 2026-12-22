@@ -134,9 +134,11 @@ export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean, 
   // The share owns Retry even after Back closes the note dialog.
   const noteForm = useFormDraft()
   const draftEdited = useRef(edited)
+  const latest = useRef({ note, target })
   useLayoutEffect(() => {
     draftEdited.current = edited
-  }, [edited])
+    latest.current = { note, target }
+  }, [edited, note, target])
   const find = (id: string) => matches.find((i) => i.id === id)
   const current = target && find(target.id)
   const text = target ? (note ?? noteFromShare(draft, target)) : ''
@@ -146,7 +148,9 @@ export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean, 
   }
   return {
     matched: matches.length > 0,
-    note,
+    // An Add receipt can close an unchanged or already appended note.
+    // Editing a note while Add was unconfirmed keeps that work open.
+    canClose: () => !latest.current.target && (latest.current.note === null || latest.current.note === note),
     find,
     /** Explain why Open kept the draft instead. */
     miss,

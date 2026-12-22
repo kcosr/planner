@@ -34,7 +34,8 @@ import { ChecklistField } from './checklistField'
 import { useDuplicateLinks, type DuplicateActions } from './duplicateLink'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { joinNote, trimUrl, webLink } from './links'
-import { useFormDraft, useStore, type FormDraft } from './store'
+import { useFormDraft, useLibrary, type FormDraft } from './store'
+import { nameKey } from './catalogNames'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
 import { useKeptLists } from './keepOnList'
@@ -44,6 +45,7 @@ import {
   complete,
   completedMessage,
   corrected,
+  historyChanged,
   recorded,
   repeatSummary,
   settled,
@@ -211,7 +213,7 @@ export function Overlap({ items, i, p }: { items: Item[]; i: Item; p: Plan }) {
               x.i.title +
               ' (' +
               (x.p.day === p.day ? '' : dateLabel(x.p.day) + ' · ') +
-              range(x.p.start!, x.p.minutes) +
+              range(x.p.start!, x.p.minutes, x.p.day) +
               ')',
           )
           .join(', ')}
@@ -251,6 +253,34 @@ function Note({ value, change, editing }: { value: string; change: (text: string
     </div>
   )
 }
+// Keep post-submit corrections and removals keyed by the occurrence they
+// edit. A newly confirmed completion was never in the original draft.
+function resumeChanges(sent: Item, draft: Item, saved: Item) {
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+  const later: Partial<Item> = Object.fromEntries(
+    Object.entries(draft).filter(([key, value]) => !same(value, sent[key as keyof Item])),
+  )
+  for (const key of ['plans', 'checklist'] as const) if (later[key] && !same(saved[key], sent[key])) return
+  const deadline = (i: Item) => [i.due, i.dueRepeat, i.done]
+  if (!same(deadline(draft), deadline(sent)) && !same(deadline(saved), deadline(sent))) return
+  if (later.completions && historyChanged(saved, sent)) {
+    const before = new Map(sent.completions.map((c) => [c.id, c]))
+    const wanted = new Map(draft.completions.map((c) => [c.id, c]))
+    const confirmed = new Map(saved.completions.map((c) => [c.id, c]))
+    for (const [id, c] of before) {
+      if (same(wanted.get(id), c)) continue
+      if (!same(confirmed.get(id), c)) return
+      const edit = wanted.get(id)
+      if (edit) confirmed.set(id, edit)
+      else confirmed.delete(id)
+    }
+    later.completions = [...confirmed.values()]
+  }
+  return { ...saved, ...later }
+}
+
+const tagKey = (tag: string) => nameKey(tag.trim().replace(/^#/, ''))
+
 export type EditorDraft = FormDraft & {
   item?: Item
   resume?: (sent: Item, saved: Item) => boolean
@@ -337,8 +367,14 @@ export function Details({
   const form = useRef<HTMLFormElement>(null)
   const [question, ask] = useState<{ about: 'close' | 'add' } | { about: 'open'; task: Item } | null>(null)
   const [correction, typeCorrection] = useState<Correction>()
-  const { busy } = useStore()
-  const [completionId] = useState(uid)
+  const { busy, catalog } = useLibrary()
+  // Keep the identity chosen in the form. An old name can be reused by
+  // another record before the user presses Save.
+  const [listId, selectList] = useState(() => catalog.lists.find((l) => l.name === draft.list)?.id)
+  const labels = new Map(catalog.tags.map((t) => [tagKey(t.name), t]))
+  const bind = (values: string[], previous?: Map<string, string | undefined>) =>
+    new Map(values.map(tagKey).map((key) => [key, previous?.has(key) ? previous.get(key) : labels.get(key)?.id]))
+  const [tagIds, bindTags] = useState(() => bind(draft.tags))
   const keptLists = useKeptLists()
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
   const [anotherDay, chooseDay] = useState<string | null>(null)
@@ -381,42 +417,46 @@ export function Details({
   const history = corrected(draft, correction)
   const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
   const edited = history.changed || JSON.stringify(initial) !== JSON.stringify(draft)
-  const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates, edited)
   // Shortcuts such as Unschedule can save from the editor or a nested dialog.
   // Capture the same draft for every path that can close this editor.
   // Undoing a typing change before pressing Add again is still the same
   // request. Compare fresh drafts by value, including the chosen placement.
   const guard = useFormDraft(
-    fresh ? JSON.stringify(draft) : draft,
-    correction,
+    JSON.stringify(draft),
+    JSON.stringify(correction),
+    listId,
+    JSON.stringify([...tagIds]),
     existingMode,
     JSON.stringify(selection),
     fresh && settings.addToTop,
     anotherDay,
-    duplicateLinks.note,
     customize,
   )
+  // The separate Add excludes an unfinished note. Saving just the note
+  // must neither finish nor invalidate a still-unconfirmed Add.
+  const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates, edited || guard.unconfirmed)
   useImperativeHandle(ref, () => ({
     ...guard,
-    item: draft,
+    current: () => guard.current() && duplicateLinks.canClose(),
+    item: history.item,
     resume(sent, saved) {
       // Replay only edits made after the submission. In particular a shortcut
       // can move the plan without ever changing the original editor draft.
       if (sent.id !== draft.id || sent.revision !== draft.revision) return false
-      // Don't merge competing edits to the same schedule or checklist.
-      if (draft.plans !== sent.plans && JSON.stringify(saved.plans) !== JSON.stringify(sent.plans)) return false
-      if (draft.checklist !== sent.checklist && JSON.stringify(saved.checklist) !== JSON.stringify(sent.checklist))
-        return false
-      const later = Object.fromEntries(
-        Object.entries(draft).filter(([key, value]) => value !== sent[key as keyof Item]),
-      )
+      const merged = resumeChanges(sent, history.item, saved)
+      if (!merged) return false
       resetInitial(saved)
       resetProposal(saved)
-      setDraft({ ...saved, ...later })
+      setDraft(merged)
+      bindTags(bind(merged.tags, tagIds))
       return true
     },
   }))
-  const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
+  function patch(fields: Partial<Item>) {
+    if (fields.list) selectList(catalog.lists.find((l) => l.name === fields.list)?.id)
+    if (fields.tags) bindTags(bind(fields.tags, tagIds))
+    setDraft({ ...draft, ...fields })
+  }
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
   const saved = items.find((x) => x.id === i.id && x.revision === i.revision)
@@ -426,12 +466,15 @@ export function Details({
   const dayEntries = i.plans.filter((x) => x.start === null)
   const occupied = new Set(dayEntries.map((x) => x.day))
   const taken = !!anotherDay && occupied.has(fromISO(anotherDay))
-  const tags = [...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))]
+  const tagKeys = [...new Set(i.tags.map(tagKey).filter(Boolean))]
+  const tags = tagKeys.map((key) => labels.get(key)?.name ?? key)
+  const staleTag =
+    !existingMode && tagKeys.some((key) => tagIds.get(key) && tagIds.get(key) !== labels.get(key)?.id)
   const needsTag =
     !existingMode &&
     chooseTags &&
     chooseTags.length > 0 &&
-    !chooseTags.some((tag) => tags.includes(tag.toLowerCase()))
+    !chooseTags.some((tag) => tagKeys.includes(tagKey(tag)))
   useEffect(() => explainDate(''), [i.id, p?.id, p?.day, daily])
   const reopenFirst = !daily && (p?.finished || previous?.finished)
   const scheduled = !!p && !daily
@@ -445,6 +488,7 @@ export function Details({
   // A suggested time is an unsaved change to the plan, but closing its
   // editor should only warn after the user actually changes the proposal.
   const dirty =
+    guard.unconfirmed ||
     !!duplicateLinks.warning ||
     (touched && (!suggestTime || history.changed || JSON.stringify(proposal) !== JSON.stringify(draft)))
   useEffect(() => {
@@ -456,7 +500,7 @@ export function Details({
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
-  const dismiss = () => (dirty ? ask({ about: 'close' }) : close())
+  const dismiss = () => (dirty || busy ? ask({ about: 'close' }) : close())
   // The plan can change while the question waits for an answer. Leave the draft
   // only for a task that still has this link, and open its latest version.
   function openSaved(task: Item) {
@@ -513,7 +557,15 @@ export function Details({
     i.plans.some((x) => x.start !== null && (x.start + x.minutes > 1440 || (x.until != null && x.day > x.until)))
   const past = hasTarget && i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
   // Another client can change the active view or remove a list while a draft is open.
-  const needsList = fresh && !existingMode && !lists.includes(i.list)
+  const needsList =
+    !existingMode && (!lists.includes(i.list) || !catalog.lists.some((l) => l.id === listId && l.name === i.list))
+  useLayoutEffect(() => {
+    if (expanded) return
+    const missing = (['list', 'tags'] as const).filter(
+      (field) => !extra.includes(field) && (field === 'list' ? needsList : staleTag),
+    )
+    if (missing.length) reveal([...extra, ...missing])
+  }, [needsList, staleTag, expanded, extra])
   const link = webLink(i.url)
   const invalidUrl = !!i.url && !link
   // A shared layout can unpin this input mid-edit. Keep it open through
@@ -537,11 +589,12 @@ export function Details({
     !invalidUrl &&
     !emptyStep &&
     !invalidDeadline &&
+    !staleTag &&
     !needsTag &&
     !needsList
   function submit() {
     if (!canSave) return
-    if (fresh && guard.retryUnchanged()) return
+    if (guard.retryUnchanged()) return
     let value =
       quick || existingMode
         ? i
@@ -572,7 +625,7 @@ export function Details({
   // Completing a repeating task settles only the deadline shown in the form.
   const repeating = !i.done && !!i.dueRepeat && i.due !== null
   const already = repeating && recorded(i, today)
-  const finished = repeating && canSave && !already ? complete(i, completionId, today) : undefined
+  const canComplete = repeating && canSave && !already && !!complete(i, '', today)
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     addToTop: '',
@@ -708,7 +761,7 @@ export function Details({
               type="button"
               aria-pressed={x.id === p?.id}
               onClick={() => pick(x.id)}
-              title={name(x.day) + ' · ' + (x.start === null ? 'Day list' : range(x.start, x.minutes))}
+              title={name(x.day) + ' · ' + (x.start === null ? 'Day list' : range(x.start, x.minutes, x.day))}
             >
               {x.finished && <Check />}
               {x.repeat && <Repeat />}
@@ -825,7 +878,7 @@ export function Details({
                   >
                     <Clock3 /> Find free time
                   </button>
-                  <small>{range(p.start!, p.minutes)}</small>
+                  <small>{range(p.start!, p.minutes, p.day)}</small>
                 </div>
               )}
               {moreSchedule}
@@ -1018,6 +1071,7 @@ export function Details({
             onChange={(e) => patch({ tags: e.target.value.split(',') })}
           />
           <small>Separate with commas. Stays in {i.list}.</small>
+          {staleTag && <small role="alert">A selected tag changed elsewhere. Remove it and enter it again.</small>}
         </label>
       ),
       notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} editing={shared} />,
@@ -1110,6 +1164,7 @@ export function Details({
           ref={form}
           onSubmit={(e) => {
             e.preventDefault()
+            if (!canSave) return
             if (duplicateLinks.warning) ask({ about: 'add' })
             else submit()
           }}
@@ -1276,10 +1331,12 @@ export function Details({
               <button
                 type="button"
                 className="doneButton"
-                disabled={!canSave || (repeating && !finished)}
+                disabled={!canSave || (repeating && !canComplete)}
                 title={already ? 'Already completed today' : undefined}
                 onClick={() => {
+                  if (guard.retryUnchanged()) return
                   const checklist = tidy(i.checklist, item.checklist)
+                  const finished = canComplete && complete(i, uid(), today)
                   if (finished) save({ ...finished, checklist }, completedMessage(finished))
                   else save({ ...i, checklist, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
                 }}
@@ -1349,9 +1406,11 @@ export function Details({
             body={
               busy
                 ? 'The request has already been sent. Check the saved item after leaving.'
-                : duplicateLinks.warning
-                  ? duplicateLinks.warning + ' This shared task has not been saved either.'
-                  : 'The changes to this item have not been saved.'
+                : guard.unconfirmed
+                  ? 'The last save could not be confirmed. Discarding this draft does not cancel that request.'
+                  : duplicateLinks.warning
+                    ? duplicateLinks.warning + ' This shared task has not been saved either.'
+                    : 'The changes to this item have not been saved.'
             }
             action={busy ? 'Leave editor' : 'Discard changes'}
             onAccept={() => (question.about === 'open' ? openSaved(question.task) : close())}

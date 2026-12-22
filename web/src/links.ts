@@ -107,24 +107,25 @@ export function linkMatches<T extends Saved>(items: T[], url?: string): T[] {
     )
 }
 
+const lines = (value: string) => '\n' + value.trim().replace(/\r\n?/g, '\n') + '\n'
+
 // Offer only what the saved task lacks. A title taken from the website name
 // says nothing new, and a repeated share should not repeat the same text.
 export function noteFromShare(
   draft: { title: string; url?: string; notes?: string },
   task: { title: string; notes?: string },
 ) {
-  const saved = task.notes ?? ''
+  const saved = lines(task.notes ?? '')
   const notes = trimUrl(draft.notes ?? '')
   const title = trimUrl(draft.title)
   const start = title.replace(/…$/, '')
   const known =
     !start || title === webLink(draft.url)?.hostname || title === trimUrl(task.title) || notes.includes(start)
-  return [known ? '' : title, notes].filter((text) => text && !saved.includes(text)).join('\n\n')
+  return [known ? '' : title, notes].filter((text) => text && !saved.includes(lines(text))).join('\n\n')
 }
 
 /** Move an unfinished note into a draft. Repeat nothing the draft already says. */
 export function joinNote(notes: string, text: string) {
-  const lines = (value: string) => '\n' + value.trim() + '\n'
   if (!notes.trim() || lines(text).includes(lines(notes))) return text
   return lines(notes).includes(lines(text)) ? notes : notes.trimEnd() + '\n\n' + text
 }

@@ -1202,7 +1202,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             <div>
               <strong>{i.title}</strong>
               <small>{when}</small>
-              {p.start !== null && <small>{range(p.start, p.minutes)}</small>}
+              {p.start !== null && <small>{range(p.start, p.minutes, p.day)}</small>}
             </div>
           </div>
           <p>
@@ -2126,13 +2126,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         <ChecklistDialog
           key={listed.id}
           i={listed}
-          busy={busy}
-          save={(checklist, guard) =>
-            storeSave(library, 'Checklist updated', {
-              item: { id: listed.id, value: { ...listed, checklist } },
-              settled: (outcome, retry) => guard.remember(outcome === 'unknown' ? retry : undefined),
-            })
-          }
           edit={() => open(listed, undefined, { field: 'checklist' })}
           close={close}
         />
