@@ -567,9 +567,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         // silently turning its home list into a filter on the entire agenda.
         if (i.event) {
           if (!existing) calendar(i, target)
-        } else if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
-          browse('All tasks', '', i.id)
-        else if (!existing) browse(selected, tag, i.id)
+        } else if (!existing || selected !== 'Starred') {
+          if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
+            browse('All tasks', '', i.id)
+          else if (!existing) browse(selected, tag, i.id)
+        }
       }
     }
     const conflict = target && target.start !== null && overlaps(items, i, target)[0]

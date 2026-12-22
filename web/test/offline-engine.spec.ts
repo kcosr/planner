@@ -390,10 +390,16 @@ test('both shared filters fit beside offline controls and survive a phone restar
   }
   await clearView.click()
   await expect(clearList).toBeVisible()
-  await expect(clearList.locator('.lucide-x')).toBeInViewport({ ratio: 1 })
-  expect((await header.boundingBox())!.height).toBeLessThan(100)
-  expect(await clearList.locator('.clip').evaluate((el) => el.clientWidth)).toBeGreaterThan(90)
-  await header.screenshot({ path: info.outputPath('list-320.png') })
+  for (const width of [401, 400, 384, 361, 320]) {
+    await p.setViewportSize({ width, height: 710 })
+    await expect(clearList.locator('.lucide-x')).toBeInViewport({ ratio: 1 })
+    expect((await header.boundingBox())!.height).toBeLessThan(width <= 400 ? 100 : 62)
+    expect(await clearList.locator('.clip').evaluate((el) => el.clientWidth)).toBeGreaterThan(
+      width <= 400 ? 90 : 60,
+    )
+    if (width === 320 || width === 361)
+      await header.screenshot({ path: info.outputPath('list-' + width + '.png') })
+  }
   await clearList.click()
   await expect(header.locator('.activeFilters')).toHaveCount(0)
   await button(p, 'Toggle sidebar').click()

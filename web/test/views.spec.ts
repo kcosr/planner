@@ -710,3 +710,20 @@ test('schedule follows the selected list by ID and clears it permanently if dele
   await nav(page, 'Lists')
   await expect(button(page, 'All tasks')).toHaveAttribute('aria-current', 'page')
 })
+
+test('unstarring tasks keeps Starred open for the next item', async ({ page, planner }) => {
+  const inbox = (await planner.state()).lists[0].id
+  for (const title of ['First', 'Second']) {
+    const { id, revision } = await planner.op('create_task', { title, list_id: inbox })
+    await planner.op('set_starred', { id, expected_revision: revision, starred: true })
+  }
+  await button(page, 'Starred').click()
+  await expect(rows(page)).toHaveText(['First', 'Second'])
+  for (const title of ['First', 'Second']) {
+    await button(page, 'Actions for ' + title).click()
+    await page.getByRole('menuitem', { name: 'Unstar task' }).click()
+    await expect(rows(page)).toHaveText(title === 'First' ? ['Second'] : [])
+    await expect(button(page, 'Starred')).toHaveAttribute('aria-current', 'page')
+    await expect(page.locator('.activeList')).toHaveCount(0)
+  }
+})

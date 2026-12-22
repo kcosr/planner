@@ -138,7 +138,7 @@
     display: none;
   }
 }
-@container layout (max-width: 360px) {
+@container layout (max-width: 400px) {
   /* Even one badge needs the second row beside Android Calendar controls. */
   .topbar:has(.syncControl):has(.headerAdd):has(.activeFilters) {
     flex-wrap: wrap;
@@ -151,7 +151,11 @@
   .topbar:has(.syncControl):has(.headerAdd) .activeFilters + .currentView {
     display: inline-flex;
   }
-  .topbar:has(.syncControl):has(.headerAdd):has(.activeFilters) > .grow,
+  .topbar:has(.syncControl):has(.headerAdd):has(.activeFilters) > .grow {
+    display: none;
+  }
+}
+@container layout (max-width: 360px) {
   .topbar:has(.syncControl):has(.headerAdd) .currentView > svg {
     display: none;
   }
