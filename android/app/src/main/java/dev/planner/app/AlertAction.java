@@ -34,11 +34,24 @@ record AlertAction(String name, int label, boolean unlock, JSONObject request) {
         }
         buttons.add(new AlertAction("snooze", R.string.alert_snooze, false,
                 request(shown, "snooze").put("minutes", MINUTES)));
-        if (work.start() > now && buttons.size() < 2) {
+        if (alert.ahead(now) && buttons.size() < 2) {
             buttons.add(new AlertAction("start", R.string.alert_start, false,
                     request(shown, "snooze").put("until", work.start())));
         }
         return buttons;
+    }
+
+    /** Each notification version has its own request, so no two share an intent. */
+    String identity() {
+        return name + ":" + request.optString("operation_id");
+    }
+
+    /**
+     * Android 12 asks for the unlock before it sends a protected action. Older
+     * versions run a broadcast from the lock screen, so use a screen there.
+     */
+    boolean screen(int sdk) {
+        return unlock && sdk < 31;
     }
 
     static JSONObject shown(String id, long at, JSONObject basis) throws JSONException {

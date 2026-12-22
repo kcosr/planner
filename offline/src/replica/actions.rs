@@ -31,9 +31,12 @@ impl State {
             .as_str()
             .ok_or_else(|| Error::invalid("Missing action."))?
             .to_owned();
-        let body = arg["body"].take();
+        let mut body = arg["body"].take();
         if !body.is_object() {
             return Err(Error::invalid("Missing action contents."));
+        }
+        if kind == "batch" {
+            self.require_alert(&mut body, now)?;
         }
         self.commit(id, input, &kind, body, now)
     }

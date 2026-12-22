@@ -3,6 +3,7 @@ package dev.planner.app;
 import android.Manifest;
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.app.KeyguardManager;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.job.JobScheduler;
@@ -10,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.view.View;
@@ -402,31 +404,63 @@ public class PlannerDeviceTest {
         return response.get().getJSONObject("result");
     }
 
-    /** A repeating session that rings at the next minute, and its notification. */
-    private StatusBarNotification ring() throws Exception {
-        complete(done -> Phone.create(app, "UTC", done));
+    private void recheck() {
         var ready = new AtomicBoolean();
         runner.runOnMainSync(() -> Reminders.recheck(app, () -> ready.set(true)));
-        await("empty alarm queue", ready::get);
-        var start = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1);
-        if (start.toInstant(ZoneOffset.UTC).toEpochMilli() < System.currentTimeMillis() + 10_000) start = start.plusMinutes(1);
-        var session = new JSONObject().put("day", start.toLocalDate().toString())
-                .put("start", start.toLocalTime().toString()).put("minutes", 30).put("repeat", "daily");
-        var list = request("snapshot", new JSONObject()).getJSONArray("lists").getJSONObject(0).getString("id");
-        var step = new JSONObject().put("name", "create_task").put("arguments", new JSONObject()
-                .put("id", item).put("list_id", list).put("title", "Practice").put("session", session));
+        await("alarm queue", ready::get);
+    }
+
+    /** An empty phone-only plan and the next minute that leaves time to schedule something. */
+    private LocalDateTime nextMinute() {
+        complete(done -> Phone.create(app, "UTC", done));
+        recheck();
+        var next = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1);
+        return millis(next) < System.currentTimeMillis() + 10_000 ? next.plusMinutes(1) : next;
+    }
+
+    private static long millis(LocalDateTime time) {
+        return time.toInstant(ZoneOffset.UTC).toEpochMilli();
+    }
+
+    private void command(String name, JSONObject args) throws Exception {
+        var step = new JSONObject().put("name", name).put("arguments", args);
         request("edit", new JSONObject().put("operation_id", UUID.randomUUID().toString()).put("action", "batch")
                 .put("body", new JSONObject().put("steps", new JSONArray().put(step))));
-        long at = start.toInstant(ZoneOffset.UTC).toEpochMilli();
-        SystemClock.sleep(Math.max(0, at + 100 - System.currentTimeMillis()));
+    }
+
+    private String list() throws Exception {
+        return request("snapshot", new JSONObject()).getJSONArray("lists").getJSONObject(0).getString("id");
+    }
+
+    private JSONObject plan() throws Exception {
+        return request("snapshot", new JSONObject()).getJSONArray("items").getJSONObject(0).getJSONArray("plans")
+                .getJSONObject(0);
+    }
+
+    private StatusBarNotification deliver(LocalDateTime at) {
+        SystemClock.sleep(Math.max(0, millis(at) + 100 - System.currentTimeMillis()));
         app.sendBroadcast(new Intent(app, AlarmReceiver.class));
         var manager = app.getSystemService(NotificationManager.class);
         await("notification", () -> manager.getActiveNotifications().length == 1);
         return manager.getActiveNotifications()[0];
     }
 
+    /** A repeating session that rings at the next minute, and its notification. */
+    private StatusBarNotification ring() throws Exception {
+        var start = nextMinute();
+        var session = new JSONObject().put("day", start.toLocalDate().toString())
+                .put("start", start.toLocalTime().toString()).put("minutes", 30).put("repeat", "daily");
+        command("create_task", new JSONObject().put("id", item).put("list_id", list()).put("title", "Practice")
+                .put("session", session));
+        return deliver(start);
+    }
+
     private JSONArray alarms() throws Exception {
-        return request("alarms", new JSONObject().put("from", System.currentTimeMillis())).getJSONArray("alarms");
+        return alarms(System.currentTimeMillis());
+    }
+
+    private JSONArray alarms(long from) throws Exception {
+        return request("alarms", new JSONObject().put("from", from)).getJSONArray("alarms");
     }
 
     @Test public void aNotificationButtonFinishesOneOccurrenceOnce() throws Exception {
@@ -441,9 +475,7 @@ public class PlannerDeviceTest {
             assertFalse(actions[1].isAuthenticationRequired());
         }
         // Another check must neither repeat nor withdraw a valid notification.
-        var checked = new AtomicBoolean();
-        runner.runOnMainSync(() -> Reminders.recheck(app, () -> checked.set(true)));
-        await("second check", checked::get);
+        recheck();
         var manager = app.getSystemService(NotificationManager.class);
         assertEquals(post.getPostTime(), manager.getActiveNotifications()[0].getPostTime());
 
@@ -510,6 +542,129 @@ public class PlannerDeviceTest {
         assertEquals("\"/\"", evaluate("location.pathname+location.search"));
         // Opening the screen changes nothing. The notification stays until a choice.
         assertEquals(1, app.getSystemService(NotificationManager.class).getActiveNotifications().length);
+    }
+
+    @Test public void aButtonHeldFromAReplacedNotificationCannotFinishMovedWork() throws Exception {
+        // The Day list clock keeps its time when its session moves.
+        var clock = nextMinute();
+        String day = clock.toLocalDate().toString();
+        command("create_task", new JSONObject().put("id", item).put("list_id", list()).put("title", "Draft"));
+        command("add_to_day_list", new JSONObject().put("task_id", item).put("day", day));
+        command("set_reminder", new JSONObject().put("id", plan().getString("id")).put("source", "plan")
+                .put("expected_revision", plan().getLong("revision")).put("clock", clock.toLocalTime().toString()));
+        command("schedule_day_entry", new JSONObject().put("id", plan().getString("id"))
+                .put("expected_revision", plan().getLong("revision")).put("start", "22:00").put("minutes", 30));
+        command("set_reminder", new JSONObject().put("id", plan().getString("id")).put("source", "plan")
+                .put("expected_revision", plan().getLong("revision")).put("off", true));
+        var before = deliver(clock);
+        var manager = app.getSystemService(NotificationManager.class);
+        var held = before.getNotification().actions[0].actionIntent;
+        assertEquals(app.getString(R.string.alert_finish), before.getNotification().actions[0].title);
+
+        command("reschedule_session", new JSONObject().put("id", plan().getString("id")).put("day", day)
+                .put("start", "23:00").put("expected_revision", plan().getLong("revision")));
+        await("refreshed notification", () -> manager.getActiveNotifications().length == 1
+                && manager.getActiveNotifications()[0].getPostTime() != before.getPostTime());
+        var after = manager.getActiveNotifications()[0];
+        assertEquals(before.getTag(), after.getTag());
+        var current = after.getNotification().actions[0].actionIntent;
+        assertNotEquals(held, current);
+        assertNotEquals(before.getNotification().actions[2].actionIntent,
+                after.getNotification().actions[2].actionIntent);
+
+        long seq = Phone.status(app).getLong("seq");
+        held.send();
+        SystemClock.sleep(1_000);
+        assertEquals(seq, Phone.status(app).getLong("seq"));
+        assertFalse(plan().optBoolean("finished"));
+        assertEquals(1, manager.getActiveNotifications().length);
+        current.send();
+        await("handled notification", () -> manager.getActiveNotifications().length == 0);
+        assertTrue(plan().getBoolean("finished"));
+    }
+
+    @Test public void theStartButtonLeavesAnOpenNotificationOnceItPasses() throws Exception {
+        var rings = nextMinute();
+        var start = rings.plusMinutes(1);
+        command("create_event", new JSONObject().put("id", item).put("list_id", list()).put("title", "Review")
+                .put("day", start.toLocalDate().toString()).put("start", start.toLocalTime().toString()).put("minutes", 30));
+        command("set_reminder", new JSONObject().put("id", plan().getString("id")).put("source", "plan")
+                .put("expected_revision", plan().getLong("revision")).put("minutes_before", new JSONArray().put(1)));
+        var actions = deliver(rings).getNotification().actions;
+        assertEquals(3, actions.length);
+        assertEquals(app.getString(R.string.alert_start), actions[1].title);
+        var manager = app.getSystemService(NotificationManager.class);
+        // Its own wake-up updates it. No edit or sync happens here.
+        await("start removed", () -> manager.getActiveNotifications()[0].getNotification().actions.length == 2);
+        assertTrue(System.currentTimeMillis() >= millis(start));
+    }
+
+    @Test public void anOpenPickerFollowsTheClockAndKeepsItsRows() throws Exception {
+        var post = ring();
+        var monitor = runner.addMonitor(AlertActivity.class.getName(), null, false);
+        AlertActivity picker = null;
+        try {
+            post.getNotification().actions[2].actionIntent.send();
+            picker = (AlertActivity) runner.waitForMonitorWithTimeout(monitor, TimeUnit.MINUTES.toMillis(1));
+            assertNotNull("picker", picker);
+            var screen = picker;
+            awaitUi("snooze choices", () -> choice(screen, R.string.alert_10m) != null);
+            var row = new AtomicReference<View>();
+            var time = new AtomicReference<String>();
+            runner.runOnMainSync(() -> {
+                row.set(choice(screen, R.string.alert_10m));
+                time.set(((TextView) row.get().findViewById(R.id.choice_time)).getText().toString());
+            });
+            awaitUi("next minute", () -> !((TextView) row.get().findViewById(R.id.choice_time)).getText().toString()
+                    .equals(time.get()));
+            runner.runOnMainSync(() -> assertSame(row.get(), choice(screen, R.string.alert_10m)));
+        } finally {
+            runner.removeMonitor(monitor);
+            if (picker != null) runner.runOnMainSync(picker::finish);
+        }
+    }
+
+    private void shell(String command) throws Exception {
+        try (var output = new ParcelFileDescriptor.AutoCloseInputStream(
+                runner.getUiAutomation().executeShellCommand(command))) {
+            while (output.read() >= 0) { /* Wait for the command to finish. */ }
+        }
+    }
+
+    /** The screen that Android 10 and 11 open for Finish and Complete. */
+    @Test public void aLockedPhoneSavesNothingUntilItsOwnerUnlocksIt() throws Exception {
+        var post = ring();
+        var manager = app.getSystemService(NotificationManager.class);
+        var keyguard = app.getSystemService(KeyguardManager.class);
+        var key = AlarmQueue.Key.read(post.getTag(), Phone.status(app).getString("planKey"));
+        var basis = alarms(post.getNotification().when).getJSONObject(0).getJSONObject("basis");
+        var finish = AlertAction.request(AlertAction.shown(key.id(), key.at(), basis), "finish");
+        var tap = UnlockActivity.intent(app, Phone.status(app).getString("planKey"), finish);
+        long seq = Phone.status(app).getLong("seq");
+        shell("locksettings set-pin 1111");
+        try {
+            shell("input keyevent KEYCODE_SLEEP");
+            await("locked phone", keyguard::isDeviceLocked);
+            shell("input keyevent KEYCODE_WAKEUP");
+            app.startActivity(tap);
+            SystemClock.sleep(2_000);
+            assertEquals(seq, Phone.status(app).getLong("seq"));
+            shell("input keyevent KEYCODE_BACK");
+            SystemClock.sleep(2_000);
+            assertEquals(seq, Phone.status(app).getLong("seq"));
+            assertEquals(1, manager.getActiveNotifications().length);
+
+            // A second try with the PIN. The snooze never needed one.
+            app.startActivity(tap);
+            SystemClock.sleep(2_000);
+            shell("input text 1111");
+            shell("input keyevent KEYCODE_ENTER");
+            await("handled notification", () -> manager.getActiveNotifications().length == 0);
+            assertFalse(keyguard.isDeviceLocked());
+            assertTrue(Phone.status(app).getLong("seq") > seq);
+        } finally {
+            shell("locksettings clear --old 1111");
+        }
     }
 
     @Test public void aButtonCannotReachAReplacementPlan() throws Exception {

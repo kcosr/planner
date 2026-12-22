@@ -161,8 +161,9 @@ type Update = {
   series: SeriesChange[]
   beforeId?: string
   addToTop?: SaveOptions['addToTop']
+  alert?: SaveOptions['alert']
 }
-type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop'> & { occurrence?: Plan; once?: boolean }
+type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert'> & { occurrence?: Plan; once?: boolean }
 
 const narrow = window.matchMedia('(max-width: 760px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
@@ -612,7 +613,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
     setEdit({ item: i, fresh: true, showPlan: !unplanned })
   }
-  async function commit({ i, show: target, message, jump, why, series, beforeId, addToTop }: Update) {
+  async function commit({ i, show: target, message, jump, why, series, beforeId, addToTop, alert }: Update) {
     const existing = items.find((x) => x.id === i.id)
     // A catalog rename changes the names shown in the draft without
     // necessarily changing the item's revision. Never recreate an old tag.
@@ -632,7 +633,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       next = { ...library, items: ordered }
       value = ordered.find((x) => x.id === i.id)!
     }
-    const options = { item: { id: i.id, value }, allowLate: !!why, series, addToTop }
+    const options = { item: { id: i.id, value }, allowLate: !!why, series, addToTop, alert }
     if (!(await persist(next, message, options))) return
     if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
     warning(null)
@@ -795,7 +796,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       })
     else commit(update)
   }
-  function complete(i: Item, p?: Plan) {
+  function complete(i: Item, p?: Plan, alert?: SaveOptions['alert']) {
     if (!i.done && p && doneOn(i, p)) {
       const reopened = reopenedOn(i, p.day)
       if (!reopened) return history(i)
@@ -804,11 +805,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         'Completion removed' + (reopened.due === null ? '' : ' · Due ' + datedLabel(reopened.due)),
       )
     }
-    if (i.done || !i.dueRepeat) return save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
+    if (i.done || !i.dueRepeat)
+      return save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed', undefined, { alert })
     if (recorded(i, today)) return notify('Already completed today · Due ' + datedLabel(i.due!))
     const next = completeOccurrence(i, uid(), today)
     if (!next) return notify('The next deadline is outside the supported dates.')
-    save(next, completedMessage(next))
+    save(next, completedMessage(next), undefined, { alert })
   }
   function history(i: Item) {
     open(i, undefined, { showHistory: true })
@@ -943,7 +945,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       setRescheduling({ ...entry, day: today })
     },
   }
-  function finish(i: Item, p: Plan) {
+  function finish(i: Item, p: Plan, alert?: SaveOptions['alert']) {
     const current = editingAt(i, p)
     save(
       {
@@ -952,7 +954,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       },
       p.finished ? 'Session reopened' : 'Session finished',
       undefined,
-      { occurrence: p },
+      { occurrence: p, alert },
     )
   }
   function shift(i: Item, p: Plan, delta: number) {
@@ -1276,8 +1278,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   // An alert can go stale at any time. Confirm it, then edit the latest records.
   const alertEdits = {
     finish({ i, p, primary }: AlertWork, alarm: Alarm, whole?: boolean) {
-      if (!whole && alarm.kind === 'session' && p) finish(i, p)
-      else if (whole || primary) complete(i)
+      // The save checks this again. Another device can still handle it first.
+      const alert = { id: alarm.id, at: alarm.at }
+      if (!whole && alarm.kind === 'session' && p) finish(i, p, alert)
+      else if (whole || primary) complete(i, undefined, alert)
     },
     reschedule({ i, p }: AlertWork) {
       close()
@@ -1298,12 +1302,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (work) open(work.i, work.p)
       else notify('This task or appointment is no longer available.')
     },
-    async finish(alarm, whole) {
-      const shown = alertWork(items, alarm)
+    async finish(alarm, { whole, described } = {}) {
+      const before = described ?? alertWork(items, alarm)
       const current = await findAlarm(alarm.id, alarm.at)
       if (!current) return
       const work = alertWork(latest.current.items, current)
-      if (!shown || !work || current.body !== alarm.body || !sameWork(shown, work)) return alertChanged()
+      // A card describes its work with the alarm's text alone.
+      const same = described || current.body === alarm.body
+      if (!before || !work || !same || !sameWork(before, work)) return alertChanged()
       latest.current.finish(work, current, whole)
     },
     async reschedule(alarm) {

@@ -407,14 +407,15 @@ async function change(
     // A refusal means this request never took effect. Build the next one afresh.
     if (attempt && final) attempt.batch = undefined
     if (current !== epoch) return 'ignored'
-    const stale = e instanceof ApiError && e.problem.code === 'conflict'
-    if (stale && conflict) {
+    const code = e instanceof ApiError ? e.problem.code : undefined
+    if (code === 'conflict' && conflict) {
       await recover()
       if (current === epoch) conflict()
       return 'rejected'
     }
-    if (stale) void recover()
-    fail(e, final ? undefined : retry)
+    if (code === 'conflict' || code === 'stale_alert') void recover()
+    if (code === 'stale_alert') alertChanged()
+    else fail(e, final ? undefined : retry)
     return final ? 'rejected' : 'unknown'
   } finally {
     if (current === epoch) emit({ busy: false })
@@ -436,7 +437,7 @@ export function useLibrary() {
         const batch = attempt?.batch ?? commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
         if (attempt) attempt.batch = batch
-        const body = { operation_id: attempt?.operation ?? uid(), ...batch }
+        const body = { operation_id: attempt?.operation ?? uid(), ...batch, alert: options.alert }
         const retry = () => void send()
         const send = async () => {
           const outcome = await change('batch', body, options, retry)

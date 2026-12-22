@@ -4,8 +4,6 @@
 use super::*;
 use chrono::NaiveDate;
 
-const STALE: &str = "stale_alert";
-
 /// What a notification or card showed.
 #[derive(Deserialize)]
 pub(super) struct Shown {
@@ -90,10 +88,6 @@ fn primary(item: &Item, alarm: &time::Alarm, on: NaiveDate) -> Option<&'static s
     }
 }
 
-fn stale() -> Error {
-    Error::new(STALE, "This reminder changed. Check it in Planner.")
-}
-
 impl State {
     /// Each scheduled alert with what its notification can offer, and those
     /// `active` ones on screen that are still valid at the time they showed.
@@ -159,7 +153,17 @@ impl State {
                 let item = self.working.items.iter().find(|i| i.id == a.item_id)?;
                 Some((a, item))
             })
-            .ok_or_else(stale)
+            .ok_or_else(time::stale_alert)
+    }
+
+    /// Check an edit made from a card before it is saved here. Its queued copy
+    /// carries only the work: handling the alert later on another device does
+    /// not undo a session that this phone had already finished.
+    pub(super) fn require_alert(&self, body: &mut Value, now: DateTime<Utc>) -> Result<()> {
+        let Some(shown) = body.as_object_mut().and_then(|b| b.remove("alert")) else {
+            return Ok(());
+        };
+        self.shown(&parse(shown)?, now).map(|_| ())
     }
 
     /// Everything a native picker needs, without opening the web interface.
@@ -233,7 +237,7 @@ impl State {
                     return Err(Error::invalid("An appointment has no completion."));
                 }
                 if basis.task != act.shown.basis.task {
-                    return Err(stale());
+                    return Err(time::stale_alert());
                 }
                 let mut args = json!({"id":item.id,"expected_revision":item.revision});
                 if item.due_repeat.is_some() {
@@ -250,7 +254,7 @@ impl State {
                     .find(|p| alarm.kind == "session" && Some(p.id) == alarm.plan_id)
                     .ok_or_else(|| Error::invalid("This reminder has no work session."))?;
                 if basis.session != act.shown.basis.session {
-                    return Err(stale());
+                    return Err(time::stale_alert());
                 }
                 let mut args = json!({"id":plan.id,"expected_revision":plan.revision});
                 if plan.repeat.is_some() {

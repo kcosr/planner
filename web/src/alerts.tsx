@@ -25,8 +25,11 @@ export type AlertActions = {
   items: Item[]
   busy: boolean
   open: (alarm: Alarm) => void
-  /** Finish this occurrence of a session, or complete the task. */
-  finish: (alarm: Alarm, whole?: boolean) => void
+  /**
+   * Finish this occurrence of a session, or complete the whole task. Pass the
+   * work as described on screen unless the alarm's own text described it.
+   */
+  finish: (alarm: Alarm, choice?: { whole?: boolean; described?: AlertWork }) => void
   reschedule: (alarm: Alarm) => void
   more: (alarm: Alarm) => void
 }
@@ -221,7 +224,7 @@ export function useAlertRequests(receive: (request: AlertRequest) => void) {
 }
 
 export function AlertOptions({
-  alarm,
+  alarm: opened,
   pick,
   zone,
   items,
@@ -252,7 +255,9 @@ export function AlertOptions({
     const next = Math.ceil((minute + 60) / 30) * 30
     return { date: iso(today + Math.floor(next / 1440)), time: clock(next % 1440) }
   })
-  useEffect(() => trackAlerts([alarm]), [alarm])
+  useEffect(() => trackAlerts([opened]), [opened])
+  // A fixed clock keeps its alert when its session moves. Follow the edit.
+  const alarm = alarms?.alarms.find((a) => a.id === opened.id && a.at === opened.at) ?? opened
   useEffect(() => {
     if (pick) dateField.current?.focus()
   }, [])
@@ -373,13 +378,23 @@ export function AlertOptions({
             </h3>
             <div className="timeOptions">
               {alarm.kind === 'session' && p && (
-                <button type="button" className="border" disabled={locked} onClick={() => finish(alarm)}>
+                <button
+                  type="button"
+                  className="border"
+                  disabled={locked}
+                  onClick={() => finish(alarm, { described: work })}
+                >
                   <span>Finish session</span>
                   <small>{p.repeat ? 'Only this one · Task stays open' : 'Task stays open'}</small>
                 </button>
               )}
               {!i!.event && (
-                <button type="button" className="border" disabled={locked} onClick={() => finish(alarm, true)}>
+                <button
+                  type="button"
+                  className="border"
+                  disabled={locked}
+                  onClick={() => finish(alarm, { whole: true, described: work })}
+                >
                   <span>Complete task</span>
                   <small>
                     {nextDue !== null

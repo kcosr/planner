@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -24,6 +25,7 @@ public final class AlertActionTest {
     private final String plan = UUID.randomUUID().toString();
     private byte[] state;
     private String list;
+    private int protocol;
 
     private JSONObject apply(String operation, JSONObject arg) throws Exception {
         var transition = Engine.apply(state, operation, arg);
@@ -34,6 +36,7 @@ public final class AlertActionTest {
     @Before public void create() throws Exception {
         apply("init", new JSONObject().put("zone", "UTC"));
         list = apply("snapshot", new JSONObject()).getJSONArray("lists").getJSONObject(0).getString("id");
+        protocol = apply("status", new JSONObject()).getInt("protocol");
     }
 
     private void command(String name, JSONObject args) throws Exception {
@@ -190,7 +193,7 @@ public final class AlertActionTest {
         // The date, rule and alert are unchanged. Only the history tells them apart.
         var current = alerts().get(0);
         assertEquals(alert.key(), current.key());
-        assertNotEquals(alert.face(), current.face());
+        assertNotEquals(alert.face(0), current.face(0));
         stale(button(alert, "complete"));
         assertEquals(1, item().getJSONArray("completions").length());
     }
@@ -202,7 +205,7 @@ public final class AlertActionTest {
         var alert = queue(now - 180 * MINUTE).pending().get(0);
         assertTrue(queue(from).valid().isEmpty());
         var open = queue(from, alert.key());
-        assertEquals(alert.face(), open.valid().get(alert.key()).face());
+        assertEquals(alert.face(now), open.valid().get(alert.key()).face(now));
         // Still valid, but never delivered a second time.
         var check = AlarmQueue.Ledger.start("plan", AlarmQueue.EMPTY).evaluate(open, now, now, 0);
         assertTrue(check.change().due().isEmpty());
@@ -223,16 +226,121 @@ public final class AlertActionTest {
         command("schedule_day_entry", move.put("id", plan).put("expected_revision", entry.getLong("revision")));
         var alert = alerts().get(0);
         assertEquals("session", alert.work().kind());
-        String face = alert.face();
+        long now = System.currentTimeMillis();
+        String face = alert.face(now);
         var session = item().getJSONArray("plans").getJSONObject(0);
         command("reschedule_session", new JSONObject().put("id", plan).put("day", day.toString())
                 .put("start", "11:00").put("expected_revision", session.getLong("revision")));
         var current = queue(System.currentTimeMillis(), alert.key()).valid().get(alert.key());
         assertNotNull(current);
-        assertNotEquals(face, current.face());
+        assertNotEquals(face, current.face(now));
         stale(button(alert, "finish"));
         apply("alert_action", button(current, "finish"));
         assertTrue(item().getJSONArray("plans").getJSONObject(0).getBoolean("finished"));
+    }
+
+    @Test public void eachNotificationVersionHasItsOwnIntents() throws Exception {
+        session(30, null);
+        var alert = alerts().get(0);
+        var identities = new HashSet<String>();
+        // Even the same content can follow an Undo of its earlier request.
+        for (int i = 0; i < 2; i++) for (var action : AlertAction.of(alert, 0)) identities.add(action.identity());
+        assertEquals(4, identities.size());
+    }
+
+    @Test public void onlyCompletionNeedsAScreenBeforeAndroid12() throws Exception {
+        session(30, null);
+        for (var action : AlertAction.of(alerts().get(0), 0)) {
+            boolean completes = action.name().equals("finish");
+            assertEquals(completes, action.unlock());
+            for (int sdk : new int[]{29, 30}) assertEquals(completes, action.screen(sdk));
+            for (int sdk : new int[]{31, 36}) assertFalse(action.screen(sdk));
+        }
+    }
+
+    @Test public void theStartChoiceLeavesAnOpenNotificationWhenItPasses() throws Exception {
+        command("create_event", slot(minute(60)).put("id", item).put("list_id", list).put("title", "Review"));
+        remind("plan", new JSONArray().put(15), "minutes_before");
+        var schedule = queue(System.currentTimeMillis());
+        var alert = schedule.pending().get(0);
+        long start = alert.at() + 15 * MINUTE;
+        assertEquals(alert.face(alert.at()), alert.face(start - 1));
+        assertNotEquals(alert.face(start - 1), alert.face(start));
+        assertEquals(List.of("snooze"), names(alert, start));
+        // Wake for that even if nothing else rings, but only for an open one.
+        assertEquals(start, schedule.expiry(Set.of(alert.key()), alert.at()));
+        assertEquals(0, schedule.expiry(Set.of(alert.key()), start));
+        assertEquals(0, schedule.expiry(Set.of(), alert.at()));
+        var shown = AlarmQueue.Ledger.start("plan", schedule).evaluate(schedule, alert.at(), alert.at(), 0);
+        assertEquals(List.of(alert), shown.change().due());
+        assertEquals(start, shown.wake(false, start));
+        assertTrue(shown.wake(false, 0) > start);
+    }
+
+    private static final String DEVICE = UUID.randomUUID().toString(), EPOCH = UUID.randomUUID().toString();
+
+    /** A sync from the desktop, starting with one session. */
+    private void pull(Long after, long seq, JSONArray items, JSONObject settings) throws Exception {
+        var empty = new JSONArray();
+        var lists = new JSONArray();
+        if (after == null) lists.put(new JSONObject().put("id", EPOCH).put("name", "Inbox").put("revision", 1)
+                .put("order", 0));
+        apply("pull", new JSONObject().put("device_id", DEVICE).put("epoch", EPOCH).put("seq", seq)
+                .put("alarm_seq", seq).put("format", 9).put("protocol", protocol).put("complete", true)
+                .put("after", after == null ? JSONObject.NULL : after).put("items", items).put("lists", lists)
+                .put("views", empty).put("tags", empty).put("settings", settings)
+                .put("removed", new JSONObject().put("items", empty).put("lists", empty).put("views", empty)
+                        .put("tags", empty).put("settings", empty)));
+    }
+
+    private AlarmQueue.Delivery check(AlarmQueue.Ledger ledger, AlarmQueue.Key... open) throws Exception {
+        long now = System.currentTimeMillis();
+        var arg = new JSONObject().put("from", now - AlarmQueue.LATE_WINDOW_MS).put("active",
+                ledger.confirm(List.of(open), now));
+        var current = AlarmQueue.read(apply("alarms", arg), now);
+        for (var key : open) assertTrue(current.valid().containsKey(key));
+        return ledger.evaluate(current, now, System.currentTimeMillis(), 0);
+    }
+
+    @Test public void aSnoozeThatCameDueOfflineRingsOnceBeforeOrAfterASync() throws Exception {
+        var start = minute(-60);
+        state = null;
+        var row = new JSONObject().put("id", plan).put("revision", 1).put("day", start.toLocalDate().toString())
+                .put("start", start.getHour() * 60 + start.getMinute()).put("minutes", 30).put("alert", "0");
+        pull(null, 40, new JSONArray().put(new JSONObject().put("id", item).put("revision", 1).put("title", "Practice")
+                .put("list", EPOCH).put("plans", new JSONArray().put(row))), new JSONObject().put("zone", "UTC"));
+        long at = start.toInstant(ZoneOffset.UTC).toEpochMilli();
+        var rang = queue(at).pending().get(0);
+        long until = System.currentTimeMillis() + 1_500;
+        apply("alert_action", AlertAction.request(AlertAction.shown(rang.id(), at,
+                new JSONObject(rang.work().basis())), "snooze").put("until", until));
+        var saved = check(AlarmQueue.Ledger.start("plan", AlarmQueue.EMPTY)).complete();
+        var waiting = AlarmQueue.Ledger.read(saved.encode());
+        var snoozed = new AlarmQueue.Key(rang.id(), until);
+        assertEquals(snoozed, waiting.queue().pending().get(0).key());
+        Thread.sleep(Math.max(0, until + 50 - System.currentTimeMillis()));
+        byte[] unsynced = state;
+
+        // Android wakes this app only after the sync dropped the unsent snooze.
+        pull(40L, 41, new JSONArray(), new JSONObject());
+        assertTrue(queue(System.currentTimeMillis() - AlarmQueue.LATE_WINDOW_MS).pending().isEmpty());
+        var late = check(waiting);
+        assertEquals(List.of(snoozed), late.change().due().stream().map(AlarmQueue.Alert::key).toList());
+        assertEquals("finish", late.change().due().get(0).work().primary());
+        assertTrue(check(late.complete(), snoozed).change().due().isEmpty());
+
+        // Delivery first. The sync then neither repeats nor withdraws it.
+        state = unsynced;
+        var first = check(waiting);
+        assertEquals(List.of(snoozed), first.change().due().stream().map(AlarmQueue.Alert::key).toList());
+        pull(40L, 41, new JSONArray(), new JSONObject());
+        assertTrue(check(first.complete(), snoozed).change().due().isEmpty());
+
+        // A dismissal on the desktop wins over a snooze that never reached it.
+        state = unsynced;
+        pull(40L, 41, new JSONArray(), new JSONObject().put("reminder_overrides", new JSONObject()
+                .put(rang.id(), new JSONObject().put("at", JSONObject.NULL).put("revision", 41))));
+        assertTrue(check(waiting).change().due().isEmpty());
     }
 
     @Test public void aRevisionAloneDoesNotRefreshAndTheQueueKeepsEveryDetail() throws Exception {
@@ -242,7 +350,7 @@ public final class AlertActionTest {
                 .put("expected_revision", item().getLong("revision")));
         var edited = alerts().get(0);
         assertTrue(edited.revision() > alert.revision());
-        assertEquals(alert.face(), edited.face());
+        assertEquals(alert.face(0), edited.face(0));
         var ledger = AlarmQueue.Ledger.start("plan", queue(System.currentTimeMillis()));
         assertEquals(ledger, AlarmQueue.Ledger.read(ledger.encode()));
         // The page checks these before it shows an alert.
@@ -260,8 +368,8 @@ public final class AlertActionTest {
         var faces = new HashSet<String>();
         for (String name : parts) {
             var huge = new AlarmQueue.Alert(alert.id(), 1, alert.at(), name, alert.body(), alert.item(), alert.work());
-            faces.add(huge.face());
-            assertTrue(huge.face().length() < 100);
+            faces.add(huge.face(0));
+            assertTrue(huge.face(0).length() < 100);
             assertEquals("x".repeat(199), huge.brief().getString("title"));
             for (var action : AlertAction.of(huge, 0)) assertTrue(action.request().toString().length() < 1_000);
         }

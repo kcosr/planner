@@ -10,7 +10,7 @@ mod snooze;
 
 pub use alarms::{
     Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, prune_overrides,
-    reminder_times, restore_overrides, set_override,
+    reminder_times, restore_overrides, set_override, stale_alert,
 };
 pub use checks::{clock, validate_item, validate_plan, validate_settings};
 pub use deadlines::{

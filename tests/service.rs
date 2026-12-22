@@ -423,6 +423,57 @@ async fn concurrent_retries_commit_once_and_reusing_an_id_is_scoped_to_the_devic
 }
 
 #[tokio::test]
+async fn a_batch_from_an_alert_needs_that_alert_when_it_commits() {
+    let (s, desk, mobile) = Service::owners().await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let day = (chrono::Utc::now() + chrono::Duration::days(1)).date_naive();
+    let mut work = task(list, "Practice");
+    work["session"] = json!({"day":day,"start":"09:00","minutes":30});
+    let work = ok(s.write(&desk, "ops/create_task", &work)).await;
+    let alarms = ok(s.read(&desk, "alarms")).await;
+    let shown = &alarms["alarms"][0];
+    let guarded = |at: &Value| {
+        let mut save = batch(vec![step(
+            "complete_task",
+            json!({"id":work["id"],"expected_revision":work["revision"]}),
+        )]);
+        save["guard"] = json!([{"id":work["id"],"revision":work["revision"]}]);
+        save["alert"] = json!({"id":shown["id"],"at":at});
+        save
+    };
+    // A snooze moves the alert and leaves the task and session revisions alone.
+    let until = json!(shown["at"].as_i64().unwrap() + 600_000);
+    let snooze = op(json!({"id":shown["id"],"expected_revision":shown["revision"],"until":until}));
+    ok(s.write(&desk, "ops/snooze_reminder", &snooze)).await;
+    let before = s.state(&mobile).await;
+    assert_eq!(item(&before, &work)["revision"], work["revision"]);
+    error(
+        s.write(&mobile, "batch", &guarded(&shown["at"])),
+        409,
+        "stale_alert",
+    )
+    .await;
+    assert_eq!(s.state(&mobile).await, before);
+
+    // So does a dismissal. A retry of a save that came first is still that save.
+    let current = guarded(&until);
+    let saved = ok(s.write(&mobile, "batch", &current)).await;
+    ok(s.write(&mobile, "undo", &undo(&current))).await;
+    let state = s.state(&desk).await;
+    let alarms = ok(s.read(&desk, "alarms")).await;
+    let revision = &alarms["alarms"][0]["revision"];
+    let dismiss = op(json!({"id":shown["id"],"expected_revision":revision}));
+    ok(s.write(&desk, "ops/dismiss_reminder", &dismiss)).await;
+    assert_eq!(ok(s.write(&mobile, "batch", &current)).await, saved);
+    let mut late = guarded(&until);
+    late["guard"][0]["revision"] = item(&state, &work)["revision"].clone();
+    late["steps"][0]["arguments"]["expected_revision"] = late["guard"][0]["revision"].clone();
+    error(s.write(&mobile, "batch", &late), 409, "stale_alert").await;
+    assert_ne!(item(&s.state(&desk).await, &work)["done"], true);
+    s.stop().await;
+}
+
+#[tokio::test]
 async fn stale_batch_rolls_back_and_undo_is_personal_and_revision_checked() {
     let (s, desk, mobile) = Service::owners().await;
     let list = &s.state(&desk).await["lists"][0]["id"];

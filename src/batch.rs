@@ -4,6 +4,7 @@ use crate::{
     commands,
     model::*,
     registry::{Context, input},
+    time,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,12 +16,21 @@ struct Request {
     steps: Vec<Step>,
     #[serde(default)]
     guard: Vec<Guard>,
+    alert: Option<Shown>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Guard {
     id: Uuid,
     revision: i64,
+}
+/// The alert that offered this change. A dismissal or snooze elsewhere leaves
+/// the item's revision alone, so its guard cannot notice one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shown {
+    id: String,
+    at: i64,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +60,11 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
     }
     let req: Request = input(args)?;
     check_guard(data, &req.guard)?;
+    if let Some(shown) = req.alert
+        && !time::alarm(data, &shown.id).is_some_and(|a| a.at == shown.at)
+    {
+        return Err(time::stale_alert());
+    }
     let mut labels = vec![];
     for (idx, step) in req.steps.into_iter().enumerate() {
         let mut label = step.name;

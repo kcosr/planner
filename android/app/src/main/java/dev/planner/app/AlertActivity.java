@@ -1,8 +1,10 @@
 package dev.planner.app;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -17,22 +19,27 @@ import java.util.UUID;
 
 /**
  * Every choice for one notification, over whatever the owner was doing. It
- * reads the working plan again whenever it opens, so it never offers a time
- * that has passed or acts on work that changed.
+ * reads the working plan when it opens, after an edit and every minute, so it
+ * never offers a time that has passed or acts on work that changed.
  */
 public final class AlertActivity extends Activity {
     private static final String PLAN = "plan", ALERT = "alert";
     private final Runnable listener = this::load;
+    // Relative times change with the clock on the wall.
+    private final BroadcastReceiver clock = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) { load(); }
+    };
     private String plan;
     private JSONObject alert;
     private UUID item;
     private LinearLayout choices;
     private String displayed;
     private boolean saving;
-    private int loading;
+    private int loading, placed;
 
-    static Intent intent(Context context, String plan, String tag, AlarmQueue.Alert alert) throws JSONException {
-        return new Intent(context, AlertActivity.class).setData(Uri.fromParts("planner", tag, "choices"))
+    static Intent intent(Context context, String plan, String tag, AlarmQueue.Alert alert, long now) throws JSONException {
+        return new Intent(context, AlertActivity.class)
+                .setData(Uri.fromParts("planner", tag, "choices:" + alert.face(now)))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(PLAN, plan).putExtra(ALERT, alert.brief().toString());
     }
@@ -74,10 +81,15 @@ public final class AlertActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Phone.addListener(listener);
+        var ticks = new IntentFilter(Intent.ACTION_TIME_TICK);
+        ticks.addAction(Intent.ACTION_TIME_CHANGED);
+        ticks.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        registerReceiver(clock, ticks);
         load();
     }
 
     @Override protected void onPause() {
+        unregisterReceiver(clock);
         Phone.removeListener(listener);
         super.onPause();
     }
@@ -101,9 +113,10 @@ public final class AlertActivity extends Activity {
                 error = getString(R.string.format_error);
             }
             displayed = null;
-            choices.removeAllViews();
+            placed = 0;
             note(error);
             row(R.string.alert_open, null, null, this::open);
+            trim();
             Reminders.recheck(getApplicationContext(), () -> {});
         });
     }
@@ -115,7 +128,7 @@ public final class AlertActivity extends Activity {
         String today = details.getString("today"), zone = details.getString("zone");
         boolean event = details.getBoolean("event");
         String due = details.isNull("due") ? null : text.day(details.getString("due"));
-        choices.removeAllViews();
+        placed = 0;
         heading(alarm);
         note(zone.equals(ZoneId.systemDefault().getId()) ? null : getString(R.string.alert_zone, zone));
 
@@ -150,6 +163,7 @@ public final class AlertActivity extends Activity {
         row(R.string.alert_open, null, null, this::open);
         row(R.string.alert_dismiss, getString(R.string.alert_dismiss_hint), null,
                 () -> save(AlertAction.request(shown, "dismiss")));
+        trim();
     }
 
     private static int label(String choice) throws JSONException {
@@ -164,16 +178,31 @@ public final class AlertActivity extends Activity {
         };
     }
 
+    /** Keep the row for a choice that is still offered. Focus then survives an update. */
+    private View place(int layout, int label) {
+        for (int i = placed; i < choices.getChildCount(); i++) {
+            if (!Integer.valueOf(label).equals(choices.getChildAt(i).getTag())) continue;
+            choices.removeViews(placed, i - placed);
+            return choices.getChildAt(placed++);
+        }
+        var view = getLayoutInflater().inflate(layout, choices, false);
+        view.setTag(label);
+        choices.addView(view, placed++);
+        return view;
+    }
+
+    private void trim() {
+        choices.removeViews(placed, choices.getChildCount() - placed);
+    }
+
     private void section(int heading) {
-        var view = (TextView) getLayoutInflater().inflate(R.layout.alert_section, choices, false);
-        view.setText(heading);
-        choices.addView(view);
+        ((TextView) place(R.layout.alert_section, heading)).setText(heading);
     }
 
     private interface Choice { void pick() throws JSONException; }
 
     private void row(int label, String hint, String time, Choice choice) {
-        View row = getLayoutInflater().inflate(R.layout.alert_choice, choices, false);
+        View row = place(R.layout.alert_choice, label);
         ((TextView) row.findViewById(R.id.choice_label)).setText(label);
         text(row.findViewById(R.id.choice_hint), hint);
         text(row.findViewById(R.id.choice_time), time);
@@ -183,7 +212,6 @@ public final class AlertActivity extends Activity {
                 choice.pick();
             } catch (JSONException impossible) { throw new AssertionError(impossible); }
         });
-        choices.addView(row);
     }
 
     private static void text(TextView view, String value) {

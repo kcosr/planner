@@ -209,8 +209,8 @@ An alert offers the next step for its kind with one tap. The same rules apply in
 - A work session offers **Finish session** for that occurrence alone. The current deadline or a Day list entry offers **Complete**, unless an older repeating deadline would leave that day open. An appointment has no completion. **Snooze 10 min** and **More…** are always available.
 - **More…** adds 30 minutes, one hour, the start time, later today, tomorrow morning and any date and time. It also offers rescheduling and dismissal. Show the resulting time beside each choice.
 - A snooze moves one alert. It leaves the session, repeats, other alerts and deadline unchanged. Rescheduling and completing are separate choices.
-- Compare the alert with the current plan before saving. A copy that was moved, handled or superseded changes nothing. A repeated tap saves once.
-- On Android these choices save offline and sync later. Require an unlocked phone to mark work done. Update or withdraw an open notification when its work changes.
+- Compare the alert with the current plan before saving. Check it in the same transaction as the save. A copy that was moved, handled or superseded changes nothing. A repeated tap saves once.
+- On Android these choices save offline and sync later. Require an unlocked phone to mark work done on every supported version. Update or withdraw an open notification when its work changes.
 
 **Acceptance check.** Let a repeating session ring on a phone in airplane mode. Finish it from the notification, reconnect and verify that only that occurrence ended. Snooze the next one to tomorrow morning, restart the phone and expect one alert at 9 AM in Planner's calendar zone. Move a session on the desktop while its notification is open and verify that the old button changes nothing.
 

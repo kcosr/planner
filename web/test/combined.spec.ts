@@ -140,6 +140,68 @@ test('an alert cannot complete work again after another device finished it onto 
   expect((await read()).completions).toMatchObject([{ due: day(0), completed_on: day(-1) }])
 })
 
+test('completing a repeating deadline from its alert needs that alert and records one entry', async ({
+  page,
+  planner,
+}) => {
+  const { id, revision } = await repeating(planner, day(0), { every: 'weekly' })
+  const early = await planner.op('complete_task', { id, expected_revision: revision, completed_on: day(-1) })
+  const back = await planner.op('set_due_date', { id, expected_revision: early.revision, due: day(0) })
+  const when = await remindNow(page, planner)
+  await planner.op('set_reminder', {
+    id,
+    expected_revision: back.revision,
+    source: 'deadline',
+    when_due: 'on_date',
+  })
+  await ring(page, when)
+  const read = async () => (await items(planner)).find((i) => i.id === id)!
+  const before = await read()
+  const complete = card(page).getByRole('button', { name: 'Complete', exact: true })
+
+  // Another device snoozes the reminder after this window checked it. The
+  // task's revision stays the same, so only the alert itself can tell.
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/batch', async (route) => {
+    await held
+    await route.continue()
+  })
+  const request = page.waitForRequest('**/api/batch')
+  await complete.click()
+  const body = (await request).postDataJSON()
+  expect(body).toMatchObject({
+    alert: { at: when },
+    steps: [{ name: 'complete_task', arguments: { occurrence: day(0), completed_on: day(0) } }],
+  })
+  const soon = when + 2 * 60000
+  await planner.op('snooze_reminder', { id: body.alert.id, expected_revision: before.revision, until: soon })
+  release()
+  await expect(page.locator('.plannerFault')).toContainText('This reminder changed')
+  await expect(card(page)).toHaveCount(0)
+  expect(await read()).toEqual(before)
+  await page.unroute('**/api/batch')
+
+  // The snoozed alert completes it. Its first reply is lost.
+  let sent = 0
+  await page.route('**/api/batch', async (route) => {
+    if (sent++) return route.continue()
+    await route.fetch()
+    await route.abort()
+  })
+  await page.clock.fastForward(soon - when + 1000)
+  await complete.click()
+  await expect(toast(page)).toHaveText('Completed · Next due ' + datedLabel(fromISO(day(7))))
+  await expect(card(page)).toHaveCount(0)
+  expect(sent).toBe(2)
+  const after = await read()
+  expect(after).toMatchObject({ done: false, due: day(7), due_repeat: { every: 'weekly' } })
+  expect(after.completions).toHaveLength(2)
+  expect(after.completions[0]).toEqual(before.completions[0])
+  expect(after.completions[1]).toMatchObject({ due: day(0), completed_on: day(0) })
+  expect(after.checklist).toEqual(before.checklist)
+})
+
 test('a Day list alert completes a repeating task only if that settles its day', async ({ page, planner }) => {
   const { id } = await repeating(planner, day(-3), { every: 'daily' })
   const add = (args: object) =>

@@ -93,6 +93,8 @@ export type SaveOptions = {
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
   editList?: Pick<List, 'id' | 'name' | 'color' | 'keep_on_list'>
   allowLate?: boolean
+  /** Finish this work only while the alert that offered it still stands. */
+  alert?: { id: string; at: number }
 }
 type Kind = 'items' | 'lists' | 'tags' | 'views'
 type Edit = { kind: Kind; id: string; revision: number; value: Entity | null }
