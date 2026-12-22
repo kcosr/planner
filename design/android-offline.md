@@ -145,7 +145,9 @@ No database write lock is held during network I/O. Apply a completed network res
 
 ## Sync protocol
 
-Protocol 2 allows a list and a saved view to share a name. Earlier replicas reject that plan. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. The record format and on-device schema stay unchanged.
+Protocol 3 carries saved view conditions, creation times and the setting that keeps tasks on their list. Protocol 2 first allowed a list and a saved view to share a name. Earlier replicas reject either plan. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. The on-device schema stays unchanged. Migration 0008 raises the record format, so a phone settles any outstanding send and pulls the plan once in full.
+
+A creation time is captured on the phone at the moment of the action and stays with that action through offline use, retries and rebases. The merge treats it as a fact about the record, never as an edit, so it cannot cause a conflict. A task or list kept on its list merges as an independent field.
 
 Keep the [existing server](../src/server.rs) authoritative for accepted shared state. Today the snapshot and change stream require a browser cookie, [ordinary edits](../src/operations.rs) reject native tokens, and the change stream announces only a sequence number. Use indexed SQLite lookups for the changed IDs and their child plans in a single transaction. Use one projection and change-log reader for both clients. The shared read endpoints below replace the browser’s current state and event reads. Keep the browser’s existing write paths, origin rules, CLI and MCP grants intact.
 

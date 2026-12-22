@@ -42,8 +42,11 @@ pub(super) fn steps(body: &Value) -> &[Value] {
 
 fn content<T: Serialize>(record: &T) -> Value {
     let mut v = json!(record);
+    // The server may clamp a capture time from a fast phone clock or learn an
+    // older one from its log. Neither is an edit anybody made.
     if let Some(o) = v.as_object_mut() {
         o.remove("revision");
+        o.remove("created_at");
     }
     if let Some(plans) = v.get_mut("plans").and_then(Value::as_array_mut) {
         for p in plans {
@@ -54,7 +57,7 @@ fn content<T: Serialize>(record: &T) -> Value {
 }
 
 // A Day-list decision reviews the named task, its deadlines and its schedule.
-// An unrelated note, URL, star, tag or list-order change need not interrupt
+// An unrelated note, URL, star, tag, list order or keep choice need not interrupt
 // delivery of the entire selection. Keep other command checks strict.
 fn decision_content(name: &str, item: &Item) -> Value {
     let mut value = content(item);
@@ -63,7 +66,7 @@ fn decision_content(name: &str, item: &Item) -> Value {
         "add_to_day_list" | "move_day_entry" | "move_session_to_day_list"
     ) && let Some(fields) = value.as_object_mut()
     {
-        for key in ["notes", "url", "focus", "tags", "order"] {
+        for key in ["notes", "url", "focus", "tags", "order", "keep_on_list"] {
             fields.remove(key);
         }
     }
@@ -79,6 +82,7 @@ fn item_fields(i: &Item) -> Fields {
         ("url".into(), json!(i.url)),
         ("focus".into(), json!(i.focus)),
         ("timing".into(), json!(i.timing)),
+        ("keep_on_list".into(), json!(i.keep_on_list)),
         ("list".into(), json!(i.list)),
         ("order".into(), json!(i.order)),
         ("event".into(), json!(i.event)),
@@ -132,6 +136,7 @@ fn delta(a: &Data, b: &Data) -> Fields {
     compare!(lists, |l: &List| BTreeMap::from([
         ("name".into(), json!(l.name)),
         ("color".into(), json!(l.color)),
+        ("keep_on_list".into(), json!(l.keep_on_list)),
         ("order".into(), json!(l.order))
     ]));
     compare!(tags, |t: &Tag| BTreeMap::from([(
@@ -148,7 +153,12 @@ fn delta(a: &Data, b: &Data) -> Fields {
                 v.tags_all,
                 v.tags_any,
                 v.tags_none,
-                v.focus
+                v.focus,
+                v.overdue,
+                v.due_within_days,
+                v.no_upcoming,
+                v.untagged,
+                v.recurring
             ])
         )
     ]));
@@ -198,7 +208,7 @@ fn revision(data: &Data, id: &Value) -> Option<i64> {
         .or_else(|| data.views.iter().find(|l| l.id == id).map(|l| l.revision))
 }
 
-/// Capture every implicit identifier and relative date once. These travel with
+/// Capture every implicit identifier, relative date and capture time once. These travel with
 /// the command group through restarts and later edits may refer to them.
 pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Result<()> {
     let steps = body["steps"]
@@ -215,6 +225,9 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
             && args["id"].is_null()
         {
             args["id"] = json!(Uuid::new_v4());
+        }
+        if matches!(name.as_str(), "create_task" | "create_event") && args["created_at"].is_null() {
+            args["created_at"] = json!(now);
         }
         if name == "create_event" && args["plan_id"].is_null() {
             args["plan_id"] = json!(Uuid::new_v4());

@@ -188,6 +188,7 @@ final class PhoneDialogs {
             int label = switch (fields.getString(i)) {
                 case "name" -> R.string.import_changed_name;
                 case "color" -> R.string.import_changed_color;
+                case "keep_on_list" -> R.string.import_changed_keep;
                 case "filters" -> R.string.import_changed_filters;
                 default -> throw new JSONException("Unknown changed field");
             };

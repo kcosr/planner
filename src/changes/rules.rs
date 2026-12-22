@@ -165,6 +165,16 @@ pub(crate) fn validate_view(v: &View, lists: &HashSet<Uuid>, tags: &HashSet<Uuid
     if !v.lists.is_empty() && !v.exclude_lists.is_empty() {
         return Err(Error::invalid("Use exclusions only with all lists."));
     }
+    if v.untagged && !(v.tags_all.is_empty() && v.tags_any.is_empty()) {
+        return Err(Error::invalid(
+            "An untagged view cannot also require a tag.",
+        ));
+    }
+    if v.due_within_days.is_some_and(|n| n > View::MAX_DUE_WITHIN) {
+        return Err(Error::invalid(
+            "Choose 0 to 366 days for upcoming deadlines.",
+        ));
+    }
     check_refs(v.list_ids(), lists)?;
     check_refs(v.tag_ids(), tags)
         .map_err(|_| Error::invalid("Choose existing tags and use each in only one group."))

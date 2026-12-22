@@ -33,8 +33,8 @@ A list owns tasks and events. A saved view selects items from one or more lists.
 
 | Object | Create | Change | Delete |
 | --- | --- | --- | --- |
-| List | `create_list` with `name` | `rename_list` with `name`, `set_list_color` with `color`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
-| Saved view | `create_view` with `name`, a list selection and optional tag groups and star requirement | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
+| List | `create_list` with `name` | `rename_list` with `name`, `set_list_color` with `color`, `set_list_keep_on_list` with `keep_on_list`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
+| Saved view | `create_view` with `name`, a list selection and optional tag groups, star requirement and conditions | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
 | Tag | `create_tag` with `name`, without the leading # | `rename_tag` with `name`. Use `attach_tag` or `detach_tag` on the task or event ID with `tag_id`. | `delete_tag` detaches the label everywhere. Update any saved views using this tag first. |
 
 Supply `id` and `expected_revision` for edits and deletes. Use the record's current revision, including after a rename. A create can supply a new UUID as `id`. A list and a saved view can share a name. Two lists or two saved views must have different names after Unicode case folding and normalization. Everything, Focus, All tasks, Unscheduled and Starred are reserved for both types. Built-in views cannot be renamed or deleted.
@@ -44,6 +44,8 @@ Catalog version 4 adds `set_list_color` as a separate write permission. Use `"co
 `create_view` and `update_view` accept two ways to choose lists. Supply a nonempty `lists` array for fixed sources, or set `all_lists: true` for all current and future lists and optionally supply `exclude_lists`. Excluding every current list gives an empty view until an eligible list exists. Remove references from both fixed selections and exclusions before deleting a list.
 
 Use UUID arrays for `tags_all` (every tag required), `tags_any` (one or more required) and `tags_none` (any match disqualifies). Each tag may appear once across the groups. Empty groups impose no condition. All three groups, the list selection and the optional `focus: true` (starred only) must pass. For a single required tag use `tags_all` with one ID. Planner migrates existing views automatically on startup, retaining their original lists and required tag.
+
+Add conditions with `"untagged": true`, `"overdue": true`, `"due_within_days": 7`, `"no_upcoming": true` or `"recurring": true`. Planner evaluates them on every read in its own time zone. `overdue` and `due_within_days` together match either kind of deadline. Everything else narrows the view. `due_within_days` accepts 0 through 366. `untagged` cannot be combined with `tags_all` or `tags_any`. See [what each condition matches](queries.md#conditions-in-saved-views).
 
 For example, to create **Client work** from two lists, call `create_view` with arguments like these.
 
@@ -71,6 +73,8 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 
 ## Choose the target carefully
 
+- Catalog version 7 adds `set_keep_on_list` and `set_list_keep_on_list` as separate write permissions. Use `"keep_on_list": true` on a task, or on a list for all of its current and future tasks, to leave them out of Calendar's **Unscheduled** sidebar and its count. They remain in their lists, search and saved views, and scheduling works as usual. The task setting survives a change to the list. Appointments have no such setting.
+- Catalog version 7 also adds conditions to saved views, the `starred` and `created` sorts, the `keep_on_list` filter and `created_at` on tasks and appointments. `create_task` and `create_event` accept an optional `created_at` for work captured earlier. Omit it to use the current time. A later time becomes the current time. No command changes it afterwards.
 - Catalog version 6 separates lists from views. Discover home lists with `list_lists` and use the `list` filter for them. Use `list_views` and the `view` filter for built-in and saved views. Restart pagination with the new catalog.
 - Catalog version 5 adds the optional boolean `at_top` to `create_task` and `add_to_day_list`. Set it to `true` to insert first in the home list or first on the requested date, respectively. Omit it to append. Adding an existing Day entry again keeps its position. The editor preference applies only to its paired device.
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.

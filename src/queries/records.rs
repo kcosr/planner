@@ -73,7 +73,8 @@ pub(super) struct ContextView {
     pub unscheduled: bool,
 }
 impl ContextView {
-    pub fn matches(&self, item: &Item) -> bool {
+    /// The fixed part of a view. `Catalog::in_view` adds the current conditions.
+    pub fn includes(&self, item: &Item) -> bool {
         (self.view.lists.is_empty() || self.view.lists.contains(&item.list))
             && !self.view.exclude_lists.contains(&item.list)
             && crate::model::matches_tags(
@@ -178,6 +179,7 @@ impl<'a> Catalog<'a> {
         let mut row = Row::new(Kind::List, l.id, &l.name, l.revision);
         row.order = Some(l.order);
         row.color = Some(l.color.clone());
+        row.keep_on_list = Some(l.keep_on_list);
         row
     }
     fn tag(&self, t: &Tag) -> Row {
@@ -209,6 +211,11 @@ impl<'a> Catalog<'a> {
             tags_all: tags(&v.view.tags_all),
             tags_any: tags(&v.view.tags_any),
             tags_none: tags(&v.view.tags_none),
+            overdue: v.view.overdue,
+            due_within_days: v.view.due_within_days,
+            no_upcoming: v.view.no_upcoming,
+            untagged: v.view.untagged,
+            recurring: v.view.recurring,
             default_layout: Layout::default_for(false),
             default_dated_layout: Layout::default_for(true),
             today: self.today,
@@ -326,9 +333,6 @@ impl<'a> Catalog<'a> {
         });
         Ok(r)
     }
-    pub fn overdue(&self, i: &Item) -> bool {
-        !i.done && i.due.is_some_and(|due| due < self.today)
-    }
     fn source(&self, r: &mut Row, i: &Item) {
         r.zone = Some(self.data.zone().to_string());
         r.item_id = Some(i.id);
@@ -372,6 +376,8 @@ impl<'a> Catalog<'a> {
         r.notes = Some(i.notes.clone());
         r.url = Some(i.url.clone());
         r.order = Some(i.order);
+        r.created_at = i.created_at;
+        r.keep_on_list = (!i.event).then_some(i.keep_on_list);
         r.timing = self.ctx.can("list_reminders").then(|| i.timing.clone());
         r.schedules = Some(
             i.plans

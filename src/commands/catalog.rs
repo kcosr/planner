@@ -30,6 +30,15 @@ pub(super) struct ListColor {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ListKeep {
+    id: Uuid,
+    expected_revision: i64,
+    /// True leaves every task in this list out of Calendar's Unscheduled section. False restores tasks not kept individually.
+    keep_on_list: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Position {
     id: Uuid,
     expected_revision: i64,
@@ -89,6 +98,21 @@ struct ViewFilter {
     /// Show only starred items.
     #[serde(default)]
     focus: bool,
+    /// Match open tasks with a deadline before today. Combined with due_within_days, either deadline matches.
+    #[serde(default)]
+    overdue: bool,
+    /// Match tasks due from today through this many days ahead. 0 is today only and 7 includes the same weekday next week. Repeating deadlines match on future dates too. Rolls over at midnight in Planner's zone.
+    #[schemars(range(min = 0, max = 366))]
+    due_within_days: Option<u32>,
+    /// Match tasks without an unfinished Day list entry or session today or later.
+    #[serde(default)]
+    no_upcoming: bool,
+    /// Match items without tags. Leave tags_all and tags_any empty.
+    #[serde(default)]
+    untagged: bool,
+    /// Match items with a repeating session, appointment or deadline.
+    #[serde(default)]
+    recurring: bool,
 }
 
 fn check_name<'a>(
@@ -173,6 +197,18 @@ pub(super) fn set_list_color(a: ListColor, data: &mut Data, ctx: &Context) -> Re
     let color = a.color.to_ascii_lowercase();
     let revision = changed(list.revision, list.color != color, ctx);
     list.color = color;
+    Ok(Change::row(a.id, Kind::List, revision))
+}
+
+pub(super) fn set_list_keep_on_list(a: ListKeep, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let list = data
+        .lists
+        .iter_mut()
+        .find(|l| l.id == a.id)
+        .ok_or_else(not_found)?;
+    check_revision(list.revision, a.expected_revision)?;
+    let revision = changed(list.revision, list.keep_on_list != a.keep_on_list, ctx);
+    list.keep_on_list = a.keep_on_list;
     Ok(Change::row(a.id, Kind::List, revision))
 }
 
@@ -275,6 +311,11 @@ impl ViewFilter {
             tags_any: self.tags_any,
             tags_none: self.tags_none,
             focus: self.focus,
+            overdue: self.overdue,
+            due_within_days: self.due_within_days,
+            no_upcoming: self.no_upcoming,
+            untagged: self.untagged,
+            recurring: self.recurring,
         };
         crate::changes::validate_view(
             &view,

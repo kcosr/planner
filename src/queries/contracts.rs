@@ -35,6 +35,8 @@ choices!(Sort {
     Manual,
     Title,
     Due,
+    Starred,
+    Created,
     Time,
     Kind
 });
@@ -122,6 +124,8 @@ pub(super) struct Filter {
     /// Restrict matches to one Day list entry, series or session UUID.
     pub plan_id: Option<Uuid>,
     pub starred: Option<bool>,
+    /// Whether a task is kept on its list, individually or through the whole list. Calendar's Unscheduled section shows open tasks with placement none and keep_on_list false.
+    pub keep_on_list: Option<bool>,
     /// Completion of the task, independently of its sessions.
     pub status: Option<Status>,
     /// Only tasks or sessions with a matching timed session on the selected dates.
@@ -150,8 +154,9 @@ pub(super) struct Filter {
     pub start: Option<String>,
     /// End of daily interval (HH:MM, exclusive, allows 24:00).
     pub end: Option<String>,
-    /// Default is view order or kind grouping for search.
+    /// Default is view order or kind grouping for search. Starred puts stars first. Created starts with the oldest. Changing the sort never changes the saved manual order.
     pub sort: Option<Sort>,
+    /// Reverse the sort. Rows without a due or creation date always come last.
     #[serde(default)]
     pub descending: bool,
     /// Rows per page, 1 to 500. Defaults to 50.
@@ -227,6 +232,16 @@ pub(super) struct ViewInfo {
     /// Any of these tags excludes the item.
     pub tags_none: Option<Vec<Label>>,
     pub focus: bool,
+    /// Matches open tasks due before today. Either deadline condition is enough.
+    pub overdue: bool,
+    /// Matches tasks due from today through this many days ahead. Null does not look ahead.
+    pub due_within_days: Option<u32>,
+    /// Matches tasks without an unfinished plan today or later.
+    pub no_upcoming: bool,
+    /// Matches items without tags.
+    pub untagged: bool,
+    /// Matches items with a repeating placement or deadline.
+    pub recurring: bool,
     pub unscheduled: bool,
     pub default_layout: Layout,
     pub default_dated_layout: Layout,
@@ -324,7 +339,7 @@ macro_rules! row {
     }
 }
 row!(
-    order:i64, color:String, view:ViewInfo, excluded:Vec<Kind>, zone:String,
+    order:i64, color:String, keep_on_list:bool, created_at:DateTime<Utc>, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
     starred:bool, done:bool, due:NaiveDate, monthly:bool, month_anchor:u32, overdue:bool,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,

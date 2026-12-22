@@ -262,6 +262,7 @@ commands! {
     write catalog::create_list(catalog::CreateName) => "Create a home list with a unique list name. A saved view can share the name. Optionally supply a new UUID.";
     write catalog::rename_list(catalog::Rename) => "Rename a list while preserving its tasks, events, saved views and placements.";
     write catalog::set_list_color(catalog::ListColor) => "Choose the list marker color across devices or restore the automatic theme color. Keeps the list name and order.";
+    write catalog::set_list_keep_on_list(catalog::ListKeep) => "Leave every task in a list out of Calendar's Unscheduled section and count, or show them there again. Nothing else changes. Use set_keep_on_list for one task.";
     write catalog::reorder_list(catalog::Position) => "Move a list immediately before or after a neighbor, or to the end.";
     delete catalog::delete_list(Edit) => "Delete an empty list. Move its tasks and events out first and remove it from saved views. Keeps at least one list.";
     write catalog::create_tag(catalog::CreateName) => "Create a reusable cross-list label. Leave out the leading #.";
@@ -269,15 +270,16 @@ commands! {
     write catalog::attach_tag(catalog::Label) => "Add a tag to one task or event. Does not change list membership.";
     write catalog::detach_tag(catalog::Label) => "Remove a tag from one task or event without deleting either record.";
     delete catalog::delete_tag(Edit) => "Remove a tag and detach it from all items. Update any saved view that filters by it first.";
-    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags_all, tags_any, tags_none and starred-only focus.";
+    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged and recurring.";
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
-    write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions and focus clear. Tasks and events keep their original lists.";
+    write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions, focus and conditions clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
     write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.";
     write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
     write tasks::move_task_to_list(tasks::MoveList) => "Change one task’s home list, preserving its tags, deadline and all placements.";
     write catalog::reorder_task(catalog::Position) => "Move a task immediately before or after a task in its own list, or to the end.";
     write tasks::set_starred(tasks::Star) => "Add a task or event to Focus or remove the star. Its home list stays the same.";
+    write tasks::set_keep_on_list(tasks::Keep) => "Leave one task out of Calendar's Unscheduled section and count, or show it there again. It stays in its list and search and can still be scheduled.";
     write tasks::set_due_date(tasks::Due) => "Set or move a deadline, optionally repeating monthly. Sessions and Day list dates stay put. Due reminders follow the new date.";
     write tasks::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
     write tasks::complete_task(Edit) => "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions and Day list entries.";

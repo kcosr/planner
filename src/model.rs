@@ -6,8 +6,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-// Earlier replicas reject plans with a list and a saved view of the same name.
-pub(crate) const SYNC_PROTOCOL: i64 = 2;
+// Earlier replicas reject the dynamic view conditions, creation times and
+// keep-on-list flags carried by protocol 3 records and commands.
+pub(crate) const SYNC_PROTOCOL: i64 = 3;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -34,6 +35,8 @@ record!(List {
     pub id:Uuid, #[serde(default)]pub revision:i64, pub name:String, #[serde(default)]pub order:i64,
     /// An empty marker follows the current theme. A custom marker uses #RRGGBB.
     #[serde(default)]pub color:String,
+    /// Leave every task here out of Calendar's Unscheduled section.
+    #[serde(default)]pub keep_on_list:bool,
 });
 impl List {
     pub(crate) fn validate_color(color: &str) -> Result<()> {
@@ -57,8 +60,17 @@ record!(View {
     pub lists:Vec<Uuid>, pub exclude_lists:Vec<Uuid>,
     pub tags_all:Vec<Uuid>, pub tags_any:Vec<Uuid>, pub tags_none:Vec<Uuid>,
     pub focus:bool,
+    // Deadline choices widen each other. Everything else narrows the view.
+    #[serde(default)]pub overdue:bool, pub due_within_days:Option<u32>,
+    #[serde(default)]pub no_upcoming:bool, #[serde(default)]pub untagged:bool,
+    #[serde(default)]pub recurring:bool,
 });
 impl View {
+    /// A view can look at most a year ahead, counting today as day 0.
+    pub const MAX_DUE_WITHIN: u32 = 366;
+    pub fn has_deadline(&self) -> bool {
+        self.overdue || self.due_within_days.is_some()
+    }
     pub fn list_ids(&self) -> impl Iterator<Item = &Uuid> {
         self.lists.iter().chain(&self.exclude_lists)
     }
@@ -82,6 +94,10 @@ record!(Item {
     pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,#[serde(default)]pub monthly:bool,
     pub month_anchor:Option<u32>,#[serde(default)]pub notes:String,#[serde(default)]pub url:String,
     #[serde(default)]pub timing:String,
+    /// Leave this task out of Calendar's Unscheduled section.
+    #[serde(default)]pub keep_on_list:bool,
+    /// Null when the original capture time was never recorded.
+    pub created_at:Option<DateTime<Utc>>,
 });
 record!(Plan {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,

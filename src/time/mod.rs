@@ -12,7 +12,8 @@ pub use alarms::{
 };
 pub use checks::{clock, validate_item, validate_plan, validate_settings};
 pub use series::{
-    Scope, due_dates, next_month, next_occurrence, occurrences, occurs, split_series,
+    Scope, due_dates, next_month, next_occurrence, occurrences, occurs, recurring,
+    recurring_deadline, split_series,
 };
 
 use crate::model::{Data, Item, Plan};

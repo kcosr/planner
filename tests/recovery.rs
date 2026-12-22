@@ -278,8 +278,12 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         .await
         .unwrap();
     let migrated: serde_json::Value = serde_json::from_str(&prior).unwrap();
-    assert_eq!(migrated[0][0]["value"], json!(v));
-    assert_eq!(migrated[0][1]["value"], json!(p));
+    // Undo decodes the stored record, so compare what it would restore.
+    for (n, expected) in [v, p].into_iter().enumerate() {
+        let restored: planner::model::View =
+            serde_json::from_value(migrated[0][n]["value"].clone()).unwrap();
+        assert_eq!(restored, *expected);
+    }
     assert_eq!(migrated[0][2], undo[0][2]);
     assert_eq!(migrated[0][3], undo[0][3]);
     assert_eq!(migrated[1], undo[1]);

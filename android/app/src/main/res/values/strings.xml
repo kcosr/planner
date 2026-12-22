@@ -93,6 +93,7 @@
     <string name="import_changes">Changed on this phone · %1$s</string>
     <string name="import_changed_name">name</string>
     <string name="import_changed_color">color</string>
+    <string name="import_changed_keep">Keep on list</string>
     <string name="import_changed_filters">filters</string>
     <string name="import_name">Rename %1$s</string>
     <string name="import_map">Use existing list “%1$s”</string>
