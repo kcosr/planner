@@ -152,3 +152,41 @@ test('Retry keeps a newer date picker and another Add gives its plans and steps 
   expect(second.checklist[0].title).toBe('Check totals')
   expect(first.checklist[0].id).not.toBe(second.checklist[0].id)
 })
+
+for (const [from, to] of [
+  ['New', 'Second'],
+  ['First', 'New'],
+  ['First', 'Second'],
+]) {
+  test(`Day Retry keeps distinct placements when switching from ${from} to ${to}`, async ({ page, planner }) => {
+    const list_id = (await planner.state()).lists[0].id
+    const tasks = new Map<string, string>()
+    for (const title of ['First', 'Second']) {
+      const { id } = await planner.op('create_task', { title, list_id })
+      tasks.set(title, id)
+    }
+    await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+    await newTask(page)
+    const editor = page.getByRole('dialog')
+    const choose = async (title: string) => {
+      if (title === 'New') return button(editor, 'Task').click()
+      await button(editor, 'Existing task').click()
+      await editor.getByRole('combobox', { name: 'Existing task' }).selectOption(tasks.get(title)!)
+    }
+    await choose(from)
+    const confirm = await loseSave(page, button(editor, 'Add'), false)
+    await choose(to)
+    await confirm()
+    await expect(page.getByText('Earlier changes saved. New edits are still open.')).toBeVisible()
+    await button(editor, 'Add').click()
+    await expect(editor).toHaveCount(0)
+    const { items } = await planner.state()
+    const scheduled = items.filter((i) => i.plans.length)
+    expect(scheduled.map((i) => i.title).sort()).toEqual(
+      [from, to].map((t) => (t === 'New' ? 'Send invoice' : t)).sort(),
+    )
+    const plans = scheduled.flatMap((i) => i.plans)
+    expect(plans).toHaveLength(2)
+    expect(plans[0].id).not.toBe(plans[1].id)
+  })
+}

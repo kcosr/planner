@@ -248,10 +248,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     finish: () => void,
   ) {
     const current = visit.current
-    // A shortcut in Needs attention can be retried from a newer dialog in
-    // that same visit. Only the dialog that submitted it may be closed.
-    const top = () => Array.from(document.querySelectorAll('dialog[open]')).at(-1)
-    const opened = top()
+    // A confirmation can close on submit. Only finish the original form
+    // if a different dialog hasn't opened above it by the time Retry saves.
+    const dialogs = () => Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'))
+    const opened = dialogs()
     let retrying = false
     void storeSave(next, message, {
       ...options,
@@ -259,7 +259,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         draft?.remember(outcome === 'unknown' ? retry : undefined)
         if (outcome === 'unknown') retrying = true
         if (outcome !== 'saved' || current !== visit.current) return
-        if ((draft && !draft.current()) || (retrying && opened !== top())) {
+        if (
+          (draft && !draft.current()) ||
+          (retrying && opened.findLast((d) => d.isConnected && d.open) !== dialogs().at(-1))
+        ) {
           draft?.added?.()
           return notify('Earlier changes saved. New edits are still open.')
         }

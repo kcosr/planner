@@ -316,7 +316,9 @@ export function Details({
   const { layout, schedulePins, settings, patch: setPreference } = usePreferences()
   // Schedule starts the same editor on a proposed block. Expanding keeps
   // the draft, including its reminder and repeat rule, in this one form.
-  const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
+  const [initial, resetInitial] = useState(() =>
+    newSession ? { ...item, plans: [...item.plans, newSession] } : item,
+  )
   const [quick, setQuick] = useState(!!newSession)
   const [proposal] = useState(() => {
     if (!suggestTime) return initial
@@ -390,27 +392,29 @@ export function Details({
   )
   useImperativeHandle(ref, () => ({
     ...guard,
-    // An earlier Add took these IDs. Only an explicit second Add should save
-    // the newer text, as a separate item with its own plans and steps.
-    added:
-      fresh && !existingMode
-        ? () => {
-            const ids = new Map<string, string>()
-            function renew(id: string) {
-              if (!ids.has(id)) ids.set(id, uid())
-              return ids.get(id)!
-            }
-            const copy = (p: Plan) => ({ ...p, id: renew(p.id) })
-            setDraft((live) => ({
-              ...live,
-              id: renew(live.id),
-              plans: live.plans.map(copy),
-              checklist: live.checklist.map((step) => ({ ...step, id: renew(step.id) })),
-            }))
-            pick((id) => id && renew(id))
-            resetPlan((plan) => plan && copy(plan))
+    // New and Existing task share the initial placement. After either Add
+    // succeeds, renew it everywhere, including the baseline for dirty checks.
+    added: fresh
+      ? () => {
+          const ids = new Map<string, string>()
+          function renew(id: string) {
+            if (!ids.has(id)) ids.set(id, uid())
+            return ids.get(id)!
           }
-        : undefined,
+          const copy = (p: Plan) => ({ ...p, id: renew(p.id) })
+          const renewDraft = (live: Item) => ({
+            ...live,
+            id: renew(live.id),
+            plans: live.plans.map(copy),
+            checklist: live.checklist.map((step) => ({ ...step, id: renew(step.id) })),
+          })
+          setDraft(renewDraft)
+          resetInitial(renewDraft)
+          pick((id) => id && renew(id))
+          resetPlan((plan) => plan && copy(plan))
+          select((live) => live && { ...live, plan: copy(live.plan) })
+        }
+      : undefined,
   }))
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])

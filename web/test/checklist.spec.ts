@@ -384,3 +384,29 @@ test('Discard changes withdraws the failed checklist save', async ({ page, plann
   await expect(button(page, 'Retry')).toHaveCount(0)
   expect(await steps(planner)).toEqual(['Pack'])
 })
+
+test('the checklist waits for an in-flight Retry before allowing discard', async ({ page, planner }) => {
+  await seed(planner, ['Pack'])
+  await badge(page).click()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let requests = 0
+  await page.route('**/api/batch', async (route) => {
+    if (++requests > 2) await held
+    await route.abort()
+  })
+  await dialog(page).getByLabel('Pack', { exact: true }).check()
+  await button(page, 'Retry').click()
+  const discard = button(page, 'Discard changes')
+  try {
+    await expect.poll(() => requests).toBe(3)
+    await expect(discard).toBeDisabled()
+    await expect(button(page, 'Try again')).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(button(page, 'Retry')).toBeVisible()
+  await discard.click()
+  await expect(button(page, 'Retry')).toHaveCount(0)
+  expect(await steps(planner)).toEqual(['Pack'])
+})

@@ -531,25 +531,31 @@ for (const reply of ['delayed', 'lost'])
     expect((await find(planner, saved.id)).notes).toBe('Already sent')
   })
 
-test('Retry for Add without note keeps a later edit to that unfinished note', async ({ page, planner }) => {
-  const saved = await save(planner, 'Article')
-  await android(page, planner, { subject: 'Separate', text: url })
-  await button(panel(page), 'Add note to Article').tap()
-  await noteDialog(page).getByLabel('Note to add').fill('First draft')
-  await button(noteDialog(page), 'Back').tap()
-  await button(editor(page), 'Add separate task').tap()
-  await loseReplies(page, false)
-  await button(question(page, 'Add without this note?'), 'Add without note').tap()
-  const retry = button(editor(page), 'Retry')
-  await expect(retry).toBeVisible()
-  await page.unroute('**/api/batch')
-  const note = unfinished(page).getByLabel('Unfinished note')
-  await note.fill('Revised text')
-  await retry.tap()
-  await expect(page.getByText('Earlier changes saved. New edits are still open.')).toBeVisible()
-  await expect(note).toHaveValue('Revised text')
-  expect((await planner.state()).items).toMatchObject([
-    { id: saved.id, notes: '' },
-    { title: 'Separate', notes: '' },
-  ])
-})
+for (const revise of [false, true])
+  test(
+    'Retry for Add without note ' + (revise ? 'keeps a later edit' : 'closes an unchanged draft'),
+    async ({ page, planner }) => {
+      const saved = await save(planner, 'Article')
+      await android(page, planner, { subject: 'Separate', text: url })
+      await button(panel(page), 'Add note to Article').tap()
+      await noteDialog(page).getByLabel('Note to add').fill('First draft')
+      await button(noteDialog(page), 'Back').tap()
+      await button(editor(page), 'Add separate task').tap()
+      await loseReplies(page, false)
+      await button(question(page, 'Add without this note?'), 'Add without note').tap()
+      const retry = button(editor(page), 'Retry')
+      await expect(retry).toBeVisible()
+      await page.unroute('**/api/batch')
+      const note = unfinished(page).getByLabel('Unfinished note')
+      if (revise) await note.fill('Revised text')
+      await retry.tap()
+      if (revise) {
+        await expect(page.getByText('Earlier changes saved. New edits are still open.')).toBeVisible()
+        await expect(note).toHaveValue('Revised text')
+      } else await expect(editor(page)).toHaveCount(0)
+      expect((await planner.state()).items).toMatchObject([
+        { id: saved.id, notes: '' },
+        { title: 'Separate', notes: '' },
+      ])
+    },
+  )

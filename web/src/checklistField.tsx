@@ -470,7 +470,7 @@ export function ChecklistDialog({
             </small>
           )}
           {failed ? (
-            <button type="button" key="discard" className="border" onClick={discard}>
+            <button type="button" key="discard" className="border" disabled={busy} onClick={discard}>
               Discard changes
             </button>
           ) : (
@@ -482,6 +482,7 @@ export function ChecklistDialog({
             type="button"
             key="main"
             ref={main}
+            disabled={failed && busy}
             className="primary"
             onClick={() => (failed ? fail(false) : exit('close'))}
           >
