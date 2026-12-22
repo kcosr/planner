@@ -326,6 +326,10 @@ button.globalFind svg.lucide {
   color: var(--sub);
   max-width: 30%;
 }
+.entryHint {
+  display: block;
+  margin-top: 6px;
+}
 .taskFilters {
   margin: var(--quick-entry-gap) 0 19px;
 }

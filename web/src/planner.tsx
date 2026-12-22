@@ -17,7 +17,7 @@ import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
-import { compareIds, type List, type SaveOptions } from './records'
+import type { List, SaveOptions } from './records'
 import {
   complete as completeOccurrence,
   completedMessage,
@@ -77,6 +77,9 @@ import { Preferences, usePreferences, Notifications, FieldSettings, type Field }
 import './revision.css'
 import './workspace.css'
 import { ViewEditor } from './views'
+import { excludesTag, initialTags, matches, missedCondition, viewLists } from './viewRules'
+import { useMatching } from './viewMatches'
+import { isKept, useKeptLists } from './keepOnList'
 import { Details, toClock } from './editor'
 import { Backlog, Month, Schedule } from './schedule'
 import {
@@ -102,9 +105,6 @@ import {
   suggestSession,
   isMissed,
   item,
-  matches,
-  viewLists,
-  initialTags,
   monday,
   name,
   nextMonth,
@@ -248,7 +248,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [viewId, setViewId] = useState(start.route.viewId)
   const scope = views.find((v) => (v.id ?? v.name) === viewId) ?? views[0]!
   const activeId = scope.id ?? scope.name
-  const tag = scope.tagsNone?.includes(tagFilter) ? '' : tagFilter
+  const tag = excludesTag(scope, tagFilter) ? '' : tagFilter
   const visibleLists = viewLists(scope, lists)
   const allowedIds = catalog.lists.filter((l) => visibleLists.includes(l.name)).map((l) => l.id)
   const selectedId = shortcuts.includes(listId) || allowedIds.includes(listId) ? listId : 'All tasks'
@@ -297,17 +297,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [warn, warning] = useState<Update | null>(null)
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
   const [builder, configure] = useState<View | null>(null)
-  const matching = useMemo(() => items.filter((i) => matches(i, scope)), [items, scope])
+  const keptLists = useKeptLists()
+  const matching = useMatching(items, scope)
   const tasks = useMemo(
     () => (activeList ? matching.filter((i) => i.list === activeList) : matching),
     [matching, activeList],
   )
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = useMemo(() => plansFor(tasks, days[0]!, days.at(-1)!), [tasks, days[0], days.at(-1)])
-  const late = useMemo(
-    () => tasks.filter(overdue).sort((a, b) => a.due! - b.due! || compareIds(a.id, b.id)),
-    [tasks, today],
-  )
+  // Tasks arrive in list and manual order, which settles equal deadlines.
+  const late = useMemo(() => tasks.filter(overdue).sort((a, b) => a.due! - b.due!), [tasks, today])
   const missed = useMemo(
     () =>
       tasks
@@ -371,8 +370,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function browse(list: string, filter = '', id = '') {
     navigate('Lists')
-    if (id || list !== selected || filter !== tag) listState.current.key = ''
-    if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || scope.tagsNone?.includes(filter)) {
+    const same = list === selected && filter === tag
+    if (id || !same) {
+      listState.current.key = ''
+      if (!same) listState.current.sort = undefined
+    }
+    if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || excludesTag(scope, filter)) {
       setViewId('Everything')
       notify('Showing Everything · ' + (filter ? '#' + filter : list) + ' is outside ' + scope.name)
     }
@@ -385,8 +388,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (i && activeList && activeList !== i.list) selectSource()
     if (p || main !== 'Day') show(p?.day ?? today, p?.start)
   }
-  async function listChange(value: string, color: string) {
+  async function listChange(edited: Pick<List, 'name' | 'color' | 'keep_on_list'>) {
     if (staleList) return
+    const value = edited.name
     const was = original?.name
     const next = was ? lists.map((l) => (l === was ? value : l)) : [...lists, value]
     const id = original?.id ?? uid()
@@ -403,7 +407,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           })),
         },
         message,
-        { editList: { id, name: value, color } },
+        { editList: { id, ...edited } },
       ))
     )
       return
@@ -498,6 +502,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         notify(message)
       },
     })
+  }
+  // Lists, tags and the star are filled in from the view. Its other conditions
+  // may still leave a new item out, so say so before it is saved.
+  function hiddenHere(i: Item) {
+    const reason = missedCondition(i, scope)
+    return reason && 'Will be hidden by ' + scope.name + ' because ' + reason + '.'
   }
   function draftTask(title: string, list: string, choice?: string) {
     return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
@@ -604,9 +614,22 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     // that the server uses for pre-existing tags.
     const labels = new Map(catalog.tags.map((t) => [t.name.toLowerCase(), t.name]))
     const savedItem = { ...i, tags: i.tags.map((t) => labels.get(t.toLowerCase()) ?? t) }
-    const hidden = !(i.event && !i.plans.length) && !matches(savedItem, scope)
-    if (hidden) message += ' · Hidden by ' + scope.name
-    else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
+    // Completing work is reason enough for it to leave a view of open tasks. A
+    // repeating task stays open and leaves with the deadline it settled.
+    const settling =
+      existing && i.completions.length > existing.completions.length ? i.completions.at(-1) : undefined
+    const finishing = settling || (i.done && !existing?.done)
+    const unfinished = {
+      ...savedItem,
+      done: false,
+      ...(settling && { due: settling.due, completions: i.completions.slice(0, -1) }),
+    }
+    const hidden =
+      !(i.event && !i.plans.length) && !matches(savedItem, scope) && !(finishing && matches(unfinished, scope))
+    if (hidden) {
+      const reason = missedCondition(savedItem, scope)
+      message += ' · Hidden by ' + scope.name + (reason ? ' because ' + reason : '')
+    } else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
     else if (!edit?.shared) {
       if (jump && target) calendar(i, target)
       else if (target && main === 'Calendar') show(target.day, target.start)
@@ -622,6 +645,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         }
       }
     }
+    if (main === 'Calendar' && !existing && !i.plans.length && isKept(i, keptLists)) message += ' · Kept on list'
     const conflict = target && target.start !== null && overlaps(items, i, target)[0]
     notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
   }
@@ -1059,10 +1083,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       view: taskView,
       lists: eligible,
       defaultList,
+      hidden: defaultList && hiddenHere(draftTask('', defaultList, taskView.tagsAny?.[0])),
       add: async (title, list, choice) => {
         const task = draftTask(title, list, choice)
         const when = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
-        const message = 'Added to ' + list + ' · ' + when
+        const message =
+          'Added to ' + list + ' · ' + when + (missedCondition(task, scope) ? ' · Hidden by ' + scope.name : '')
         // Clear successfully submitted text even if the user has moved to another date.
         const current = visit.current
         const ok = await storeSave(library, message, {
@@ -1114,6 +1140,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       const target = id(i),
         neighbor = id(dest)
       if (!target || !neighbor) return
+      // Neighbors in a sorted list say nothing about the manual order.
+      if (!dated && listState.current.sort) return notify('Return to manual order to move tasks up or down.')
       const edge = rows.indexOf(i) < rows.indexOf(dest) ? 'after' : 'before'
       const message = dated ? 'Day list order updated' : 'Task order updated'
       if (
@@ -1437,6 +1465,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         items={items}
         candidates={tasks}
         chooseTags={edit.fresh && !edit.shared ? taskView.tagsAny : undefined}
+        hiddenHere={edit.fresh && !edit.shared ? hiddenHere : undefined}
         addAt={add}
         lists={edit.fresh && !edit.shared ? (main === 'Lists' ? visibleLists : eligible) : lists}
         unschedule={detach}

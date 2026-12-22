@@ -463,6 +463,87 @@ async function checkRepeatingDeadline(agent, all) {
   await write('delete_task', edit(stopped))
 }
 
+// Kept tasks, temporary orders and view conditions behave alike on every transport.
+async function checkListRules(agent) {
+  const { write, call, grants } = agent
+  const { id: list } = await write('create_list', { name: 'Someday' })
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10)
+  const task = (title, args) => write('create_task', { list_id: list, title, ...args })
+  const soon = await task('Renew passport', { due: day(5), created_at: '2026-01-02T09:00:00Z' })
+  const later = await task('Book flights', { due: day(40), created_at: '2026-03-04T09:00:00Z' })
+  const undated = await task('Learn chess', { created_at: null })
+  const names = async (args, tool = 'list_tasks') => titles(await compare(agent, tool, { list, ...args }))
+
+  const manual = ['Renew passport', 'Book flights', 'Learn chess']
+  assert.deepEqual(await names({}), manual)
+  assert.deepEqual(await names({ sort: 'title' }), ['Book flights', 'Learn chess', 'Renew passport'])
+  assert.deepEqual(await names({ sort: 'created', descending: true }), [
+    'Book flights',
+    'Renew passport',
+    'Learn chess',
+  ])
+  assert.deepEqual(await names({ sort: 'due', descending: true }), [
+    'Book flights',
+    'Renew passport',
+    'Learn chess',
+  ])
+  assert.deepEqual(await names({}), manual)
+  const rows = (await call('list_tasks', { list })).rows
+  assert.deepEqual(
+    rows.map((r) => r.created_at),
+    ['2026-01-02T09:00:00Z', '2026-03-04T09:00:00Z', undefined],
+  )
+
+  const unscheduled = { status: 'open', placement: 'none', keep_on_list: false }
+  const kept = await write('set_keep_on_list', { ...edit(undated), keep_on_list: true })
+  assert.deepEqual(await names(unscheduled), ['Renew passport', 'Book flights'])
+  assert.deepEqual(await names({}), manual)
+  await write('set_keep_on_list', { ...edit(undated), keep_on_list: false }, 'conflict')
+  const whole = await write('set_list_keep_on_list', {
+    ...edit(await call('get_list', { id: list })),
+    keep_on_list: true,
+  })
+  assert.deepEqual(await names(unscheduled), [])
+  assert.deepEqual(await names({ keep_on_list: true }), manual)
+  await write('set_list_keep_on_list', { ...edit(whole), keep_on_list: false })
+  assert.deepEqual(await names({ keep_on_list: true }), ['Learn chess'])
+  await write('set_keep_on_list', { ...edit(kept), keep_on_list: false })
+
+  const view = await write('create_view', {
+    name: 'Due soon, not planned',
+    lists: [list],
+    due_within_days: 7,
+    no_upcoming: true,
+    untagged: true,
+  })
+  const definition = (await compare(agent, 'get_view', { id: view.id })).view
+  assert.equal(definition.due_within_days, 7)
+  assert.equal(definition.no_upcoming, true)
+  assert.deepEqual(await names({ view: view.id }, 'query_view'), ['Renew passport'])
+  const planned = await write('add_to_day_list', { task_id: soon.id, day: day(1) })
+  assert.deepEqual(await names({ view: view.id }, 'query_view'), [])
+  await write('remove_from_day_list', edit(planned))
+  await grants('custom', ['list_tasks', 'query_view', 'get_view', 'list_views', 'list_lists'])
+  await call('query_view', { view: view.id }, 'forbidden')
+  await grants('custom', all)
+
+  const repeating = await write('update_view', {
+    ...edit(view),
+    lists: [list],
+    due_within_days: null,
+    no_upcoming: false,
+    recurring: true,
+  })
+  assert.deepEqual(await names({ view: view.id }, 'query_view'), [])
+  await write('set_due_date', {
+    ...edit(await call('get_task', { id: later.id })),
+    due: day(40),
+    due_repeat: { every: 'monthly', day: Number(day(40).slice(8)) },
+  })
+  assert.deepEqual(await names({ view: view.id }, 'query_view'), ['Book flights'])
+  await write('update_view', { ...edit(repeating), lists: [list], due_within_days: 367 }, 'invalid_input')
+}
+
 async function checkDelete(agent, { work, atlas, brief, home }) {
   const { write, call, unavailable, grants } = agent
   const detail = await call('get_task', { id: brief.id })
@@ -831,6 +912,7 @@ async function run() {
   // Compare the remaining delete schemas too. These grants affect only the test database.
   await planner.grants('custom', all)
   await checkSavedFilters(planner, week)
+  await checkListRules(planner)
   await checkManualOrders(planner)
   await checkLinks(planner, reader, week)
   await checkRepeatingDeadline(planner, all)

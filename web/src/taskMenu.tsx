@@ -11,6 +11,7 @@ import {
   FolderInput,
   ListChecks,
   ListTodo,
+  ListX,
   Pencil,
   Star,
   Sun,
@@ -31,6 +32,7 @@ import {
   type Plan,
 } from './calendar'
 import { doneOn, skipTo } from './deadlines'
+import { keepAction, useKeptLists } from './keepOnList'
 import { todaysEntry, type Organize } from './organizer'
 import { usePreferences } from './preferences'
 
@@ -132,6 +134,7 @@ export function TaskActions({
   const selector = useRef<HTMLSelectElement>(null)
   const next = skipTo(i)
   const entry = placement && i.plans.find((p) => p.start === null && p.day === placement.day)
+  const keep = keepAction(i, useKeptLists())
   const back = () => (moveOnly ? close() : show('actions'))
   useEffect(() => {
     if (panel === 'move') selector.current?.focus()
@@ -259,6 +262,11 @@ export function TaskActions({
         <button role="menuitem" onClick={() => show('move')}>
           <FolderInput /> Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}
         </button>
+        {keep && (
+          <button role="menuitem" onClick={() => o.save(keep.next, keep.message)}>
+            <ListX /> {keep.label}
+          </button>
+        )}
         <button role="menuitem" className="danger" onClick={() => o.deleteTask(i)}>
           <Trash2 /> Delete task
         </button>

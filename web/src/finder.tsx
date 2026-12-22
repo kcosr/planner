@@ -18,14 +18,11 @@ import { usePreferences } from './preferences'
 import { useAlarms } from './store'
 import {
   iso,
-  matches,
-  viewLists,
   occurrences,
   planOrder,
   fromISO,
   upcoming,
   upcomingPlans,
-  viewSummary,
   allPlans,
   dateLabel,
   isMissed,
@@ -36,7 +33,9 @@ import {
   type Item,
 } from './calendar'
 import { doneOn, recurring, repeatSummary, skipTo } from './deadlines'
+import { isKept, keepAction, useKeptLists } from './keepOnList'
 import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './organizer'
+import { excludesTag, matches, viewLists, viewSummary } from './viewRules'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
 function filterWeight(h: Hit, terms: string[], catalog: boolean) {
@@ -109,6 +108,7 @@ export function Finder({
   const [kind, select] = useState('All')
   const input = useRef<HTMLInputElement>(null)
   const alarms = useAlarms()
+  const keptLists = useKeptLists()
   const { device, settings } = usePreferences()
   const showKeys = device === 'desktop'
   const format = new Intl.DateTimeFormat('en-US', {
@@ -148,6 +148,7 @@ export function Finder({
       (day === undefined ? i.done : doneOn(i, { day })) ? 'done completed' : 'open',
       recurring(i) ? 'repeating ' + repeatSummary(i) : '',
       i.focus ? 'starred' : '',
+      isKept(i, keptLists) ? 'kept on list' : '',
       overdue(i) ? 'overdue' : '',
       i.due !== null ? 'due ' + name(i.due) + ' ' + iso(i.due) : '',
     ].join(' ')
@@ -166,6 +167,8 @@ export function Finder({
         command('Task actions', i.title, () => o.more(i, { placement: p }))
         command(i.checklist.length ? 'Checklist' : 'Add checklist', i.title, () => o.checklist(i))
         command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
+        const keep = keepAction(i, keptLists)
+        if (keep) command(keep.label, i.title, () => o.save(keep.next, keep.message))
         command(doneOn(i, p) ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i, p))
         if (skipTo(i) !== undefined) command('Skip missed dates', i.title, () => o.skip(i))
         if (i.completions.length) command('Completion history', i.title, () => o.history(i))
@@ -236,7 +239,7 @@ export function Finder({
     ...tagNames(o.items).map((t) => ({
       text: '#' + t,
       kind: 'Tags',
-      hint: o.active.tagsNone?.includes(t) ? 'Open in Everything' : 'Filter in ' + o.active.name,
+      hint: excludesTag(o.active, t) ? 'Open in Everything' : 'Filter in ' + o.active.name,
       icon: <Hash />,
       action: () => o.browse('All tasks', t),
     })),

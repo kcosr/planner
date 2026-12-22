@@ -9,8 +9,8 @@ function data(): Snapshot {
     epoch: 'one',
     settings: {},
     lists: [
-      { id: 'a', name: 'Work', order: 0, revision: 2, color: '#af30fc' },
-      { id: 'b', name: 'Home', order: 1024, revision: 3, color: '' },
+      { id: 'a', name: 'Work', order: 0, revision: 2, color: '#af30fc', keep_on_list: false },
+      { id: 'b', name: 'Home', order: 1024, revision: 3, color: '', keep_on_list: false },
     ],
     tags: [],
     views: [
@@ -24,6 +24,11 @@ function data(): Snapshot {
         tags_any: [],
         tags_none: [],
         focus: false,
+        overdue: false,
+        due_within_days: null,
+        no_upcoming: false,
+        untagged: false,
+        recurring: false,
       },
     ],
     items: ['first', 'second', 'last'].map((id, k) => ({
@@ -45,6 +50,8 @@ function data(): Snapshot {
       due_alert: '',
       timing: '',
       checklist: [],
+      keep_on_list: false,
+      created_at: null,
     })),
   }
 }
@@ -69,9 +76,10 @@ test('renaming a list never rewrites tasks or views linked by ID', () => {
   ui.lists[0] = 'Studio'
   for (const task of ui.items) task.list = 'Studio'
   for (const view of ui.views) view.lists = view.lists.map((x) => (x === 'Work' ? 'Studio' : x))
-  assert.deepEqual(commandsFor(raw, ui, { editList: { id: 'a', name: 'Studio', color: '#af30fc' } }).steps, [
-    { name: 'rename_list', arguments: { id: 'a', expected_revision: 2, name: 'Studio' } },
-  ])
+  assert.deepEqual(
+    commandsFor(raw, ui, { editList: { id: 'a', name: 'Studio', color: '#af30fc', keep_on_list: false } }).steps,
+    [{ name: 'rename_list', arguments: { id: 'a', expected_revision: 2, name: 'Studio' } }],
+  )
 })
 test('a dynamic view retains its exclusions and tag groups when a list is renamed or added', () => {
   const raw = data()
@@ -91,7 +99,9 @@ test('a dynamic view retains its exclusions and tag groups when a list is rename
   ui.lists[1] = 'Personal'
   view.excludeLists = ['Personal']
   ui.lists.push('Studio')
-  const { steps } = commandsFor(raw, ui, { editList: { id: 'b', name: 'Personal', color: '' } })
+  const { steps } = commandsFor(raw, ui, {
+    editList: { id: 'b', name: 'Personal', color: '', keep_on_list: false },
+  })
   assert.deepEqual(
     steps.map((s) => s.name),
     ['rename_list', 'create_list'],

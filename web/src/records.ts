@@ -5,7 +5,7 @@ import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type Ra
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
-export type List = Label & { order: number; color: string }
+export type List = Label & { order: number; color: string; keep_on_list: boolean }
 type RawView = Label & {
   lists: string[]
   exclude_lists: string[]
@@ -13,6 +13,11 @@ type RawView = Label & {
   tags_any: string[]
   tags_none: string[]
   focus: boolean
+  overdue: boolean
+  due_within_days: number | null
+  no_upcoming: boolean
+  untagged: boolean
+  recurring: boolean
 }
 type RawPlan = Entity & {
   day: string
@@ -44,6 +49,8 @@ type RawItem = Entity & {
   url: string
   timing: string
   checklist: RawStep[]
+  keep_on_list: boolean
+  created_at: string | null
 }
 export type Snapshot = {
   device_id: string
@@ -68,7 +75,7 @@ export type SaveOptions = {
   dayList?: { day: number; tasks: Entry[] }
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
-  editList?: Pick<List, 'id' | 'name' | 'color'>
+  editList?: Pick<List, 'id' | 'name' | 'color' | 'keep_on_list'>
   allowLate?: boolean
 }
 type Kind = 'items' | 'lists' | 'tags' | 'views'
@@ -136,6 +143,11 @@ export function library(state: Snapshot): Library {
       tagsAny: v.tags_any.map(tag),
       tagsNone: v.tags_none.map(tag),
       focus: v.focus,
+      overdue: v.overdue,
+      dueWithin: v.due_within_days ?? undefined,
+      noUpcoming: v.no_upcoming,
+      untagged: v.untagged,
+      recurring: v.recurring,
     })),
   ]
   const sort = new Map(state.lists.map((x, k) => [x.id, k]))
@@ -159,6 +171,8 @@ export function library(state: Snapshot): Library {
       url: i.url,
       timing: i.timing,
       checklist: readSteps(i.checklist),
+      keepOnList: i.keep_on_list,
+      createdAt: i.created_at === null ? null : Date.parse(i.created_at),
     }))
   return { lists, views, items }
 }
@@ -193,6 +207,7 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       name,
       id: prior?.id ?? edit?.id ?? uid(),
       color: edit?.color ?? prior?.color ?? '',
+      keep_on_list: edit?.keep_on_list ?? prior?.keep_on_list ?? false,
       revision: prior?.revision ?? 0,
       order: prior?.order ?? 0,
     }
@@ -228,6 +243,11 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
         tags_any: (v.tagsAny ?? []).map(resolveTag),
         tags_none: (v.tagsNone ?? []).map(resolveTag),
         focus: !!v.focus,
+        overdue: !!v.overdue,
+        due_within_days: v.dueWithin ?? null,
+        no_upcoming: !!v.noUpcoming,
+        untagged: !!v.untagged,
+        recurring: !!v.recurring,
       }
     })
   const items: RawItem[] = []
@@ -254,6 +274,9 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       url: i.url ?? '',
       timing: i.timing ?? '',
       checklist: writeSteps(i.checklist, was?.checklist),
+      keep_on_list: i.keepOnList,
+      // The service records the capture time. No edit changes it.
+      created_at: was?.created_at ?? null,
     })
   }
   compare('lists', state.lists, lists)
@@ -427,6 +450,8 @@ export function commandsFor(
         if (!before) add('create_list', { id, name: after.name })
         else if (before.name !== after.name) add('rename_list', { ...ref, name: after.name })
         if ((before?.color ?? '') !== after.color) add('set_list_color', { ...ref, color: after.color })
+        if ((before?.keep_on_list ?? false) !== after.keep_on_list)
+          add('set_list_keep_on_list', { ...ref, keep_on_list: after.keep_on_list })
       }
       continue
     }
@@ -435,8 +460,20 @@ export function commandsFor(
         v = value as RawView | null
       if (!v) add('delete_view', ref)
       else {
-        const { lists, exclude_lists, tags_all, tags_any, tags_none, focus } = v
-        const filter = { lists, exclude_lists, tags_all, tags_any, tags_none, focus, all_lists: !lists.length }
+        const filter = {
+          lists: v.lists,
+          exclude_lists: v.exclude_lists,
+          all_lists: !v.lists.length,
+          tags_all: v.tags_all,
+          tags_any: v.tags_any,
+          tags_none: v.tags_none,
+          focus: v.focus,
+          overdue: v.overdue,
+          due_within_days: v.due_within_days,
+          no_upcoming: v.no_upcoming,
+          untagged: v.untagged,
+          recurring: v.recurring,
+        }
         if (!before) add('create_view', { id, name: v.name, ...filter })
         else {
           if (before.name !== v.name) add('rename_view', { ...ref, name: v.name })
@@ -487,6 +524,8 @@ export function commandsFor(
     if ((old?.focus ?? false) !== i.focus) add('set_starred', { ...ref, starred: i.focus })
     if ((old?.timing ?? '') !== i.timing) adjust('item', ref, i.timing)
     if (!i.event) {
+      if ((old?.keep_on_list ?? false) !== i.keep_on_list)
+        add('set_keep_on_list', { ...ref, keep_on_list: i.keep_on_list })
       const { edits, completing } = deadlineSteps(ref, old ? readDeadline(old) : noDeadline, readDeadline(i))
       if (old?.due_alert && !i.due_alert) adjust('deadline', ref, '')
       steps.push(...edits)

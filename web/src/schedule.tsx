@@ -53,6 +53,7 @@ import {
   type Plan,
 } from './calendar'
 import { doneOn } from './deadlines'
+import { isKept, useKeptLists } from './keepOnList'
 import { Origin } from './listMarker'
 
 export function Month({
@@ -326,7 +327,9 @@ export function Backlog({
   toggle: () => void
   add: () => void
 }) {
-  const items = useMemo(() => tasks.filter((i) => !i.event && !i.done && !i.plans.length), [tasks])
+  const keptLists = useKeptLists()
+  const unplanned = useMemo(() => tasks.filter((i) => !i.event && !i.done && !i.plans.length), [tasks])
+  const items = useMemo(() => unplanned.filter((i) => !isKept(i, keptLists)), [unplanned, keptLists])
   const [limit, setLimit] = useState(batchSize)
   const rows = useRows('.task', '.taskName')
   const heading = useRef<HTMLButtonElement>(null)
@@ -386,7 +389,9 @@ export function Backlog({
       </div>
       <div className="backlog" id="unscheduled" {...rows} hidden={!open}>
         {open && items.slice(0, limit).map((i) => <Task key={i.id} i={i} actions={commands} />)}
-        {open && !items.length && <small>No unscheduled tasks</small>}
+        {open && !items.length && (
+          <small>No unscheduled tasks{unplanned.length > 0 && ' · ' + unplanned.length + ' kept on lists'}</small>
+        )}
         {open && items.length > batchSize && (
           <div className="backlogMore">
             {limit < items.length && (

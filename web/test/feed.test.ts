@@ -23,7 +23,7 @@ function data(after: number | null, seq: number): Pull {
 }
 function initial() {
   const full = data(null, 3)
-  full.lists = ['b', 'a'].map((id, i) => ({ id, name: id, revision: 1, color: '', order: i }))
+  full.lists = ['b', 'a'].map((id, i) => ({ id, name: id, revision: 1, color: '', order: i, keep_on_list: false }))
   full.tags = [{ id: 'tag', name: 'original', revision: 1 }]
   full.views = [
     {
@@ -36,6 +36,11 @@ function initial() {
       tags_any: [],
       tags_none: [],
       focus: false,
+      overdue: false,
+      due_within_days: null,
+      no_upcoming: false,
+      untagged: false,
+      recurring: false,
     },
   ]
   full.items = ['a', 'b'].map((list, order) => ({
@@ -57,6 +62,8 @@ function initial() {
     url: '',
     timing: '',
     checklist: [],
+    keep_on_list: false,
+    created_at: null,
   }))
   full.settings = { zone: 'UTC', appearance: 'dark' }
   return applyPull(undefined, full)

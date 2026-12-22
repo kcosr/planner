@@ -147,7 +147,7 @@ export function Dialog({
   useEffect(() => {
     if (!isMenu) return
     const dialog = ref.current!
-    dialog.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+    dialog.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
     if (!anchor?.isConnected) return
     const place = () => {
       const rect = anchor.getBoundingClientRect()
@@ -202,7 +202,7 @@ export function Dialog({
           return
         const buttons = Array.from(
           e.currentTarget.querySelectorAll<HTMLButtonElement>(
-            menu ? '[role="menuitem"]:not(:disabled)' : 'button:not(:disabled)',
+            menu ? '[role^="menuitem"]:not(:disabled)' : 'button:not(:disabled)',
           ),
         ).filter((b) => !b.closest('.toast-region') && b.getClientRects().length)
         const index = buttons.indexOf(target)
