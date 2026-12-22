@@ -72,7 +72,7 @@ If you chose the item by its link, also send that link as `expected_url`. Planne
 
 Call `duplicate_task` with the source's `id` and `expected_revision`. The copy is a new open task in the same list with the same title, notes, URL, star, **Keep on list** choice and tags. Its checklist has the same steps, all unchecked. Set `title`, `list_id` or `at_top` to change it, or `include_tags: false` to leave tags out. The source stays as it is.
 
-Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A repeating session continues from its next occurrence. Completion history, finished sessions, plans already dealt with, and snoozed or dismissed alerts are never copied. Copying needs permission to read and to create each kind of data. See the [permission rules](../design/mcp.md#tool-matrix).
+Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A repeating session continues from its next open occurrence and skips later dates already completed. Completion history, finished sessions, plans already dealt with, and snoozed or dismissed alerts are never copied. Copying needs permission to read and to create each kind of data. See the [permission rules](../design/mcp.md#tool-matrix).
 
 ## Manage lists and saved views
 
@@ -190,7 +190,8 @@ A repeating deadline keeps one task. `complete_task` records a completion and mo
 }
 ```
 
-- **Complete.** Pass the deadline you mean as `occurrence`. If the history already has it, nothing changes and the receipt returns the existing entry. Any other date returns `conflict`. `completed_on` defaults to today in Planner's zone and can't be in the future. The receipt gives the new `due` and a `completion_id`. A late completion settles only its own deadline.
+- **Complete.** Pass the deadline you read as `occurrence` and the day the work was done as `completed_on`. The date defaults to today in Planner's zone and can't be in the future. The receipt gives the new `due` and a `completion_id`. A late completion settles only its own deadline. If the deadline has moved on and the history has that occurrence, nothing changes and the receipt returns the existing entry. Any other date returns `conflict`.
+- **Retry a completion.** Resend the identical arguments with the same `operation_id`, including the original `completed_on`. `occurrence` alone can't identify the work. A task due January 8 that repeats 7 days after completion and is done early on January 1 is due on January 8 again. A new request for January 8 with `completed_on` January 1 changes nothing, but January 2, or a default that has become January 2, records more work.
 - **Skip missed dates.** Call `set_due_date` with the next date you want. Nothing is added to the history. Ask the owner first.
 - **Change or stop.** Omitting `due_repeat` keeps the current rule and follows the new date. `delete_recurrence` with the task ID and revision removes the rule and keeps the deadline and history. Clear the rule and any due reminder before `clear_due_date`.
 - **Undo a completion.** `reopen_task` removes the latest completion and restores the deadline it settled. This also needs `delete_completion`.
@@ -236,7 +237,7 @@ To act on the work behind an alert, read `item_id`, `plan_id` and `day` from the
 | Request | Command |
 | --- | --- |
 | Finish this work session | `finish_session` with the plan ID and revision. Add the reminder’s `day` as `occurrence` if the plan repeats. |
-| Complete the task | `complete_task` with the task ID and revision. For a repeating task, also pass the current `due` you read as `occurrence`. That records one completion and moves the deadline to its next date. |
+| Complete the task | `complete_task` with the task ID and revision. For a repeating task, also pass the current `due` you read as `occurrence` and the actual date as `completed_on`. That records one completion and moves the deadline to its next date. |
 | Move this session | `reschedule_session` with the plan ID and revision. Add `occurrence` and `scope: "once"` if the plan repeats. |
 | Move this appointment | `reschedule_event` with the same arguments. |
 

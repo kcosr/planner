@@ -29,7 +29,16 @@ import type { SaveOptions } from './records'
 import { useKeptLists } from './keepOnList'
 import { TagChoices } from './views'
 import { DeadlineField } from './recurrence'
-import { complete, completedMessage, recorded, repeatSummary, settled, validRepeat } from './deadlines'
+import {
+  complete,
+  completedMessage,
+  corrected,
+  recorded,
+  repeatSummary,
+  settled,
+  validRepeat,
+  type Correction,
+} from './deadlines'
 import {
   usePreferences,
   type Field,
@@ -308,6 +317,7 @@ export function Details({
   const [draft, setDraft] = useState(proposal)
   const form = useRef<HTMLFormElement>(null)
   const [question, ask] = useState<{ about: 'close' | 'add' } | { about: 'open'; task: Item } | null>(null)
+  const [correction, typeCorrection] = useState<Correction>()
   const { busy } = useStore()
   const [completionId] = useState(uid)
   const keptLists = useKeptLists()
@@ -349,7 +359,8 @@ export function Details({
   const available = matching.filter((task) => !alreadyPlanned(task))
   const picked = available.find((task) => task.id === selection?.taskId)
   const hasTarget = !existingMode || !!picked
-  const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : draft
+  const history = corrected(draft, correction)
+  const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
   const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates)
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
@@ -378,11 +389,13 @@ export function Details({
   const touched =
     !!picked ||
     (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) ||
+    history.changed ||
     JSON.stringify(initial) !== JSON.stringify(draft)
   // A suggested time is an unsaved change to the plan, but closing its
   // editor should only warn after the user actually changes the proposal.
   const dirty =
-    !!duplicateLinks.warning || (touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft)))
+    !!duplicateLinks.warning ||
+    (touched && (!suggestTime || history.changed || JSON.stringify(proposal) !== JSON.stringify(draft)))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -461,10 +474,10 @@ export function Details({
   useLayoutEffect(() => {
     if (emptyStep && !expanded && !extra.includes('checklist')) reveal([...extra, 'checklist'])
   }, [emptyStep, expanded, extra])
-  const invalidRepeat = !i.event && !validRepeat(i)
+  const invalidDeadline = !i.event && (!validRepeat(i) || !history.valid)
   useLayoutEffect(() => {
-    if (invalidRepeat && !expanded && !extra.includes('deadline')) reveal([...extra, 'deadline'])
-  }, [invalidRepeat, expanded, extra])
+    if (invalidDeadline && !expanded && !extra.includes('deadline')) reveal([...extra, 'deadline'])
+  }, [invalidDeadline, expanded, extra])
   const hiddenNotice = hasTarget && !needsTag && hiddenHere?.(i)
   const canSave =
     hasTarget &&
@@ -472,7 +485,7 @@ export function Details({
     !invalid &&
     !invalidUrl &&
     !emptyStep &&
-    !invalidRepeat &&
+    !invalidDeadline &&
     !needsTag &&
     !needsList
   function submit() {
@@ -976,7 +989,16 @@ export function Details({
       ),
       schedule: scheduleForm,
       deadline: (
-        <DeadlineField i={i} saved={item} dueTime={settings.due_time} change={patch} showHistory={showHistory} />
+        <DeadlineField
+          i={i}
+          saved={item}
+          dueTime={settings.due_time}
+          change={patch}
+          showHistory={showHistory}
+          correction={correction}
+          validCorrection={history.valid}
+          type={typeCorrection}
+        />
       ),
     }
     return (

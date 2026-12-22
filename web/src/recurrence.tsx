@@ -7,7 +7,6 @@ import {
   anchored,
   complete,
   completionTiming,
-  correct,
   forget,
   historyChanged,
   maxRepeatDays,
@@ -18,7 +17,7 @@ import {
   skipTo,
   skipped,
   validRepeat,
-  type Completion,
+  type Correction,
   type DueRepeat,
 } from './deadlines'
 import './recurrence.css'
@@ -66,15 +65,27 @@ export function DeadlineField({
   i,
   saved,
   dueTime,
-  change,
+  change: patch,
   showHistory,
+  correction,
+  validCorrection,
+  type,
 }: {
   i: Item
   saved: Item
   dueTime: string
   change: Change
   showHistory?: boolean
+  correction?: Correction
+  validCorrection: boolean
+  type: (next?: Correction) => void
 }) {
+  // The form already includes a date typed in the history. Keep it before
+  // applying the next change, which was chosen from what the form shows.
+  const change: Change = (fields) => {
+    patch({ due: i.due, dueRepeat: i.dueRepeat, completions: i.completions, ...fields })
+    if (validCorrection) type(undefined)
+  }
   const { due, dueRepeat: repeat } = i
   const choices = repeat && due !== null ? anchorChoices(repeat, due) : []
   const next = skipTo(i)
@@ -186,20 +197,45 @@ export function DeadlineField({
         </>
       )}
       {(i.completions.length > 0 || historyChanged(i, saved)) && (
-        <CompletionHistory i={i} saved={saved} change={change} open={showHistory} />
+        <CompletionHistory
+          i={i}
+          saved={saved}
+          change={change}
+          open={showHistory}
+          correction={correction}
+          validCorrection={validCorrection}
+          type={type}
+        />
       )}
+      {!validCorrection && <small className="danger">Choose a completion date of today or earlier.</small>}
     </div>
   )
 }
 
 const page = 5
-function CompletionHistory({ i, saved, change, open }: { i: Item; saved: Item; change: Change; open?: boolean }) {
+function CompletionHistory({
+  i,
+  saved,
+  change,
+  open,
+  correction,
+  validCorrection,
+  type,
+}: {
+  i: Item
+  saved: Item
+  change: Change
+  open?: boolean
+  correction?: Correction
+  validCorrection: boolean
+  type: (next?: Correction) => void
+}) {
   const [limit, more] = useState(page)
-  const [editing, edit] = useState('')
+  const [opened] = useState(open || !!correction)
   const entries = i.completions.slice(-limit).reverse()
   const latest = i.completions.at(-1)
   return (
-    <details className="completionHistory" open={open}>
+    <details className="completionHistory" open={opened}>
       <summary>
         <History />
         <span className="grow">Completion history</span>
@@ -215,14 +251,13 @@ function CompletionHistory({ i, saved, change, open }: { i: Item; saved: Item; c
       <ul>
         {entries.map((c) => (
           <li key={c.id}>
-            {editing === c.id ? (
+            {correction?.id === c.id ? (
               <EditCompletion
-                c={c}
-                close={() => edit('')}
-                save={(day) => {
-                  change(correct(i, c.id, day))
-                  edit('')
-                }}
+                value={correction.value}
+                valid={validCorrection}
+                type={(value) => type({ id: c.id, value })}
+                close={() => type(undefined)}
+                save={() => change({})}
               />
             ) : (
               <>
@@ -242,7 +277,11 @@ function CompletionHistory({ i, saved, change, open }: { i: Item; saved: Item; c
                 )}
                 <IconButton
                   label={'Change completion date · ' + datedLabel(c.completedOn)}
-                  onClick={() => edit(c.id)}
+                  disabled={!validCorrection}
+                  onClick={() => {
+                    if (correction) change({})
+                    type({ id: c.id, value: iso(c.completedOn) })
+                  }}
                 >
                   <Pencil />
                 </IconButton>
@@ -266,11 +305,19 @@ function CompletionHistory({ i, saved, change, open }: { i: Item; saved: Item; c
   )
 }
 
-function EditCompletion({ c, save, close }: { c: Completion; save: (day: number) => void; close: () => void }) {
-  const [value, set] = useState(iso(c.completedOn))
-  const day = value ? fromISO(value) : NaN
-  const future = day > today
-  const valid = Number.isFinite(day) && !future
+function EditCompletion({
+  value,
+  valid,
+  type,
+  save,
+  close,
+}: {
+  value: string
+  valid: boolean
+  type: (value: string) => void
+  save: () => void
+  close: () => void
+}) {
   return (
     <div className="stack compact grow">
       <label>
@@ -279,22 +326,22 @@ function EditCompletion({ c, save, close }: { c: Completion; save: (day: number)
           autoFocus
           type="date"
           max={iso(today)}
+          aria-invalid={!valid}
           value={value}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => {
             // Leave the rest of the form open for review.
             if (e.key !== 'Enter') return
             e.preventDefault()
-            if (valid) save(day)
+            if (valid) save()
           }}
         />
       </label>
-      {future && <small className="danger">Choose today or an earlier date.</small>}
       <div className="row">
         <button type="button" onClick={close}>
           Cancel
         </button>
-        <button type="button" className="border" disabled={!valid} onClick={() => save(day)}>
+        <button type="button" className="border" disabled={!valid} onClick={save}>
           Change date
         </button>
       </div>

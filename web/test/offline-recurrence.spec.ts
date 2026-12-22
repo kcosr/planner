@@ -151,3 +151,46 @@ test('a phone-only plan completes, corrects and undoes a repeating deadline acro
     })
   expect(phone.network).toEqual([])
 })
+
+test('correcting a completion the desktop removed offers only choices that work', async ({
+  phone,
+  planner,
+}, info) => {
+  await filter(planner, date(-3))
+  const { id, revision } = await only(planner)
+  await planner.op('complete_task', { id, expected_revision: revision, completed_on: date(-3) })
+  const p = phone.page
+  await p.setViewportSize({ width: 360, height: 720 })
+  phone.now = Date.now()
+  await phone.open(true)
+  await p.locator('.listTitle').click()
+  await dialog(p).locator('.completionHistory summary').click()
+  await button(p, /^Change completion date/).click()
+  await dialog(p).getByLabel('Completed on').fill(date(-5))
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(p)).toHaveCount(0)
+  const item = await only(planner)
+  const [{ id: completion_id }] = item.completions
+  await planner.op('delete_completion', { id, expected_revision: item.revision, completion_id })
+  await phone.pull()
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  await expect(review).toContainText('The server removed a completion that this change corrects.')
+  await expect(review.getByRole('radio')).toHaveCount(2)
+  await review.getByRole('radio', { name: /Save a copy/ }).check()
+  await review.getByRole('button', { name: 'Apply choice' }).scrollIntoViewIfNeeded()
+  await p.screenshot({ path: info.outputPath('removed-360.png'), animations: 'disabled' })
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  const { items } = await planner.state()
+  expect(items).toHaveLength(2)
+  expect(items.find((i: { id: string }) => i.id === id)).toMatchObject({ due: date(87), completions: [] })
+  expect(items.find((i: { id: string }) => i.id !== id)).toMatchObject({
+    due: date(85),
+    completions: [{ due: date(-3), completed_on: date(-5) }],
+  })
+  await agree(phone, planner)
+})

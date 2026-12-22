@@ -30226,13 +30226,13 @@
       }
     },
     {
-      "description": "Complete a task everywhere. A repeating task instead records one completion and moves its deadline to the next occurrence, staying open. Pass occurrence to settle only the deadline you read. Keeps sessions, Day list entries and checklist steps as they are.",
+      "description": "Complete a task everywhere. A repeating task instead records one completion and moves its deadline to the next occurrence, staying open. Pass occurrence and completed_on for the work you mean, and retry with identical arguments and the same operation_id. Keeps sessions, Day list entries and checklist steps as they are.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "completed_on": {
-            "description": "Repeating tasks only. Actual completion date in Planner's zone, defaulting to today. Cannot be in the future.",
+            "description": "Repeating tasks only. Actual completion date in Planner's zone, defaulting to today. Cannot be in the future. Keep the original date when retrying later.",
             "format": "date",
             "type": [
               "string",
@@ -30257,7 +30257,7 @@
             "type": "string"
           },
           "occurrence": {
-            "description": "The deadline being settled. An occurrence already in the history changes nothing. Any other date conflicts.",
+            "description": "The deadline you read. If it has moved on, an occurrence already in the history changes nothing and any other date conflicts.\nAn early completion can leave an after_completion deadline on the same date. Another completed_on is then new work. To retry, resend\nidentical arguments with the same operation_id.",
             "format": "date",
             "type": [
               "string",

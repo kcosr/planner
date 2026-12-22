@@ -217,6 +217,33 @@ test('each form becomes the commands that lead to it', () => {
   assert.deepEqual(edits[0]!.arguments, { ...ref, due: '2027-02-28' })
 })
 
+test('moving a deadline and correcting its completion keep the order of the form', () => {
+  const start = finish(repeating('2027-01-10', { every: 'after_completion', days: 7 }), '2027-01-10', 'a')
+  assert.equal(iso(start.due!), '2027-01-17')
+  const move = (i: Item, due: string): Item => ({ ...i, due: day(due) })
+  const fix = (i: Item, on: string) => correct(i, 'a', day(on))
+  const save = (to: Item) => {
+    const { edits } = deadlineSteps(ref, start, to)
+    const result = run(start, edits)
+    assert.deepEqual(state(result), state(to))
+    return { result, names: edits.map((s) => s.name) }
+  }
+  // The deadline no longer counts from this completion, so its history keeps
+  // the date it led to and the January 10 entry stays done.
+  const moved = save(fix(move(start, '2027-01-20'), '2027-01-01'))
+  assert.deepEqual(moved.names, ['set_due_date', 'update_completion'])
+  assert.equal(iso(moved.result.completions[0]!.nextDue), '2027-01-17')
+  assert.ok(settled(moved.result, day('2027-01-10')))
+  const counted = save(move(fix(start, '2027-01-01'), '2027-01-20'))
+  assert.deepEqual(counted.names, ['update_completion', 'set_due_date'])
+  assert.equal(iso(counted.result.completions[0]!.nextDue), '2027-01-08')
+  // A detour can end on the date it started from, or correct the entry again.
+  save(move(fix(move(start, '2027-01-20'), '2027-01-01'), '2027-01-17'))
+  save(fix(move(fix(start, '2027-01-01'), '2027-01-20'), '2027-01-02'))
+  save(fix(move(fix(start, '2027-01-01'), '2027-01-20'), '2027-01-09'))
+  save({ ...fix(move(start, '2027-01-20'), '2027-01-01'), due: null, dueRepeat: undefined })
+})
+
 test('combined history, rule and date edits always arrive at the form', () => {
   // A small generator with a fixed seed keeps failures reproducible.
   let seed = 20270113
@@ -230,6 +257,7 @@ test('combined history, rule and date edits always arrive at the form', () => {
     { every: 'monthly', day: 31 },
     { every: 'yearly', day: 29 },
     { every: 'after_completion', days: 7 },
+    { every: 'after_completion', days: 30 },
   ]
   let ids = 0
   function change(i: Item): Item {
@@ -269,8 +297,8 @@ test('combined history, rule and date edits always arrive at the form', () => {
     assert.equal(completing.length, next.completions.at(-1)?.id === 'new' ? 1 : 0)
     const result = run(old, [...edits, ...completing])
     assert.deepEqual(
-      [result.due, result.dueRepeat, result.completions.map((c) => [c.id, c.completedOn])],
-      [next.due, next.dueRepeat, next.completions.map((c) => [c.id, c.completedOn])],
+      state(result),
+      state(next),
       JSON.stringify({ round, old: state(old), next: state(next), edits }),
     )
   }

@@ -97,7 +97,8 @@ test('a repeating deadline is set up, completed, reviewed, corrected and stopped
   await expect(history).toContainText('2 days late')
   await history.getByRole('button', { name: /^Change completion date/ }).click()
   await history.getByLabel('Completed on').fill(iso(today() + 1))
-  await expect(history).toContainText('Choose today or an earlier date.')
+  await expect(form).toContainText('Choose a completion date of today or earlier.')
+  await expect(button(page, 'Save')).toBeDisabled()
   await history.getByLabel('Completed on').fill(iso(today() - 3))
   await history.getByLabel('Completed on').press('Enter')
   await expect(history).toContainText('1 day early')
@@ -121,6 +122,90 @@ test('a repeating deadline is set up, completed, reviewed, corrected and stopped
   expect((await only(planner)).completions).toHaveLength(1)
   await button(page, 'Complete Replace water filter').click()
   await expect.poll(async () => (await only(planner)).done).toBe(true)
+})
+
+test('a date typed in the history is saved with the form and never lost on closing', async ({ page, planner }) => {
+  await create(planner, 'Replace water filter', today() - 3, { every: 'after_completion', days: 90 })
+  await finish(planner, today() - 3)
+  const saved = await only(planner)
+  const form = dialog(page)
+  const typed = form.getByLabel('Completed on')
+  const open = async () => {
+    await page.locator('.listTitle').click()
+    await page.locator('.completionHistory summary').click()
+    await button(page, /^Change completion date/).click()
+  }
+  // Opening a row changes nothing, so closing asks nothing.
+  await open()
+  await page.keyboard.press('Escape')
+  await expect(dialog(page)).toHaveCount(0)
+
+  // A typed date is an edit. Escape and Cancel both ask before discarding it.
+  await open()
+  for (const value of [iso(today() - 5), '']) {
+    await typed.fill(value)
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toContainText('Discard changes?')
+    await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(typed).toHaveValue(value)
+  }
+  await expect(button(page, 'Save')).toBeDisabled()
+  await expect(button(page, /^Complete · /)).toBeDisabled()
+  await form.locator('.completionHistory').getByRole('button', { name: 'Cancel' }).click()
+  await expect(form.getByLabel('Due date')).toHaveValue(iso(today() + 87))
+  expect(await only(planner)).toEqual(saved)
+
+  // Save without pressing Change date.
+  await button(page, /^Change completion date/).click()
+  await typed.fill(iso(today() - 5))
+  await expect(form.getByLabel('Due date')).toHaveValue(iso(today() + 85))
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect(await only(planner)).toMatchObject({
+    due: iso(today() + 85),
+    completions: [{ due: iso(today() - 3), completed_on: iso(today() - 5), next_due: iso(today() + 85) }],
+  })
+
+  // Moving the deadline keeps the typed date, and completing includes both.
+  await open()
+  await typed.fill(iso(today() - 4))
+  await form.getByLabel('Due date').fill(iso(today()))
+  await expect(typed).toHaveCount(0)
+  await button(page, /^Complete · /).click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect(await only(planner)).toMatchObject({
+    due: iso(today() + 90),
+    completions: [
+      { completed_on: iso(today() - 4), next_due: iso(today() + 86) },
+      { due: iso(today()), completed_on: iso(today()), next_due: iso(today() + 90) },
+    ],
+  })
+})
+
+test('moving a deadline and correcting its completion together keeps the settled date done', async ({
+  page,
+  planner,
+}) => {
+  await create(planner, 'Water plants', today() - 4, { every: 'after_completion', days: 7 }, today() - 4)
+  await finish(planner, today() - 4)
+  await page.locator('.listTitle').click()
+  await dialog(page)
+    .getByLabel('Due date')
+    .fill(iso(today() + 6))
+  await page.locator('.completionHistory summary').click()
+  await button(page, /^Change completion date/).click()
+  await dialog(page)
+    .getByLabel('Completed on')
+    .fill(iso(today() - 13))
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  // The same result as two separate saves.
+  expect(await only(planner)).toMatchObject({
+    due: iso(today() + 6),
+    completions: [{ completed_on: iso(today() - 13), next_due: iso(today() + 3) }],
+  })
+  await go(page, 'Day')
+  await expect(page.locator('.attentionButton')).toHaveCount(0)
 })
 
 test('undoing or removing a completion in the form are different choices', async ({ page, planner }) => {

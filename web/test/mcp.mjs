@@ -440,6 +440,30 @@ async function checkRepeatingDeadline(agent, all) {
     completed_on: day(-1),
   })
   assert.equal(corrected.due, day(89))
+  // An early completion can leave the deadline in place. The original request
+  // stays safe to repeat, while a later day under a new operation is more work.
+  const early = await write('create_task', {
+    title: 'Water the ferns',
+    list_id: list.id,
+    due: day(5),
+    due_repeat: { every: 'after_completion', days: 7 },
+  })
+  const watered = {
+    operation_id: randomUUID(),
+    ...edit(early),
+    occurrence: day(5),
+    completed_on: day(-2),
+  }
+  const receipt = await call('complete_task', watered)
+  assert.equal(receipt.due, day(5))
+  assert.deepEqual(await call('complete_task', watered), receipt)
+  const same = await write('complete_task', { ...edit(receipt), occurrence: day(5), completed_on: day(-2) })
+  assert.equal(same.completion_id, receipt.completion_id)
+  const more = await write('complete_task', { ...edit(same), occurrence: day(5), completed_on: day(-1) })
+  assert.equal(more.due, day(6))
+  assert.deepEqual(await call('complete_task', watered), receipt)
+  assert.equal((await call('list_completions', { item_id: early.id })).rows.length, 2)
+  await write('delete_task', edit(more))
   // Undoing a completion removes history, so a write grant alone is refused.
   await grants(
     'custom',

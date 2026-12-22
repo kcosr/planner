@@ -230,9 +230,22 @@ export function completionTiming({ due, completedOn }: Completion) {
 export const historyChanged = (a: Repeating, b: Repeating) =>
   JSON.stringify(a.completions) !== JSON.stringify(b.completions)
 
+// A date being typed in the history belongs to the form. Saving, completing
+// and closing all see it before the owner confirms the row.
+export type Correction = { id: string; value: string }
+export function corrected<T extends Repeating>(item: T, correction?: Correction) {
+  const entry = item.completions.find((c) => c.id === correction?.id)
+  if (!correction || !entry || correction.value === iso(entry.completedOn))
+    return { item, changed: false, valid: true }
+  const day = correction.value ? fromISO(correction.value) : NaN
+  const valid = Number.isFinite(day) && day <= today
+  return { item: valid ? correct(item, entry.id, day) : item, changed: true, valid }
+}
+
 type Step = { name: string; arguments: Record<string, unknown> }
-// Name each change to a deadline and its history. Corrections come first and
-// new completions last, so each step starts from the state the form showed.
+// Name each change to a deadline and its history. New completions come last.
+// The next date an entry led to depends on whether the deadline still counted
+// from it, so follow the order that arrives at exactly what the form showed.
 export function deadlineSteps(ref: { id: string; expected_revision: number }, old: Repeating, next: Repeating) {
   const edits: Step[] = [],
     completing: Step[] = []
@@ -242,40 +255,66 @@ export function deadlineSteps(ref: { id: string; expected_revision: number }, ol
   // A form can move the deadline and then complete it.
   const due = added[0]?.due ?? next.due
   const rule = next.dueRepeat && due !== null ? anchored(next.dueRepeat, due) : undefined
-  let now = old
+  let now: Repeating = { due: old.due, dueRepeat: old.dueRepeat, completions: old.completions }
+  const send = (name: string, args = {}) => edits.push({ name, arguments: { ...ref, ...args } })
+  const stop = () => {
+    if (!now.dueRepeat) return
+    send('delete_recurrence')
+    now = { ...now, dueRepeat: undefined }
+  }
+  const move = (due: number | null, rule?: DueRepeat) => {
+    if (!rule) stop()
+    if (due === null) {
+      if (now.due !== null) send('clear_due_date')
+    } else {
+      const same = sameRule(now.dueRepeat && anchored(now.dueRepeat, due), rule)
+      if (now.due !== due || !same) send('set_due_date', { due: iso(due), ...(same ? {} : { due_repeat: rule }) })
+    }
+    now = { ...now, due, dueRepeat: rule }
+  }
+  const fix = (id: string, completedOn: number) => {
+    send('update_completion', { completion_id: id, completed_on: iso(completedOn) })
+    now = correct(now, id, completedOn)
+  }
+
   let removed = old.completions.length
   while (removed && !kept.has(old.completions[removed - 1]!.id)) removed--
   if (old.dueRepeat && old.completions[removed]?.due === due)
     while (now.completions.length > removed) {
-      edits.push({ name: 'reopen_task', arguments: ref })
+      send('reopen_task')
       now = revert(now)
     }
-  for (const c of now.completions) {
-    const current = kept.get(c.id)
-    if (!current) {
-      edits.push({ name: 'delete_completion', arguments: { ...ref, completion_id: c.id } })
-      now = forget(now, c.id)
-    } else if (current.completedOn !== c.completedOn) {
-      const completed_on = iso(current.completedOn)
-      edits.push({ name: 'update_completion', arguments: { ...ref, completion_id: c.id, completed_on } })
-      now = correct(now, c.id, current.completedOn)
+  for (const { id } of now.completions)
+    if (!kept.has(id)) {
+      send('delete_completion', { completion_id: id })
+      now = forget(now, id)
     }
+  // Only the latest entry can decide the deadline.
+  for (const { id, completedOn } of now.completions.slice(0, -1)) {
+    const wanted = kept.get(id)!
+    if (wanted.completedOn !== completedOn) fix(id, wanted.completedOn)
   }
-  let current = now.dueRepeat
-  if (current && !rule) {
-    edits.push({ name: 'delete_recurrence', arguments: ref })
-    current = undefined
+  const last = now.completions.at(-1)
+  const wanted = last && kept.get(last.id)!
+  if (last && wanted && (wanted.completedOn !== last.completedOn || wanted.nextDue !== last.nextDue)) {
+    const { id } = last
+    const arrives = (from: Repeating) =>
+      correct(from, id, wanted.completedOn).completions.at(-1)!.nextDue === wanted.nextDue
+    if (!arrives(now) && arrives({ ...now, due, dueRepeat: rule })) move(due, rule)
+    if (!arrives(now) && wanted.nextDue !== last.nextDue) {
+      // The deadline was counted from this entry and then one of them changed
+      // again. Count to that date once more before going on.
+      const on = Math.max(wanted.nextDue - maxRepeatDays, Math.min(wanted.completedOn, wanted.nextDue - 1))
+      const days = wanted.nextDue - on
+      move(last.completedOn + days, { every: 'after_completion', days })
+      fix(id, on)
+    }
+    if (!arrives(now)) stop()
+    const current = now.completions.at(-1)!
+    if (current.completedOn !== wanted.completedOn || current.nextDue !== wanted.nextDue)
+      fix(id, wanted.completedOn)
   }
-  if (due === null) {
-    if (now.due !== null) edits.push({ name: 'clear_due_date', arguments: ref })
-  } else {
-    const same = sameRule(current && anchored(current, due), rule)
-    if (now.due !== due || !same)
-      edits.push({
-        name: 'set_due_date',
-        arguments: { ...ref, due: iso(due), ...(same ? {} : { due_repeat: rule }) },
-      })
-  }
+  move(due, rule)
   for (const c of added)
     completing.push({
       name: 'complete_task',
