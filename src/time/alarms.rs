@@ -64,6 +64,25 @@ fn triggers(plan: &Plan, item: &Item, defaults: &str) -> Vec<Trigger> {
     out
 }
 
+/// Whether this occurrence still alerts at a given time. A fixed clock can
+/// coincide with a start. Each alert may be snoozed or dismissed by itself.
+pub(super) fn alerts_at(
+    data: &Data,
+    item: &Item,
+    plan: &Plan,
+    day: NaiveDate,
+    at: DateTime<Utc>,
+) -> bool {
+    triggers(plan, item, data.defaults())
+        .into_iter()
+        .filter_map(|trigger| {
+            let original = trigger.instant(data.zone(), day, plan.start)?;
+            let id = build(item, Some(plan), day, original.timestamp_millis(), trigger).id;
+            alarm(data, &id)
+        })
+        .any(|a| a.at == at.timestamp_millis())
+}
+
 /// Nominal wall minutes from midnight for human-readable timing rules. Use
 /// alarms() for the actual UTC trigger around clock changes.
 pub fn reminder_times(plan: &Plan, item: &Item, defaults: &str) -> Vec<i32> {

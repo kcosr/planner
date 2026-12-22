@@ -124,6 +124,7 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 - Catalog version 7 also adds conditions to saved views, the `starred` and `created` sorts, the `keep_on_list` filter and `created_at` on tasks and appointments. `create_task` and `create_event` accept an optional `created_at` for work captured earlier. Omit it to use the current time. A later time becomes the current time. No command changes it afterwards.
 - Catalog version 7 adds `append_note` and the `url` filter. Restart pagination with the new catalog.
 - Catalog version 7 adds `create_tasks`, `update_tasks` and `duplicate_task`. An agent with the read/write preset receives them automatically. For a Custom agent, grant them along with the permission for each effect.
+- Catalog version 7 lets `snooze_reminder` take a local `day` and `clock` in place of `until`.
 - Catalog version 6 separates lists from views. Discover home lists with `list_lists` and use the `list` filter for them. Use `list_views` and the `view` filter for built-in and saved views. Restart pagination with the new catalog.
 - Catalog version 5 adds the optional boolean `at_top` to `create_task` and `add_to_day_list`. Set it to `true` to insert first in the home list or first on the requested date, respectively. Omit it to append. Adding an existing Day entry again keeps its position. The editor preference applies only to its paired device.
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.
@@ -153,7 +154,32 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 | `plan` | Plan ID and revision, with occurrence and scope if repeating | `clock` as HH:MM on a Day entry. On a timed block, use `minutes_before` or `off`. |
 | `carried_clock` | Timed plan ID and revision | Fixed local `clock` retained on conversion |
 
-A generated alert has its own opaque ID and revision. Pass them to `dismiss_reminder` or `snooze_reminder`, including a future UTC millisecond timestamp as `until` for snooze. These change one alert and leave the scheduler and global delivery switch alone.
+A generated alert has its own opaque ID and revision. Pass them to `dismiss_reminder` or `snooze_reminder`. These change one alert and leave the schedule, deadline and global delivery switch alone.
+
+A snooze needs one future time later than the alert’s current time. Send a UTC millisecond timestamp as `until`, or a local date and time in Planner’s calendar zone:
+
+```json
+{
+  "operation_id": "7d0f1c52-6a53-4c53-9c0e-5a2c4f0d8b11",
+  "id": "the reminder ID from list_reminders",
+  "expected_revision": 42,
+  "day": "2027-01-14",
+  "clock": "09:00"
+}
+```
+
+The result reports the exact instant as `snoozed_until`. For “in 30 minutes”, add 1,800,000 to the current time and send `until`.
+
+To act on the work behind an alert, read `item_id`, `plan_id` and `day` from the reminder:
+
+| Request | Command |
+| --- | --- |
+| Finish this work session | `finish_session` with the plan ID and revision. Add the reminder’s `day` as `occurrence` if the plan repeats. |
+| Complete the task | `complete_task` with the task ID and revision. For a repeating task, also pass the current `due` you read as `occurrence`. That records one completion and moves the deadline to its next date. |
+| Move this session | `reschedule_session` with the plan ID and revision. Add `occurrence` and `scope: "once"` if the plan repeats. |
+| Move this appointment | `reschedule_event` with the same arguments. |
+
+A finished, moved or completed source removes its old alert, so a later call with that alert ID returns `not_found`. A `conflict` means someone snoozed it or edited its source first. Read the reminder again before deciding.
 
 ## Change time and recurrence together
 

@@ -617,3 +617,102 @@ fn a_selection_completed_offline_settles_each_occurrence_once() {
         )])
     );
 }
+
+/// The rows Android schedules, including an alert that rang yesterday.
+fn alerts(s: &mut Value) -> Vec<Value> {
+    let from = NOW - 24 * 3_600_000;
+    call(s, "alarms", json!({"from":from})).unwrap()["alarms"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn act(row: &Value, action: &str) -> Value {
+    json!({"operation_id":Uuid::new_v4(),"id":row["id"],"at":row["at"],"basis":row["basis"],"action":action})
+}
+
+fn reminded() -> Value {
+    let mut base = repeating_link();
+    base["due_alert"] = json!("on");
+    base["keep_on_list"] = json!(true);
+    base["checklist"][0]["done"] = json!(true);
+    base
+}
+
+#[test]
+fn a_notification_completes_only_an_occurrence_nobody_finished() {
+    let elsewhere = || {
+        let mut desktop = reminded();
+        for key in ["revision", "due", "completions"] {
+            desktop[key] = completed_elsewhere()[key].clone();
+        }
+        desktop
+    };
+    // Finished on the desktop, or in a selection on this phone, first.
+    let mut pulled = paired(json!([reminded()]));
+    let row = alerts(&mut pulled)[0].clone();
+    assert_eq!(
+        (&row["day"], &row["primary"]),
+        (&json!("2026-12-31"), &json!("complete"))
+    );
+    let mut chosen = pulled.clone();
+    delta(&mut pulled, 41, json!([elsewhere()]));
+    edit(
+        &mut chosen,
+        "complete_task",
+        json!({"id":TASK,"expected_revision":40}),
+    );
+    for (mut s, pending) in [(pulled, 0), (chosen, 1)] {
+        for action in ["complete", "dismiss"] {
+            let e = call(&mut s, "alert_action", act(&row, action)).unwrap_err();
+            assert_eq!(e.code, "stale_alert");
+        }
+        let task = find(&mut s, TASK);
+        assert_eq!(task["due"], "2027-01-31");
+        assert_eq!(task["completions"].as_array().unwrap().len(), 1);
+        assert_eq!(get(&mut s, "status")["pending"], pending);
+    }
+
+    // Finished on the desktop while this tap waited for a connection.
+    let mut s = paired(json!([reminded()]));
+    call(&mut s, "alert_action", act(&row, "complete")).unwrap();
+    let task = find(&mut s, TASK);
+    assert_eq!(task["due"], "2027-01-31");
+    assert_eq!(task["checklist"][0]["done"], true);
+    delta(&mut s, 41, json!([elsewhere()]));
+    let status = get(&mut s, "status");
+    assert_eq!(
+        (&status["conflicts"], &status["pending"]),
+        (&json!([]), &json!(0))
+    );
+    let task = find(&mut s, TASK);
+    assert_eq!(task["due"], "2027-01-31");
+    assert_eq!(task["completions"], elsewhere()["completions"]);
+}
+
+#[test]
+fn a_duplicate_keeps_the_reminder_and_leaves_the_snooze_and_its_source_alone() {
+    let mut base = reminded();
+    base["due"] = json!("2027-01-30");
+    base["due_repeat"] = json!({"every":"monthly","day":30});
+    let mut s = paired(json!([base]));
+    let mut snooze = act(&alerts(&mut s)[0], "snooze");
+    let later = snooze["at"].as_i64().unwrap() + 3_600_000;
+    snooze["until"] = json!(later);
+    call(&mut s, "alert_action", snooze.clone()).unwrap();
+    let revision = find(&mut s, TASK)["revision"].clone();
+    edit(
+        &mut s,
+        "duplicate_task",
+        json!({"id":TASK,"expected_revision":revision,"new_id":COPY,"include_schedule":true}),
+    );
+    let of = |list: &[Value], id: &str| list.iter().find(|a| a["item_id"] == id).unwrap().clone();
+    let list = alerts(&mut s);
+    assert_eq!(of(&list, TASK)["at"], later);
+    let copied = of(&list, COPY);
+    assert_eq!(copied["at"], snooze["at"]);
+    call(&mut s, "alert_action", act(&copied, "complete")).unwrap();
+    assert_eq!(find(&mut s, COPY)["due"], "2027-02-28");
+    assert_eq!(find(&mut s, TASK)["due"], "2027-01-30");
+    assert_eq!(of(&alerts(&mut s), TASK)["at"], later);
+}

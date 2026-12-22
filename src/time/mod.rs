@@ -6,6 +6,7 @@ mod alarms;
 mod checks;
 mod deadlines;
 mod series;
+mod snooze;
 
 pub use alarms::{
     Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, prune_overrides,
@@ -17,6 +18,7 @@ pub use deadlines::{
     revert, settled,
 };
 pub use series::{Scope, next_occurrence, occurrences, occurs, split_series};
+pub use snooze::{SnoozeChoice, snooze_choices};
 
 use crate::model::{Data, Item, Plan};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};

@@ -1,5 +1,6 @@
 use super::*;
 
+mod alerts;
 mod checklist;
 mod combined;
 mod copies;

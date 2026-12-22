@@ -1,5 +1,6 @@
 use super::*;
 use merge::Aliases;
+use std::collections::VecDeque;
 
 const FIRST_SYNC_FORMAT: i64 = 7;
 
@@ -230,8 +231,20 @@ impl State {
             .clone();
         let mut aliases = Aliases::new();
         let mut blocked = Vec::<usize>::new();
-        for mut a in std::mem::take(&mut self.queue) {
+        let mut rest = VecDeque::from(std::mem::take(&mut self.queue));
+        while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
+            if a.expired(now) {
+                if self.flight.as_ref().is_some_and(|f| f.action_id == a.id) {
+                    // Its receipt decides. Show the time it was sent with.
+                    a.keep(&mut data, self.generation);
+                    self.queue.push(a);
+                } else {
+                    // Nothing is left to choose, even after a conflict.
+                    alerts::relink(&a, rest.make_contiguous(), &data);
+                }
+                continue;
+            }
             let waiting = || blocked.iter().map(|i| &self.queue[*i]);
             let removed = waiting().any(|prior| checklist::share_removed(&a, prior, &data));
             a.blocked_by = waiting()
@@ -285,7 +298,25 @@ impl State {
         Ok(())
     }
 
+    /// Drop a conflicting snooze once its time has passed. It would otherwise
+    /// ask for a decision without effect and hold back later edits.
+    pub(super) fn settle(&mut self, now: DateTime<Utc>) -> Result<()> {
+        let over = |a: &Action| a.expired(now) && (a.conflict.is_some() || a.blocked_by.is_some());
+        if !self.queue.iter().any(over) {
+            return Ok(());
+        }
+        self.generation = self.next()?;
+        if self.base.is_some() {
+            return self.replay(now);
+        }
+        // A detached copy keeps its differences for review but has no server
+        // plan to rebuild from. Its working plan already stands by itself.
+        self.queue.retain(|a| !over(a));
+        Ok(())
+    }
+
     pub(super) fn attempt(&mut self, now: DateTime<Utc>) -> Result<Value> {
+        self.settle(now)?;
         while let Some(base) = &self.base {
             let Some(index) = self
                 .queue
@@ -311,7 +342,10 @@ impl State {
                         {
                             self.undo = None;
                         }
-                        self.queue.remove(index);
+                        let retired = self.queue.remove(index);
+                        if retired.expired(now) {
+                            alerts::relink(&retired, &mut self.queue[index..], base);
+                        }
                     }
                     self.generation = self.next()?;
                     self.replay(now)?;
@@ -390,7 +424,9 @@ impl State {
                         .iter_mut()
                         .find(|a| a.id == attempt.action_id)
                         .ok_or_else(|| conflict("Missing action."))?;
-                    action.conflict = Some(problem);
+                    if !action.expired(now) {
+                        action.conflict = Some(problem);
+                    }
                 }
             }
             self.generation = self.next()?;

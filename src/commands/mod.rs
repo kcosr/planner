@@ -334,7 +334,7 @@ commands! {
     write reminders::set_reminder(reminders::Reminder) => "Set or replace an alert for a deadline, Day entry, task, event, session or occurrence. Use delete_reminder to return to inherited timings.";
     delete reminders::delete_reminder(reminders::ClearReminder) => "Remove an explicit reminder. Timed plans return to inherited settings. Other schedules and deadlines are unchanged.";
     write reminders::dismiss_reminder(reminders::Dismiss) => "Dismiss one generated alarm by reminder ID. Future occurrences and reminder rules remain scheduled.";
-    write reminders::snooze_reminder(reminders::Snooze) => "Move one generated alert to a future instant. Does not move a session or deadline.";
+    write reminders::snooze_reminder(reminders::Snooze) => "Move one generated alert to a future instant, or to a local day and clock in Planner's zone. Does not move a session or deadline.";
     write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a timed plan. Use set_due_date to repeat a deadline. Set an inclusive end date to stop, or omit it to resume indefinitely.";
     delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a timed plan or a task's deadline. Keeps the first available occurrence, or the current due date and completion history.";
 }
