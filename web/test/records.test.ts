@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createdLabel, sortTasks } from '../src/listSort.ts'
 import { commandsFor, library, type Snapshot } from '../src/records.ts'
 
 function data(): Snapshot {
@@ -136,4 +137,18 @@ test('appending sends the added text and the link that chose the task, without a
     guard: [],
   })
   assert.throws(() => append('missing'), /deleted/)
+})
+
+test('a UTC leap second can be displayed and sorted without rewriting the capture time', () => {
+  const raw = data()
+  raw.items[0].created_at = '2017-01-01T00:00:00Z'
+  raw.items[1].created_at = '2016-12-31T23:59:60.123Z'
+  const ui = library(raw)
+  const byCreation = sortTasks(ui.items, { by: 'created', descending: false })
+  assert.equal(createdLabel(byCreation[0].createdAt, 'UTC'), 'Created Dec 31, 2016')
+  assert.deepEqual(
+    byCreation.map((item) => item.id),
+    ['second', 'first', 'last'],
+  )
+  assert.deepEqual(commandsFor(raw, ui, {}), { steps: [], guard: [] })
 })

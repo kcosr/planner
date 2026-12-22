@@ -69,7 +69,7 @@ test('a separator before a shared URL is omitted while title punctuation stays',
   }
 })
 
-// Keep these cases in step with the unit test in src/queries/links.rs.
+// Keep these cases in step with the unit test in src/links.rs.
 test('only spellings of the same address count as the same link', () => {
   assert.ok(sameLink('https://Example.test:443', 'https://example.test'))
   assert.ok(sameLink('https://example.test/', 'HTTPS://EXAMPLE.TEST'))

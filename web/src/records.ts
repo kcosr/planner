@@ -153,6 +153,13 @@ function names(arr: Label[]) {
   const byId = new Map(arr.map((x) => [x.id, x.name]))
   return (id: string) => byId.get(id)!
 }
+// Planner accepts UTC leap seconds. JavaScript cannot represent them, so
+// display the last millisecond of that minute and keep the original in the snapshot.
+function captureTime(value: string | null) {
+  if (value === null) return null
+  const time = Date.parse(value.replace(/:60(?:\.\d+)?Z$/, ':59.999Z'))
+  return Number.isFinite(time) ? time : null
+}
 // UUIDs are lowercase ASCII, so code-unit ordering matches the database.
 export const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 export function library(state: Snapshot, reuse?: ReadonlyMap<string, Item>): Library {
@@ -201,7 +208,7 @@ export function library(state: Snapshot, reuse?: ReadonlyMap<string, Item>): Lib
           timing: i.timing,
           checklist: readSteps(i.checklist),
           keepOnList: i.keep_on_list,
-          createdAt: i.created_at === null ? null : Date.parse(i.created_at),
+          createdAt: captureTime(i.created_at),
         },
     )
   return { lists, views, items }
