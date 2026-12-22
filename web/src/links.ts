@@ -119,8 +119,13 @@ export function noteFromShare(
   const notes = trimUrl(draft.notes ?? '')
   const title = trimUrl(draft.title)
   const start = title.replace(/…$/, '')
-  const known =
-    !start || title === webLink(draft.url)?.hostname || title === trimUrl(task.title) || notes.includes(start)
+  // A short subject can be part of an unrelated word in the body.
+  // Match the whole line, allowing for an inline link or a shortened title.
+  const included = notes.split(/\r?\n/).some((line) => {
+    const label = titleWithoutLink(trimUrl(line), draft.url ?? '')
+    return label === title || (title !== start && label.startsWith(start))
+  })
+  const known = !start || title === webLink(draft.url)?.hostname || title === trimUrl(task.title) || included
   return [known ? '' : title, notes].filter((text) => text && !saved.includes(lines(text))).join('\n\n')
 }
 

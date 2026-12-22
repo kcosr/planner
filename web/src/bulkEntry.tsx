@@ -48,8 +48,11 @@ export function BulkEntry({
   const tag = catalog.tags.find((t) => t.id === tagId)?.name ?? ''
   const needsTag = choices.length > 0 && !choices.includes(tag)
   const list = [chosen, ...preferred.map((l) => l?.id)].flatMap((id) => lists.find((l) => l.id === id) ?? [])[0]
-  const attempt = useAttempt(text, strip, list?.id, tagId)
-  const ready = titles.length > 0 && !needsTag && !busy
+  // The view can change the suggested list, tags or star after a lost
+  // reply. Only a change in the form should start a different request.
+  const attempt = useAttempt(text, strip, chosen, tagId)
+  const repeating = attempt.matches()
+  const ready = titles.length > 0 && !busy && (repeating || (!!list && !needsTag))
   const edited = text !== initial && !!text.trim()
   useEffect(() => {
     // Continue after the pasted text instead of selecting or preceding it.
@@ -66,7 +69,8 @@ export function BulkEntry({
           aria-busy={busy}
           onSubmit={(e) => {
             e.preventDefault()
-            if (ready && list) add(titles, list, choices.length ? tag : undefined, attempt)
+            if (ready && !attempt.retryUnchanged() && list)
+              add(titles, list, choices.length ? tag : undefined, attempt)
           }}
         >
           <label>
@@ -153,8 +157,12 @@ export function BulkEntry({
               <p className="muted">Each line becomes a separate task.</p>
             )}
           </section>
-          {hidden && <small role="status">{hidden}</small>}
-          {!list && (
+          {repeating ? (
+            <small role="status">Adding again retries the original tasks with their original list and tags.</small>
+          ) : (
+            hidden && <small role="status">{hidden}</small>
+          )}
+          {!list && !repeating && (
             <p role="alert">This view no longer includes a list for these tasks. Copy your text before closing.</p>
           )}
           <div className="actions">
@@ -162,8 +170,8 @@ export function BulkEntry({
             <button type="button" disabled={busy} onClick={() => (edited ? discard(true) : close())}>
               Cancel
             </button>
-            <button className="primary" disabled={!ready || !list}>
-              {needsTag && titles.length
+            <button className="primary" disabled={!ready}>
+              {!repeating && needsTag && titles.length
                 ? 'Choose a tag'
                 : titles.length
                   ? 'Add ' + counted(titles.length)

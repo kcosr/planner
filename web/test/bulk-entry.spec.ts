@@ -343,3 +343,34 @@ test('a paste excludes a quick entry still waiting for confirmation', async ({ p
   await expect(listRows(page)).toHaveText(['Milk', 'Eggs', 'Bread'])
   expect((await planner.state()).items).toHaveLength(3)
 })
+
+test('an unchanged paste retries the original batch when the view defaults change', async ({ page, planner }) => {
+  const work = await planner.op('create_tag', { name: 'work' })
+  const home = await planner.op('create_tag', { name: 'personal' })
+  const view = await planner.op('create_view', { name: 'Project', all_lists: true, tags_all: [work.id] })
+  await chooseView(page, 'Project')
+  await paste(page, 'First\nSecond')
+  await loseReplies(page)
+  const add = button(page, 'Add 2 tasks')
+  const original = page.waitForRequest('**/api/batch')
+  await add.click()
+  await expect(several(page).getByRole('alert')).toBeVisible()
+  await expect(listRows(page)).toHaveText(['First', 'Second'])
+  await planner.op('update_view', {
+    id: view.id,
+    expected_revision: view.revision,
+    all_lists: true,
+    tags_all: [home.id],
+    focus: true,
+  })
+  await expect(listRows(page)).toHaveCount(0)
+  const next = page.waitForRequest('**/api/batch')
+  await add.click()
+  await expect(several(page)).toHaveCount(0)
+  const items = (await planner.state()).items
+  expect(items.map(({ title, tags, focus }) => ({ title, tags, focus }))).toEqual([
+    { title: 'First', tags: [work.id], focus: false },
+    { title: 'Second', tags: [work.id], focus: false },
+  ])
+  expect((await next).postData()).toBe((await original).postData())
+})

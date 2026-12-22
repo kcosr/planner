@@ -26,7 +26,7 @@ The WebView loads the installed interface. Native code handles the connection an
 
 From **This phone**, tap **Connect to Planner** and pair. You can keep working locally while the import awaits review. **Cancel connection** keeps the private plan. If cancellation happens offline, revoke the unused registration from another device.
 
-In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename a saved view if another saved view has that name. A list and a saved view can share a name. Matching tag names share a tag. A matching task title alone never combines tasks.
+In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename a saved view if another saved view has that name. A list and a saved view can share a name. Matching tag names usually share a tag. If a saved view uses the two tags in different filter groups, choose a distinct name for the incoming tag so the view keeps its meaning. A matching task title alone never combines tasks.
 
 When recovering a previous copy, Planner skips identical items. If the server was restored to an earlier point or the copy came from a different server history, compare the versions even for items that had already synced. The phone may have the newer copy. The preview counts include optional copies. Both groups below start unchecked.
 
