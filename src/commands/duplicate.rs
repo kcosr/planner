@@ -4,7 +4,7 @@
 use super::*;
 use crate::model::Step;
 use schedule::{Deadline, Decisions};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 fn yes() -> bool {
     true
@@ -50,6 +50,22 @@ fn next_open(source: &Item, plan: &Plan, today: NaiveDate) -> Option<NaiveDate> 
     }
 }
 
+/// Dates after an open one that are settled all the same. Finishing early
+/// settles a later deadline and leaves the dates before it open. Past an open
+/// date only a deadline in the history can be settled, so this never expands
+/// the series, which can be endless.
+fn settled_after(source: &Item, day: NaiveDate) -> impl Iterator<Item = NaiveDate> + '_ {
+    let deadlines: BTreeSet<_> = source.completions.iter().map(|c| c.due).collect();
+    let mut open = day;
+    deadlines.into_iter().filter(move |due| {
+        // One lookup covers every deadline up to the next open date.
+        if *due > open {
+            open = time::next_unsettled(source, *due).unwrap_or(NaiveDate::MAX);
+        }
+        day < *due && *due < open
+    })
+}
+
 // Name every field of Item, Plan and Step in the functions below, never `..`.
 // A new field then needs a decision here on whether it belongs to a copy.
 /// The new plan and the source plan it came from.
@@ -60,7 +76,7 @@ fn copy_plan(source: &Item, plan: &Plan, today: NaiveDate) -> Result<Option<(Uui
     let Some(day) = next_open(source, plan, today) else {
         return Ok(None);
     };
-    let rest = if day == plan.day {
+    let mut rest = if day == plan.day {
         plan.clone()
     } else {
         let next = Plan {
@@ -71,6 +87,12 @@ fn copy_plan(source: &Item, plan: &Plan, today: NaiveDate) -> Result<Option<(Uui
             .pop()
             .ok_or_else(not_found)?
     };
+    // The copy has no history to settle these dates, so it must skip them.
+    let settled: Vec<_> = settled_after(source, day)
+        .filter(|due| time::occurs(&rest, *due))
+        .collect();
+    rest.skip.extend(settled);
+    rest.skip.sort_unstable();
     let Plan {
         id: _,
         revision: _,

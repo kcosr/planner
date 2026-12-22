@@ -238,12 +238,6 @@ pub(super) fn update_tasks(a: UpdateTasks, data: &mut Data, ctx: &Context) -> Re
         }
     }
     let ids: Vec<_> = a.tasks.iter().map(|t| t.id).collect();
-    let mut decisions = Decisions::new(a.confirm_past_due);
-    let entries = match a.day {
-        Some(day) => add_to_day(&mut next, ctx, &ids, day, a.day_at_top, &mut decisions)?,
-        None => HashMap::new(),
-    };
-    decisions.finish()?;
     let mut settled = HashMap::new();
     for task in a.tasks {
         let id = task.id;
@@ -255,6 +249,14 @@ pub(super) fn update_tasks(a: UpdateTasks, data: &mut Data, ctx: &Context) -> Re
         };
         settled.insert(id, (change.due, change.completion_id));
     }
+    // Completing or reopening can move a deadline. Check the day against the
+    // deadline that will be saved with it.
+    let mut decisions = Decisions::new(a.confirm_past_due);
+    let entries = match a.day {
+        Some(day) => add_to_day(&mut next, ctx, &ids, day, a.day_at_top, &mut decisions)?,
+        None => HashMap::new(),
+    };
+    decisions.finish()?;
     let mut receipt = receipts(data, &next, &ids, &entries, ctx)?;
     for task in &mut receipt.tasks {
         (task.due, task.completion_id) = settled.remove(&task.id).unwrap_or_default();
