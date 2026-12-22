@@ -22,7 +22,7 @@ export type SentEntry = Attempt & {
   retry?: () => void
   /** Whether its task has shown up in the plan. */
   arrived?: boolean
-  /** Its draft or its task is gone, so a late reply must not change anything on screen. */
+  /** Its draft or its task is gone, so a late reply must leave the current input alone. */
   ended?: boolean
 }
 

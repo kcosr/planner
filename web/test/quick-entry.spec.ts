@@ -1364,3 +1364,52 @@ test('holding Enter when a completed row leaves Open does not edit the next task
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toHaveValue('Eggs')
 })
+
+for (const view of ['Lists', 'Day']) {
+  test(`retyping an undelivered title after returning to ${view} finishes the original save`, async ({
+    page,
+    planner,
+  }) => {
+    await tab(page, view).click()
+    const sent: string[] = []
+    await page.route('**/api/batch', (route) => {
+      sent.push(route.request().postData()!)
+      return sent.length <= 2 ? route.abort() : route.continue()
+    })
+    await field(page).fill('Milk')
+    await field(page).press('Enter')
+    await expect(button(page, 'Retry')).toBeVisible()
+    await tab(page, view === 'Lists' ? 'Day' : 'Lists').click()
+    await tab(page, view).click()
+    await expect(field(page)).toHaveValue('')
+    await field(page).fill('Milk')
+    await field(page).press('Enter')
+    await expect(view === 'Lists' ? listRows(page) : rows(page)).toHaveText(['Milk'])
+    await expect(field(page)).toHaveValue('')
+    await expect(page.locator('.toast')).toHaveText(/^Added to Inbox/)
+    await expect(button(page, 'Retry')).toHaveCount(0)
+    expect(sent).toEqual([sent[0], sent[0], sent[0]])
+    expect((await planner.state()).items).toHaveLength(1)
+  })
+}
+
+test('retrying an undelivered title from the row confirms the save with an empty field', async ({
+  page,
+  planner,
+}) => {
+  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await field(page).fill('Milk')
+  await field(page).press('Enter')
+  await expect(button(page, 'Retry')).toBeVisible()
+  await field(page).fill('Eggs')
+  await field(page).press('Enter')
+  await expect(field(page)).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Eggs'])
+  await page.locator('.toast').click()
+  await button(page, 'Retry adding Milk').click()
+  await expect(listRows(page)).toHaveText(['Eggs', 'Milk'])
+  await expect(page.locator('.toast')).toHaveText(/^Added to Inbox/)
+  await expect(field(page)).toHaveValue('')
+  await expect(button(page, 'Retry adding Milk')).toHaveCount(0)
+  expect((await planner.state()).items).toHaveLength(2)
+})

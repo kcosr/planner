@@ -1386,7 +1386,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       quickSaves,
       identity: JSON.stringify([entryScope, settings.addToTop]),
       end: endEntry,
-      add: (title, list, selectedList, choice, unconfirmed, settled) => {
+      add: (title, list, selectedList, choice, field, unconfirmed, settled) => {
         const task = draftTask(title, list, choice)
         // A changed implicit default is not a user edit. Replay the original
         // batch unless the person changed a choice in this draft.
@@ -1397,6 +1397,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           title,
           settings.addToTop,
         )
+        // A retyped entry belongs to this input before the task can appear
+        // in a refresh, even if the unanswered save began on a previous visit.
+        sent.field = field
         const message = (saved: Item) =>
           'Added to ' +
           saved.list +
@@ -1410,8 +1413,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
           // Retry in the error notice can confirm this after the first attempt failed.
           settled(outcome, retry, confirmed) {
+            // An empty input can retire the Retry row as soon as the task
+            // arrives. Still acknowledge the save on the same screen.
+            const removed = outcome === 'saved' && !stillSaved(sent.id)
+            if (outcome === 'saved' && !removed && current === visit.current) {
+              const replay = unconfirmed.includes(sent) && confirmed?.library.items.find((i) => i.id === sent.id)
+              notify(message(replay || task))
+            }
             if (sent.ended) return dismissRetry(retry)
-            if (outcome === 'saved' && !stillSaved(sent.id)) {
+            if (removed) {
               endEntry(sent)
               return notify('This task was added, then deleted elsewhere. Add it again if you still need it.')
             }
@@ -1422,12 +1432,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               const others = entries.filter((e) => e !== sent)
               return outcome === 'unknown' ? [...others, sent] : others
             })
-            const sameDraft = settled(outcome, sent)
+            const sameDraft = settled(outcome)
             if (outcome !== 'saved') return
             if (current !== visit.current) return
             if (sameDraft && main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
-            const replay = unconfirmed.includes(sent) && confirmed?.library.items.find((i) => i.id === sent.id)
-            notify(message(replay || task))
           },
         })
       },

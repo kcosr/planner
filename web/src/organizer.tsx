@@ -125,8 +125,9 @@ export type Organize = {
       list: string,
       selectedList: string | undefined,
       tag: string | undefined,
+      field: symbol,
       unconfirmed: SentEntry[],
-      settled: (outcome: SaveOutcome, sent: SentEntry) => boolean,
+      settled: (outcome: SaveOutcome) => boolean,
     ) => Promise<unknown>
     pending: { sent: SentEntry; arrived: boolean }[]
     /** Stop offering to repeat an entry. */
@@ -728,9 +729,8 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     const target = destination(list)
     const send = async () => {
       let unknown = false
-      const saved = await add(title, list, selectedList, choice, unconfirmed, (outcome, entry) => {
+      const saved = await add(title, list, selectedList, choice, field, unconfirmed, (outcome) => {
         unknown = outcome === 'unknown'
-        if (unknown) entry.field = field
         if (live.current !== draft) return false
         if (unknown) assign({ ...target, explicit: selectedList })
         if (outcome === 'saved') {
