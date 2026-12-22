@@ -14,13 +14,19 @@ const unfolded =
   /[ı\u1c89-\u1cbf\u2c2f\ua7b8-\ua7f5\u{10570}-\u{10595}\u{10d50}-\u{10d65}\u{16e40}-\u{16e5f}\u{16ea0}-\u{16eb8}]/u
 /** Fold like the shared rules, including multi-letter folds (Straße / STRASSE). */
 export function foldText(text: string) {
-  return Array.from(text, (c) => {
-    if (unfolded.test(c)) return c
-    const upper = c.toLowerCase().toUpperCase()
-    // One letter at a time, so a final sigma folds like any other.
-    return cherokee.test(c) ? upper : Array.from(upper, (u) => u.toLowerCase()).join('')
-  })
-    .join('')
+  // Latin-1 has no combining marks. Only micro sign and sharp s fold
+  // differently from lowercase in this range.
+  if (!/[^\x00-\xff]|[µß]/.test(text)) return text.toLowerCase()
+  // For mixed text, process ASCII runs together instead of allocating
+  // a separate array for every character in every note.
+  return text
+    .replace(/[A-Z]+|[^\x00-\x7f]/gu, (c) => {
+      if (c.charCodeAt(0) < 128) return c.toLowerCase()
+      if (unfolded.test(c)) return c
+      const upper = c.toLowerCase().toUpperCase()
+      // One letter at a time, so a final sigma folds like any other.
+      return cherokee.test(c) ? upper : Array.from(upper, (u) => u.toLowerCase()).join('')
+    })
     .normalize()
 }
 export const nameKey = (name: string) => foldText(name.trim())

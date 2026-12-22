@@ -11,6 +11,7 @@ import {
   type Plan,
   type View,
 } from '../src/calendar.ts'
+import { foldText } from '../src/catalogNames.ts'
 import type { DueRepeat } from '../src/deadlines.ts'
 import { createdLabel, sortTasks, type SortKey } from '../src/listSort.ts'
 import { commandsFor, library, type Snapshot } from '../src/records.ts'
@@ -325,4 +326,10 @@ test('keep on list and conditions become named commands and creation time is nev
   assert.equal(create.arguments.overdue, true)
   assert.equal(create.arguments.no_upcoming, false)
   assert.equal(create.arguments.all_lists, true)
+})
+
+test('search and sort fold Latin-1 and mixed scripts consistently', () => {
+  assert.equal(foldText('CRÈME · ÉTÉ 19'), 'crème · été 19')
+  assert.equal(foldText('5µm STRAßE'), '5μm strasse')
+  assert.equal(foldText('Iı Straße Σς e\u0301 𐐀'), 'iı strasse σσ é 𐐨')
 })
