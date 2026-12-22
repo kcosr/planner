@@ -21,6 +21,17 @@ const content = (items: Awaited<ReturnType<Planner['state']>>['items']) =>
   items.map(({ revision, plans, ...task }) => ({ ...task, plans: plans.map(({ revision, ...p }) => p) }))
 const named = async (planner: Planner, title: string) =>
   (await planner.state()).items.find((i) => i.title === title)!
+// The server saves both sends of the next request, but neither reply arrives.
+async function loseReplies(page: Page) {
+  await page.route(
+    '**/api/batch',
+    async (route) => {
+      await route.fetch()
+      await route.abort()
+    },
+    { times: 2 },
+  )
+}
 
 test('keyboard selection moves a group in order, keeps every plan and undoes in one step', async ({
   page,
@@ -212,12 +223,12 @@ test('an edit elsewhere is reviewed before anything in the group is saved', asyn
   await planner.op('update_task', { id: a.id, expected_revision: a.revision, title: 'Alpha revised' })
   await planner.op('delete_task', { id: b.id, expected_revision: b.revision })
   const latest = await planner.state()
-  await expect(move.getByRole('alert')).toContainText('Some of these tasks changed.')
+  await expect(move.getByRole('alert')).toContainText('Some of these tasks changed or are no longer shown here.')
   await expect(button(move, 'Move 3 to Work')).toBeDisabled()
   await page.screenshot({ path: info.outputPath('desktop-conflict.png'), animations: 'disabled' })
   expect(await planner.state()).toEqual(latest)
   await button(move, 'Review latest').click()
-  await expect(move).toContainText('1 task no longer available.')
+  await expect(move).toContainText('1 task no longer shown here.')
   await expect(move.getByRole('checkbox')).toHaveCount(2)
   await expect(move.getByRole('checkbox', { name: 'Alpha revised' })).toBeChecked()
   await move.getByRole('checkbox', { name: 'Gamma' }).uncheck()
@@ -329,6 +340,269 @@ test('a group whose replies were lost is applied once and never reported as unsa
   expect((await planner.state()).items).toEqual(saved)
   await button(page, 'Undo last change').click()
   await expect(page.locator('.dayBadge')).toHaveCount(0)
+})
+
+test('Retry ends the selection it confirms and leaves newer choices alone', async ({ page, planner }) => {
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  // The notice moves to the dialog on top with the next update from the server.
+  const update = () => planner.op('create_tag', { name: 'elsewhere ' + Date.now() })
+  await seed(planner, ['Alpha', 'Beta', 'Gamma', 'Delta'])
+  await planner.op('create_list', { name: 'Work' })
+  await planner.op('create_list', { name: 'Home' })
+  const homes = async () => {
+    const { items, lists } = await planner.state()
+    const home = (title: string) => items.find((i) => i.title === title)!.list
+    return ['Alpha', 'Beta', 'Gamma', 'Delta'].map((t) => lists.find((l) => l.id === home(t))!.name)
+  }
+  await button(page, 'All tasks').click()
+  async function pick(...names: string[]) {
+    await listRows(page).filter({ hasText: names[0] }).focus()
+    await page.keyboard.press('x')
+    for (const name of names.slice(1)) await row(page, name).click()
+    await expect(bar(page)).toContainText(names.length + ' selected')
+  }
+  async function moveTo(list: string, n: number) {
+    await button(bar(page), 'Move').click()
+    await dialog(page, 'Move tasks').getByLabel('Move to list').selectOption(list)
+    await loseReplies(page)
+    await button(dialog(page, 'Move tasks'), 'Move ' + n + ' to ' + list).click()
+    await expect(retry).toBeVisible()
+  }
+  await pick('Alpha', 'Beta')
+  await moveTo('Work', 2)
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks moved to Work')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await homes()).toEqual(['Work', 'Work', 'Inbox', 'Inbox'])
+
+  // Another destination chosen since then is a newer draft.
+  await pick('Alpha', 'Beta')
+  await moveTo('Home', 2)
+  await dialog(page, 'Move tasks').getByLabel('Move to list').selectOption('Inbox')
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks moved to Home')
+  await expect(dialog(page, 'Move tasks').getByLabel('Move to list').locator(':checked')).toHaveText('Inbox')
+  await expect(bar(page)).toContainText('2 selected')
+  expect(await homes()).toEqual(['Home', 'Home', 'Inbox', 'Inbox'])
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(bar(page)).toHaveCount(0)
+
+  // So is a selection with one more task.
+  await pick('Alpha')
+  await moveTo('Work', 1)
+  await button(dialog(page, 'Move tasks'), 'Cancel').click()
+  await row(page, 'Gamma').click()
+  await update()
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('1 task moved to Work')
+  await expect(bar(page)).toContainText('2 selected')
+  await page.keyboard.press('Escape')
+  expect(await homes()).toEqual(['Work', 'Home', 'Inbox', 'Inbox'])
+
+  // Completing has no review. A task being written since then stays open.
+  await pick('Gamma', 'Delta')
+  await loseReplies(page)
+  await button(bar(page), 'Complete').click()
+  await expect(retry).toBeVisible()
+  await button(page, 'New task').click()
+  const editor = page.getByRole('dialog')
+  await editor.getByLabel('Title', { exact: true }).fill('Written meanwhile')
+  await update()
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks completed')
+  await expect(editor.getByLabel('Title', { exact: true })).toHaveValue('Written meanwhile')
+  await expect(bar(page)).toHaveCount(0)
+  const done = (await planner.state()).items.filter((i) => i.done).map((i) => i.title)
+  expect(done.sort()).toEqual(['Delta', 'Gamma'])
+})
+
+test('a conflict found by Retry is reported without replacing a newer review', async ({ page, planner }) => {
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  const [alpha] = await seed(planner, ['Alpha', 'Beta'])
+  await planner.op('create_tag', { name: 'home' })
+  // The request never reaches the server, where a task then changes.
+  async function fail() {
+    await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+    await button(bar(page), 'Complete').click()
+    await expect(retry).toBeVisible()
+  }
+  let { revision } = alpha
+  // This window hears of the change only from the refused Retry.
+  async function star(starred: boolean) {
+    await page.route(
+      '**/api/batch',
+      async (route) => {
+        revision = (await planner.op('set_starred', { id: alpha.id, expected_revision: revision, starred }))
+          .revision
+        await route.continue()
+      },
+      { times: 1 },
+    )
+  }
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await fail()
+  await button(bar(page), 'Tags').click()
+  const tags = dialog(page, 'Change tags')
+  await tags.getByRole('checkbox', { name: '#home' }).check()
+  // An unrelated change brings the notice into the dialog on top.
+  await planner.op('create_tag', { name: 'elsewhere' })
+  await expect(tags.locator('.plannerFault')).toBeVisible()
+  await star(true)
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText(
+    'Something changed elsewhere, so the earlier change wasn’t saved.',
+  )
+  await expect(tags.getByRole('checkbox', { name: '#home' })).toBeChecked()
+  await expect(dialog(page, 'Complete tasks')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // With nothing newer on screen, the review opens as it does the first time.
+  await fail()
+  await star(false)
+  await retry.click()
+  const review = dialog(page, 'Complete tasks')
+  await expect(review.getByRole('alert')).toContainText('nothing was saved')
+  await button(review, 'Complete 2').click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks completed')
+  await expect(bar(page)).toHaveCount(0)
+})
+
+test('an open review follows a view that stops showing a task', async ({ page, planner }) => {
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  const later = await planner.op('create_tag', { name: 'later' })
+  await planner.op('create_tag', { name: 'home' })
+  await seed(planner, ['Alpha', 'Beta'])
+  await seed(planner, ['Gamma'], { tags: [later.id] })
+  const view = await planner.op('create_view', { name: 'Current', all_lists: true })
+  const tagged = async () => {
+    const { items, tags } = await planner.state()
+    const home = tags.find((t) => t.name === 'home')!.id
+    return items.filter((i) => i.tags.includes(home)).map((i) => i.title)
+  }
+  async function chooseHome() {
+    await listRows(page).first().focus()
+    await page.keyboard.press('x')
+    await page.keyboard.press('Control+a')
+    await button(bar(page), 'Tags').click()
+    await dialog(page, 'Change tags').getByRole('checkbox', { name: '#home' }).click()
+  }
+  const tags = dialog(page, 'Change tags')
+  await chooseView(page, 'Current')
+  await expect(listRows(page)).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  await chooseHome()
+  // Another device changes the view. None of the tasks change.
+  const narrowed = await planner.op('update_view', {
+    id: view.id,
+    all_lists: true,
+    expected_revision: view.revision,
+    tags_none: [later.id],
+  })
+  await expect(tags.getByRole('alert')).toContainText('no longer shown here')
+  await expect(button(tags, 'Update 3 tasks')).toBeDisabled()
+  await button(tags, 'Review latest').click()
+  await expect(tags).toContainText('1 task no longer shown here.')
+  await button(tags, 'Update 2 tasks').click()
+  await expect(page.locator('.toast')).toHaveText('#home added to 2 tasks')
+  expect(await tagged()).toEqual(['Alpha', 'Beta'])
+  await button(page, 'Undo last change').click()
+  await expect.poll(tagged).toEqual([])
+
+  // The saved change itself hides these tasks. Retry still finishes it.
+  await planner.op('update_view', {
+    id: view.id,
+    all_lists: true,
+    expected_revision: narrowed.revision,
+    untagged: true,
+  })
+  await expect(listRows(page)).toHaveText(['Alpha', 'Beta'])
+  await chooseHome()
+  await loseReplies(page)
+  await button(tags, 'Update 2 tasks').click()
+  await expect(tags.getByRole('alert').filter({ hasText: 'no longer shown here' })).toBeVisible()
+  await expect(listRows(page)).toHaveCount(0)
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('#home added to 2 tasks')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await tagged()).toEqual(['Alpha', 'Beta'])
+})
+
+test('midnight takes yesterday’s tasks out of an open review', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_list', { name: 'Work' })
+  for (const [title, due_repeat] of [
+    ['File report', undefined],
+    ['Stretch', { every: 'daily' }],
+  ] as const) {
+    const task = await planner.op('create_task', { list_id, title })
+    await planner.op('set_due_date', {
+      id: task.id,
+      expected_revision: task.revision,
+      due: iso(today()),
+      ...(due_repeat && { due_repeat }),
+    })
+  }
+  await planner.op('create_view', { name: 'Due today', all_lists: true, due_within_days: 0 })
+  await chooseView(page, 'Due today')
+  await page.clock.install({ time: new Date(iso(today()) + 'T23:58:30Z') })
+  await page.reload()
+  await expect(listRows(page)).toHaveText(['File report', 'Stretch'])
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await button(bar(page), 'Move').click()
+  const move = dialog(page, 'Move tasks')
+  await move.getByLabel('Move to list').selectOption('Work')
+  await expect(button(move, 'Move 2 to Work')).toBeEnabled()
+  await page.clock.runFor(2 * 60000)
+  await expect(listRows(page)).toHaveText(['Stretch'])
+  await expect(button(move, 'Move 2 to Work')).toBeDisabled()
+  await button(move, 'Review latest').click()
+  await expect(move.getByRole('checkbox')).toHaveCount(1)
+  await button(move, 'Move 1 to Work').click()
+  await expect(page.locator('.toast')).toHaveText('1 task moved to Work')
+  const { items, lists } = await planner.state()
+  const home = (title: string) => lists.find((l) => l.id === items.find((i) => i.title === title)!.list)!.name
+  expect([home('File report'), home('Stretch')]).toEqual(['Inbox', 'Work'])
+})
+
+test('reorder keys do nothing while selecting and movement keys still work', async ({ page, planner }) => {
+  await seed(planner, ['Alpha', 'Beta', 'Gamma'])
+  await button(page, 'Inbox').click()
+  const order = async () => (await planner.state()).items.map((i) => i.title)
+  await listRows(page).nth(1).focus()
+  await page.keyboard.press('x')
+  const { seq } = await planner.state()
+  for (const key of ['Home', 'End', 'ArrowUp', 'ArrowDown']) {
+    // Alt+Home opens the browser's home page unless the page handles it.
+    const handled = await listRows(page)
+      .nth(1)
+      .evaluate(
+        (el, key) =>
+          !el.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true })),
+        key,
+      )
+    expect(handled).toBe(true)
+  }
+  await expect(row(page, 'Beta')).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(row(page, 'Gamma')).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(row(page, 'Alpha')).toBeFocused()
+  await expect(bar(page)).toContainText('1 selected')
+  await expect(listRows(page)).toHaveText(['Alpha', 'Beta', 'Gamma'])
+  expect((await planner.state()).seq).toBe(seq)
+
+  // The same key reorders again once the selection ends.
+  await page.keyboard.press('Escape')
+  await listRows(page).nth(1).focus()
+  await page.keyboard.press('Alt+End')
+  await expect(listRows(page)).toHaveText(['Alpha', 'Gamma', 'Beta'])
+  await expect.poll(order).toEqual(['Alpha', 'Gamma', 'Beta'])
 })
 
 test('repeating deadlines are reviewed before a group is completed', async ({ page, planner }) => {

@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { iso, name } from '../src/calendar'
 import { chooseView, expect, test } from './fixture'
 
 const today = () => Math.floor(Date.now() / 86400000)
-const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const tab = (p: Page, name: string) =>
   p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true })
 const field = (p: Page) => p.getByRole('textbox', { name: 'New task', exact: true })
@@ -21,6 +21,17 @@ async function paste(page: Page, text: string) {
     el.focus()
     return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   }, text)
+}
+// The server saves both sends of the next request, but neither reply arrives.
+async function loseReplies(page: Page) {
+  await page.route(
+    '**/api/batch',
+    async (route) => {
+      await route.fetch()
+      await route.abort()
+    },
+    { times: 2 },
+  )
 }
 
 test('pasted lines are reviewed, edited, added in order and undone together', async ({ page, planner }, info) => {
@@ -219,6 +230,61 @@ test('search opens an empty entry and a failed save keeps the lines without addi
   await expect(several(page)).toHaveCount(0)
   await expect(listRows(page)).toHaveText(['First', 'Second'])
   expect((await planner.state()).items).toHaveLength(2)
+})
+
+test('Retry finishes the entry it confirms and leaves edited or newer text alone', async ({ page, planner }) => {
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  // The notice moves to the dialog on top with the next update from the server.
+  const update = () => planner.op('create_tag', { name: 'elsewhere ' + Date.now() })
+  await button(page, 'Done').click()
+  await field(page).fill('Buy ')
+  await field(page).press('End')
+  await paste(page, 'milk\nBuy eggs')
+  await loseReplies(page)
+  await button(page, 'Add 2 tasks').click()
+  await retry.click()
+  await expect(several(page)).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveText('2 tasks added to Inbox · Unscheduled')
+  await expect(field(page)).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Buy milk', 'Buy eggs'])
+
+  // Edited after sending: the first version is saved and the new text stays.
+  await paste(page, 'Pack\nDrive')
+  await loseReplies(page)
+  await button(page, 'Add 2 tasks').click()
+  await expect(retry).toBeVisible()
+  await lines(page).press('Control+End')
+  await page.keyboard.type('\nUnpack')
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks added to Inbox · Unscheduled')
+  await expect(lines(page)).toHaveValue('Pack\nDrive\nUnpack')
+  await expect(listRows(page)).toHaveText(['Buy milk', 'Buy eggs', 'Pack', 'Drive'])
+  await lines(page).fill('Unpack\nRest')
+  await button(page, 'Add 2 tasks').click()
+  await expect(several(page)).toHaveCount(0)
+
+  // Closed and started again: Retry must not take the newer entry with it.
+  await paste(page, 'One\nTwo')
+  await loseReplies(page)
+  await button(page, 'Add 2 tasks').click()
+  await expect(retry).toBeVisible()
+  await button(several(page), 'Cancel').click()
+  await field(page).fill('')
+  await paste(page, 'One\nTwo')
+  await update()
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks added to Inbox · Unscheduled')
+  await expect(lines(page)).toHaveValue('One\nTwo')
+  expect((await planner.state()).items.map((i) => i.title)).toEqual([
+    'Buy milk',
+    'Buy eggs',
+    'Pack',
+    'Drive',
+    'Unpack',
+    'Rest',
+    'One',
+    'Two',
+  ])
 })
 
 test.describe('Phone', () => {

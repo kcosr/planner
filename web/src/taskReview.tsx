@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { useAttempt } from './attempt'
+import { useAttempt, type Sent } from './attempt'
 import { finishedAs, finishTasks, moveTasks, tagKey, tagName, tagTasks, type NewTag } from './bulk'
 import { datedLabel, dateLabel, iso, readClock, today, uid, type Entry, type Item } from './calendar'
 import { doneOn, recorded, settled } from './deadlines'
@@ -10,27 +10,29 @@ import type { SaveOptions } from './records'
 import { covered, DateChoice, dayEffect, destination, validDay } from './reschedule'
 import { useLibrary } from './store'
 
-export type SaveGroup = (message: string, options: SaveOptions) => Promise<boolean>
+export type SaveGroup = (message: string, options: SaveOptions, sent: Sent) => void
 export const counted = (n: number) => (n === 1 ? '1 task' : n + ' tasks')
-type Shared = { tasks: Item[]; items: Item[]; busy: boolean; close: () => void; save: SaveGroup }
+/** The tasks are the selected ones shown right now, which can change under an open review. */
+type Shared = { tasks: Item[]; busy: boolean; close: () => void; save: SaveGroup }
 type Effect = { text: string; change: boolean }
 export const version = (i: Item) => [i.id, i.revision]
 
 // Keep the exact versions shown here. An edit elsewhere has to be reviewed
 // before anything is saved, and the whole group is saved or refused together.
-function useReview({ tasks: given, items, save }: Shared, changed = false) {
-  const [reviewed, setTasks] = useState(given)
+function useReview({ tasks: selected, save }: Shared, choices: unknown, changed = false) {
+  const [reviewed, setTasks] = useState(selected)
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
   const [refused, setRefused] = useState(changed)
   const [gone, setGone] = useState(0)
-  const attempt = useAttempt()
-  const live = new Map(items.map((i) => [i.id, i]))
+  const attempt = useAttempt(choices, [...skipped].sort())
+  const shown = new Map(selected.map((i) => [i.id, i]))
   // Renaming a list or tag leaves the task's revision alone. Show the new name.
   const tasks = reviewed.map((i): Item => {
-    const latest = live.get(i.id)
+    const latest = shown.get(i.id)
     return latest && latest.revision === i.revision ? latest : i
   })
-  const stale = tasks.some((i) => live.get(i.id) !== i)
+  // Midnight or an edit to the view can hide a task that hasn't changed itself.
+  const stale = tasks.some((i) => shown.get(i.id) !== i)
   return {
     tasks,
     skipped,
@@ -43,18 +45,14 @@ function useReview({ tasks: given, items, save }: Shared, changed = false) {
       setSkipped(next)
     },
     refresh() {
-      const latest = tasks.flatMap((i) => live.get(i.id) ?? [])
+      const latest = tasks.flatMap((i) => shown.get(i.id) ?? [])
       setGone(gone + tasks.length - latest.length)
       setTasks(latest)
       setRefused(false)
     },
     /** Repeats the original request if these exact versions and this choice were already sent. */
     submit: (message: string, tasks: Item[], choice: unknown, options: SaveOptions) =>
-      save(message, {
-        ...options,
-        attempt: attempt(tasks.map(version), choice),
-        conflict: () => setRefused(true),
-      }),
+      save(message, { ...options, conflict: () => setRefused(true) }, attempt(tasks.map(version), choice)),
   }
 }
 type Reviewed = ReturnType<typeof useReview>
@@ -98,7 +96,8 @@ function Review({
         {blocked || stale ? (
           <div className="row wrap danger" role="alert">
             <span className="grow">
-              {blocked ?? 'Some of these tasks changed. Review the latest versions before saving.'}
+              {blocked ??
+                'Some of these tasks changed or are no longer shown here. Review the latest before saving.'}
             </span>
             {!blocked && (
               <button type="button" className="border" disabled={busy} onClick={review.refresh}>
@@ -109,10 +108,10 @@ function Review({
         ) : refused ? (
           <p role="alert">Something changed elsewhere and nothing was saved. Check these tasks and try again.</p>
         ) : !tasks.length ? (
-          <p role="status">These tasks are no longer available.</p>
+          <p role="status">These tasks are no longer shown here.</p>
         ) : (
           <small role="status">
-            {gone > 0 && <b>{counted(gone)} no longer available. </b>}
+            {gone > 0 && <b>{counted(gone)} no longer shown here. </b>}
             {note}
           </small>
         )}
@@ -165,11 +164,11 @@ const included = (review: Reviewed, effect: (i: Item) => Effect) =>
 
 export function PlanTasks({ day: shown, zone, ...shared }: Shared & { day?: number; zone: string }) {
   const { settings } = usePreferences()
-  const review = useReview(shared)
   const [started] = useState(today)
   const [expired, expire] = useState(false)
   const [date, choose] = useState(iso(shown === today ? today + 1 : today))
   const [moving, setMoving] = useState(false)
+  const review = useReview(shared, [date, moving])
   const day = validDay(date)
   const entry = (i: Item): Entry => ({
     i,
@@ -216,7 +215,7 @@ export function PlanTasks({ day: shown, zone, ...shared }: Shared & { day?: numb
       submit={() => {
         if (started !== readClock(zone).day) return expire(true)
         const message = counted(tasks.length) + (moving ? ' moved to ' : ' added to ') + destination(day!)
-        void review.submit(message, tasks, [day, moving, settings.addToTop], {
+        review.submit(message, tasks, [day, moving, settings.addToTop], {
           dayList: { day: day!, tasks: tasks.map(entry) },
           addToTop: settings.addToTop ? 'day_entry' : undefined,
         })
@@ -240,9 +239,9 @@ export function PlanTasks({ day: shown, zone, ...shared }: Shared & { day?: numb
 }
 
 export function MoveTasks(shared: Shared) {
-  const review = useReview(shared)
   const { lists } = useLibrary().catalog
   const [chosen, choose] = useState('')
+  const review = useReview(shared, chosen)
   const target = lists.find((l) => l.id === chosen)
   const to = target?.name
   const effect = (i: Item): Effect =>
@@ -261,7 +260,7 @@ export function MoveTasks(shared: Shared) {
       ready={!!to && tasks.length > 0}
       action={to ? 'Move ' + tasks.length + ' to ' + to : 'Choose a list'}
       submit={() =>
-        void review.submit(counted(tasks.length) + ' moved to ' + to, tasks, chosen, {
+        review.submit(counted(tasks.length) + ' moved to ' + to, tasks, chosen, {
           build: moveTasks(tasks, chosen),
         })
       }
@@ -285,12 +284,12 @@ export function MoveTasks(shared: Shared) {
 }
 
 export function TagTasks(shared: Shared) {
-  const review = useReview(shared)
   const { catalog } = useLibrary()
   // Changes follow a tag by ID, so a rename elsewhere keeps the same choice.
   const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map())
   const [created, create] = useState<NewTag[]>([])
   const [q, find] = useState('')
+  const review = useReview(shared, [[...changes].sort(), q])
   const { tasks } = review
   const typedHere = new Set(created.map((t) => tagKey(t.name)))
   const tags: NewTag[] = [
@@ -345,7 +344,7 @@ export function TagTasks(shared: Shared) {
       note="Tags you don’t change stay as they are."
       ready={changed.length > 0}
       action={changed.length ? 'Update ' + counted(changed.length) : 'Choose tags'}
-      submit={() => void review.submit(message, changed, choice, { build: tagTasks(changed, choice) })}
+      submit={() => review.submit(message, changed, choice, { build: tagTasks(changed, choice) })}
     >
       <div className="row tagEntry">
         <input
@@ -416,7 +415,7 @@ export function CompleteTasks({
   changed,
   ...shared
 }: Shared & { done: boolean; day?: number; changed: boolean }) {
-  const review = useReview(shared, changed)
+  const review = useReview(shared, done, changed)
   function effect(i: Item): Effect {
     if (doneOn(i, day === undefined ? undefined : { day }) === done)
       return {
@@ -466,7 +465,7 @@ export function CompleteTasks({
       ready={tasks.length > 0}
       action={(done ? 'Complete ' : 'Reopen ') + tasks.length}
       submit={() =>
-        void review.submit(counted(tasks.length) + (done ? ' completed' : ' reopened'), tasks, [done, day], {
+        review.submit(counted(tasks.length) + (done ? ' completed' : ' reopened'), tasks, [done, day], {
           build: finishTasks(tasks, done, day),
         })
       }

@@ -46,6 +46,7 @@ import { initialNavigation, listName, useNavigation, type Mode } from './navigat
 import { Finder } from './finder'
 import { copyOf, createTasks, duplicateTask } from './bulk'
 import { BulkEntry } from './bulkEntry'
+import type { Sent } from './attempt'
 import { DuplicateTask } from './duplicate'
 import { useSelection } from './selection'
 import { counted } from './taskReview'
@@ -1021,13 +1022,28 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     configure(v ?? null)
     popup('view')
   }
-  /** Save one change to a group. It has a single Undo and ends the selection. */
-  async function saveGroup(message: string, options: SaveOptions) {
-    if (!(await persist(library, message, options))) return false
-    close()
-    selection.clear()
-    notify(message)
-    return true
+  /** Finish a draft when its save is confirmed, even by Retry in the error
+   * notice. A draft that was edited or replaced since then stays as it is. */
+  function saveDraft(message: string, options: SaveOptions, { attempt, current }: Sent, finish: () => void) {
+    const { conflict } = options
+    void storeSave(library, message, {
+      ...options,
+      attempt,
+      conflict:
+        conflict &&
+        (() =>
+          current() ? conflict() : notify('Something changed elsewhere, so the earlier change wasn’t saved.')),
+      settled(outcome) {
+        if (outcome !== 'saved') return
+        if (current()) finish()
+        notify(message)
+      },
+    })
+  }
+  /** Save one change to a group. It has a single Undo and ends the selection
+   * with its review. Anything else opened before a Retry stays open. */
+  function saveGroup(message: string, options: SaveOptions, sent: Sent) {
+    saveDraft(message, options, sent, selection.clear)
   }
   // Rows that a menu or command can start selecting from. A timed session on
   // Day isn't in the Day list, and a filter can hide the task altogether.
@@ -1500,7 +1516,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         when={captureDay}
         hidden={organizer.capture.hidden}
         close={close}
-        add={async (titles, list, choice, attempt) => {
+        add={(titles, list, choice, attempt) => {
           const { addToTop } = settings
           const draft = draftTask('', list.name, choice)
           const message =
@@ -1510,15 +1526,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             ' · ' +
             captureDay +
             (missedCondition(draft, scope) ? ' · Hidden by ' + scope.name : '')
-          const saved = await persist(library, message, {
-            build: createTasks(titles, draft, addToTop, uid),
-            attempt: attempt(titles, list.id, draft.tags, draft.focus, draft.plans[0]?.day, addToTop),
+          const build = createTasks(titles, draft, addToTop, uid)
+          const sent = attempt(titles, list.id, draft.tags, draft.focus, draft.plans[0]?.day, addToTop)
+          saveDraft(message, { build }, sent, () => {
+            if (main === 'Day') setDayFilter(openTasks)
+            close()
+            setAdded({ draft: several.draft })
           })
-          if (!saved) return
-          if (main === 'Day') setDayFilter(openTasks)
-          close()
-          setAdded({ draft: several.draft })
-          notify(message)
         }}
       />
     )
@@ -1528,18 +1542,18 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         item={items.find((i) => i.id === duplicating && !i.event)}
         hiddenHere={hiddenHere}
         close={close}
-        save={async (i, { title, schedule, allowLate }, attempt, conflict) => {
-          const { id } = attempt
+        save={(i, { title, schedule, allowLate }, sent, conflict) => {
+          const { id } = sent.attempt
           const copy = copyOf(i, { title, schedule })
           const shown = matches(copy, scope)
           const message =
             'Duplicated in ' + i.list + (schedule ? '' : ' · Unscheduled') + (shown ? '' : hiddenNote(copy))
           const build = duplicateTask(i, { id, title, schedule, top: settings.addToTop })
-          if (!(await persist(library, message, { build, attempt, allowLate, conflict }))) return
-          if (main === 'Lists' && shown && listMatch(copy, selected) && (!tag || i.tags.includes(tag)))
-            browse(selected, tag, id)
-          else close()
-          notify(message)
+          saveDraft(message, { build, allowLate, conflict }, sent, () => {
+            if (main === 'Lists' && shown && listMatch(copy, selected) && (!tag || i.tags.includes(tag)))
+              browse(selected, tag, id)
+            else close()
+          })
         }}
       />
     )

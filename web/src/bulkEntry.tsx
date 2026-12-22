@@ -38,7 +38,6 @@ export function BulkEntry({
   const [discarding, discard] = useState(false)
   const { busy } = useStore()
   const { settings, device } = usePreferences()
-  const attempt = useAttempt()
   const field = useRef<HTMLTextAreaElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const prefix = useId()
@@ -48,6 +47,7 @@ export function BulkEntry({
   const choices = tags && tags.length > 1 ? tags : []
   const needsTag = choices.length > 0 && !choices.includes(tag)
   const list = [chosen, ...preferred.map((l) => l?.id)].flatMap((id) => lists.find((l) => l.id === id) ?? [])[0]
+  const attempt = useAttempt(text, strip, list?.id, tag)
   const ready = titles.length > 0 && !needsTag && !busy
   const edited = text !== initial && !!text.trim()
   useEffect(() => {

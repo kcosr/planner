@@ -191,6 +191,15 @@ test('untagged and recurring narrow both kinds of item and every condition is de
   ]
   assert.deepEqual(found(items, everything({ untagged: true })), ['Plain', 'Rent', 'Standup'])
   assert.deepEqual(found(items, everything({ recurring: true })), ['Rent', 'Gym', 'Standup'])
+  // Only an actual tag filter conflicts with these views.
+  assert.deepEqual(
+    ['design', ''].map((tag) => excludesTag(everything({ untagged: true }), tag)),
+    [true, false],
+  )
+  assert.deepEqual(
+    ['design', 'health', ''].map((tag) => excludesTag(everything({ tagsNone: ['design'] }), tag)),
+    [true, false, false],
+  )
   assert.deepEqual(found(items, everything({ untagged: true, recurring: true })), ['Rent', 'Standup'])
   assert.equal(
     viewSummary(everything({ overdue: true, dueWithin: 7, noUpcoming: true, untagged: true, recurring: true })),

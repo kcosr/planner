@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { iso } from '../src/calendar'
-import { expect, test, type Planner } from './fixture'
+import { chooseView, expect, test, type Planner } from './fixture'
 
 const today = () => Math.floor(Date.now() / 86400000)
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -33,6 +33,17 @@ async function review(planner: Planner) {
   await planner.op('add_to_day_list', { task_id: id, day: iso(today() + 2) })
   await planner.op('schedule_session', { task_id: id, day: iso(today() + 3), start: '14:00', minutes: 45 })
   return id
+}
+// The server saves both sends of the next request, but neither reply arrives.
+async function loseReplies(page: Page) {
+  await page.route(
+    '**/api/batch',
+    async (route) => {
+      await route.fetch()
+      await route.abort()
+    },
+    { times: 2 },
+  )
 }
 
 test('a copy keeps the content, starts open and unscheduled, and Undo removes only the copy', async ({
@@ -155,6 +166,87 @@ test('a late copy whose replies were lost is saved once when Duplicate is presse
   expect(sent[3]).toEqual(sent[1])
   await button(page, 'Undo last change').click()
   await expect(titles(page)).toHaveText(['File taxes'])
+})
+
+test('Retry finishes the copy it confirms and keeps a title changed since then', async ({ page, planner }) => {
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Plan trip' })
+  await openCopy(page, 'Plan trip')
+  await loseReplies(page)
+  await button(page, 'Duplicate').click()
+  await retry.click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveText('Duplicated in Inbox · Unscheduled')
+  await expect(titles(page)).toHaveText(['Plan trip', 'Plan trip'])
+
+  await page.getByRole('button', { name: 'Actions for Plan trip' }).first().click()
+  await page.getByRole('menuitem', { name: 'Duplicate task' }).click()
+  await loseReplies(page)
+  await button(page, 'Duplicate').click()
+  await expect(retry).toBeVisible()
+  const title = dialog(page).getByRole('textbox', { name: 'Title' })
+  await title.fill('Plan the next trip')
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('Duplicated in Inbox · Unscheduled')
+  await expect(title).toHaveValue('Plan the next trip')
+  expect((await planner.state()).items.map((i) => i.title)).toEqual(['Plan trip', 'Plan trip', 'Plan trip'])
+  await button(page, 'Duplicate').click()
+  await expect(dialog(page)).toHaveCount(0)
+  expect((await planner.state()).items.map((i) => i.title)).toContain('Plan the next trip')
+})
+
+test('duplicating keeps a view of untagged tasks', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const tag = await planner.op('create_tag', { name: 'home' })
+  await planner.op('create_task', { list_id, title: 'Tagged', tags: [tag.id] })
+  await planner.op('create_task', { list_id, title: 'Loose end' })
+  await planner.op('create_view', { name: 'Needs a tag', all_lists: true, untagged: true })
+  await chooseView(page, 'Needs a tag')
+  await expect(titles(page)).toHaveText(['Loose end'])
+  await openCopy(page, 'Loose end')
+  await button(page, 'Duplicate').click()
+  await expect(page.locator('.toast')).toHaveText('Duplicated in Inbox · Unscheduled')
+  await expect(titles(page)).toHaveText(['Loose end', 'Loose end'])
+  await expect(button(page, 'Needs a tag')).toHaveAttribute('aria-pressed', 'true')
+  // Choosing a list narrows the same view.
+  await button(page, 'Inbox').click()
+  await expect(titles(page)).toHaveText(['Loose end', 'Loose end'])
+  await expect(button(page, 'Needs a tag')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a monthly copy that continues in a short month keeps its day and shows late work', async ({
+  page,
+  planner,
+}) => {
+  // The first date is removed, so the copy continues at the end of February.
+  const year = new Date().getUTCFullYear() + 1
+  const list_id = (await planner.state()).lists[0].id
+  const task = await planner.op('create_task', { list_id, title: 'Close the books' })
+  const plan = await planner.op('schedule_session', {
+    task_id: task.id,
+    day: year + '-01-31',
+    start: '09:00',
+    repeat: 'monthly',
+    until: year + '-03-31',
+  })
+  await planner.op('unschedule_session', {
+    id: plan.id,
+    expected_revision: plan.revision,
+    occurrence: year + '-01-31',
+    scope: 'once',
+  })
+  const { revision } = (await planner.state()).items[0]
+  await planner.op('set_due_date', { id: task.id, expected_revision: revision, due: year + '-03-29' })
+  await openCopy(page, 'Close the books')
+  await dialog(page).getByRole('checkbox', { name: 'Include schedule details' }).check()
+  await expect(dialog(page).getByRole('list', { name: 'Schedule details' })).toContainText('After the deadline')
+  await button(page, 'Duplicate').click()
+  // The late date was listed, so there is no second question.
+  await expect(page.locator('.toast')).toHaveText('Duplicated in Inbox')
+  const copy = (await planner.state()).items.find((i) => i.id !== task.id)!
+  expect(copy.plans[0].day.slice(0, 7)).toBe(year + '-02')
+  expect(copy.plans[0].month_anchor).toBe(31)
 })
 
 test('the dialog follows edits made elsewhere and handles a deleted task', async ({ page, planner }) => {
