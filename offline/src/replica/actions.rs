@@ -36,7 +36,7 @@ impl State {
             return Err(Error::invalid("Missing action contents."));
         }
         if kind == "batch" {
-            self.from_alert(&mut body, now)?;
+            self.require_alert(&mut body, now)?;
         }
         self.commit(id, input, &kind, body, now)
     }

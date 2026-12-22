@@ -137,7 +137,7 @@ impl State {
     /// Check an edit made from a card before it is saved here. Its queued copy
     /// carries only the work: handling the alert later on another device does
     /// not undo a session that this phone had already finished.
-    pub(super) fn from_alert(&self, body: &mut Value, now: DateTime<Utc>) -> Result<()> {
+    pub(super) fn require_alert(&self, body: &mut Value, now: DateTime<Utc>) -> Result<()> {
         let Some(shown) = body.as_object_mut().and_then(|b| b.remove("alert")) else {
             return Ok(());
         };

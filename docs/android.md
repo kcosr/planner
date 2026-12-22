@@ -111,12 +111,13 @@ A background notification has up to three buttons. They work offline and use the
 | Day list entry or current deadline | **Complete**, **Snooze 10 min**, **More…** |
 | Appointment | **Snooze 10 min**, **When it starts** if that is still ahead and silent, **More…** |
 
-**Finish session** ends the occurrence that rang and leaves the task open. **Complete** completes the task, or advances a monthly deadline to its next date. To reverse either one, open Planner and tap **Undo**. On Android 12 or later, a locked phone asks you to unlock it before finishing or completing work. **Snooze 10 min** works without unlocking.
+**Finish session** ends the occurrence that rang and leaves the task open. **Complete** completes the task, or advances a monthly deadline to its next date. To reverse either one, open Planner and tap **Undo**. A locked phone asks you to unlock it before it finishes or completes work. If you cancel, nothing changes and the notification stays. **Snooze 10 min** works without unlocking.
 
-**More…** opens a small panel over the app you are using. Choose another [snooze time](time.md#snoozing), finish or complete the work, or dismiss the reminder. **Pick a date and time…** and **Reschedule…** open Planner for that alert. A snooze never moves the session or its deadline.
+**More…** opens a small panel over the app you are using. Choose another [snooze time](time.md#snoozing), finish or complete the work, or dismiss the reminder. **Pick a date and time…** and **Reschedule…** open Planner for that alert. The times in an open panel stay current. A snooze never moves the session or its deadline.
 
 - Swiping a notification away clears it from this phone only. **Dismiss reminder** also removes it from your other devices after a sync.
-- A notification updates in place when you edit its title or time. It disappears when the alert is handled, moved or paused, including on another device after this phone syncs.
+- A notification updates in place when you edit its title or time. **When it starts** goes away once the start passes. The notification disappears when the alert is handled, moved or paused, including on another device after this phone syncs.
+- If you snooze offline and the phone wakes late, the alert still rings within the usual 30 minutes, even if a sync ran first. A choice made on another device takes its place.
 - If you tap a button just as the alert changes, Planner saves nothing and says that the reminder changed.
 - If the phone's registration is rejected or you replace its plan, Planner removes the notifications. Their buttons can no longer change anything.
 - Alerts delivered before the first complete download only open Planner.

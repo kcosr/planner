@@ -37,8 +37,6 @@ final class Reminders {
     private static final String CHANNEL = "reminders";
     private static final String FACE = "planner.face";
     private static final int TIMER = 100, PRECISE = 101, NOTIFICATION = 1;
-    // An updated notification must not keep the choices of the one it replaces.
-    private static final int REPLACE = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
     private static final long RETRY_MS = 60_000;
     private static final Executor LOCAL = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -188,12 +186,7 @@ final class Reminders {
         long since = background ? Math.min(now, settings(app).getLong("since", 0)) : visible.from();
         var check = new Check(app, generation, mode, key, now, since, visible, notifications(app, key, upgrade(app, mode)));
         running = generation;
-        if (setup) check.prepare(null);
-        else Phone.alarms(app, now - AlarmQueue.LATE_WINDOW_MS, open(check.posted), (result, error) -> {
-            if (check.stale()) return;
-            if (error != null || result == null) check.retry();
-            else check.prepare(result);
-        });
+        check.read();
     }
 
     /** A notification of this plan that is still open, and what it shows. */
@@ -212,16 +205,6 @@ final class Reminders {
             if (key != null) posts.put(post.getTag(), new Post(key, post.getNotification().extras.getString(FACE)));
         }
         return posts;
-    }
-
-    private static JSONArray open(Map<String, Post> posted) {
-        var active = new JSONArray();
-        try {
-            for (var post : posted.values()) {
-                active.put(new JSONObject().put("id", post.key.id()).put("at", post.key.at()));
-            }
-        } catch (JSONException impossible) { throw new AssertionError(impossible); }
-        return active;
     }
 
     /** Remove one handled alert at once. The next check would also find it. */
@@ -305,14 +288,44 @@ final class Reminders {
             return AlarmQueue.Ledger.start(key, AlarmQueue.EMPTY);
         }
 
-        void prepare(JSONObject result) {
+        /** The ledger names the alerts that still have to ring, so read it before the plan. */
+        void read() {
             LOCAL.execute(() -> {
                 try {
                     var ledger = load();
+                    var open = new ArrayList<AlarmQueue.Key>();
+                    for (var post : posted.values()) open.add(post.key);
+                    var confirm = ledger.confirm(open, started);
+                    MAIN.post(() -> ask(ledger, confirm));
+                } catch (IOException | JSONException | IllegalArgumentException unavailable) {
+                    MAIN.post(this::retry);
+                }
+            });
+        }
+
+        private void ask(AlarmQueue.Ledger ledger, JSONArray confirm) {
+            if (stale()) return;
+            // Before the first download there is only the ledger.
+            if (mode.equals("setup")) prepare(ledger, null);
+            else Phone.alarms(app, started - AlarmQueue.LATE_WINDOW_MS, confirm, (result, error) -> {
+                if (stale()) return;
+                if (error != null || result == null) retry();
+                else prepare(ledger, result);
+            });
+        }
+
+        private void prepare(AlarmQueue.Ledger ledger, JSONObject result) {
+            LOCAL.execute(() -> {
+                try {
                     var current = result == null ? ledger.queue() : AlarmQueue.read(result, started);
                     long sequence = result == null ? -1 : result.optLong("alarm_seq", -1);
                     if (result != null && current.through() <= started) throw new JSONException("Expired schedule");
-                    var delivery = ledger.evaluate(current, started, System.currentTimeMillis(), since);
+                    long now = System.currentTimeMillis();
+                    var delivery = ledger.evaluate(current, started, now, since);
+                    var open = new HashSet<AlarmQueue.Key>();
+                    for (var alert : delivery.change().due()) open.add(alert.key());
+                    for (var post : posted.values()) open.add(post.key);
+                    long expiry = current.enabled() ? current.expiry(open, now) : 0;
                     var withdrawn = new HashSet<String>();
                     var outdated = new HashMap<String, AlarmQueue.Alert>();
                     if (result != null && current.enabled()) {
@@ -320,13 +333,13 @@ final class Reminders {
                         posted.forEach((tag, post) -> {
                             var alert = valid.get(post.key);
                             if (alert == null) withdrawn.add(tag);
-                            else if (!alert.face().equals(post.face)) outdated.put(tag, alert);
+                            else if (!alert.face(now).equals(post.face)) outdated.put(tag, alert);
                         });
                     }
                     // A JS event has no OS notification to reconcile after a crash.
                     // Claim it first. For system delivery persist the unfinished batch.
                     save(app, screen.showing() ? delivery.complete() : delivery.staged());
-                    MAIN.post(() -> deliver(delivery, withdrawn, outdated, sequence));
+                    MAIN.post(() -> deliver(delivery, withdrawn, outdated, expiry, sequence));
                 } catch (IOException | JSONException | IllegalArgumentException unavailable) {
                     MAIN.post(this::retry);
                 }
@@ -334,7 +347,7 @@ final class Reminders {
         }
 
         void deliver(AlarmQueue.Delivery delivery, Set<String> withdrawn, Map<String, AlarmQueue.Alert> outdated,
-                     long sequence) {
+                     long expiry, long sequence) {
             var due = delivery.change().due();
             if (running != ticket) return;
             if (!current(sequence)) {
@@ -348,7 +361,7 @@ final class Reminders {
             settings(app).edit().putLong("through", next.through()).putBoolean("enabled", next.enabled())
                     .remove("since").apply();
             if (mode.equals("paired") && Device.storage(app).contains("snapshot")) clearLegacy(app);
-            long wake = delivery.wake(mode.equals("setup"));
+            long wake = delivery.wake(mode.equals("setup"), expiry);
             boolean posting = !screen.showing() && !due.isEmpty();
             // Keep a wake within the late window until all OS posts are acknowledged.
             if (posting) arm(app, System.currentTimeMillis() + RETRY_MS);
@@ -427,11 +440,18 @@ final class Reminders {
         }
     }
 
+    // Android identifies an intent by its data and keeps the extras of the first
+    // one. Every version of a notification therefore has its own intents. One
+    // that is still held from an earlier version stays as it was shown.
     private static PendingIntent button(Context context, String plan, String tag, AlertAction action) {
-        var intent = new Intent(context, AlertReceiver.class).setData(Uri.fromParts("planner", tag, action.name()))
-                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                .putExtra(AlertReceiver.PLAN, plan).putExtra(AlertReceiver.REQUEST, action.request().toString());
-        return PendingIntent.getBroadcast(context, 0, intent, REPLACE);
+        var data = Uri.fromParts("planner", tag, action.identity());
+        if (action.screen(Build.VERSION.SDK_INT)) {
+            return PendingIntent.getActivity(context, 0,
+                    UnlockActivity.intent(context, plan, action.request()).setData(data), PendingIntent.FLAG_IMMUTABLE);
+        }
+        var intent = AlertReceiver.intent(context, AlertReceiver.class, plan, action.request()).setData(data)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static Notification.Action action(Context context, int label, PendingIntent intent, boolean unlock) {
@@ -444,8 +464,9 @@ final class Reminders {
     private static void notifyAlarm(Context context, String plan, AlarmQueue.Alert alert, String tag) {
         var tap = PendingIntent.getActivity(context, 0, AlertLink.item(alert.item()).intent(context),
                 PendingIntent.FLAG_IMMUTABLE);
+        long now = System.currentTimeMillis();
         var face = new Bundle();
-        face.putString(FACE, alert.face());
+        face.putString(FACE, alert.face(now));
         var notification = new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_reminder)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -453,14 +474,14 @@ final class Reminders {
                 .setCategory(Notification.CATEGORY_REMINDER).setOnlyAlertOnce(true)
                 .setContentIntent(tap).setWhen(alert.at()).setAutoCancel(true).addExtras(face);
         try {
-            for (var action : AlertAction.of(alert, System.currentTimeMillis())) {
+            for (var action : AlertAction.of(alert, now)) {
                 notification.addAction(action(context, action.label(), button(context, plan, tag, action),
                         action.unlock()));
             }
             // Before the first complete download there is no local plan to change.
             if (alert.work() != null) {
                 var picker = PendingIntent.getActivity(context, 0,
-                        AlertActivity.intent(context, plan, tag, alert), REPLACE);
+                        AlertActivity.intent(context, plan, tag, alert, now), PendingIntent.FLAG_IMMUTABLE);
                 notification.addAction(action(context, R.string.alert_more, picker, true));
             }
             context.getSystemService(NotificationManager.class).notify(tag, NOTIFICATION, notification.build());

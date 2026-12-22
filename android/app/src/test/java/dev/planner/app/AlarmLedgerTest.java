@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -46,7 +47,7 @@ public final class AlarmLedgerTest {
         assertEquals(8, updated.revision());
         assertEquals(ITEM, updated.json().getString("item_id"));
         assertEquals(6, updated.json().length());
-        assertEquals(at + 5000, check.wake(false));
+        assertEquals(at + 5000, check.wake(false, 0));
         assertTrue(restart(check.complete()).evaluate(current, at + 30, at + 40, 0).change().due().isEmpty());
     }
 
@@ -79,7 +80,7 @@ public final class AlarmLedgerTest {
                 at, at, 0).change().due().isEmpty());
         var later = schedule(at + 10, true, alert("deadline", at + 500));
         var postponed = rolledBack.complete().evaluate(later, at + 10, at + 10, 0);
-        assertEquals(at + 500, postponed.wake(false));
+        assertEquals(at + 500, postponed.wake(false, 0));
         var due = restart(postponed.complete()).evaluate(later, at + 500, at + 500, 0);
         assertEquals(1, due.change().due().size());
         assertNotEquals(due.change().due().get(0).key().tag("plan"), new AlarmQueue.Key("deadline", at).tag("plan"));
@@ -112,14 +113,14 @@ public final class AlarmLedgerTest {
         var second = alert("start", at + 1000);
         var before = initial(first, second);
         var pause = before.evaluate(schedule(at, false, first, second), at, at, 0);
-        assertEquals(0, pause.wake(false));
+        assertEquals(0, pause.wake(false, 0));
         assertTrue(pause.change().due().isEmpty());
         assertTrue(pause.complete().queue().pending().isEmpty());
         var current = schedule(at, true, first, second);
         for (var check : List.of(restart(pause.complete()), before, AlarmQueue.Ledger.start("plan", AlarmQueue.EMPTY))) {
             var resume = check.evaluate(current, at + 10, at + 10, check == before ? at + 10 : 0);
             assertTrue(resume.change().due().isEmpty());
-            assertEquals(at + 1000, resume.wake(false));
+            assertEquals(at + 1000, resume.wake(false, 0));
             var after = restart(resume.complete()).evaluate(current, at + 1001, at + 1001, 0);
             assertEquals(1, after.change().due().size());
             assertEquals("start", after.change().due().get(0).id());
@@ -132,7 +133,7 @@ public final class AlarmLedgerTest {
         var setup = AlarmQueue.Ledger.start("setup:phone", old);
         var offline = setup.evaluate(old, at + 1, at + 1, 0);
         assertEquals(1, offline.change().due().size());
-        assertEquals(at + 1000, offline.wake(true));
+        assertEquals(at + 1000, offline.wake(true, 0));
         var alert = offline.change().due().get(0);
         var active = Set.of(alert.key().tag("setup:phone"));
         var interrupted = restart(offline.staged()).bind("plan", "setup:phone").evaluate(old, at + 2, at + 2, 0);
@@ -151,21 +152,52 @@ public final class AlarmLedgerTest {
     @Test public void graceIsInclusiveAndHorizonAdvancesWithoutNetworkOrInterveningAlerts() throws Exception {
         var empty = initial();
         var next = empty.evaluate(schedule(START, true), START, START, 0);
-        assertEquals(START + 29 * DAY, next.wake(false));
-        assertEquals(0, next.wake(true));
+        assertEquals(START + 29 * DAY, next.wake(false, 0));
+        assertEquals(0, next.wake(true, 0));
         long day45 = START + 45 * DAY;
         var earlier = alert("too late", day45 - 1);
         var valid = alert("meeting", day45);
-        var window = schedule(next.wake(false), true, earlier, valid);
-        var expanded = restart(next.complete()).evaluate(window, next.wake(false), next.wake(false), 0);
-        assertEquals(day45 - 1, expanded.wake(false));
+        var window = schedule(next.wake(false, 0), true, earlier, valid);
+        var expanded = restart(next.complete()).evaluate(window, next.wake(false, 0), next.wake(false, 0), 0);
+        assertEquals(day45 - 1, expanded.wake(false, 0));
         long now = day45 + AlarmQueue.LATE_WINDOW_MS;
         for (var ledger : List.of(empty, restart(expanded.complete()))) {
             var wake = ledger.evaluate(schedule(now, true, earlier, valid), now, now, 0);
             assertEquals(1, wake.change().due().size());
             assertEquals("meeting", wake.change().due().get(0).id());
-            assertEquals(now + 29 * DAY, wake.wake(false));
+            assertEquals(now + 29 * DAY, wake.wake(false, 0));
         }
+    }
+
+    private static Set<AlarmQueue.Key> confirmed(AlarmQueue.Ledger ledger, long now, AlarmQueue.Key... open)
+            throws Exception {
+        var rows = ledger.confirm(List.of(open), now);
+        var keys = new HashSet<AlarmQueue.Key>();
+        for (int i = 0; i < rows.length(); i++) {
+            keys.add(new AlarmQueue.Key(rows.getJSONObject(i).getString("id"), rows.getJSONObject(i).getLong("at")));
+        }
+        assertEquals(rows.length(), keys.size());
+        return keys;
+    }
+
+    @Test public void undeliveredAlertsAreConfirmedWithThePlanThroughTheLateWindow() throws Exception {
+        long at = START + 100, late = AlarmQueue.LATE_WINDOW_MS;
+        var due = new AlarmQueue.Key("due", at);
+        var posted = new AlarmQueue.Key("posted", at - late);
+        var ledger = restart(initial(alert("due", at), alert("tomorrow", at + DAY)));
+        assertEquals(Set.of(), confirmed(ledger, START - DAY));
+        // One can come due while the plan is being read.
+        assertEquals(Set.of(due), confirmed(ledger, at - 1000));
+        assertEquals(Set.of(due, posted), confirmed(ledger, at + late, posted));
+        assertEquals(Set.of(posted), confirmed(ledger, at + late + 1, posted));
+        // A trigger with an older notification rings at its latest time only.
+        assertEquals(Set.of(due), confirmed(ledger, at, new AlarmQueue.Key("due", at - 60_000)));
+
+        var schedule = schedule(at, true, alert("due", at));
+        var delivered = restart(ledger.evaluate(schedule, at, at, 0).complete());
+        assertEquals(Set.of(), confirmed(delivered, at + 1));
+        var paused = restart(ledger.evaluate(schedule(at, false, alert("due", at)), at, at, 0).complete());
+        assertEquals(Set.of(), confirmed(paused, at + 1));
     }
 
     @Test public void foregroundIsDecidedAtDeliveryEvenIfAndroidWakesLate() {
