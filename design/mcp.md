@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 21 December 2026.** Planner exposes 81 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 22 December 2026.** Planner exposes 81 tools via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -83,6 +83,8 @@ A possible **Follow shared view** setting would let the owner deliberately mirro
 
 Follow [task scheduling](../DESIGN.md#scheduling-a-task). Scheduling a session requires a task ID. Creating an appointment acts directly on an event. Neither operation needs a pre-created block. For recurring schedules, identify the target occurrence or series and explicitly select the scope of a move or removal. Finishing an occurrence changes only that occurrence. A change to one series cannot move other sessions or the task deadline.
 
+A [repeating deadline](../docs/commands.md#repeating-deadlines) belongs to the task. `complete_task` records one completion and moves the deadline, leaving the same task open. An agent names the `occurrence` it means so a delayed or repeated request never settles the next one. Undoing a completion removes history, so it needs `delete_completion` too. Never skip missed deadlines without being asked.
+
 Follow the [same record identities, revisions and retry rules as the UI](../DESIGN.md#offline-planning-and-sync). Check current permissions on every retry. An authorized retry with the same operation ID and input must not duplicate a task, reminder or session. A new edit based on a stale revision must report a conflict so the agent can read the current record before deciding what to do. `append_note` replaces nothing, so it adds to the latest notes and checks a revision only when the caller supplies one. A caller that chose the item by its link can require that link with `expected_url`. Moving one session must leave other sessions and the task deadline untouched.
 
 ## Tool matrix
@@ -93,7 +95,7 @@ The read/write preset includes the read column. **Custom** can select a subset o
 | --- | --- | --- |
 | Discovery and attention | `search`, `query_view` using `agenda`, `overdue` or `missed` | Use the specific action for the result below. |
 | Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `set_list_color`, `set_list_keep_on_list`, `reorder_list`, `move_task_to_list`, `reorder_task`, `set_keep_on_list` |
-| Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements | `create_task`, `update_task`, `append_note`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date`, `duplicate_task`. Use `create_tasks` and `update_tasks` for a group. |
+| Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements, `list_completions` | `create_task`, `update_task`, `append_note`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date`, `update_completion`, `duplicate_task`. Use `create_tasks` and `update_tasks` for a group. |
 | Checklists | `get_task` with every step in order, `list_tasks` with progress and the `checklist` filter | `create_step`, `rename_step`, `complete_step`, `reopen_step`, `reorder_step` |
 | Untimed Day lists | `get_day_list` for any date including today, `get_day_entry` | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list`, `defer_plan` |
 | Calendar and work sessions | `get_calendar` for a day, week or range, `find_free_time`, `list_sessions`, `get_session` | `schedule_session`, `reschedule_session`, `schedule_day_entry`, `move_session_to_day_list`, `finish_session`, `reopen_session`, `unschedule_session` |
@@ -101,7 +103,7 @@ The read/write preset includes the read column. **Custom** can select a subset o
 | Reminders and repeat rules | `list_reminders`, `get_reminder`, schedules on source items | `set_reminder`, `snooze_reminder`, `dismiss_reminder`, `set_recurrence` |
 | Tags and contexts | `list_tags`, `get_tag`, `list_views`, `get_view`, `query_view`, search within a view | `create_tag`, `rename_tag`, `attach_tag`, `detach_tag`, `create_view`, `rename_view`, `update_view`, `set_starred` |
 
-**Explicit deletion only.** The eight deletion permissions are `delete_task`, `delete_step`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_tag` and `delete_view`. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Kevin requested independent creation, renaming and deletion of lists and saved views. Refuse deletion of the last list, a nonempty list or one still used by a saved view. Deleting a task permanently removes its placements. There is no agent Undo. See [recovery policy](../DESIGN.md#implementation-decisions).
+**Explicit deletion only.** The nine deletion permissions are `delete_task`, `delete_step`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_completion`, `delete_tag` and `delete_view`. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Kevin requested independent creation, renaming and deletion of lists and saved views. Refuse deletion of the last list, a nonempty list or one still used by a saved view. Deleting a task permanently removes its placements. There is no agent Undo. See [recovery policy](../DESIGN.md#implementation-decisions).
 
 Use `at_top: true` with `create_task` or `add_to_day_list` to insert a new record first in that list or date. The default is to append. Adding an existing Day entry leaves its order unchanged. Moving existing records still requires the corresponding reorder grant.
 
@@ -137,6 +139,7 @@ For a deadline conflict the server returns `deadline_warning`. A caller choosing
 
 - Save long multiline text with a unique phrase at the end. Find it by that phrase. Recover the exact text through the UI, CLI, HTTP and MCP. Edit an unrelated field and verify the full text survives. Follow a multi-page search to the last match.
 - Use a real MCP client to enumerate each preset. Compare the discovered schemas with the published catalog, validate sample successes and tool errors, and pass returned identifiers into subsequent calls without parsing text.
+- Complete a repeating task twice with the same `occurrence` and confirm one history entry. Read it back through `list_completions`, correct its date, then undo it with and without the `delete_completion` grant.
 - Run the sample queries above through MCP, HTTP and CLI JSON. Compare record IDs, groups and order with the UI for the same view and date. Exercise combined filters, empty results, ambiguous names and multiple pages. Check that adding a filter leaves the saved view unchanged.
 - Restrict a credential after its first page of results. Verify that the next page, search and view queries honor the new grant immediately, including nested data.
 - A new credential can read the agenda. It cannot create, edit or delete. A read/write agent still cannot delete without a separate grant.

@@ -44,7 +44,7 @@ The **Calendar** link inside Day opens that date. On Android, the bottom Calenda
 
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
 - Each date has its own manual order. New entries go to the end. Drag the dotted grip in Day or Calendar’s Day list or press Alt + ↑/↓ on the task. Day groups open tasks first and lets you reorder within each group. Reordering a day leaves other dates and the source list alone.
-- The circle beside a task completes it across its dates and keeps its placements. Reopen it from **Done** in its list or on any planned date. To finish one block and keep the task open, choose **⋯ → Finish this session** in Day or press **Space** on the session title. Use **Reopen this session** to reverse it. Untimed Day list entries have no separate completion state. A repeating monthly deadline advances on completion and the task stays open.
+- The circle beside a task completes it across its dates and keeps its placements. Reopen it from **Done** in its list or on any planned date. To finish one block and keep the task open, choose **⋯ → Finish this session** in Day or press **Space** on the session title. Use **Reopen this session** to reverse it. Untimed Day list entries have no separate completion state. A task with a [repeating deadline](#repeating-deadlines) stays open for its next date.
 - A block can end at midnight. Split overnight work across two dates. Planner permits overlapping commitments and treats two adjacent blocks as separate intervals. Free-time calculations include commitments outside the selected view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
 - A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.
@@ -74,7 +74,29 @@ A task can have several independent schedules. Each schedule can repeat daily, w
 
 When changing the repeat frequency, a skipped date that belongs to the revised series stays skipped. A moved or completed occurrence therefore keeps its own history.
 
-Monthly schedules remember their original day. January 31 is followed by February 28 or 29, then March 31. Moving a monthly series to a new date sets a new anchor. Changing just the time at the February occurrence keeps the old anchor. For a monthly deadline, completing the task advances its deadline one month at a time so a late completion never skips a month.
+Monthly schedules remember their original day. January 31 is followed by February 28 or 29, then March 31. Moving a monthly series to a new date sets a new anchor. Changing just the time at the February occurrence keeps the old anchor.
+
+## Repeating deadlines
+
+Use a repeating deadline for one job that comes back, such as a bill or a filter change. Set **Due date**, then choose **Repeat**. It stays one task with the same notes, tags and list. Completing it records the date you did the work and moves the deadline on.
+
+| Repeat | Next deadline |
+| --- | --- |
+| Daily, Weekly | The next day, or the same weekday a week later |
+| Monthly, Yearly | The same intended day. Shorter months use their last day, so January 31 is followed by February 28 or 29, then March 31. February 29 falls on February 28 between leap years. |
+| Days after completion | That many days after the date you actually finished |
+
+Fixed dates follow the calendar however late you finish. Each completion settles one date, so a late one never skips a deadline. After several missed dates choose **Skip to…** in the task, its **⋯** menu or **Needs attention** to move to the first date that is today or later. Skipping adds nothing to the history, and Planner never skips by itself.
+
+**Completion history** in the task shows each completion with the deadline it settled. The dates use Planner's time zone. A phone keeps the date you finished even if it syncs days later.
+
+- **Undo completion** on the latest entry removes it and restores its deadline. **Undo** in the message after completing does the same.
+- **Change completion date** corrects a mistake. If the current deadline was counted from that completion, it moves too.
+- **Remove from history** deletes one entry and leaves the deadline alone.
+
+Edits in the form apply when you save. To stop, choose **Doesn’t repeat**. The current deadline and history stay. Moving the deadline to another date also moves its intended day or weekday.
+
+A Day list entry reads as done once a completion covers its date, while later entries stay open. Entries before a deadline you still owe remain unfinished. Repeating work sessions are separate. Finishing one leaves the deadline alone, and completing the task leaves its sessions in place.
 
 ## Notifications
 
@@ -82,7 +104,7 @@ Select the default lead times for scheduled work and events. An item's custom se
 
 A Day list reminder uses a local clock. Keeping that reminder during conversion to a timed session preserves the original clock in addition to relative alerts. Two alerts at exactly the same instant for one occurrence are combined. A second commitment at the same time keeps its own alert.
 
-A task's own deadline reminder fires on the due date or the previous date, at 9 AM by default. Change the deadline reminder clock independently of timed sessions. Repeating monthly deadlines generate reminders for upcoming months. Finished sessions and completed tasks have no pending alerts.
+A task's own deadline reminder fires on the due date or the previous date, at 9 AM by default. Change the deadline reminder clock independently of timed sessions. Daily, weekly, monthly and yearly deadlines generate reminders for their upcoming dates. A deadline that repeats after completion has one for its current date. Completing an occurrence cancels its deadline reminder and any Day list reminder for a date it settled. Finished sessions and completed tasks have no pending alerts.
 
 **Pause all** leaves the schedule available to inspect. Clients check the delivery switch before posting alerts. On resume, only future alerts are eligible. A disconnected device can continue to use its last known settings until it reconnects.
 

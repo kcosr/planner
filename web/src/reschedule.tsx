@@ -1,11 +1,12 @@
 import { useId, useState } from 'react'
-import { AlarmClock, CalendarDays, CheckCheck, Clock3, Ellipsis, Flag, Pencil } from 'lucide-react'
+import { AlarmClock, CalendarDays, CheckCheck, Clock3, Ellipsis, FastForward, Flag, Pencil } from 'lucide-react'
 import { Dialog } from './app/ui'
 import {
   alertTimes,
   clock,
   clockLabel,
   dateLabel,
+  datedLabel,
   freeTime,
   fromISO,
   iso,
@@ -23,11 +24,14 @@ import {
   type Plan,
 } from './calendar'
 
+import { repeatSummary, skipTo } from './deadlines'
+
 export type DaySelection = { day: number; tasks: Entry[] }
 export type Shortcuts = {
   defaults: string
   day: (entry: Entry, date: number) => void
   more: (entry: Entry) => void
+  skip: (i: Item) => void
   busy: boolean
 }
 
@@ -353,6 +357,7 @@ export function Attention({
             )}
             <small>{dayEffect({ i, p }, actions.defaults)}</small>
             <DayShortcuts entry={{ i, p }} actions={actions} />
+            <SkipMissed i={i} actions={actions} />
             {older.length > 0 && <OlderPlans i={i} older={older} actions={actions} />}
           </div>
         </div>
@@ -368,6 +373,24 @@ export function Attention({
         />
       )}
     </div>
+  )
+}
+
+// Only offer this for a fixed schedule. Nothing skips a deadline by itself.
+function SkipMissed({ i, actions }: { i: Item; actions: Shortcuts }) {
+  const next = skipTo(i)
+  if (next === undefined) return null
+  const date = next === today ? 'today' : datedLabel(next)
+  return (
+    <button
+      type="button"
+      className="border skipMissed"
+      disabled={actions.busy}
+      title={repeatSummary(i)}
+      onClick={() => actions.skip(i)}
+    >
+      <FastForward /> Skip missed dates · Due {date}
+    </button>
   )
 }
 

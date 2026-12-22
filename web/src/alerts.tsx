@@ -8,8 +8,6 @@ import {
   iso,
   lastDate,
   name,
-  nextMonth,
-  at as date,
   occurrences,
   range,
   readClock,
@@ -17,6 +15,7 @@ import {
   type Item,
   type Plan,
 } from './calendar'
+import { finished, sameRule, settled } from './deadlines'
 import { bundled, onAlarm } from './offline'
 import { choiceLabels, resolve, snoozeChoices } from './snooze'
 import { actOnAlarm, trackAlerts, useStore, type Alarm } from './store'
@@ -39,26 +38,28 @@ export function alertWork(items: Item[], alarm: Alarm) {
   const day = fromISO(alarm.day)
   const root = i.plans.find((p) => p.id === alarm.plan_id)
   const p: Plan | undefined = root && occurrences(root, day, day)[0]
-  // A later monthly deadline cannot be completed before the current one.
+  // The current deadline comes first. A later one needs its details, and so
+  // does a planned day that an older occurrence would leave open.
+  const after = i.event ? undefined : finished(i)
+  const completes =
+    alarm.kind === 'due' ? i.due === day : alarm.kind === 'day' && !!after && (after.done || settled(after, day))
   const primary =
-    alarm.kind === 'session'
-      ? p && 'Finish session'
-      : alarm.kind === 'day' || (alarm.kind === 'due' && i.due === day)
-        ? 'Complete'
-        : undefined
-  return { i, p, day, primary }
+    alarm.kind === 'session' ? (p ? 'Finish session' : undefined) : completes ? 'Complete' : undefined
+  const nextDue = after && !after.done ? after.due : null
+  return { i, p, day, primary, nextDue }
 }
 export type AlertWork = NonNullable<ReturnType<typeof alertWork>>
 /**
  * An alert with a fixed clock survives a move of its session, and a deadline
- * alert survives a change to its repeat. Only finish work as it was shown.
+ * alert survives a change to its repeat. A repeat counted from an early
+ * completion can return to the same date. Only finish work as it was shown.
  */
 export const sameWork = (a: AlertWork, b: AlertWork) =>
   a.p?.start === b.p?.start &&
   a.p?.minutes === b.p?.minutes &&
   a.i.due === b.i.due &&
-  a.i.monthly === b.i.monthly &&
-  a.i.monthAnchor === b.i.monthAnchor
+  sameRule(a.i.dueRepeat, b.i.dueRepeat) &&
+  a.i.completions.at(-1)?.id === b.i.completions.at(-1)?.id
 
 // A reload, event stream update or second tab can see the same 30-day
 // schedule. Keep just trigger keys for the short delivery grace period.
@@ -270,7 +271,7 @@ export function AlertOptions({
     setSaving(false)
     if (saved) snoozed(label(until))
   }
-  const { i, p } = work ?? {}
+  const { i, p, nextDue = null } = work ?? {}
   const start = p?.start != null ? { day: p.day, minute: p.start } : undefined
   const rings = alarms?.alarms.filter((a) => a.plan_id === alarm.plan_id && a.day === alarm.day).map((a) => a.at)
   const picked = fromISO(draft.date)
@@ -279,8 +280,6 @@ export function AlertOptions({
   const target = valid ? resolve(zone, picked, hours * 60 + minutes) : undefined
   const earliest = Math.max(now, alarm.at)
   const shifted = target !== undefined && readClock(zone, new Date(target)).minute !== hours * 60 + minutes
-  const nextDue =
-    i?.monthly && i.due !== null ? nextMonth(i.due, 1, i.monthAnchor ?? date(i.due).getUTCDate()) : null
   const local = Intl.DateTimeFormat().resolvedOptions().timeZone
   return (
     <Dialog title="Reminder" close={close} locked={saving || busy} dismissOnBackdrop>

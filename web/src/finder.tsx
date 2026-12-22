@@ -24,6 +24,7 @@ import {
   planOrder,
   fromISO,
   upcoming,
+  upcomingPlans,
   viewSummary,
   allPlans,
   dateLabel,
@@ -34,6 +35,7 @@ import {
   today,
   type Item,
 } from './calendar'
+import { doneOn, recurring, repeatSummary, skipTo } from './deadlines'
 import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './organizer'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
@@ -64,8 +66,7 @@ function when(d: number) {
   return d === today ? 'Today' : d === today + 1 ? 'Tomorrow' : dateLabel(d)
 }
 function taskPlan(x: Item) {
-  const next = x.plans
-    .map(upcoming)
+  const next = upcomingPlans(x)
     .filter((p) => !p.finished)
     .sort((a, b) => a.day - b.day)[0]
   return !x.plans.length
@@ -137,14 +138,15 @@ export function Finder({
         : /^\d{4}-\d{2}-\d{2}$/.test(typed)
           ? fromISO(typed)
           : NaN
-  const keywords = (i: Item) =>
+  const keywords = (i: Item, day?: number) =>
     [
       i.list,
       i.notes,
       ...i.checklist.map((s) => s.title),
       i.url,
       ...i.tags.map((t) => '#' + t),
-      i.done ? 'done completed' : 'open',
+      (day === undefined ? i.done : doneOn(i, { day })) ? 'done completed' : 'open',
+      recurring(i) ? 'repeating ' + repeatSummary(i) : '',
       i.focus ? 'starred' : '',
       overdue(i) ? 'overdue' : '',
       i.due !== null ? 'due ' + name(i.due) + ' ' + iso(i.due) : '',
@@ -164,7 +166,9 @@ export function Finder({
         command('Task actions', i.title, () => o.more(i, { placement: p }))
         command(i.checklist.length ? 'Checklist' : 'Add checklist', i.title, () => o.checklist(i))
         command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
-        command(i.done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i))
+        command(doneOn(i, p) ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i, p))
+        if (skipTo(i) !== undefined) command('Skip missed dates', i.title, () => o.skip(i))
+        if (i.completions.length) command('Completion history', i.title, () => o.history(i))
         if (!i.done) {
           command('Schedule', i.title, () => o.schedule(i, p))
           const entry = todaysEntry(i)
@@ -172,9 +176,8 @@ export function Finder({
           else command('Remove from Today', i.title, () => o.remove(i, entry))
           const candidate =
             p ??
-            i.plans
+            upcomingPlans(i)
               .filter((x) => !x.finished)
-              .map(upcoming)
               .sort(planOrder)[0]
           if (candidate) command('Defer', i.title, () => o.open(i, candidate))
         }
@@ -254,7 +257,7 @@ export function Finder({
     ...allPlans(o.items)
       .map(({ i, p }) => ({
         i,
-        p: Number.isFinite(date) ? (occurrences(p, date, date)[0] ?? upcoming(p)) : upcoming(p),
+        p: Number.isFinite(date) ? (occurrences(p, date, date)[0] ?? upcoming(p, i)) : upcoming(p, i),
       }))
       .map(({ i, p }) => ({
         text: i.title,
@@ -263,7 +266,7 @@ export function Finder({
           .filter(Boolean)
           .join(' · '),
         keywords:
-          keywords(i) +
+          keywords(i, p.day) +
           ' ' +
           name(p.day) +
           ' ' +

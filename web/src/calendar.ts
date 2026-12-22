@@ -1,4 +1,5 @@
 import type { Step } from './checklist.ts'
+import { settled, type Completion, type DueRepeat } from './deadlines.ts'
 
 export const at = (d: number) => new Date(d * 86400000)
 export const iso = (d: number) => at(d).toISOString().slice(0, 10)
@@ -18,6 +19,10 @@ export function name(
 }
 export const weekday = (d: number) => name(d, { weekday: 'short' })
 export const dateLabel = (d: number) => name(d, { month: 'short', day: 'numeric' })
+export const datedLabel = (d: number) =>
+  at(d).getUTCFullYear() === at(today).getUTCFullYear()
+    ? dateLabel(d)
+    : name(d, { month: 'short', day: 'numeric', year: 'numeric' })
 export const monday = (d: number) => Math.floor((d + 3) / 7) * 7 - 3
 export const clock = (n: number) =>
   String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
@@ -85,8 +90,8 @@ export type Item = {
   done: boolean
   due: number | null
   dueAlert: string
-  monthly: boolean
-  monthAnchor?: number
+  dueRepeat?: DueRepeat
+  completions: Completion[]
   notes?: string
   url?: string
   timing?: string
@@ -111,7 +116,7 @@ export function item(title: string, list: string, plans: Plan[], options: Partia
     done: false,
     due: null,
     dueAlert: '',
-    monthly: false,
+    completions: [],
     checklist: [],
     ...options,
   }
@@ -121,6 +126,7 @@ export function isMissed(i: Item, p: Plan) {
     !i.done &&
     !i.event &&
     !p.finished &&
+    !settled(i, p.day) &&
     (p.day < today || (p.day === today && p.start !== null && p.start + p.minutes <= now))
   )
 }
@@ -225,11 +231,14 @@ export function occurrences(p: Plan, from: number, to: number): Plan[] {
 export function plansFor(items: Item[], from: number, to: number) {
   return items.flatMap((i) => i.plans.flatMap((p) => occurrences(p, from, to).map((p) => ({ i, p }))))
 }
-export function upcoming(p: Plan) {
+// A completed deadline can already have settled the first occurrence.
+export function upcoming(p: Plan, i: Item) {
   if (!p.repeat) return p
   const from = Math.max(p.day, today)
+  const next = occurrences(p, from, from + 32 * ((p.skip?.length ?? 0) + 2))
   return (
-    occurrences(p, from, from + 32 * ((p.skip?.length ?? 0) + 2))[0] ??
+    next.find((x) => i.event || !settled(i, x.day)) ??
+    next[0] ??
     occurrences(
       p,
       Math.max(p.day, Math.min(from, p.until ?? from) - 32 * ((p.skip?.length ?? 0) + 2)),
@@ -238,6 +247,7 @@ export function upcoming(p: Plan) {
     p
   )
 }
+export const upcomingPlans = (i: Item) => i.plans.map((p) => upcoming(p, i))
 export function editingAt(i: Item, p?: Plan) {
   if (!p?.series) return i
   return { ...i, plans: i.plans.map((x) => (x.id === p.series ? { ...x, day: p.day } : x)) }

@@ -97,6 +97,22 @@ export const test = base.extend<{ planner: Planner }>({
 })
 export { expect }
 
+/**
+ * Ring deadlines in the current minute and return that time. The service keeps
+ * its real clock and refuses a completion on a later date.
+ */
+export async function remindNow(page: Page, planner: Planner) {
+  const when = Math.floor(Date.now() / 60000) * 60000
+  const { settings } = await planner.state()
+  const value = new Date(when).toISOString().slice(11, 16)
+  const res = await page.request.post(planner.origin + '/api/preference', {
+    headers: { 'X-Planner': '1' },
+    data: { operation_id: randomUUID(), key: 'due_time', previous: settings.due_time ?? null, value },
+  })
+  expect(res.ok(), await res.text()).toBeTruthy()
+  return when
+}
+
 export async function scheduleTask(page: Page, title: string) {
   await page.getByRole('button', { name: 'Actions for ' + title, exact: true }).click()
   await page.getByRole('menuitem', { name: 'Schedule', exact: true }).click()

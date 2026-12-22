@@ -27,6 +27,8 @@ import { useStore } from './store'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
 import { TagChoices } from './views'
+import { DeadlineField } from './recurrence'
+import { complete, completedMessage, recorded, repeatSummary, settled, validRepeat } from './deadlines'
 import {
   usePreferences,
   type Field,
@@ -48,7 +50,6 @@ import {
   iso,
   isMissed,
   name,
-  nextMonth,
   now,
   occurrences,
   overdue,
@@ -57,6 +58,7 @@ import {
   suggestSession,
   time,
   today,
+  uid,
   type Item,
   type Plan,
 } from './calendar'
@@ -68,6 +70,12 @@ export function State({ i, p }: { i: Item; p?: Plan }) {
         <span className="state red">
           <Flag />
           Overdue · {dateLabel(i.due!)}
+        </span>
+      )}
+      {p && !i.event && !i.done && settled(i, p.day) && (
+        <span className="state green">
+          <Check />
+          Completed for {dateLabel(p.day)}
         </span>
       )}
       {p && isMissed(i, p) && (
@@ -231,6 +239,7 @@ type Props = {
   showPlan?: boolean
   /** Start in this field, whether or not it is pinned. */
   field?: Field
+  showHistory?: boolean
   addAt: (day: number, time: number) => void
   item: Item
   items: Item[]
@@ -262,6 +271,7 @@ export function Details({
   shortcuts,
   showPlan,
   field: opened,
+  showHistory,
   items,
   candidates,
   chooseTags,
@@ -295,6 +305,7 @@ export function Details({
   const form = useRef<HTMLFormElement>(null)
   const [question, ask] = useState<{ about: 'close' | 'add' } | { about: 'open'; task: Item } | null>(null)
   const { busy } = useStore()
+  const [completionId] = useState(uid)
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
   const [anotherDay, chooseDay] = useState<string | null>(null)
   const [dateNotice, explainDate] = useState('')
@@ -304,6 +315,7 @@ export function Details({
   // Opening a calendar slot reveals it for this edit. A task can also have a
   // selected day just to keep the right placement ready under More options.
   const [extra, reveal] = useState<Field[]>(() => {
+    if (showHistory) return ['deadline']
     if (!shared) return [...(showPlan ? (['schedule'] as const) : []), ...(opened ? [opened] : [])]
     const fields: Field[] = []
     if (item.url) fields.push('url')
@@ -396,7 +408,7 @@ export function Details({
     if (event === draft.event) return
     const first = item.plans[0]
     const changed = event ? { ...(first ?? plan(day, 540)), start: first?.start ?? 540 } : first
-    setDraft({ ...draft, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
+    setDraft({ ...draft, event, plans: changed ? [changed] : [], due: null, dueAlert: '', dueRepeat: undefined })
     pick(changed?.id)
   }
   function withDraft() {
@@ -436,7 +448,19 @@ export function Details({
   useLayoutEffect(() => {
     if (emptyStep && !expanded && !extra.includes('checklist')) reveal([...extra, 'checklist'])
   }, [emptyStep, expanded, extra])
-  const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !emptyStep && !needsTag && !needsList
+  const invalidRepeat = !i.event && !validRepeat(i)
+  useLayoutEffect(() => {
+    if (invalidRepeat && !expanded && !extra.includes('deadline')) reveal([...extra, 'deadline'])
+  }, [invalidRepeat, expanded, extra])
+  const canSave =
+    hasTarget &&
+    !!i.title.trim() &&
+    !invalid &&
+    !invalidUrl &&
+    !emptyStep &&
+    !invalidRepeat &&
+    !needsTag &&
+    !needsList
   function submit() {
     if (!canSave) return
     save(
@@ -446,11 +470,15 @@ export function Details({
       settings.addToTop ? topTarget : undefined,
     )
   }
+  // Completing a repeating task settles only the deadline shown in the form.
+  const repeating = !i.done && !!i.dueRepeat && i.due !== null
+  const already = repeating && recorded(i, today)
+  const finished = repeating && canSave && !already ? complete(i, completionId, today) : undefined
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     addToTop: '',
     list: i.list,
-    deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
+    deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.dueRepeat ? ' · ' + repeatSummary(i) : ''),
     notes: i.notes ? 'Notes' : '',
     checklist: i.checklist.length ? 'Checklist · ' + progress(i.checklist) : '',
     url: link?.host ?? '',
@@ -757,6 +785,7 @@ export function Details({
             !fresh &&
             !i.done &&
             !p.finished &&
+            !settled(i, p.day) &&
             !touched &&
             saved &&
             (missed ? (
@@ -911,45 +940,7 @@ export function Details({
       ),
       schedule: scheduleForm,
       deadline: (
-        <div className="stack compact">
-          <div className={i.due !== null ? 'fields' : ''}>
-            <label>
-              Due date
-              <input
-                type="date"
-                value={i.due === null ? '' : iso(i.due)}
-                onChange={(e) =>
-                  patch(
-                    e.target.value
-                      ? { due: fromISO(e.target.value), monthAnchor: undefined }
-                      : { due: null, dueAlert: '', monthly: false, monthAnchor: undefined },
-                  )
-                }
-              />
-            </label>
-            {i.due !== null && (
-              <label>
-                Due reminder
-                <select value={i.dueAlert} onChange={(e) => patch({ dueAlert: e.target.value })}>
-                  <option value="">None</option>
-                  <option value="on">Due day, {settings.due_time}</option>
-                  <option value="before">Day before, {settings.due_time}</option>
-                </select>
-              </label>
-            )}
-          </div>
-          {i.due !== null && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={i.monthly}
-                onChange={(e) => patch({ monthly: e.target.checked, monthAnchor: undefined })}
-              />
-              <Repeat /> Repeat monthly
-              {i.monthly ? ' · Next due ' + dateLabel(nextMonth(i.due, 1, i.monthAnchor)) : ''}
-            </label>
-          )}
-        </div>
+        <DeadlineField i={i} saved={item} dueTime={settings.due_time} change={patch} showHistory={showHistory} />
       ),
     }
     return (
@@ -1090,7 +1081,7 @@ export function Details({
                   <TagChoices choices={chooseTags} choose={(tag) => patch({ tags: [...i.tags, tag] })} />
                 </div>
               )}
-              {!i.event && (overdue(i) || i.done || (p && isMissed(i, p))) && (
+              {!i.event && (overdue(i) || i.done || (p && (isMissed(i, p) || settled(i, p.day)))) && (
                 <div className="row wrap statebar">
                   <State i={i} p={p} />
                   {i.done && (
@@ -1156,16 +1147,16 @@ export function Details({
               <button
                 type="button"
                 className="doneButton"
-                disabled={!canSave}
-                onClick={() =>
-                  save(
-                    { ...i, checklist: tidy(i.checklist), done: !i.done },
-                    i.done ? 'Task reopened' : 'Task completed',
-                  )
-                }
+                disabled={!canSave || (repeating && !finished)}
+                title={already ? 'Already completed today' : undefined}
+                onClick={() => {
+                  const checklist = tidy(i.checklist)
+                  if (finished) save({ ...finished, checklist }, completedMessage(finished))
+                  else save({ ...i, checklist, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
+                }}
               >
                 <Check />
-                {i.done ? 'Reopen task' : 'Complete task'}
+                {i.done ? 'Reopen task' : repeating ? 'Complete · Due ' + dateLabel(i.due!) : 'Complete task'}
               </button>
             )}
             <button type="button" onClick={dismiss}>

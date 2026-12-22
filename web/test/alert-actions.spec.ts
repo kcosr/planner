@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
-import { test, expect, type Planner } from './fixture'
+import { test, expect, remindNow, type Planner } from './fixture'
 
 // The service keeps its real clock. Tomorrow is always in its 30-day window,
 // and the browser clock moves to just before the reminder.
@@ -63,12 +63,13 @@ test('Finish on a card ends one occurrence and keeps the series and its deadline
 })
 
 test('Complete on a monthly deadline advances it once and names the next date', async ({ page, planner }) => {
+  const when = await remindNow(page, planner)
   const rent = await task(planner, { title: 'Rent' })
   const { revision } = await planner.op('set_due_date', {
     id: rent.id,
     expected_revision: (await rent.read()).revision,
-    due: day(1),
-    monthly: true,
+    due: day(0),
+    due_repeat: { every: 'monthly' },
   })
   await planner.op('set_reminder', {
     id: rent.id,
@@ -76,7 +77,7 @@ test('Complete on a monthly deadline advances it once and names the next date', 
     source: 'deadline',
     when_due: 'on_date',
   })
-  await deliver(page, at(1, '09:00'))
+  await deliver(page, when)
   await cards(page).getByRole('button', { name: 'More…' }).click()
   await expect(options(page).getByRole('button', { name: /^Complete task/ })).toContainText('Next due')
   await expect(options(page).getByRole('button', { name: /^Finish session/ })).toHaveCount(0)
@@ -86,7 +87,8 @@ test('Complete on a monthly deadline advances it once and names the next date', 
   await expect(cards(page)).toHaveCount(0)
   const saved = await rent.read()
   expect(saved.done).toBeFalsy()
-  expect(saved.due!.slice(0, 7) > day(1).slice(0, 7)).toBe(true)
+  expect(saved.completions).toMatchObject([{ due: day(0), completed_on: day(0), next_due: saved.due }])
+  expect(saved.due!.slice(0, 7) > day(0).slice(0, 7)).toBe(true)
 })
 
 test('an appointment offers every quick time but no completion', async ({ page, planner }) => {

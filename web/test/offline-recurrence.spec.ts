@@ -1,0 +1,153 @@
+import type { Page } from '@playwright/test'
+import type { Snapshot } from '../src/store'
+import { expect, type Planner } from './fixture'
+import { test, type Phone } from './phone'
+
+const day = 86400000
+const date = (n: number) => new Date(Date.now() + n * day).toISOString().slice(0, 10)
+const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name, exact: typeof name === 'string' })
+const dialog = (p: Page) => p.getByRole('dialog').last()
+// The phone numbers its own versions, so compare everything else.
+const agree = async (phone: Phone, planner: Planner) => {
+  const plain = (items: Snapshot['items']) =>
+    items.map((i) => ({ ...i, revision: 0, plans: i.plans.map((p) => ({ ...p, revision: 0 })) }))
+  expect(plain(phone.snapshot.items)).toEqual(plain((await planner.state()).items))
+}
+const only = async (planner: Planner) => (await planner.state()).items[0]
+const filter = async (planner: Planner, due: string, days = 90) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', {
+    title: 'Replace water filter',
+    list_id,
+    due,
+    due_repeat: { every: 'after_completion', days },
+  })
+}
+const complete = async (phone: Phone) => {
+  await button(phone.page, 'Complete Replace water filter').click()
+  await expect.poll(() => phone.snapshot.items[0].completions).toHaveLength(1)
+}
+
+test('an offline completion keeps the day the work was done through a late delivery', async ({
+  phone,
+  planner,
+  page,
+}) => {
+  await filter(planner, date(-3))
+  phone.now = Date.now() - 2 * day
+  await phone.open(true)
+  const p = phone.page
+  await complete(phone)
+  await expect(p.locator('.toast-region').last()).toContainText('Completed · Next due')
+  const entry = { due: date(-3), completed_on: date(-2), next_due: date(88) }
+  expect(phone.snapshot.items[0]).toMatchObject({ done: false, due: date(88), completions: [entry] })
+  expect((await only(planner)).completions).toEqual([])
+
+  // The phone restarts and reconnects two days later.
+  await p.reload()
+  await phone.tick(Date.now())
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  const item = await only(planner)
+  expect(item).toMatchObject({ done: false, due: date(88), completions: [entry] })
+  await agree(phone, planner)
+  await expect(page.locator('.dueText')).not.toHaveClass(/overdue/)
+  await page.locator('.listTitle').click()
+  await dialog(page).locator('.completionHistory summary').click()
+  await expect(dialog(page).locator('.completionHistory li')).toContainText('1 day late')
+
+  // Undo after delivery restores the deadline on both devices.
+  await button(p, 'Undo last change').click()
+  await expect.poll(() => phone.snapshot.items[0]).toMatchObject({ due: date(-3), completions: [] })
+  await phone.settleLostReply()
+  expect(await only(planner)).toMatchObject({ due: date(-3), completions: [] })
+  expect(phone.network).toEqual([])
+})
+
+test('completing the same deadline on two devices counts once and other dates are reviewed', async ({
+  phone,
+  planner,
+}, info) => {
+  await filter(planner, date(-3))
+  phone.now = Date.now() - 2 * day
+  const p = phone.page
+  await p.setViewportSize({ width: 360, height: 720 })
+  await phone.open(true)
+  await complete(phone)
+  const { id, revision } = await only(planner)
+  await planner.op('complete_task', { id, expected_revision: revision, completed_on: date(-1) })
+  await phone.tick(Date.now())
+  await phone.pull()
+  expect(phone.status.conflicts).toHaveLength(1)
+  await p.getByRole('button', { name: /Sync details.*needs review/ }).click()
+  await p.locator('.syncDifference').click()
+  const review = p.getByRole('dialog', { name: 'Resolve differences' })
+  await expect(review).toContainText('Completion history')
+  await expect(review.locator('.syncVersions')).toContainText('Completed ' + date(-2) + ' · Due ' + date(-3))
+  await expect(review.locator('.syncVersions')).toContainText('Completed ' + date(-1) + ' · Due ' + date(-3))
+  await p.screenshot({ path: info.outputPath('review-360.png'), animations: 'disabled' })
+  await review.getByRole('radio', { name: /Use this phone/ }).check()
+  await review.getByRole('button', { name: 'Apply choice' }).click()
+  await expect(review).toHaveCount(0)
+  await phone.settleLostReply()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  const item = await only(planner)
+  expect(item.due).toBe(date(88))
+  expect(item.completions).toEqual([expect.objectContaining({ due: date(-3), completed_on: date(-2) })])
+  await agree(phone, planner)
+
+  // The same date on both devices is one completion with nothing to decide.
+  await p.keyboard.press('Escape')
+  await phone.tick(Date.now())
+  await planner.op('set_due_date', { id, expected_revision: item.revision, due: date(0) })
+  await phone.pull()
+  await button(p, 'Complete Replace water filter').click()
+  await expect.poll(() => phone.snapshot.items[0].completions).toHaveLength(2)
+  await planner.op('complete_task', { id, expected_revision: (await only(planner)).revision })
+  await phone.pull()
+  expect(phone.status).toMatchObject({ pending: 0, conflicts: [] })
+  expect((await only(planner)).completions).toHaveLength(2)
+  await agree(phone, planner)
+  expect(phone.network).toEqual([])
+})
+
+test('a phone-only plan completes, corrects and undoes a repeating deadline across restarts', async ({
+  phone,
+}) => {
+  phone.now = Date.now()
+  await phone.open()
+  const p = phone.page
+  const entry = p.getByRole('textbox', { name: 'New task', exact: true })
+  await entry.fill('Replace water filter')
+  await entry.press('Enter')
+  await p.locator('.listTitle').click()
+  await dialog(p).getByLabel('Due date').fill(date(0))
+  await dialog(p).getByLabel('Repeat deadline').selectOption('after_completion')
+  await dialog(p).getByLabel('Days after completion').fill('90')
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(dialog(p)).toHaveCount(0)
+  await complete(phone)
+  expect(phone.snapshot.items[0]).toMatchObject({ done: false, due: date(90) })
+  await p.reload()
+  await p.locator('.listTitle').click()
+  await dialog(p).locator('.completionHistory summary').click()
+  await button(p, /^Change completion date/).click()
+  await dialog(p).getByLabel('Completed on').fill(date(-4))
+  await button(p, 'Change date').click()
+  await dialog(p).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect
+    .poll(() => phone.snapshot.items[0])
+    .toMatchObject({
+      due: date(86),
+      completions: [{ due: date(0), completed_on: date(-4), next_due: date(86) }],
+    })
+  await p.reload()
+  await button(p, 'Undo last change').click()
+  await expect
+    .poll(() => phone.snapshot.items[0])
+    .toMatchObject({
+      due: date(90),
+      completions: [{ completed_on: date(0) }],
+    })
+  expect(phone.network).toEqual([])
+})
