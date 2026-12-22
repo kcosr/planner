@@ -680,3 +680,46 @@ fn recovery_reviews_keep_and_condition_edits_but_not_a_learned_capture_time() {
     assert_eq!(summary["differing"][0]["changes"], json!(["keep_on_list"]));
     assert_eq!(summary["differing"][1]["changes"], json!(["filters"]));
 }
+
+#[test]
+fn joining_the_same_list_after_detach_keeps_the_tasks_effective_setting() {
+    let confirmed = plan("UTC", "Trips");
+    let mut phone = confirmed.clone();
+    phone.lists[0].keep_on_list = true;
+    phone.items.push(task(&phone));
+    let mut args = preview(&phone, &confirmed, &json!({}), Some(&confirmed)).unwrap();
+    args["ignore"] = json!([phone.lists[0].id]);
+    let added = build(&phone, &confirmed, &args, Some(&confirmed)).unwrap();
+    assert!(added.lists.is_empty());
+    assert_eq!(added.items[0].list, confirmed.lists[0].id);
+    assert!(added.items[0].keep_on_list);
+}
+
+#[test]
+fn a_renamed_server_tag_cannot_merge_opposing_view_groups() {
+    let confirmed = plan("UTC", "Travel");
+    let mut remote = confirmed.clone();
+    remote.tags[0].name = "Trips".into();
+    let mut phone = confirmed.clone();
+    let id = Uuid::new_v4();
+    phone.tags.push(Tag {
+        id,
+        name: "Trips".into(),
+        revision: 2,
+    });
+    phone.views.push(View {
+        id: Uuid::new_v4(),
+        name: "Keep separate".into(),
+        tags_all: vec![phone.tags[0].id],
+        tags_none: vec![id],
+        ..Default::default()
+    });
+    phone.items.push(task(&phone));
+    let mut args = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(args["collisions"][0]["id"], json!(id));
+    args["choices"] = json!({id.to_string():{"rename":"New trips"}});
+    let added = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
+    assert_ne!(added.views[0].tags_all, added.views[0].tags_none);
+    assert_eq!(added.tags[0].name, "New trips");
+    merge(&remote, &added, Uuid::new_v4(), 4).unwrap();
+}

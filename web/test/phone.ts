@@ -65,7 +65,10 @@ export class Phone {
   }
 
   edit(name: string, args: Record<string, unknown>) {
-    const steps = [{ name, arguments: args }]
+    this.editGroup([{ name, arguments: args }])
+  }
+
+  editGroup(steps: { name: string; arguments: Record<string, unknown> }[]) {
     this.run('edit', { operation_id: randomUUID(), action: 'batch', body: { steps } })
   }
 

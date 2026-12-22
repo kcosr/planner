@@ -29,6 +29,8 @@ type Conflict = {
   reason: string
   fields: string[]
   limit: 'removed' | 'superseded' | null
+  waiting_list: string | null
+  later_snooze: number | null
   review_seq: number
   original: Data
   phone: Data
@@ -659,26 +661,51 @@ function Review({
     proposedName !== undefined &&
     kind !== 'tags' &&
     nameIssue(kind, proposedName, choice === 'edit' ? catalog : undefined, named[0].id)
-  const deletes = removed(c.original, c.phone)
+  // Deleting a child also needs an explicit warning when the parent survives.
+  const deletedChildren = c.original.items.flatMap((old) => {
+    const proposed = c.phone.items.find((i) => i.id === old.id)
+    const current = c.server.items.find((i) => i.id === old.id)
+    if (!proposed || !current) return []
+    const steps = new Set(proposed.checklist.map((s) => s.id))
+    const history = new Set(proposed.completions.map((h) => h.id))
+    const originalSteps = new Set(old.checklist.map((s) => s.id))
+    const originalHistory = new Set(old.completions.map((h) => h.id))
+    return [
+      ...current.checklist
+        .filter((s) => originalSteps.has(s.id) && !steps.has(s.id))
+        .map((s) => 'step “' + s.title + '”'),
+      ...current.completions
+        .filter((h) => originalHistory.has(h.id) && !history.has(h.id))
+        .map((h) => 'completion on ' + h.completed_on),
+    ]
+  })
+  const deletes = removed(c.original, c.phone) || deletedChildren.length > 0
+  const deleting = deletes && (choice === 'phone' || choice === 'edit')
+  const destinations = catalog.lists.filter((l) => l.id !== c.waiting_list)
+  const lostList = !isImport && c.phone.items.some((i) => !destinations.some((l) => l.id === i.list))
+  const knownTags = new Set([...catalog.tags, ...c.phone.tags].map((t) => t.id))
+  const lostTag = !isImport && c.phone.items.some((i) => i.tags.some((id) => !knownTags.has(id)))
   const deletedOnServer = removed(c.original, c.server) && !deletes
   const canCopy = isImport || !!c.phone.items.length || !!named.length
-  const canApply = !deletedOnServer && !c.limit
+  const canApply = !deletedOnServer && !c.limit && !c.later_snooze
   const canEdit = canApply && (!!item || name !== undefined)
   const mayMove =
     item && (!c.original.items.some((i) => i.id === item.id) || c.fields.some((f) => f.endsWith('/list')))
   const target = draft.list_id ?? item?.list
-  const validList = catalog.lists.some((l) => l.id === target)
+  const validList = destinations.some((l) => l.id === target)
   const dirty = Object.keys(draft).length > 0
   const cancel = () => (dirty ? askDiscard(true) : close())
   const choices: [Choice, string, string][] = []
-  if (canApply)
+  if (canApply && !lostList && !lostTag)
     choices.push([
       'phone',
       isImport ? 'Retry import' : 'Use this phone',
       isImport
         ? 'Try the original import with the current server destinations.'
         : deletes
-          ? 'Delete the changed record and its reminders on the server.'
+          ? deletedChildren.length
+            ? 'Remove the specified entries from the server.'
+            : 'Delete the changed record and its reminders on the server.'
           : 'Apply the phone change to the current server version.',
     ])
   choices.push([
@@ -704,7 +731,7 @@ function Review({
           ? 'Keep the server versions and create a separate copy of every task in this group.'
           : 'Keep the server version and copy the phone records with new identifiers.',
     ])
-  const needList = !!item && ((choice === 'edit' && mayMove) || choice === 'copy')
+  const needList = (choice === 'edit' && mayMove) || (choice === 'copy' && (!!item || lostList))
   const overrides = item
     ? { title: draft.title, notes: draft.notes, url: draft.url, list_id: mayMove ? draft.list_id : undefined }
     : { name: draft.name?.trim() }
@@ -731,7 +758,7 @@ function Review({
         ...(choice === 'edit'
           ? overrides
           : choice === 'copy' && !isImport
-            ? { list_id: item && target, name: name && draft.name?.trim() }
+            ? { list_id: needList ? target : undefined, name: name && draft.name?.trim() }
             : {}),
         ...(confirmed.length && { confirm_past_due: confirmed }),
       })
@@ -755,6 +782,22 @@ function Review({
         <div>
           <h3>{c.title}</h3>
           <p>{c.reason}</p>
+          {c.later_snooze != null && (
+            <p>
+              The reminder was already snoozed to{' '}
+              {new Date(c.later_snooze).toLocaleString(undefined, {
+                timeZone: typeof settings.zone === 'string' ? settings.zone : 'UTC',
+              })}
+              . The earlier phone time cannot replace it. Choose Use server to keep the later time.
+            </p>
+          )}
+          {lostList && (
+            <p>
+              The original list is gone. Choose a destination when saving a copy
+              {c.phone.items.length > 1 ? ' of the whole group' : ''}.
+            </p>
+          )}
+          {lostTag && <p>Saving a copy preserves the tasks without the deleted tags.</p>}
           {c.limit && !deletedOnServer && (
             <p>
               {c.limit === 'removed'
@@ -850,7 +893,7 @@ function Review({
                   Choose a list
                 </option>
               )}
-              {catalog.lists.map((l) => (
+              {destinations.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
                 </option>
@@ -881,6 +924,11 @@ function Review({
             )}
           </div>
         )}
+        {deleting && deletedChildren.length > 0 && (
+          <p className="danger" role="alert">
+            The server will permanently delete {deletedChildren.join(', ')}.
+          </p>
+        )}
         {error && (
           <p className="notice error" role="alert">
             {error}
@@ -892,12 +940,12 @@ function Review({
           </button>
           <button
             disabled={disabled}
-            className={'primary' + (choice === 'phone' && deletes ? ' danger' : '')}
+            className={'primary' + (deleting ? ' danger' : '')}
             onClick={() => void apply()}
           >
             {busy
               ? 'Applying…'
-              : choice === 'phone' && deletes
+              : deleting
                 ? 'Delete on server'
                 : choice === 'server'
                   ? isImport
