@@ -81,7 +81,38 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 - Use `create_event` to create an appointment with a source list. `update_event` edits the title, notes, URL or source list. `reschedule_event` takes the **plan ID and plan revision**. `delete_event` takes the **event ID and event revision**. To remove one recurring time, include its `plan_id`, `occurrence` and `scope`. To delete the entire repeating event including detached exceptions, use `scope: "all"` and omit `plan_id`.
 - For rescheduling or removing a repeating session, use the plan ID, revision and original `occurrence` date with `scope` set to `once`, `future` or `all`. Independent exceptions keep their own IDs. `finish_session` takes the original date for one occurrence. It leaves the task open. Use the returned exception ID to reopen that session.
 - A change to one occurrence or a future portion of a series creates a separate plan. Supply an optional new UUID as `exception_id` to choose that plan’s ID. Omit it for edits to the whole series or edits with no effect. The returned `id` and `revision` identify the changed plan. Use `series_id` and `series_revision` to edit the original series again. If all original dates have been detached, `series_removed` is true and `series_revision` is null.
-- A block can repeat daily, weekly or monthly. Set a repeat's inclusive `until` date with `set_recurrence` to stop after a date. To resume, reapply the rule without `until`. To keep only the first remaining occurrence use `delete_recurrence`. For a monthly deadline, set `monthly: true` in `set_due_date`. Completing it advances one anchored month. Clear a due reminder and repeat rule before removing the deadline.
+- A block can repeat daily, weekly or monthly. Set a repeat's inclusive `until` date with `set_recurrence` to stop after a date. To resume, reapply the rule without `until`. To keep only the first remaining occurrence use `delete_recurrence`. Use `set_due_date` for a [repeating deadline](#repeating-deadlines).
+
+## Repeating deadlines
+
+A repeating deadline keeps one task. `complete_task` records a completion and moves the deadline instead of closing the task. Set the rule with `due_repeat` in `set_due_date` or `create_task`, which also needs `set_recurrence`. A repeating session is a separate schedule on the same task and never changes the deadline.
+
+| `due_repeat` | Next deadline |
+| --- | --- |
+| `{"every":"daily"}`, `{"every":"weekly"}` | One day or one week after the deadline |
+| `{"every":"monthly","day":31}` | The intended day each month, or the last day of a shorter month |
+| `{"every":"yearly","day":29}` | The deadline's month each year on the intended day, or its last day |
+| `{"every":"after_completion","days":90}` | A number of days after the actual completion date |
+
+`day` defaults to the due date's day. Supply it when a short month hides the one you mean, such as `31` with a February 28 deadline.
+
+```json
+{
+  "operation_id": "0b5c1f0e-6a0b-4b55-9a59-0f5d1c3c7a51",
+  "id": "367665a9-b611-4ab0-8bfd-372401f9d036",
+  "expected_revision": 4,
+  "due": "2027-01-31",
+  "due_repeat": { "every": "monthly", "day": 31 }
+}
+```
+
+- **Complete.** Pass the deadline you mean as `occurrence`. If the history already has it, nothing changes and the receipt returns the existing entry. Any other date returns `conflict`. `completed_on` defaults to today in Planner's zone and can't be in the future. The receipt gives the new `due` and a `completion_id`. A late completion settles only its own deadline.
+- **Skip missed dates.** Call `set_due_date` with the next date you want. Nothing is added to the history. Ask the owner first.
+- **Change or stop.** Omitting `due_repeat` keeps the current rule and follows the new date. `delete_recurrence` with the task ID and revision removes the rule and keeps the deadline and history. Clear the rule and any due reminder before `clear_due_date`.
+- **Undo a completion.** `reopen_task` removes the latest completion and restores the deadline it settled. This also needs `delete_completion`.
+- **Correct the history.** `update_completion` changes the actual date of one entry. If the current deadline was counted from it, the deadline moves too, which needs `set_due_date`. `delete_completion` removes one entry and leaves the deadline alone. Both take the task's `id` and `expected_revision` with a `completion_id` from `list_completions`.
+
+Catalog version 7 replaces the monthly deadline flag with `due_repeat`. Existing monthly deadlines keep their dates and intended days.
 
 ## Scheduling decisions and alerts
 
@@ -135,6 +166,8 @@ The result is in MCP’s `structuredContent` or the HTTP and CLI JSON body. Use 
   "day": null,
   "start": null,
   "minutes": null,
+  "due": null,
+  "completion_id": null,
   "overlaps": null,
   "alarm_id": null,
   "alarm_revision": null,

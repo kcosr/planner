@@ -29,6 +29,7 @@ One task can have several search hits. A task result opens the source. Each sess
 | `list_sessions` | `get_session` | Timed task work, including finished sessions |
 | `list_events` | `get_event` | Meetings and appointments with their own notes, URL and schedules |
 | `list_reminders` | `get_reminder` | Alert triggers, including those paused by the global switch |
+| `list_completions` | `get_task` | History of repeating tasks, one row per completion |
 
 Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags, views, tasks and events also accept a unique exact name, ignoring case. If titles collide, `ambiguous_name` returns the permitted candidate IDs. Day entries and sessions accept their plan UUID or the `occurrence_id` from an expanded schedule. Pass an alert ID unchanged to `get_reminder`.
 
@@ -55,7 +56,7 @@ Omitting `layout` selects tasks. Supplying dates changes that default to agenda.
 
 ## Narrow the result
 
-Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, URLs, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event` and `reminder`. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
+Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, URLs, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event`, `reminder` and `completion`. Search includes completion history only when `kinds` asks for it. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
 
 | Filter | Meaning |
 | --- | --- |
@@ -64,11 +65,25 @@ Use `text` for case-insensitive, Unicode-normalized word matching. All words mus
 | `item_id`, `plan_id` | Restrict to the task or event UUID, or to one placement or series UUID. |
 | `starred`, `status`, `session_status` | A boolean star, task state `open` or `completed`, and independent work state `planned` or `finished`. Session filters apply to the same occurrence as date and time filters. |
 | `placement` | `none` means no placements at all. `day`, `session` and `both` filter by placement type. `upcoming` includes in-progress work. `no_upcoming` also includes tasks with only past or finished plans. |
-| `has_due`, `due_from`, `due_to`, `overdue` | Deadline presence, inclusive deadline bounds and whether the open task is past due. Monthly deadlines can match later months. |
-| `missed`, `recurring` | Test unfinished past placements or repeating schedules. On tasks without placement filters, recurring includes a monthly deadline. |
+| `has_due`, `due_from`, `due_to`, `overdue` | Deadline presence, inclusive deadline bounds and whether the open task is past due. Daily, weekly, monthly and yearly deadlines can match a later occurrence. A deadline that repeats after completion only has its current date. |
+| `missed`, `recurring` | Test unfinished past placements or repeating schedules. On tasks without placement filters, recurring includes a repeating deadline. |
 | `date`, or `from` and `to` | One date or inclusive occurrence range. Use YYYY-MM-DD, today, yesterday or tomorrow. `date` also accepts `this_week`, `last_week` and `next_week` starting Monday. |
 | `start`, `end` | Local HH:MM interval with an inclusive start and exclusive end. Blocks match when they overlap the interval. Reminder filters use the trigger instant. |
 | `sort`, `descending` | Override order with `manual`, `title`, `due`, `time` or `kind`. IDs break ties. |
+
+## Repeating deadlines and history
+
+A task with a repeating deadline returns its rule as `due_repeat`, such as `{"every":"monthly","day":31}` or `{"every":"after_completion","days":90}`. The task stays open and `due` is its next deadline. With access to `list_completions`, a task row that has a history also includes `completion_count` and `last_completed`, and `get_task` adds its latest 20 `completions`, newest first.
+
+Use `list_completions` for everything else. Each row's `completion` gives its `id`, the `due` date it settled, the actual `completed_on` date in Planner's zone and the `next_due` it set. `item_id` identifies the task and `revision` is the task's. Dates filter by the actual completion date.
+
+```sh
+planner call list_completions '{"item_id":"367665a9-b611-4ab0-8bfd-372401f9d036","descending":true}'
+planner call list_completions '{"list":"Home","date":"last_week"}'
+planner call search '{"text":"water filter","kinds":["completion"]}'
+```
+
+A repeating task can be done for one date and open for the next. A Day list entry or occurrence on a date its history settled has `done: true`, and `status` and `missed` follow the same rule there. The task's own row stays open. Session filters don't apply to history.
 
 ## Schedules and reminders
 
