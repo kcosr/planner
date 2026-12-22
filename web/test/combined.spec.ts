@@ -80,9 +80,9 @@ const card = (page: Page) => page.locator('.plannerAlerts article')
 async function ring(page: Page, when: number) {
   await page.clock.install({ time: new Date(when - 60000) })
   await page.clock.pauseAt(new Date(when - 2000))
-  const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/alarms' && r.ok())
-  await page.reload()
-  await loaded
+  // Only the new page's schedule counts. The one being left can still request its own.
+  await page.reload({ waitUntil: 'commit' })
+  await page.waitForResponse((r) => new URL(r.url()).pathname === '/api/alarms' && r.ok())
   await page.clock.fastForward(3000)
   await expect(card(page)).toHaveCount(1)
 }
