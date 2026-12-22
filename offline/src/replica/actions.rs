@@ -138,6 +138,7 @@ impl State {
             proposed: undo.action.before,
             conflict: None,
             blocked_by: None,
+            confirmed: None,
         };
         self.working = inverse.inverse(&self.working, self.generation, now)?;
         if self.base.is_some() {
@@ -199,6 +200,14 @@ impl State {
         if !confirmations.is_empty() && !matches!(choice, "phone" | "edit") {
             return Err(Error::invalid(
                 "This choice does not need deadline confirmations.",
+            ));
+        }
+        if self.base.is_none()
+            && matches!(choice, "phone" | "edit")
+            && checklist::arranged_around(&a, self.queue.iter(), &self.working).is_some()
+        {
+            return Err(conflict(
+                "Decide about the earlier change to this checklist first.",
             ));
         }
         if choice != "server" {

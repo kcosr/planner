@@ -417,6 +417,63 @@ fn restoring_a_removed_step_does_not_complete_the_occurrence_again() {
 }
 
 #[test]
+fn an_occurrence_syncs_while_a_move_waits_for_a_removed_step() {
+    let mut s = paired(json!([repeating_link()]));
+    for (name, id, n, extra) in [
+        ("rename_step", SKIM, 0, json!({"title":"Skim twice"})),
+        ("reorder_step", SUMMARIZE, 1, json!({"before":SKIM})),
+    ] {
+        let mut args = extra;
+        args["id"] = json!(id);
+        args["expected_revision"] = s["working"]["items"][0]["checklist"][n]["revision"].clone();
+        edit(&mut s, name, args);
+    }
+    complete(&mut s, json!({}));
+    let mut desktop = repeating_link();
+    desktop["revision"] = json!(41);
+    desktop["checklist"].as_array_mut().unwrap().remove(0);
+    delta(&mut s, 41, json!([desktop]));
+    let counts = |s: &mut Value| {
+        let status = get(s, "status");
+        let conflicts = status["conflicts"].as_array().unwrap().len();
+        json!([conflicts, status["blocked"], status["pending"]])
+    };
+    assert_eq!(counts(&mut s), json!([1, 1, 3]));
+    let titles = |s: &mut Value| {
+        let row = find(s, TASK);
+        let steps = row["checklist"].as_array().unwrap().iter();
+        steps.map(|s| s["title"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(&mut s), ["Summarize"], "hidden until it is reviewed");
+
+    // Completing the task never depended on the step.
+    let done = attempt(&mut s);
+    let args = &done["body"]["steps"][0]["arguments"];
+    assert_eq!(done["body"]["steps"][0]["name"], "complete_task");
+    assert_eq!(args["occurrence"], "2026-12-31");
+    let mut entry = completed("2026-12-31", "2027-01-01", "2027-01-31");
+    entry["id"] = args["completion_id"].clone();
+    ack(&mut s, &done, 42, true);
+    desktop["revision"] = json!(42);
+    desktop["due"] = json!("2027-01-31");
+    desktop["completions"] = json!([entry]);
+    delta(&mut s, 42, json!([desktop]));
+    assert_eq!(counts(&mut s), json!([1, 1, 2]));
+
+    // Keeping the step brings it back below the one moved above it.
+    let status = get(&mut s, "status");
+    let choice = json!({"id":status["conflicts"][0]["id"],"review_seq":status["generation"],"choice":"phone"});
+    call(&mut s, "resolve", choice).unwrap();
+    assert_eq!(counts(&mut s)[0], 0);
+    assert_eq!(titles(&mut s), ["Summarize", "Skim twice"]);
+    let row = find(&mut s, TASK);
+    assert_eq!(row["due"], "2027-01-31");
+    assert_eq!(row["completions"], desktop["completions"]);
+    let restored = attempt(&mut s);
+    assert_eq!(restored["body"]["steps"][0]["name"], "create_step");
+}
+
+#[test]
 fn a_previous_plan_converts_its_repeat_and_layout_in_one_upgrade() {
     let fields = |new: bool, pinned: Value| {
         let mut order = json!([

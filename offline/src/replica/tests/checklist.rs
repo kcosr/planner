@@ -453,6 +453,293 @@ fn saved_moves_keep_their_result_around_a_step_removed_elsewhere() {
     assert!(kept > 100 && passed > 100, "{kept} {passed}");
 }
 
+/// The server's copy of the checklist, for saves that arrive one at a time.
+struct Server(Data, i64);
+
+impl Server {
+    fn new(item: &Value) -> Self {
+        let mut data = json!(Data::default());
+        data["items"] = json!([item]);
+        data["lists"] = json!([{"id":LIST,"name":"Inbox","revision":1,"order":0}]);
+        data["settings"] = json!({"zone":"UTC"});
+        Self(serde_json::from_value(data).unwrap(), 41)
+    }
+
+    /// Deliver every save that is not waiting for a decision.
+    fn receive(&mut self, s: &mut Value) {
+        while get(s, "attempt").is_string() {
+            let msg = attempt(s);
+            let now = DateTime::from_timestamp_millis(NOW).unwrap();
+            let body = msg["body"].clone();
+            let device = DEVICE.parse().unwrap();
+            self.1 += 1;
+            self.0 = rules::apply(&self.0, device, self.1, now, "batch", body).unwrap();
+            ack(s, &msg, self.1, true);
+            let item = json!(self.0.items[0]);
+            pull(s, self.1, item);
+        }
+    }
+
+    fn titles(&self) -> String {
+        let steps = self.0.items[0].checklist.iter();
+        steps
+            .map(|s| s.title.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+type Placement = (&'static str, Value);
+
+fn place(id: &'static str, edge: &str, other: &str) -> Placement {
+    let mut args = json!({});
+    args[edge] = json!(other);
+    (id, args)
+}
+
+/// A phone that renamed B in A B C D, and the same task without B.
+fn renamed() -> (Value, Value) {
+    let steps: Vec<_> = (1..)
+        .zip([PACK, BOOK, LEAVE, NEW].iter().zip(["A", "B", "C", "D"]))
+        .map(|(n, (id, title))| row(id, title, false, n * 1024, 40))
+        .collect();
+    let desktop = trip(41, json!([steps[0], steps[2], steps[3]]));
+    let mut phone = paired(json!([trip(40, json!(steps))]));
+    change(&mut phone, "rename_step", BOOK, json!({"title":"b"}));
+    (phone, desktop)
+}
+
+fn arrange(s: &mut Value, (id, args): &Placement) {
+    if *id == OTHER {
+        let mut args = args.clone();
+        args["task_id"] = json!(TASK);
+        args["id"] = json!(OTHER);
+        args["title"] = json!("N");
+        edit(s, "create_step", args);
+    } else {
+        change(s, "reorder_step", id, args.clone());
+    }
+}
+
+/// Save each placement separately. Deliver whatever can go before anyone
+/// decides, then make every decision. Returns the order the phone showed, how
+/// many saves waited and the final order.
+fn deliver(start: &(Value, Value), edits: &[&Placement], choice: &str) -> (String, i64, String) {
+    let (mut s, desktop) = start.clone();
+    for e in edits {
+        arrange(&mut s, e);
+    }
+    let saved = titles(&mut s);
+    let mut server = Server::new(&desktop);
+    pull(&mut s, 41, desktop);
+    assert_eq!(conflicts(&mut s), 1);
+    server.receive(&mut s);
+    let waited = get(&mut s, "status")["blocked"].as_i64().unwrap();
+    while conflicts(&mut s) > 0 {
+        resolve(&mut s, choice);
+        server.receive(&mut s);
+    }
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(titles(&mut s), server.titles());
+    (saved, waited, server.titles())
+}
+
+#[test]
+fn a_move_past_a_removed_step_waits_for_its_decision() {
+    let start = renamed();
+    // The browser names the step above, never the removed one below.
+    for edit in [place(NEW, "after", PACK), place(NEW, "before", BOOK)] {
+        assert_eq!(
+            deliver(&start, &[&edit], "phone"),
+            ("A D b C".into(), 1, "A D b C".into())
+        );
+        assert_eq!(deliver(&start, &[&edit], "server").2, "A D C");
+    }
+    // Additions and moves that leave its place alone sync meanwhile.
+    for (edit, expected) in [
+        ((OTHER, json!({})), "A b C D N"),
+        (place(OTHER, "after", BOOK), "A b N C D"),
+        (place(NEW, "after", BOOK), "A b D C"),
+    ] {
+        assert_eq!(
+            deliver(&start, &[&edit], "phone"),
+            (expected.into(), 0, expected.into())
+        );
+    }
+    for id in [PACK, BOOK, LEAVE, NEW, OTHER] {
+        for other in [PACK, BOOK, LEAVE, NEW]
+            .iter()
+            .filter(|other| **other != id)
+        {
+            for edge in ["before", "after"] {
+                let edit = place(id, edge, other);
+                let (saved, _, result) = deliver(&start, &[&edit], "phone");
+                assert_eq!(result, saved, "{edit:?}");
+            }
+        }
+    }
+}
+
+/// Follow each first move with every distinct second one.
+fn two_moves(first: &[&'static str]) {
+    let start = renamed();
+    let ids = [PACK, BOOK, LEAVE, NEW];
+    let placements = |id: &'static str| {
+        let top = place(
+            id,
+            "before",
+            ids.iter().find(|other| **other != id).unwrap(),
+        );
+        let below = ids.iter().filter(move |other| **other != id);
+        below
+            .map(move |other| place(id, "after", other))
+            .chain([top])
+            .collect::<Vec<_>>()
+    };
+    let mut waited = 0;
+    for a in first.iter().flat_map(|id| placements(id)) {
+        let others = ids.iter().chain([&OTHER]).filter(|id| **id != a.0);
+        for b in others.flat_map(|id| placements(id)) {
+            let (saved, held, result) = deliver(&start, &[&a, &b], "phone");
+            assert_eq!(result, saved, "{a:?} {b:?}");
+            waited += held;
+            // A move of the removed step can still bring it back.
+            if held > 0 && a.0 != BOOK && b.0 != BOOK {
+                let (_, _, result) = deliver(&start, &[&a, &b], "server");
+                let expected = saved.replace("b ", "").replace(" b", "");
+                assert_eq!(result, expected, "{a:?} {b:?}");
+            }
+        }
+    }
+    assert!(waited > 0);
+}
+
+#[test]
+fn two_saved_moves_keep_their_result_when_the_first_moves_a_neighbor() {
+    two_moves(&[PACK, LEAVE]);
+}
+
+#[test]
+fn two_saved_moves_keep_their_result_when_the_first_moves_another_step() {
+    two_moves(&[BOOK, NEW]);
+}
+
+#[test]
+fn removing_a_step_whose_move_waits_ends_that_move() {
+    let (mut s, desktop) = renamed();
+    arrange(&mut s, &place(NEW, "after", PACK));
+    change(&mut s, "delete_step", NEW, json!({}));
+    let mut server = Server::new(&desktop);
+    pull(&mut s, 41, desktop);
+    server.receive(&mut s);
+    assert_eq!(get(&mut s, "status")["blocked"], 2);
+    resolve(&mut s, "phone");
+    server.receive(&mut s);
+    assert_eq!(conflicts(&mut s), 0);
+    assert_eq!(server.titles(), "A b C");
+}
+
+#[test]
+fn a_detached_copy_decides_about_the_removed_step_before_moves_around_it() {
+    let (mut s, desktop) = renamed();
+    arrange(&mut s, &place(NEW, "after", PACK));
+    pull(&mut s, 41, desktop);
+    call(&mut s, "detach", json!({})).unwrap();
+    let decide = |s: &mut Value, index: usize, choice: &str| {
+        let status = get(s, "status");
+        let id = &status["conflicts"][index]["id"];
+        let arg = json!({"id":id,"choice":choice,"review_seq":status["generation"]});
+        call(s, "resolve", arg)
+    };
+    assert_eq!(decide(&mut s, 1, "phone").unwrap_err().code, "conflict");
+    for (choice, expected) in [("phone", "A D b C"), ("server", "A D C")] {
+        let mut s = s.clone();
+        decide(&mut s, 0, choice).unwrap();
+        decide(&mut s, 0, "phone").unwrap();
+        assert_eq!(titles(&mut s), expected);
+    }
+}
+
+#[test]
+fn a_change_delivered_before_the_step_was_removed_still_places_it() {
+    for (edit, expected) in [
+        (place(NEW, "after", PACK), "A D b C"),
+        (place(OTHER, "after", PACK), "A N b C D"),
+        (place(PACK, "after", BOOK), "b A C D"),
+    ] {
+        let (mut s, desktop) = renamed();
+        arrange(&mut s, &edit);
+        assert_eq!(titles(&mut s), expected);
+        // The other device first changes the same text, then removes the step.
+        let mut both = desktop.clone();
+        let steps = both["checklist"].as_array_mut().unwrap();
+        steps.insert(1, row(BOOK, "Other", false, 2048, 41));
+        let mut server = Server::new(&both);
+        pull(&mut s, 41, both);
+        server.receive(&mut s);
+        assert_eq!(server.titles(), expected.replace('b', "Other"));
+        let item = &mut server.0.items[0];
+        item.checklist.retain(|s| s.title != "Other");
+        server.1 += 1;
+        item.revision = server.1;
+        let item = json!(item);
+        pull(&mut s, server.1, item);
+        resolve(&mut s, "phone");
+        server.receive(&mut s);
+        assert_eq!(conflicts(&mut s), 0);
+        assert_eq!(server.titles(), expected);
+    }
+}
+
+#[test]
+fn steps_of_one_save_removed_in_separate_pulls_all_return_to_their_places() {
+    let titled = [(PACK, "A"), (BOOK, "B"), (LEAVE, "C"), (NEW, "D")];
+    let without = |removed: &[&str]| {
+        let kept: Vec<_> = (1..)
+            .zip(titled)
+            .filter(|(_, (id, _))| !removed.contains(id))
+            .map(|(n, (id, title))| row(id, title, false, n * 1024, 40))
+            .collect();
+        trip(40 + removed.len() as i64, json!(kept))
+    };
+    // Every two or three steps, one pull each, in every order.
+    let ids = titled.map(|(id, _)| id);
+    let mut orders: Vec<Vec<&str>> = ids.iter().map(|id| vec![*id]).collect();
+    for size in 2..=3 {
+        orders = orders
+            .iter()
+            .flat_map(|o| {
+                ids.iter()
+                    .filter(|id| !o.contains(id))
+                    .map(move |id| [&o[..], &[*id]].concat())
+            })
+            .collect();
+        for removed in &orders {
+            let mut s = paired(json!([without(&[])]));
+            let renames: Vec<_> = titled
+                .iter()
+                .filter(|(id, _)| removed.contains(id))
+                .map(|(id, title)| {
+                    let args = json!({"id":id,"expected_revision":40,"title":title.to_lowercase()});
+                    step("rename_step", args)
+                })
+                .collect();
+            call(&mut s, "edit", batch(json!(renames))).unwrap();
+            let saved = titles(&mut s);
+            for n in 1..=size {
+                pull(&mut s, 40 + n as i64, without(&removed[..n]));
+                assert_eq!(conflicts(&mut s), 1);
+            }
+            resolve(&mut s, "phone");
+            assert_eq!(titles(&mut s), saved, "{removed:?}");
+            let mut server = Server::new(&without(removed));
+            server.1 = 40 + size as i64;
+            server.receive(&mut s);
+            assert_eq!(server.titles(), saved, "{removed:?}");
+        }
+    }
+}
+
 #[test]
 fn deleting_a_task_waits_for_review_after_a_step_changed() {
     let mut s = paired(json!([original()]));
