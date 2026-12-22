@@ -428,6 +428,17 @@ export function ChecklistDialog({
     if (!wanted.size) (leaving === 'edit' ? edit : close)()
     else if (failed) main.current?.focus()
   }, [leaving, failed, wanted])
+  // A browser closes a dialog by itself after repeated Escape or Back. The
+  // unsaved choices are still here, so show it again.
+  useEffect(() => {
+    const dialog = main.current!.closest('dialog')!
+    const reopen = () => {
+      dialog.showModal()
+      main.current?.focus()
+    }
+    dialog.addEventListener('close', reopen)
+    return () => dialog.removeEventListener('close', reopen)
+  }, [])
   function exit(to: 'edit' | 'close') {
     leave(to)
     if (failed) main.current?.focus()

@@ -179,8 +179,12 @@ test('a rejected check keeps every choice until it is retried or discarded', asy
   const again = dialog(page).getByRole('button', { name: 'Try again' })
   await expect(again).toBeFocused()
   await step('Leave').focus()
-  await page.keyboard.press('Escape')
-  await expect(again).toBeFocused()
+  // Chromium stops asking the page and closes a dialog on a later Escape.
+  for (let n = 0; n < 5; n++) {
+    await page.keyboard.press('Escape')
+    await expect(again).toBeFocused()
+    await expect(page.getByRole('dialog')).toBeVisible()
+  }
   await expect(step('Pack')).toBeChecked()
   await expect(step('Book the train')).toBeChecked()
   // Another change joins the others and is not sent on its own.
