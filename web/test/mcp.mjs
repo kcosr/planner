@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 6)
+assert.equal(catalog.version, 7)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')
@@ -463,6 +463,68 @@ async function checkRecurring({ write, call }, { faq }) {
   assert.deepEqual((await call('get_task', { id: faq.id })).schedules, [])
 }
 
+// An agent handles a delivered reminder as its notification does. Use dates
+// ahead of the real clock because a snooze must be in the future.
+async function checkReminders(planner, { home }) {
+  const { write, call } = planner
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+  const task = await write('create_task', { list_id: home.id, title: 'Stretch', due: day(20) })
+  const series = await write('schedule_session', {
+    task_id: task.id,
+    day: day(7),
+    start: '08:00',
+    minutes: 15,
+    repeat: 'daily',
+    until: day(10),
+  })
+  await write('set_reminder', {
+    ...edit(series),
+    source: 'plan',
+    minutes_before: [15],
+    occurrence: day(7),
+    scope: 'all',
+  })
+  const span = { item_id: task.id, from: day(7), to: day(14) }
+  const alerts = async () => (await call('list_reminders', span)).rows
+  const times = async () => (await alerts()).map((r) => r.reminder.at)
+  const at = (n, clock) => day(n) + 'T' + clock + ':00Z'
+  const [first, second, third] = await alerts()
+  assert.deepEqual(
+    await times(),
+    [7, 8, 9, 10].map((n) => at(n, '07:45')),
+  )
+
+  // A local date and time, then a stale and a repeated request.
+  const snooze = { ...edit(first), day: day(7), clock: '18:30', operation_id: randomUUID() }
+  const saved = await call('snooze_reminder', snooze)
+  assert.equal(new Date(saved.snoozed_until).getTime(), Date.parse(at(7, '18:30')))
+  assert.deepEqual(await call('snooze_reminder', snooze), saved)
+  await write('snooze_reminder', { ...edit(first), day: day(8), clock: '09:00' }, 'conflict')
+  await write('snooze_reminder', { ...edit(second), day: day(9) }, 'invalid_input')
+  assert.equal((await compare(planner, 'get_reminder', { id: first.id })).reminder.at, at(7, '18:30'))
+  assert.deepEqual((await times()).sort(), [at(7, '18:30'), ...[8, 9, 10].map((n) => at(n, '07:45'))])
+
+  await write('dismiss_reminder', edit(second))
+  await call('get_reminder', { id: second.id }, 'not_found')
+  // Finish one occurrence and move another. The deadline and series stay.
+  const plan = async () => (await call('get_task', { id: task.id })).schedules.find((p) => p.plan_id === series.id)
+  const target = async (occurrence) => ({
+    id: series.id,
+    expected_revision: (await plan()).plan_revision,
+    occurrence,
+  })
+  await write('finish_session', await target(day(7)))
+  await call('get_reminder', { id: first.id }, 'not_found')
+  await write('reschedule_session', { ...(await target(day(9))), scope: 'once', day: day(9), start: '12:00' })
+  await call('get_reminder', { id: third.id }, 'not_found')
+  assert.deepEqual(await times(), [at(9, '11:45'), at(10, '07:45')])
+  const current = await call('get_task', { id: task.id })
+  assert.equal(current.due, day(20))
+  assert.equal(current.done, false)
+  await write('complete_task', edit(current))
+  assert.deepEqual(await alerts(), [])
+}
+
 async function checkPermissions(planner, week, args) {
   const { call, write, grants, unavailable } = planner
   const { brief, faq } = week
@@ -552,6 +614,7 @@ async function run() {
   const booked = await checkLifecycle(planner, week)
   await checkPermissions(planner, week, booked)
   await checkRecurring(planner, week)
+  await checkReminders(planner, week)
   await checkDelete(planner, week)
   // Compare the remaining delete schemas too. These grants affect only the test database.
   await planner.grants('custom', all)

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 mod actions;
+mod alerts;
 mod merge;
 mod sync;
 #[cfg(test)]
@@ -179,7 +180,7 @@ impl State {
             .ok_or_else(|| Error::invalid("Invalid time."))?;
         Ok(json!({
             "alarm_seq":self.generation,"enabled":self.working.enabled(),"through":through.timestamp_millis(),
-            "alarms":time::alarms_with_active(&self.working,from,through,&active)
+            "alarms":self.alarm_rows(time::alarms_with_active(&self.working,from,through,&active))
         }))
     }
 }
@@ -274,6 +275,8 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
             );
         }
         "alarms" => return frame(state.alarms(now, &arg)?, None),
+        "alert" => return frame(state.alert(arg, now)?, None),
+        "alert_action" => state.alert_action(arg, now)?,
         "edit" => state.edit(arg, now)?,
         "pull" => {
             state.pull(arg, now)?;

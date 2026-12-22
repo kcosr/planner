@@ -224,7 +224,9 @@ impl State {
             .clone();
         let mut aliases = Aliases::new();
         let mut blocked = Vec::<usize>::new();
-        for mut a in std::mem::take(&mut self.queue) {
+        let mut rest = std::mem::take(&mut self.queue);
+        rest.reverse();
+        while let Some(mut a) = rest.pop() {
             a.remap(&aliases);
             a.blocked_by = blocked
                 .iter()
@@ -245,6 +247,9 @@ impl State {
                         if self.undo.as_ref().is_some_and(|u| u.action.id == a.id) {
                             self.undo = None;
                         }
+                        rest.reverse();
+                        alerts::relink(&a, &mut rest, &data, now);
+                        rest.reverse();
                         continue;
                     }
                     Ok(Some(next)) => {
@@ -301,7 +306,8 @@ impl State {
                         {
                             self.undo = None;
                         }
-                        self.queue.remove(index);
+                        let retired = self.queue.remove(index);
+                        alerts::relink(&retired, &mut self.queue[index..], base, now);
                     }
                     self.generation = self.next()?;
                     self.replay(now)?;
@@ -380,7 +386,9 @@ impl State {
                         .iter_mut()
                         .find(|a| a.id == attempt.action_id)
                         .ok_or_else(|| conflict("Missing action."))?;
-                    action.conflict = Some(problem);
+                    if !action.expired(now) {
+                        action.conflict = Some(problem);
+                    }
                 }
             }
             self.generation = self.next()?;

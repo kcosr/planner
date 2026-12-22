@@ -76,8 +76,27 @@ pub(super) struct Snooze {
     /// Stable ID of the generated alarm.
     id: String,
     expected_revision: i64,
-    /// Future time, UTC milliseconds since the Unix epoch. Must exceed this alarm's current trigger.
-    until: i64,
+    /// Future time, UTC milliseconds since the Unix epoch. Must exceed this alarm's current trigger. Use either until or day with clock.
+    until: Option<i64>,
+    /// Local date in Planner's calendar zone. Requires clock.
+    day: Option<NaiveDate>,
+    /// Local HH:MM on that day. A clock skipped or repeated by a time change resolves like a session start.
+    clock: Option<String>,
+}
+
+impl Snooze {
+    fn until(&self, data: &Data) -> Result<DateTime<Utc>> {
+        match (self.until, self.day, &self.clock) {
+            (Some(ms), None, None) => DateTime::from_timestamp_millis(ms)
+                .ok_or_else(|| Error::invalid("Choose a future snooze time.")),
+            (None, Some(day), Some(clock)) => {
+                Ok(time::resolve(data.zone(), day, parse_clock(clock)?))
+            }
+            _ => Err(Error::invalid(
+                "Specify either until, or both day and clock.",
+            )),
+        }
+    }
 }
 
 enum Timing {
@@ -226,8 +245,9 @@ pub(super) fn dismiss_reminder(a: Dismiss, data: &mut Data, ctx: &Context) -> Re
     override_trigger(data, &a.id, a.expected_revision, None, ctx)
 }
 pub(super) fn snooze_reminder(a: Snooze, data: &mut Data, ctx: &Context) -> Result<Change> {
-    let until = DateTime::from_timestamp_millis(a.until)
-        .filter(|t| *t > ctx.now)
-        .ok_or_else(|| Error::invalid("Choose a future snooze time."))?;
+    let until = a.until(data)?;
+    if until <= ctx.now {
+        return Err(Error::invalid("Choose a future snooze time."));
+    }
     override_trigger(data, &a.id, a.expected_revision, Some(until), ctx)
 }

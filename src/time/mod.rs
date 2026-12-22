@@ -5,6 +5,7 @@
 mod alarms;
 mod checks;
 mod series;
+mod snooze;
 
 pub use alarms::{
     Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, prune_overrides,
@@ -14,6 +15,7 @@ pub use checks::{clock, validate_item, validate_plan, validate_settings};
 pub use series::{
     Scope, due_dates, next_month, next_occurrence, occurrences, occurs, split_series,
 };
+pub use snooze::{SnoozeChoice, snooze_choices};
 
 use crate::model::{Data, Item, Plan};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};

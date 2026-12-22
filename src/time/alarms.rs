@@ -64,6 +64,11 @@ fn triggers(plan: &Plan, item: &Item, defaults: &str) -> Vec<Trigger> {
     out
 }
 
+/// A snooze to the start would only repeat an alert already set for that time.
+pub(super) fn alerts_at_start(plan: &Plan, item: &Item, defaults: &str) -> bool {
+    triggers(plan, item, defaults).contains(&Trigger::Lead(0))
+}
+
 /// Nominal wall minutes from midnight for human-readable timing rules. Use
 /// alarms() for the actual UTC trigger around clock changes.
 pub fn reminder_times(plan: &Plan, item: &Item, defaults: &str) -> Vec<i32> {

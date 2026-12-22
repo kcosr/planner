@@ -88,6 +88,23 @@ A task's own deadline reminder fires on the due date or the previous date, at 9 
 
 A browser timer or Android alarm can run late when a device sleeps. Both clients deliver pending alerts up to 30 minutes after the trigger. Older triggers expire quietly. This grace period only covers a schedule already loaded by a client. Opening a fresh browser tab fetches upcoming alerts.
 
+### Snoozing
+
+Snooze an alert for 10 minutes, 30 minutes or one hour, or choose one of these times when it applies:
+
+| Choice | Time |
+| --- | --- |
+| When it starts | The start of the session or appointment, if you have no other alert then |
+| Later today | About three hours from now on the half hour, between 9 AM and 9 PM. Hidden when that is less than 90 minutes away. |
+| Tomorrow morning | 9 AM on the next day |
+| Pick a date and time | Any later time |
+
+Planner uses its calendar zone for these times, even on a device set to another zone. The minute choices count elapsed time across a clock change. If a chosen local time is skipped by a clock change, the reminder moves forward by the skipped amount. If it occurs twice, the reminder uses the first. A snooze never moves the session, its repeats or the deadline.
+
+A notification or card describes the alert at the moment it appeared. If that alert has since moved or been handled elsewhere, its buttons change nothing.
+
+### Alert identity
+
 Dismissing or snoozing one alert affects that trigger alone. A snooze can cross days. Moving or deleting the source invalidates obsolete triggers. The server generates a stable alert ID from the source item, placement, occurrence date and original trigger instant. Clients should treat it as an opaque ID. A snooze retains the ID, changes the delivery time and advances the revision for that trigger. Use the latest alert revision when snoozing again or dismissing.
 
 ### Reminder history and Undo

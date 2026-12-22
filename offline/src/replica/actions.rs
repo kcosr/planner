@@ -3,45 +3,70 @@ use crate::changes::name_key;
 use merge::{Aliases, capture};
 
 impl State {
-    pub(super) fn edit(&mut self, mut arg: Value, now: DateTime<Utc>) -> Result<Value> {
+    pub(super) fn identify(arg: &Value) -> Result<(Uuid, String)> {
         let id = uuid(&arg["operation_id"])?;
-        let input = format!("{:x}", Sha256::digest(arg.to_string().as_bytes()));
-        if let Some(prior) = self.receipts.get(&id) {
-            if prior.input != input {
-                return Err(Error::new(
-                    "operation_mismatch",
-                    "This save identifier was already used.",
-                ));
-            }
-            return Ok(json!(prior.result));
+        Ok((
+            id,
+            format!("{:x}", Sha256::digest(arg.to_string().as_bytes())),
+        ))
+    }
+
+    pub(super) fn saved(&self, id: Uuid, input: &str) -> Result<Option<Value>> {
+        match self.receipts.get(&id) {
+            Some(prior) if prior.input != input => Err(Error::new(
+                "operation_mismatch",
+                "This save identifier was already used.",
+            )),
+            prior => Ok(prior.map(|p| json!(p.result))),
+        }
+    }
+
+    pub(super) fn edit(&mut self, mut arg: Value, now: DateTime<Utc>) -> Result<Value> {
+        let (id, input) = Self::identify(&arg)?;
+        if let Some(prior) = self.saved(id, &input)? {
+            return Ok(prior);
         }
         let kind = arg["action"]
             .as_str()
             .ok_or_else(|| Error::invalid("Missing action."))?
             .to_owned();
-        let mut body = arg["body"].take();
+        let body = arg["body"].take();
         if !body.is_object() {
             return Err(Error::invalid("Missing action contents."));
         }
+        self.commit(id, input, &kind, body, now)
+    }
+
+    /// Publish one local save. The caller already compared its operation ID.
+    pub(super) fn commit(
+        &mut self,
+        id: Uuid,
+        input: String,
+        kind: &str,
+        mut body: Value,
+        now: DateTime<Utc>,
+    ) -> Result<Value> {
         self.generation = self.next()?;
         let mut undoable = false;
         if kind == "undo" {
             self.undo(id, uuid(&body["undo_id"])?, now)?;
         } else {
-            if kind == "batch" {
-                capture(&mut body, &self.working, now)?;
+            match kind {
+                "batch" => capture(&mut body, &self.working, now)?,
+                "snooze_reminder" => alerts::concrete(&mut body, &self.working)?,
+                _ => {}
             }
             let next = rules::apply(
                 &self.working,
                 self.device_id,
                 self.generation,
                 now,
-                &kind,
+                kind,
                 body.clone(),
             )?;
             if next != self.working {
                 undoable = kind == "batch";
-                let a = Action::new(id, kind, body, &self.working, &next);
+                let a = Action::new(id, kind.to_owned(), body, &self.working, &next);
                 if self.base.is_some() {
                     let group = Uuid::new_v5(&self.epoch, b"waiting-for-review");
                     if a.uses_list(group) {

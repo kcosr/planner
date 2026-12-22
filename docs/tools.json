@@ -28885,11 +28885,26 @@
       }
     },
     {
-      "description": "Move one generated alert to a future instant. Does not move a session or deadline.",
+      "description": "Move one generated alert to a future instant, or to a local day and clock in Planner's zone. Does not move a session or deadline.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "clock": {
+            "description": "Local HH:MM on that day. A clock skipped or repeated by a time change resolves like a session start.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "day": {
+            "description": "Local date in Planner's calendar zone. Requires clock.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
@@ -28904,15 +28919,17 @@
             "type": "string"
           },
           "until": {
-            "description": "Future time, UTC milliseconds since the Unix epoch. Must exceed this alarm's current trigger.",
+            "description": "Future time, UTC milliseconds since the Unix epoch. Must exceed this alarm's current trigger. Use either until or day with clock.",
             "format": "int64",
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "expected_revision",
-          "until",
           "operation_id"
         ],
         "title": "Snooze",
@@ -29775,5 +29792,5 @@
       }
     }
   ],
-  "version": 6
+  "version": 7
 }
