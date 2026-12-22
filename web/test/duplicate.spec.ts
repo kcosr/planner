@@ -264,19 +264,21 @@ test('the dialog follows edits made elsewhere and handles a deleted task', async
   await expect(dialog(page)).toContainText('with the same notes')
   // This edit reaches the server before the copy and hasn't reached the page.
   let current = edited
-  await page.route(
-    '**/api/batch',
-    async (route) => {
+  // Keep interception installed through the refresh after the 409. Removing a
+  // one-shot route can strand the next request in Chromium.
+  await page.route('**/api/batch', async (route) => {
+    if (current === edited) {
       current = await planner.op('update_task', {
         id: task.id,
         expected_revision: edited.revision,
         title: 'Plan the train trip',
       })
-      await route.continue()
-    },
-    { times: 1 },
-  )
+    }
+    await route.continue()
+  })
+  const refused = page.waitForResponse('**/api/batch')
   await button(page, 'Duplicate').click()
+  expect((await refused).status()).toBe(409)
   await expect(dialog(page).getByRole('alert')).toContainText('changed elsewhere and nothing was saved')
   await expect(dialog(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Plan the train trip')
   expect((await planner.state()).items).toHaveLength(1)
