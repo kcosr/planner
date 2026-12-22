@@ -119,6 +119,11 @@ impl Mapping {
                         .iter()
                         .flat_map(|i| i.checklist.iter().map(|s| s.id)),
                 )
+                .chain(
+                    data.items
+                        .iter()
+                        .flat_map(|i| i.completions.iter().map(|c| c.id)),
+                )
                 .collect()
         };
         let mut occupied = all_ids(remote);
@@ -136,11 +141,15 @@ impl Mapping {
         }
     }
 
-    fn copy_id(&mut self, id: &mut Uuid) {
-        let original = *id;
+    fn reserve(&mut self, id: &mut Uuid) {
         while !self.occupied.insert(*id) {
             *id = Uuid::new_v4();
         }
+    }
+
+    fn copy_id(&mut self, id: &mut Uuid) {
+        let original = *id;
+        self.reserve(id);
         self.ids.insert(original, *id);
     }
 
@@ -617,6 +626,11 @@ fn plan(
         }
         for step in &mut item.checklist {
             map.copy_id(&mut step.id);
+        }
+        // A completion ID is local to its task. It may also name a tag,
+        // so it must never redirect another record in the shared ID map.
+        for completion in &mut item.completions {
+            map.reserve(&mut completion.id);
         }
     }
     if !ignore.is_empty() || !restore.is_empty() || map.choices.is_some_and(|v| !v.is_empty()) {

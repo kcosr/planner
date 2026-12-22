@@ -1,7 +1,7 @@
 use chrono::{TimeZone, Utc};
 use planner_offline::{
     import::{build, merge, preview},
-    model::{Data, Item, List, Plan, Tag, View},
+    model::{Completion, Data, Item, List, Plan, Tag, View},
     time,
 };
 use serde_json::{Value, json};
@@ -106,6 +106,39 @@ fn collision_review_guards_the_preview_and_preserves_phone_controls() {
         build(&phone, &remote, &args, None).unwrap_err().code,
         "conflict"
     );
+}
+
+#[test]
+fn recovered_completions_get_independent_ids_without_redirecting_tags() {
+    let mut remote = plan("UTC", "Errand");
+    let tag = remote.tags[0].id;
+    let history = Completion {
+        id: tag,
+        due: "2026-12-01".parse().unwrap(),
+        completed_on: "2026-12-01".parse().unwrap(),
+        next_due: "2026-12-02".parse().unwrap(),
+    };
+    for _ in 0..2 {
+        let mut item = task(&remote);
+        item.completions.push(history.clone());
+        remote.items.push(item);
+    }
+    let mut phone = remote.clone();
+    for item in &mut phone.items {
+        item.title = "Edited offline".into();
+    }
+    let summary = preview(&phone, &remote, &json!({}), Some(&remote)).unwrap();
+    let copy = build(&phone, &remote, &summary, Some(&remote)).unwrap();
+    assert_eq!(copy.items.len(), 2);
+    let mut ids = std::collections::HashSet::from([tag]);
+    for item in &copy.items {
+        assert_eq!(item.tags, vec![tag]);
+        let mut entry = item.completions[0].clone();
+        assert!(ids.insert(entry.id));
+        entry.id = tag;
+        assert_eq!(entry, history);
+    }
+    merge(&remote, &copy, Uuid::new_v4(), 11).unwrap();
 }
 
 #[test]
