@@ -71,9 +71,8 @@ fn decision_content(name: &str, item: &Item) -> Value {
 }
 
 // Atomic semantic fields. Completing a repeating task changes the due date,
-// never 'done'. Its history is compared by the deadline each entry settled, so
-// two devices recording one occurrence meet. Tag membership is independent.
-fn item_fields(i: &Item) -> Fields {
+// never 'done'. Tag membership is independent.
+fn item_fields(old: &Item, i: &Item) -> Fields {
     let mut fields = BTreeMap::from([
         ("title".into(), json!(i.title)),
         ("notes".into(), json!(i.notes)),
@@ -88,11 +87,19 @@ fn item_fields(i: &Item) -> Fields {
             json!([i.done, i.due, i.due_repeat, i.due_alert]),
         ),
     ]);
+    // Existing entries keep their IDs. New ones are compared by the deadline
+    // they settled, so two devices recording one occurrence meet.
+    let known: BTreeSet<_> = old.completions.iter().map(|c| c.id).collect();
     let mut repeated = BTreeMap::new();
     for c in &i.completions {
-        let n: &mut u32 = repeated.entry(c.due).or_default();
-        fields.insert(format!("completion/{}/{n}", c.due), json!(c.completed_on));
-        *n += 1;
+        let key = if known.contains(&c.id) {
+            c.id.to_string()
+        } else {
+            let n: &mut u32 = repeated.entry(c.due).or_default();
+            *n += 1;
+            format!("{}/{}", c.due, *n - 1)
+        };
+        fields.insert(format!("completion/{key}"), json!(c.completed_on));
     }
     for tag in &i.tags {
         fields.insert(format!("tag/{tag}"), json!(true));
@@ -119,8 +126,8 @@ fn delta(a: &Data, b: &Data) -> Fields {
                 if old == row {
                     continue;
                 }
-                let mut left: Fields = $fields(old);
-                let right: Fields = $fields(row);
+                let mut left: Fields = $fields(old, old);
+                let right: Fields = $fields(old, row);
                 for (k, v) in right {
                     if left.remove(&k).as_ref() != Some(&v) {
                         out.insert(format!("{}/{}", row.id, k), v);
@@ -136,16 +143,16 @@ fn delta(a: &Data, b: &Data) -> Fields {
         }};
     }
     compare!(items, item_fields);
-    compare!(lists, |l: &List| BTreeMap::from([
+    compare!(lists, |_, l: &List| BTreeMap::from([
         ("name".into(), json!(l.name)),
         ("color".into(), json!(l.color)),
         ("order".into(), json!(l.order))
     ]));
-    compare!(tags, |t: &Tag| BTreeMap::from([(
+    compare!(tags, |_, t: &Tag| BTreeMap::from([(
         "name".into(),
         json!(t.name)
     )]));
-    compare!(views, |v: &View| BTreeMap::from([
+    compare!(views, |_, v: &View| BTreeMap::from([
         ("name".into(), json!(v.name)),
         (
             "filter".into(),
@@ -425,7 +432,9 @@ impl Action {
     pub(super) fn depends_on(&self, predecessor: &Action) -> bool {
         let fields = predecessor.fields();
         let writes = self.fields();
-        if writes.iter().any(|a| fields.iter().any(|b| overlap(a, b))) {
+        if writes.iter().any(|a| fields.iter().any(|b| overlap(a, b)))
+            || !self.completions().is_disjoint(&predecessor.completions())
+        {
             return true;
         }
         let schedule = writes
@@ -641,7 +650,7 @@ impl Action {
             }
             true
         });
-        self.rebase_completions(steps, data, force);
+        self.rebase_completions(steps, data, now, force)?;
         Ok((force || !steps.is_empty()).then_some(body))
     }
 }
