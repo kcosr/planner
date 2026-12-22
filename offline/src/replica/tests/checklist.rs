@@ -692,6 +692,55 @@ fn a_change_delivered_before_the_step_was_removed_still_places_it() {
 }
 
 #[test]
+fn steps_of_one_save_removed_in_separate_pulls_all_return_to_their_places() {
+    let titled = [(PACK, "A"), (BOOK, "B"), (LEAVE, "C"), (NEW, "D")];
+    let without = |removed: &[&str]| {
+        let kept: Vec<_> = (1..)
+            .zip(titled)
+            .filter(|(_, (id, _))| !removed.contains(id))
+            .map(|(n, (id, title))| row(id, title, false, n * 1024, 40))
+            .collect();
+        trip(40 + removed.len() as i64, json!(kept))
+    };
+    // Every two or three steps, one pull each, in every order.
+    let ids = titled.map(|(id, _)| id);
+    let mut orders: Vec<Vec<&str>> = ids.iter().map(|id| vec![*id]).collect();
+    for size in 2..=3 {
+        orders = orders
+            .iter()
+            .flat_map(|o| {
+                ids.iter()
+                    .filter(|id| !o.contains(id))
+                    .map(move |id| [&o[..], &[*id]].concat())
+            })
+            .collect();
+        for removed in &orders {
+            let mut s = paired(json!([without(&[])]));
+            let renames: Vec<_> = titled
+                .iter()
+                .filter(|(id, _)| removed.contains(id))
+                .map(|(id, title)| {
+                    let args = json!({"id":id,"expected_revision":40,"title":title.to_lowercase()});
+                    step("rename_step", args)
+                })
+                .collect();
+            call(&mut s, "edit", batch(json!(renames))).unwrap();
+            let saved = titles(&mut s);
+            for n in 1..=size {
+                pull(&mut s, 40 + n as i64, without(&removed[..n]));
+                assert_eq!(conflicts(&mut s), 1);
+            }
+            resolve(&mut s, "phone");
+            assert_eq!(titles(&mut s), saved, "{removed:?}");
+            let mut server = Server::new(&without(removed));
+            server.1 = 40 + size as i64;
+            server.receive(&mut s);
+            assert_eq!(server.titles(), saved, "{removed:?}");
+        }
+    }
+}
+
+#[test]
 fn deleting_a_task_waits_for_review_after_a_step_changed() {
     let mut s = paired(json!([original()]));
     edit(

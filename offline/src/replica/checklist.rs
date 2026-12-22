@@ -160,16 +160,26 @@ pub(super) fn arranged_around<'a>(
 }
 
 /// Moves made while a save waits are delivered around its steps. When one of
-/// those steps is then removed, remember the order it was last seen in.
+/// those steps is then removed, remember the order it was last seen in. Steps
+/// removed by an earlier pull keep their place in it.
 pub(super) fn remember_order(waiting: &mut Action, prior: &Data, next: &Data) {
     for id in changed(waiting) {
-        if let Some(item) = owner(prior, id).filter(|_| owner(next, id).is_none()) {
-            let (task, steps) = order(item);
-            waiting
-                .confirmed
-                .get_or_insert_default()
-                .insert(task, steps);
+        let Some(item) = owner(prior, id).filter(|_| owner(next, id).is_none()) else {
+            continue;
+        };
+        let (task, mut steps) = order(item);
+        let earlier = Shown::before(waiting).0.remove(&task).unwrap_or_default();
+        let mut below = 0;
+        for step in earlier {
+            below = 1 + steps.iter().position(|s| *s == step).unwrap_or_else(|| {
+                steps.insert(below, step);
+                below
+            });
         }
+        waiting
+            .confirmed
+            .get_or_insert_default()
+            .insert(task, steps);
     }
 }
 
