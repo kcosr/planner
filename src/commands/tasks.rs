@@ -167,15 +167,6 @@ fn add(
     slot: Option<Slot>,
     ack: Option<Deadline>,
 ) -> Result<Change> {
-    if !item.tags.is_empty() {
-        ctx.require("attach_tag")?;
-    }
-    if item.due.is_some() {
-        ctx.require("set_due_date")?;
-    }
-    if !item.checklist.is_empty() {
-        ctx.require("create_step")?;
-    }
     catalog::check_source(data, item.list, &item.tags)?;
     item.order = catalog::insertion_order(
         data.items
@@ -186,9 +177,6 @@ fn add(
     )?;
     let mut change = Change::item(&item, ctx.seq + 1);
     if let Some(slot) = slot {
-        if !item.event {
-            ctx.require("schedule_session")?;
-        }
         let p = slot.build(data, ctx)?;
         if p.id == item.id {
             return Err(Error::invalid("The item and plan need separate IDs."));
@@ -209,6 +197,21 @@ fn add(
 }
 
 pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Result<Change> {
+    if !a.tags.is_empty() {
+        ctx.require("attach_tag")?;
+    }
+    if a.due.is_some() {
+        ctx.require("set_due_date")?;
+    }
+    if !a.checklist.is_empty() {
+        ctx.require("create_step")?;
+    }
+    if let Some(slot) = &a.session {
+        ctx.require("schedule_session")?;
+        if slot.repeat.is_some() {
+            ctx.require("set_recurrence")?;
+        }
+    }
     let due_repeat = recurrence::rule(a.due_repeat, a.due, ctx)?;
     let item = Item {
         id: new_id(data, a.id)?,
@@ -227,6 +230,12 @@ pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Resu
 }
 
 pub(super) fn create_event(a: CreateEvent, data: &mut Data, ctx: &Context) -> Result<Change> {
+    if !a.tags.is_empty() {
+        ctx.require("attach_tag")?;
+    }
+    if a.repeat.is_some() {
+        ctx.require("set_recurrence")?;
+    }
     let item = Item {
         id: new_id(data, a.id)?,
         list: a.list_id,

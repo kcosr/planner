@@ -925,3 +925,38 @@ fn distant_appointment_enters_the_phone_window_one_alert_at_a_time() {
     assert_eq!(next(early + Duration::seconds(1)), both[1..]);
     assert!(next(meeting + Duration::seconds(1)).is_empty());
 }
+
+#[test]
+fn moving_a_clipped_monthly_occurrence_anchors_the_whole_series() {
+    let mut root = series("2027-01-31", "monthly");
+    root.until = Some(day("2027-04-30"));
+    root.skip = vec![day("2027-03-31")];
+    let revised = split_series(
+        &root,
+        day("2027-02-28"),
+        Some(Plan {
+            day: day("2027-02-27"),
+            ..root.clone()
+        }),
+        Scope::All,
+    )
+    .unwrap();
+    assert_eq!(revised[0].skip, vec![day("2027-03-27")]);
+    assert_eq!(
+        occurrences(&revised[0], day("2027-01-01"), day("2027-05-01")),
+        vec![day("2027-01-27"), day("2027-02-27"), day("2027-04-27")]
+    );
+    let original = series("2027-02-27", "monthly");
+    let shifted = split_series(
+        &original,
+        day("2027-03-27"),
+        Some(Plan {
+            day: day("2027-03-31"),
+            ..original.clone()
+        }),
+        Scope::All,
+    )
+    .unwrap();
+    assert_eq!(shifted[0].day, day("2027-02-28"));
+    assert!(occurs(&shifted[0], day("2027-03-31")));
+}

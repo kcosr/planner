@@ -138,17 +138,28 @@ pub fn split_series(
         if next.until == root.until {
             next.until = root.until.map(advance).transpose()?;
         }
+        let monthly = next.repeat.as_deref() == Some("monthly") && next.repeat == root.repeat;
+        next.month_anchor = monthly.then(|| {
+            if shift.is_zero() {
+                root.month_anchor.unwrap_or_else(|| root.day.day())
+            } else {
+                next.day.day()
+            }
+        });
         if scope == Scope::All {
-            next.day = advance(root.day)?;
+            // The selected date might be clipped (January 31 -> February
+            // 28). Keep its ordinal and use the new intended day even if the
+            // root month itself has to clip it.
+            next.day = if monthly && !shift.is_zero() {
+                next.day
+                    .checked_sub_months(Months::new(offset(root, day)))
+                    .ok_or_else(|| {
+                        Error::invalid("The shifted series exceeds the calendar range.")
+                    })?
+            } else {
+                advance(root.day)?
+            };
         }
-        next.month_anchor = if next.repeat.as_deref() == Some("monthly")
-            && next.repeat == root.repeat
-            && shift.is_zero()
-        {
-            Some(root.month_anchor.unwrap_or_else(|| root.day.day()))
-        } else {
-            None
-        };
         // Preserve exceptions by ordinal where the interval hasn't changed.
         // This matters when a shifted monthly series crosses a short month.
         next.skip.clear();

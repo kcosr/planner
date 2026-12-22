@@ -1,7 +1,7 @@
 //! Concrete snooze times for one alert. Work a quick choice out when it is
 //! shown and save the instant. A later sync or retry can never shift it.
 use super::{Alarm, alarms::alerts_at, resolve};
-use crate::model::Data;
+use crate::model::{Data, Item, Plan};
 use chrono::{DateTime, Duration, Timelike, Utc};
 use serde::Serialize;
 
@@ -30,6 +30,16 @@ fn later_today(minute: i32) -> Option<i32> {
 pub fn silent_start(data: &Data, alarm: &Alarm) -> Option<DateTime<Utc>> {
     let item = data.items.iter().find(|i| i.id == alarm.item_id)?;
     let plan = item.plans.iter().find(|p| Some(p.id) == alarm.plan_id)?;
+    silent_start_for(data, item, plan, alarm)
+}
+
+/// Use the caller's indexed sources when building an entire alarm queue.
+pub fn silent_start_for(
+    data: &Data,
+    item: &Item,
+    plan: &Plan,
+    alarm: &Alarm,
+) -> Option<DateTime<Utc>> {
     let start = resolve(data.zone(), alarm.day, plan.start?);
     (!alerts_at(data, item, plan, alarm.day, start)).then_some(start)
 }

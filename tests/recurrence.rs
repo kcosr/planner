@@ -1014,3 +1014,78 @@ async fn upgrade_converts_monthly_deadlines_and_pending_undo() {
     assert_eq!(stored[0][rest + 1], undo[0][rest + 1]);
     assert_eq!(stored[1], undo[1]);
 }
+
+#[test]
+fn a_yearly_anchor_can_only_hide_february_29() {
+    let mut p = Plans::with(
+        "2027-01-01T10:00:00Z",
+        repeating("2027-01-31", DueRepeat::Yearly { day: 31 }),
+    );
+    for (due, anchor) in [("2027-04-30", 31), ("2027-02-28", 30), ("2028-02-29", 31)] {
+        assert_eq!(
+            p.refuse(
+                "set_due_date",
+                json!({"due":due,"due_repeat":{"every":"yearly","day":anchor}})
+            ),
+            "invalid_input"
+        );
+    }
+    p.edit("set_due_date", json!({"due":"2027-04-30"}));
+    assert_eq!(p.item().due_repeat, Some(DueRepeat::Yearly { day: 30 }));
+    p.edit("set_due_date", json!({"due":"2027-02-28"}));
+    assert_eq!(p.item().due_repeat, Some(DueRepeat::Yearly { day: 28 }));
+    p.edit(
+        "set_due_date",
+        json!({"due":"2027-02-28","due_repeat":{"every":"yearly","day":29}}),
+    );
+    assert_eq!(
+        time::next_due(p.item(), day("2028-01-01")),
+        Some(day("2028-02-29"))
+    );
+}
+
+#[test]
+fn reopening_an_open_repeating_task_always_requires_delete_completion() {
+    let mut p = Plans::with(
+        "2027-01-01T23:30:00Z",
+        repeating("2027-01-01", DueRepeat::Daily {}),
+    );
+    p.allow(&["reopen_task", "complete_task"]);
+    assert_eq!(p.refuse("reopen_task", json!({})), "forbidden");
+    assert_eq!(
+        p.refuse("complete_task", json!({"completed_on":"2027-01-02"})),
+        "invalid_input"
+    );
+    p.edit("complete_task", json!({}));
+    assert_eq!(p.refuse("reopen_task", json!({})), "forbidden");
+}
+
+#[test]
+fn a_changed_rule_does_not_recount_a_manually_replaced_deadline() {
+    let mut p = Plans::with(
+        "2027-01-01T23:30:00Z",
+        repeating("2027-01-01", DueRepeat::Daily {}),
+    );
+    p.edit("complete_task", json!({}));
+    p.allow(&["set_due_date", "set_recurrence", "update_completion"]);
+    let id = p.item().completions[0].id;
+    p.edit(
+        "set_due_date",
+        json!({"due":"2027-01-08","due_repeat":{"every":"after_completion","days":7}}),
+    );
+    assert_eq!(
+        p.refuse(
+            "update_completion",
+            json!({"completed_on":"2027-01-02","completion_id":id})
+        ),
+        "invalid_input"
+    );
+    for date in ["2027-01-01", "2026-12-31"] {
+        p.edit(
+            "update_completion",
+            json!({"completed_on":date,"completion_id":id}),
+        );
+        assert_eq!(p.item().due, Some(day("2027-01-08")));
+        assert_eq!(p.item().completions[0].next_due, day("2027-01-02"));
+    }
+}

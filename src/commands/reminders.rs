@@ -230,6 +230,9 @@ fn override_trigger(
 ) -> Result<Change> {
     let alarm = time::alarm(data, id).ok_or_else(not_found)?;
     check_revision(alarm.revision, revision)?;
+    if until.is_none() && alarm.at < time::override_cutoff(ctx.now) {
+        return Err(time::stale_alert());
+    }
     time::set_override(data, id, until, ctx.seq + 1)?;
     let item = &data.items[item_index(data, alarm.item_id)?];
     let mut change = Change::item(item, item.revision);

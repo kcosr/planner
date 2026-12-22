@@ -60,18 +60,6 @@ pub(super) struct Complete {
     completion_id: Option<Uuid>,
 }
 
-impl From<Edit> for Complete {
-    fn from(task: Edit) -> Self {
-        Self {
-            id: task.id,
-            expected_revision: task.expected_revision,
-            occurrence: None,
-            completed_on: None,
-            completion_id: None,
-        }
-    }
-}
-
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Correct {
@@ -117,10 +105,15 @@ pub(super) fn rule(
     }))
 }
 
-// A phone completes tasks by its own clock. Allow a small difference around
-// midnight without accepting a date that has not begun.
 fn checked_day(day: NaiveDate, data: &Data, ctx: &Context) -> Result<NaiveDate> {
-    if day > data.today(ctx.now + Duration::hours(1)) {
+    // Allow an owner's offline phone to run slightly ahead around midnight.
+    // Agents always use the calendar date on the server.
+    let now = if ctx.grants.is_none() {
+        ctx.now + Duration::hours(1)
+    } else {
+        ctx.now
+    };
+    if day > data.today(now) {
         return Err(Error::invalid(
             "A completion date cannot be in the future. Use Planner's local date.",
         ));
@@ -152,18 +145,58 @@ pub(super) fn clear_due_date(a: Edit, data: &mut Data, ctx: &Context) -> Result<
     })
 }
 
+type Outcome = (Option<Uuid>, Option<NaiveDate>);
+
+fn complete(item: &mut Item, day: NaiveDate, given: Option<Uuid>) -> Result<Outcome> {
+    if item.done {
+        return Ok((None, None));
+    }
+    if item.due_repeat.is_some() {
+        if let Some(c) = time::recorded(item, day) {
+            return Ok((Some(c.id), item.due));
+        }
+        let id = given.unwrap_or_else(Uuid::new_v4);
+        time::complete(item, id, day)?;
+        return Ok((Some(id), item.due));
+    }
+    item.done = true;
+    Ok((None, None))
+}
+
+/// Single-task and bulk edits share completion and reopen semantics.
+pub(super) fn set_done(
+    item: &mut Item,
+    done: bool,
+    today: NaiveDate,
+    ctx: &Context,
+) -> Result<Outcome> {
+    if done {
+        return complete(item, today, None);
+    }
+    if item.done {
+        item.done = false;
+    } else if item.due_repeat.is_some() {
+        // Require the grant before inspecting whether a history entry exists.
+        ctx.require("delete_completion")?;
+        if let Some(c) = time::revert(item) {
+            return Ok((Some(c.id), Some(c.due)));
+        }
+    }
+    Ok((None, None))
+}
+
 pub(super) fn complete_task(a: Complete, data: &mut Data, ctx: &Context) -> Result<Change> {
     let today = data.today(ctx.now);
     let completed_on = a
         .completed_on
         .map(|day| checked_day(day, data, ctx))
         .transpose()?;
-    let mut settled = None;
+    let mut outcome = (None, None);
     let mut change = edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
         if let Some(day) = a.occurrence.filter(|day| i.due != Some(*day)) {
             // Another device can settle the same occurrence before this one.
             if let Some(c) = i.completions.iter().rev().find(|c| c.due == day) {
-                settled = Some((c.id, i.due));
+                outcome = (Some(c.id), i.due);
                 return Ok(());
             }
             return Err(Error::new(
@@ -171,50 +204,29 @@ pub(super) fn complete_task(a: Complete, data: &mut Data, ctx: &Context) -> Resu
                 "The deadline is no longer on that date. Read the task before completing it.",
             ));
         }
-        if i.done {
-            return Ok(());
-        }
-        if i.due_repeat.is_some() {
-            let day = completed_on.unwrap_or(today);
-            if let Some(c) = time::recorded(i, day) {
-                settled = Some((c.id, i.due));
-                return Ok(());
-            }
-            let id = a.completion_id.unwrap_or_else(Uuid::new_v4);
-            time::complete(i, id, day)?;
-            settled = Some((id, i.due));
-        } else if completed_on.is_some() || a.completion_id.is_some() {
+        if !i.done
+            && i.due_repeat.is_none()
+            && (completed_on.is_some() || a.completion_id.is_some())
+        {
             return Err(Error::invalid(
                 "Only a repeating task records completion dates.",
             ));
-        } else {
-            i.done = true;
         }
+        outcome = complete(i, completed_on.unwrap_or(today), a.completion_id)?;
         Ok(())
     })?;
-    if let Some((id, due)) = settled {
-        change.completion_id = Some(id);
-        change.due = due;
-    }
+    (change.completion_id, change.due) = outcome;
     Ok(change)
 }
 
 pub(super) fn reopen_task(a: Edit, data: &mut Data, ctx: &Context) -> Result<Change> {
-    let mut restored = None;
+    let mut outcome = (None, None);
+    let today = data.today(ctx.now);
     let mut change = edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
-        if i.done {
-            i.done = false;
-        } else if i.due_repeat.is_some() && !i.completions.is_empty() {
-            // Reverting a completion deletes its history entry.
-            ctx.require("delete_completion")?;
-            restored = time::revert(i);
-        }
+        outcome = set_done(i, false, today, ctx)?;
         Ok(())
     })?;
-    if let Some(c) = restored {
-        change.completion_id = Some(c.id);
-        change.due = Some(c.due);
-    }
+    (change.completion_id, change.due) = outcome;
     Ok(change)
 }
 

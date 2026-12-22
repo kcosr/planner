@@ -84,7 +84,7 @@ impl Plans {
         let result = commands::run(name, args, &mut next, &self.ctx)?;
         op.validate_output(&result).unwrap();
         changes::validate(&next).unwrap();
-        time::prune_overrides(&mut next, self.ctx.now);
+        time::prune_overrides_after(&self.data, &mut next, self.ctx.now);
         // Revisions are normally stamped while persisting the change.
         for item in &mut next.items {
             if self.data.items.iter().all(|old| old != item) {
@@ -337,4 +337,69 @@ fn an_agent_handles_one_repeating_alert_without_touching_the_rest() {
     );
     assert_eq!(later.unwrap_err().code, "conflict");
     assert_eq!(plans.item().completions.len(), 1);
+}
+
+#[test]
+fn reject_expired_dismissal_but_retain_a_recent_snooze_of_an_old_alarm() {
+    let mut plans = Plans::new(
+        "UTC",
+        utc(&json!("2027-01-01T08:00:00Z")),
+        Item {
+            due: Some("2027-01-01".parse().unwrap()),
+            due_alert: "on".into(),
+            ..Default::default()
+        },
+    );
+    let id = plans.alarm("due", "2027-01-01").id;
+    let then = utc(&json!("2027-03-01T11:00:00Z"));
+    plans.ctx.now = then;
+    let error = plans
+        .try_call("dismiss_reminder", json!({"id":id,"expected_revision":1}))
+        .unwrap_err();
+    assert_eq!(error.code, "stale_alert");
+    time::set_override(&mut plans.data, &id, Some(then), 2).unwrap();
+    plans.ctx.seq = 2;
+    plans.call("dismiss_reminder", json!({"id":id,"expected_revision":2}));
+    assert!(time::alarm(&plans.data, &id).is_none());
+    time::prune_overrides(&mut plans.data, then + chrono::Duration::days(31));
+    assert!(time::alarm(&plans.data, &id).is_some());
+}
+
+#[test]
+fn early_completion_rearms_same_day_reminder_and_undo_restores_the_previous_exception() {
+    for snooze in [false, true] {
+        let mut plans = Plans::new(
+            "UTC",
+            utc(&json!("2027-01-08T08:00:00Z")),
+            Item {
+                due: Some("2027-01-15".parse().unwrap()),
+                due_alert: "on".into(),
+                due_repeat: Some(DueRepeat::AfterCompletion { days: 7 }),
+                ..Default::default()
+            },
+        );
+        let alarm = plans.alarm("due", "2027-01-15");
+        let later = utc(&json!("2027-01-15T14:00:00Z"));
+        time::set_override(&mut plans.data, &alarm.id, snooze.then_some(later), 2).unwrap();
+        plans.ctx.seq = 2;
+        let before = plans.data.clone();
+        plans.call(
+            "complete_task",
+            json!({"id":plans.task,"expected_revision":1}),
+        );
+        assert_eq!(plans.alarm("due", "2027-01-15").at, alarm.at);
+        let mut current = plans.data.clone();
+        current.settings = before.settings.clone();
+        let removed = time::prune_overrides_after(&before, &mut current, plans.ctx.now);
+        assert!(removed.contains_key(&alarm.id));
+        time::restore_overrides(&mut current, removed);
+        assert_eq!(current.settings, before.settings);
+        // A dismissal made for the new occurrence survives a retry.
+        time::set_override(&mut plans.data, &alarm.id, None, 4).unwrap();
+        plans.call(
+            "complete_task",
+            json!({"id":plans.task,"expected_revision":3}),
+        );
+        assert!(time::alarm(&plans.data, &alarm.id).is_none());
+    }
 }

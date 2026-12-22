@@ -1,5 +1,6 @@
 use super::*;
 use chrono::{Days, Timelike};
+use std::collections::HashSet;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -22,7 +23,7 @@ impl Frequency {
 
 /// A decision is bound to the task revision and proposed schedule. Echo only
 /// after deciding to proceed despite the deadline. A changed proposal warns again.
-#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq, Hash)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Deadline {
     pub(super) task_id: Option<Uuid>,
@@ -84,14 +85,14 @@ pub(super) fn deadline(item: &Item, p: &Plan, ack: Option<Deadline>, ctx: &Conte
 /// them together. New records have no ID to bind to yet, so two of them can
 /// propose the same schedule. The caller identifies which one each is for.
 pub(super) struct Decisions {
-    given: Vec<Deadline>,
+    given: HashSet<Deadline>,
     missing: Vec<Deadline>,
 }
 
 impl Decisions {
     pub(super) fn new(given: Vec<Deadline>) -> Self {
         Self {
-            given,
+            given: given.into_iter().collect(),
             missing: Vec::new(),
         }
     }
@@ -423,6 +424,9 @@ pub(super) fn add_to_day_list(a: AddDay, data: &mut Data, ctx: &Context) -> Resu
 }
 
 pub(super) fn schedule_session(a: Schedule, data: &mut Data, ctx: &Context) -> Result<Change> {
+    if a.repeat.is_some() {
+        ctx.require("set_recurrence")?;
+    }
     let idx = item_index(data, a.task_id)?;
     let slot = Slot {
         id: a.id,
@@ -635,6 +639,12 @@ pub(super) fn move_session_to_day_list(
 ) -> Result<Change> {
     ctx.require("unschedule_session")?;
     ctx.require("add_to_day_list")?;
+    if a.clear_timed_alert {
+        ctx.require("delete_reminder")?;
+    }
+    if a.reminder.is_some() {
+        ctx.require("set_reminder")?;
+    }
     let t = Target::get(
         data,
         a.id,
@@ -650,19 +660,16 @@ pub(super) fn move_session_to_day_list(
             "Reopen a finished session before conversion.",
         ));
     }
-    if !p.alert.is_empty() {
+    if !p.alert.is_empty() && !a.clear_timed_alert {
         ctx.require("delete_reminder")?;
-        if !a.clear_timed_alert {
-            return Err(Error::invalid(
-                "Confirm removal of the timed alert with clear_timed_alert.",
-            ));
-        }
+        return Err(Error::invalid(
+            "Confirm removal of the timed alert with clear_timed_alert.",
+        ));
     }
     p.start = None;
     p.day = a.day.unwrap_or(p.day);
     p.order = day_order(data, p.day, false)?;
     p.alert = if let Some(value) = a.reminder {
-        ctx.require("set_reminder")?;
         parse_clock(&value)?;
         value
     } else {
@@ -673,6 +680,12 @@ pub(super) fn move_session_to_day_list(
 }
 
 fn reschedule(a: Reschedule, data: &mut Data, ctx: &Context, event: bool) -> Result<Change> {
+    if let Some(rule) = &a.rule {
+        ctx.require(match rule {
+            RuleEdit::Set { .. } => "set_recurrence",
+            RuleEdit::Remove => "delete_recurrence",
+        })?;
+    }
     let t = Target::get(
         data,
         a.id,
@@ -698,12 +711,10 @@ fn reschedule(a: Reschedule, data: &mut Data, ctx: &Context, event: bool) -> Res
         }
         match rule {
             RuleEdit::Set { repeat, until } => {
-                ctx.require("set_recurrence")?;
                 p.repeat = Some(repeat.name());
                 p.until = until;
             }
             RuleEdit::Remove => {
-                ctx.require("delete_recurrence")?;
                 if p.repeat.take().is_none() {
                     return Err(not_found());
                 }

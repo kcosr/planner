@@ -5,6 +5,7 @@ use crate::model::{Error, Item, Result};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use uuid::Uuid;
 
 const MAX_DAYS: u32 = 36_500;
@@ -74,14 +75,21 @@ impl DueRepeat {
         };
         match self {
             Self::Monthly { day } => Self::Monthly { day: keep(day) },
-            Self::Yearly { day } => Self::Yearly { day: keep(day) },
+            Self::Yearly { day } => Self::Yearly {
+                // Only February 29 can disappear from its own month.
+                day: if due.month() == 2 && day == 29 {
+                    keep(day)
+                } else {
+                    due.day()
+                },
+            },
             rule => rule,
         }
     }
 
     pub(super) fn validate(self, due: NaiveDate) -> Result<()> {
         match self {
-            Self::Monthly { day } | Self::Yearly { day } if in_month(due, day) != Some(due) => Err(
+            Self::Monthly { .. } | Self::Yearly { .. } if self.anchored(due) != self => Err(
                 Error::invalid("The repeat day must be from 1 to 31 and match the due date."),
             ),
             Self::AfterCompletion { days } if !(1..=MAX_DAYS).contains(&days) => Err(
@@ -169,35 +177,62 @@ fn caught_up(item: &Item) -> Option<NaiveDate> {
         .max()
 }
 
-/// The first date from `from` that no completion has dealt with. A completed
-/// repeating task stays open for its next deadline, while the dates up to the
-/// completion and the deadline it settled read as done. That follows from the
-/// history alone, so it survives removing the rule or the deadline. A date is
-/// open again once the current deadline is on or before it.
-pub fn next_unsettled(item: &Item, from: NaiveDate) -> Option<NaiveDate> {
-    let through = caught_up(item);
-    let mut day = from;
-    loop {
-        if item.due.is_some_and(|due| due <= day) {
-            return Some(day);
+/// Index once per task when projecting many placements against its history.
+pub struct Settled {
+    due: Option<NaiveDate>,
+    through: Option<NaiveDate>,
+    dates: HashSet<NaiveDate>,
+}
+
+impl Settled {
+    pub fn new(item: &Item) -> Self {
+        Self {
+            due: item.due,
+            through: caught_up(item),
+            dates: item
+                .completions
+                .iter()
+                .filter(|c| c.due < c.next_due)
+                .map(|c| c.due)
+                .collect(),
         }
-        if let Some(last) = through.filter(|last| day <= *last) {
-            let next = last.succ_opt()?;
-            day = item.due.map_or(next, |due| due.min(next));
-        } else if item
-            .completions
-            .iter()
-            .any(|c| c.due == day && day < c.next_due)
-        {
+    }
+
+    /// Individually settled dates outside of or alongside the caught-up stretch.
+    pub fn deadlines(&self) -> impl Iterator<Item = NaiveDate> + '_ {
+        self.dates.iter().copied().filter(|d| self.contains(*d))
+    }
+
+    pub fn contains(&self, day: NaiveDate) -> bool {
+        self.due.is_none_or(|due| day < due)
+            && (self.through.is_some_and(|end| day <= end) || self.dates.contains(&day))
+    }
+
+    /// The first date from `from` that no completion has dealt with. A task
+    /// opens again once the current deadline is on or before the given date.
+    pub fn next_unsettled(&self, from: NaiveDate) -> Option<NaiveDate> {
+        let mut day = from;
+        if let Some(last) = self.through.filter(|last| day <= *last) {
+            if let Some(due) = self.due.filter(|due| *due <= last) {
+                return Some(due.max(day));
+            }
+            day = last.succ_opt()?;
+        }
+        while self.contains(day) {
             day = day.succ_opt()?;
-        } else {
-            return Some(day);
         }
+        Some(day)
     }
 }
 
+/// Avoid building an index for a single lookup.
 pub fn settled(item: &Item, day: NaiveDate) -> bool {
-    !item.completions.is_empty() && next_unsettled(item, day) != Some(day)
+    item.due.is_none_or(|due| day < due)
+        && (caught_up(item).is_some_and(|end| day <= end)
+            || item
+                .completions
+                .iter()
+                .any(|c| c.due == day && day < c.next_due))
 }
 
 /// An early completion can count forward to the very date it settled, so the
@@ -212,7 +247,9 @@ pub fn recorded(item: &Item, completed_on: NaiveDate) -> Option<&Completion> {
     item.completions
         .iter()
         .rfind(|c| Some(c.due) == item.due && c.completed_on == completed_on)
-        .filter(|_| item.due == days_after(last.completed_on, days))
+        .filter(|_| {
+            item.due == Some(last.next_due) && item.due == days_after(last.completed_on, days)
+        })
 }
 
 /// Settle exactly one occurrence. A late completion never skips a deadline.
@@ -255,6 +292,7 @@ pub fn correct(item: &mut Item, id: Uuid, completed_on: NaiveDate) -> Result<boo
     let previous = std::mem::replace(&mut item.completions[index].completed_on, completed_on);
     if index + 1 == item.completions.len()
         && let Some(DueRepeat::AfterCompletion { days }) = item.due_repeat
+        && item.due == Some(item.completions[index].next_due)
         && item.due == days_after(previous, days)
     {
         let next = days_after(completed_on, days).ok_or_else(out_of_range)?;

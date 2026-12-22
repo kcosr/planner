@@ -434,7 +434,7 @@ async fn apply(
     let removed = if presentation_only {
         Default::default()
     } else {
-        crate::time::prune_overrides(&mut data, ctx.now)
+        crate::time::prune_overrides_after(&s.data, &mut data, ctx.now)
     };
     let unchanged = data == *s.data;
     let seq = if unchanged { s.seq } else { seq };
