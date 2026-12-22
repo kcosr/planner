@@ -1153,7 +1153,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       lists: eligible,
       defaultList,
       hidden: defaultList && hiddenHere(draftTask('', defaultList, taskView.tagsAny?.[0])),
-      add: async (title, list, choice) => {
+      add: (title, list, choice, saved) => {
         const task = draftTask(title, list, choice)
         const message =
           'Added to ' +
@@ -1161,17 +1161,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           ' · ' +
           captureDay +
           (missedCondition(task, scope) ? ' · Hidden by ' + scope.name : '')
-        // Clear successfully submitted text even if the user has moved to another date.
         const current = visit.current
-        const ok = await storeSave(library, message, {
+        return storeSave(library, message, {
           item: { id: task.id, value: task },
           addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
+          // Retry in the error notice can confirm this after the first attempt failed.
+          settled(outcome) {
+            if (outcome !== 'saved') return
+            // Clear successfully submitted text even if the user has moved to another date.
+            saved()
+            if (current !== visit.current) return
+            if (main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
+            notify(message)
+          },
         })
-        if (ok && current === visit.current) {
-          if (main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
-          notify(message)
-        }
-        return ok
       },
       several: enterSeveral,
       added,

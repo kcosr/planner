@@ -111,7 +111,7 @@ export type Organize = {
     defaultList?: string
     /** Why the active view would hide a task entered here. */
     hidden?: string
-    add: (title: string, list: string, tag?: string) => Promise<boolean>
+    add: (title: string, list: string, tag: string | undefined, saved: () => void) => Promise<unknown>
     /** Review several lines, starting with text that replaces the draft in quick entry. */
     several: (text: string, from: { draft: string; list: string }) => void
     /** The latest lines added from that review. */
@@ -566,6 +566,13 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   const scope = view?.id ?? view?.name
   const [choosing, choose] = useState(false)
   const [submitting, post] = useState(false)
+  const shown = useRef(false)
+  useLayoutEffect(() => {
+    shown.current = true
+    return () => {
+      shown.current = false
+    }
+  }, [])
   const list =
     preferred && preferred.scope === scope && lists.includes(preferred.list) ? preferred.list : defaultList
 
@@ -574,12 +581,13 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     if (!choice && view?.tagsAny && view.tagsAny.length > 1) return choose(true)
     choose(false)
     post(true)
-    const ok = await capture.add(text.trim(), list, choice)
-    post(false)
-    if (ok) {
+    await capture.add(text.trim(), list, choice, () => {
+      // Another list or view has its own entry and filters by now.
+      if (!shown.current) return
       set((current) => (current === text ? '' : current))
       onAdded?.()
-    }
+    })
+    post(false)
   }
 
   const handled = useRef(added)
@@ -819,7 +827,7 @@ export function TaskLists({ o }: { o: Organize }) {
           <QuickEntry
             key={o.active.id ?? o.active.name}
             capture={o.capture}
-            onAdded={() => setFilters(openTasks)}
+            onAdded={() => setFilters((active) => (active === filters ? openTasks : active))}
           />
           <TaskFilters value={filters} change={setFilters}>
             <SortButton sort={sort} change={setSort} />

@@ -357,36 +357,142 @@ test('a draft and its list stay while other tasks are added, copied and found in
   await draft('', 'Inbox')
 })
 
-test('finding a task during a slow save still clears the added title and nothing typed since', async ({
+/** Undo is unavailable while a change is being saved. */
+const settled = (page: Page) => expect(button(page, 'Undo last change')).toBeEnabled()
+const filterText = (page: Page) => page.getByRole('searchbox', { name: 'Filter tasks' })
+const status = (page: Page, name: string) =>
+  page.getByRole('group', { name: 'Task status' }).getByRole('button', { name, exact: true })
+
+test('a slow save clears only its own title and leaves a task found or filtered since on screen', async ({
   page,
   planner,
 }) => {
   const list_id = (await planner.state()).lists[0].id
   await planner.op('create_task', { list_id, title: 'Read' })
+  const { id, revision } = await planner.op('create_task', { list_id, title: 'Paid' })
+  await planner.op('complete_task', { id, expected_revision: revision })
   await button(page, 'Inbox').click()
-  for (const [title, later] of [
-    ['First', ''],
-    ['Second', 'Typed since'],
-  ]) {
+  let held: Promise<void> | undefined
+  await page.route('**/api/batch', async (route) => {
+    await held
+    await route.continue()
+  })
+  const slowly = async (title: string, during: () => Promise<void>) => {
     let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    await page.route('**/api/batch', async (route) => {
-      await held
-      await route.continue()
-    })
+    held = new Promise<void>((resolve) => (release = resolve))
     await field(page).fill(title)
     await field(page).press('Enter')
     await expect(add(page)).toBeDisabled()
-    await locate(page, 'Read')
-    await expect(field(page)).toHaveValue(title)
+    await during()
     await expect(add(page)).toBeDisabled()
-    if (later) await field(page).fill(later)
     release()
-    await expect(listRows(page).filter({ hasText: title })).toHaveCount(1)
-    await expect(field(page)).toHaveValue(later)
-    await page.unroute('**/api/batch')
+    await settled(page)
+    expect((await planner.state()).items.map((i) => i.title)).toContain(title)
   }
-  expect((await planner.state()).items.map((i) => i.title)).toEqual(['Read', 'First', 'Second'])
+  await slowly('First', async () => {
+    await locate(page, 'Read')
+    await expect(field(page)).toHaveValue('First')
+  })
+  await expect(field(page)).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Read', 'First'])
+
+  await slowly('Second', async () => {
+    await locate(page, 'Read')
+    await field(page).fill('Typed since')
+    await expect(field(page)).toHaveValue('Typed since')
+  })
+  await expect(listRows(page)).toHaveText(['Read', 'First', 'Second'])
+  await expect(field(page)).toHaveValue('Typed since')
+
+  // Finding a completed task shows every status. The added task fits there too.
+  await slowly('Third', async () => {
+    await locate(page, 'Paid')
+    await expect(status(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  })
+  await expect(field(page)).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Read', 'Paid', 'First', 'Second', 'Third'])
+  await expect(status(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+
+  await slowly('Fourth', async () => {
+    await status(page, 'Done').click()
+    await filterText(page).fill('Pa')
+  })
+  await expect(field(page)).toHaveValue('')
+  await expect(filterText(page)).toHaveValue('Pa')
+  await expect(listRows(page)).toHaveText(['Paid'])
+
+  // A filter that was already there gives way to the new task.
+  await slowly('Fifth', async () => {})
+  await expect(filterText(page)).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Read', 'First', 'Second', 'Third', 'Fourth', 'Fifth'])
+})
+
+test('Retry after lost replies adds a title once and clears only that draft', async ({ page, planner }) => {
+  await planner.op('create_list', { name: 'Errands' })
+  await planner.op('create_view', { name: 'Work', all_lists: true })
+  const fault = page.locator('.plannerFault')
+  let losing = 0
+  await page.route('**/api/batch', async (route) => {
+    if (!losing) return route.continue()
+    losing--
+    await route.fetch()
+    await route.abort()
+  })
+  // The server saves both sends of the next request, but neither reply arrives.
+  const lose = async (title: string) => {
+    losing = 2
+    await field(page).fill(title)
+    await field(page).press('Enter')
+    await expect(fault).toBeVisible()
+    await expect(field(page)).toHaveValue(title)
+  }
+  const retry = async (title: string) => {
+    const reply = page.waitForResponse('**/api/batch')
+    await fault.getByRole('button', { name: 'Retry' }).click()
+    expect((await reply).ok()).toBe(true)
+    await settled(page)
+    await expect(fault).toHaveCount(0)
+    expect((await planner.state()).items.filter((i) => i.title === title)).toHaveLength(1)
+  }
+  for (const view of ['Lists', 'Day']) {
+    await tab(page, view).click()
+    await status(page, 'Done').click()
+    await lose(view + ' once')
+    await retry(view + ' once')
+    await expect(page.locator('.toast')).toHaveText(/^Added to Inbox/)
+    await expect(field(page)).toHaveValue('')
+    await expect(status(page, 'Open')).toHaveAttribute('aria-pressed', 'true')
+    // Enter on the empty field has nothing left to add again.
+    await field(page).press('Enter')
+
+    await lose(view + ' edited')
+    await field(page).fill(view + ' newer')
+    await status(page, 'Done').click()
+    await retry(view + ' edited')
+    await expect(page.locator('.toast')).toHaveText(/^Added to Inbox/)
+    await expect(field(page)).toHaveValue(view + ' newer')
+    await expect(status(page, 'Done')).toHaveAttribute('aria-pressed', 'true')
+    await status(page, 'Open').click()
+  }
+  // Another list or saved view has its own draft and filters, even with the same title.
+  await tab(page, 'Lists').click()
+  for (const [title, leave] of [
+    ['Elsewhere', () => button(page, 'Errands').click()],
+    ['Other view', () => chooseView(page, 'Work')],
+  ] as const) {
+    await chooseView(page, 'Everything')
+    await button(page, 'All tasks').click()
+    await status(page, 'Done').click()
+    await lose(title)
+    await leave()
+    if (title === 'Elsewhere') await status(page, 'Done').click()
+    await expect(field(page)).toHaveValue('')
+    await field(page).fill(title)
+    await retry(title)
+    await expect(field(page)).toHaveValue(title)
+    await expect(status(page, 'Done')).toHaveAttribute('aria-pressed', 'true')
+  }
+  expect((await planner.state()).items).toHaveLength(6)
 })
 
 test('changing dates during a save preserves newly typed text without carrying the old task or toast forward', async ({
@@ -430,12 +536,16 @@ test('a failed Day addition keeps the title and chosen list for resubmission', a
   await tab(page, 'Day').click()
   await destination(page).selectOption('Work')
   await field(page).fill('Review proposal')
-  await page.route(
-    '**/api/batch',
-    (route) =>
-      route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Check the latest changes.' } } }),
-    { times: 1 },
-  )
+  // Removing a route can strand the refresh that follows the refusal, so this one stays.
+  let refused = false
+  await page.route('**/api/batch', (route) => {
+    if (refused) return route.continue()
+    refused = true
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: 'conflict', message: 'Check the latest changes.' } },
+    })
+  })
   await add(page).click()
   await expect(page.getByRole('alert')).toContainText('Check the latest changes.')
   await expect(field(page)).toHaveValue('Review proposal')
