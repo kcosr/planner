@@ -47,6 +47,8 @@ pub struct Completion {
     pub due: NaiveDate,
     /// Actual completion date in Planner's zone.
     pub completed_on: NaiveDate,
+    /// The deadline this completion moved the task to.
+    pub next_due: NaiveDate,
 }
 
 impl DueRepeat {
@@ -153,21 +155,61 @@ pub fn due_dates(item: &Item, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> 
     upcoming(item, from).take_while(|day| *day <= to).collect()
 }
 
-/// A completed repeating task stays open for its next deadline. The dates it
-/// has already dealt with still read as done, up to the completion date and on
-/// the deadline it settled. While the current deadline is no later than the
-/// date, there is more to catch up on.
-pub fn settled(item: &Item, day: NaiveDate) -> bool {
-    let Some(due) = item
-        .due
-        .filter(|due| item.due_repeat.is_some() && day < *due)
-    else {
-        return false;
-    };
+/// The date through which a completion left nothing behind. A late completion
+/// that stopped short of the present only settles its own deadline, unless the
+/// owner has since moved the deadline past it.
+fn caught_up(item: &Item) -> Option<NaiveDate> {
     item.completions
         .iter()
-        .rev()
-        .any(|c| c.due == day || day <= c.completed_on && c.completed_on < due)
+        .filter(|c| c.completed_on < item.due.map_or(c.next_due, |due| due.max(c.next_due)))
+        .map(|c| c.completed_on)
+        .max()
+}
+
+/// The first date from `from` that no completion has dealt with. A completed
+/// repeating task stays open for its next deadline, while the dates up to the
+/// completion and the deadline it settled read as done. That follows from the
+/// history alone, so it survives removing the rule or the deadline. A date is
+/// open again once the current deadline is on or before it.
+pub fn next_unsettled(item: &Item, from: NaiveDate) -> Option<NaiveDate> {
+    let through = caught_up(item);
+    let mut day = from;
+    loop {
+        if item.due.is_some_and(|due| due <= day) {
+            return Some(day);
+        }
+        if let Some(last) = through.filter(|last| day <= *last) {
+            let next = last.succ_opt()?;
+            day = item.due.map_or(next, |due| due.min(next));
+        } else if item
+            .completions
+            .iter()
+            .any(|c| c.due == day && day < c.next_due)
+        {
+            day = day.succ_opt()?;
+        } else {
+            return Some(day);
+        }
+    }
+}
+
+pub fn settled(item: &Item, day: NaiveDate) -> bool {
+    !item.completions.is_empty() && next_unsettled(item, day) != Some(day)
+}
+
+/// An early completion can count forward to the very date it settled, so the
+/// occurrence alone cannot tell a repeated request from the next completion.
+/// The same work on the same day is one completion. A deadline the owner moved
+/// back since then is a new request.
+pub fn recorded(item: &Item, completed_on: NaiveDate) -> Option<&Completion> {
+    let Some(DueRepeat::AfterCompletion { days }) = item.due_repeat else {
+        return None;
+    };
+    let last = item.completions.last()?;
+    item.completions
+        .iter()
+        .rfind(|c| Some(c.due) == item.due && c.completed_on == completed_on)
+        .filter(|_| item.due == days_after(last.completed_on, days))
 }
 
 /// Settle exactly one occurrence. A late completion never skips a deadline.
@@ -179,11 +221,13 @@ pub fn complete(item: &mut Item, id: Uuid, completed_on: NaiveDate) -> Result<()
         DueRepeat::AfterCompletion { days } => days_after(completed_on, days),
         rule => rule.nth(due, 1),
     };
-    item.due = Some(next.ok_or_else(out_of_range)?);
+    let next_due = next.ok_or_else(out_of_range)?;
+    item.due = Some(next_due);
     item.completions.push(Completion {
         id,
         due,
         completed_on,
+        next_due,
     });
     Ok(())
 }
@@ -213,6 +257,7 @@ pub fn correct(item: &mut Item, id: Uuid, completed_on: NaiveDate) -> Result<boo
         let next = days_after(completed_on, days).ok_or_else(out_of_range)?;
         let moved = item.due != Some(next);
         item.due = Some(next);
+        item.completions[index].next_due = next;
         return Ok(moved);
     }
     Ok(false)

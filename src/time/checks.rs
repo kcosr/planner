@@ -167,6 +167,7 @@ pub fn validate_item(item: &Item) -> Result<()> {
     for c in &item.completions {
         validate_date(c.due)?;
         validate_date(c.completed_on)?;
+        validate_date(c.next_due)?;
         if c.id.is_nil() || !completions.insert(c.id) {
             return Err(Error::invalid("Each completion needs its own identifier."));
         }

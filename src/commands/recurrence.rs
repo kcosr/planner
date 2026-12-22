@@ -161,8 +161,13 @@ pub(super) fn complete_task(a: Complete, data: &mut Data, ctx: &Context) -> Resu
             return Ok(());
         }
         if i.due_repeat.is_some() {
+            let day = completed_on.unwrap_or(today);
+            if let Some(c) = time::recorded(i, day) {
+                settled = Some((c.id, i.due));
+                return Ok(());
+            }
             let id = a.completion_id.unwrap_or_else(Uuid::new_v4);
-            time::complete(i, id, completed_on.unwrap_or(today))?;
+            time::complete(i, id, day)?;
             settled = Some((id, i.due));
         } else if completed_on.is_some() || a.completion_id.is_some() {
             return Err(Error::invalid(
@@ -185,7 +190,9 @@ pub(super) fn reopen_task(a: Edit, data: &mut Data, ctx: &Context) -> Result<Cha
     let mut change = edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
         if i.done {
             i.done = false;
-        } else if i.due_repeat.is_some() {
+        } else if i.due_repeat.is_some() && !i.completions.is_empty() {
+            // Reverting a completion deletes its history entry.
+            ctx.require("delete_completion")?;
             restored = time::revert(i);
         }
         Ok(())

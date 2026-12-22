@@ -13,7 +13,8 @@ pub use alarms::{
 };
 pub use checks::{clock, validate_item, validate_plan, validate_settings};
 pub use deadlines::{
-    Completion, DueRepeat, complete, correct, due_dates, next_due, revert, settled,
+    Completion, DueRepeat, complete, correct, due_dates, next_due, next_unsettled, recorded,
+    revert, settled,
 };
 pub use series::{Scope, next_occurrence, occurrences, occurs, split_series};
 

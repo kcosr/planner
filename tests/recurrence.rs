@@ -473,6 +473,20 @@ fn agents_need_a_grant_for_each_part_of_a_repeat() {
         );
     }
 
+    // Reopening would delete the entry. An ordinary task has none to lose.
+    p.allow(&["reopen_task"]);
+    assert_eq!(p.refuse("reopen_task", json!({})), "forbidden");
+    p.allow(&["reopen_task", "delete_completion"]);
+    let kept = p.data.clone();
+    p.edit("reopen_task", json!({}));
+    assert!(p.item().completions.is_empty());
+    p.data = kept;
+    p.data.items[0].done = true;
+    p.allow(&["reopen_task"]);
+    p.edit("reopen_task", json!({}));
+    assert!(!p.item().done);
+    assert_eq!(p.item().completions.len(), 1);
+
     p.allow(&["set_due_date", "update_completion"]);
     p.edit("update_completion", correction);
     assert_eq!(p.item().due, Some(day("2027-04-26")));
@@ -665,6 +679,152 @@ fn a_settled_date_reads_as_done_while_the_task_stays_open() {
 
     p.edit("reopen_task", json!({}));
     assert_eq!(alerts(&p), before);
+}
+
+#[test]
+fn an_early_completion_onto_the_same_date_counts_once() {
+    let mut p = Plans::with(
+        "2027-01-08T12:00:00Z",
+        repeating("2027-01-15", DueRepeat::AfterCompletion { days: 7 }),
+    );
+    let first = p.edit("complete_task", json!({"occurrence":"2027-01-15"}));
+    assert_eq!(p.item().due, Some(day("2027-01-15")));
+    let after = p.item().clone();
+    // Another device, agent or notification with the current revision.
+    for args in [
+        json!({"occurrence":"2027-01-15"}),
+        json!({"occurrence":"2027-01-15","completed_on":"2027-01-08","completion_id":Uuid::from_u128(7)}),
+        json!({}),
+    ] {
+        let again = p.edit("complete_task", args.clone());
+        assert_eq!(*p.item(), after, "{args}");
+        assert_eq!(again["completion_id"], first["completion_id"]);
+        assert_eq!(again["due"], "2027-01-15");
+    }
+    // The date is open again for the next completion, which counts normally.
+    assert!(!time::settled(p.item(), day("2027-01-15")));
+    p.ctx.now = "2027-01-14T12:00:00Z".parse().unwrap();
+    p.edit("complete_task", json!({"occurrence":"2027-01-15"}));
+    assert_eq!(p.item().completions.len(), 2);
+    assert_eq!(p.item().due, Some(day("2027-01-21")));
+
+    // The deadline can also return to an earlier date through other dates.
+    let mut p = Plans::with(
+        "2027-01-12T12:00:00Z",
+        repeating("2027-01-15", DueRepeat::AfterCompletion { days: 3 }),
+    );
+    p.edit("complete_task", json!({"completed_on":"2027-01-08"}));
+    p.edit("complete_task", json!({"occurrence":"2027-01-11"}));
+    assert_eq!(p.item().due, Some(day("2027-01-15")));
+    p.edit(
+        "complete_task",
+        json!({"occurrence":"2027-01-15","completed_on":"2027-01-08"}),
+    );
+    assert_eq!(p.item().completions.len(), 2);
+
+    // Moving a deadline back is a decision to do it again, even that day.
+    for rule in [DueRepeat::Weekly {}, DueRepeat::AfterCompletion { days: 7 }] {
+        let mut p = Plans::with("2027-01-13T12:00:00Z", repeating("2027-01-13", rule));
+        p.edit("complete_task", json!({}));
+        p.edit("set_due_date", json!({"due":"2027-01-13"}));
+        p.edit("complete_task", json!({"occurrence":"2027-01-13"}));
+        assert_eq!(p.item().completions.len(), 2, "{rule:?}");
+        assert_eq!(p.item().due, Some(day("2027-01-20")));
+    }
+}
+
+#[test]
+fn settled_dates_survive_stopping_clearing_and_restarting() {
+    let entry = |n: u128, d: &str| Plan {
+        id: Uuid::from_u128(n),
+        day: day(d),
+        alert: "18:00".into(),
+        ..Plan::default()
+    };
+    let mut item = repeating("2027-01-15", DueRepeat::Weekly {});
+    item.plans = vec![
+        entry(20, "2027-01-11"),
+        entry(21, "2027-01-13"),
+        entry(22, "2027-01-15"),
+    ];
+    let mut p = Plans::with("2027-01-13T12:00:00Z", item);
+    p.edit("complete_task", json!({}));
+    let check = |p: &Plans, state: &str| {
+        for d in ["2027-01-11", "2027-01-13", "2027-01-15"] {
+            assert!(time::settled(p.item(), day(d)), "{state} {d}");
+        }
+        let later = p.ctx.now + Duration::days(4);
+        assert!(
+            time::alarms(&p.data, p.ctx.now, later).is_empty(),
+            "{state}"
+        );
+        let view = json!({"view":"Everything","layout":"missed"});
+        assert_eq!(p.count("query_view", view.clone()), 0, "{state}");
+        let mut next_week = p.ctx.clone();
+        next_week.now += Duration::days(7);
+        let out = queries::run("query_view", view, &p.data, &next_week).unwrap();
+        assert_eq!(out["rows"], json!([]), "{state}");
+    };
+    check(&p, "repeating");
+    p.edit("delete_recurrence", json!({}));
+    check(&p, "stopped");
+    p.edit("clear_due_date", json!({}));
+    check(&p, "cleared");
+    p.edit(
+        "set_due_date",
+        json!({"due":"2027-01-22","due_repeat":{"every":"daily"}}),
+    );
+    check(&p, "restarted");
+    // Restarting today opens today again without reviving earlier dates.
+    p.edit("set_due_date", json!({"due":"2027-01-13"}));
+    assert!(time::settled(p.item(), day("2027-01-11")));
+    assert!(!time::settled(p.item(), day("2027-01-13")));
+    assert_eq!(
+        p.count("get_day_list", json!({"date":"today","status":"open"})),
+        1
+    );
+}
+
+#[test]
+fn an_unbounded_search_finds_a_missed_date_after_settled_ones() {
+    let mut item = repeating("2027-01-04", DueRepeat::Weekly {});
+    item.plans = vec![Plan {
+        id: Uuid::from_u128(20),
+        day: day("2027-01-04"),
+        start: Some(540),
+        minutes: 30,
+        repeat: Some("weekly".into()),
+        ..Plan::default()
+    }];
+    let mut p = Plans::with("2027-01-05T12:00:00Z", item);
+    p.edit("complete_task", json!({"completed_on":"2027-01-04"}));
+    let missed = json!({"missed":true});
+    assert_eq!(p.count("list_tasks", missed.clone()), 0);
+    p.ctx.now = "2027-01-11T12:00:00Z".parse().unwrap();
+    assert_eq!(p.count("list_tasks", missed.clone()), 1);
+    let rows = p.read("list_sessions", missed.clone());
+    assert_eq!(rows["rows"][0]["schedule"]["day"], "2027-01-11");
+    assert_eq!(
+        p.count(
+            "search",
+            json!({"missed":true,"text":"filter","kinds":["task","session"]})
+        ),
+        2
+    );
+    p.edit("complete_task", json!({}));
+    assert_eq!(p.count("list_tasks", missed.clone()), 0);
+    // A session later today has not been missed yet.
+    p.ctx.now = "2027-01-18T08:00:00Z".parse().unwrap();
+    assert_eq!(p.count("list_tasks", missed.clone()), 0);
+
+    // Years of settled dates are skipped together.
+    let item = &mut p.data.items[0];
+    item.plans[0].day = day("1900-01-01");
+    item.plans[0].repeat = Some("daily".into());
+    assert_eq!(
+        p.read("list_sessions", missed)["rows"][0]["schedule"]["day"],
+        "2027-01-12"
+    );
 }
 
 #[test]

@@ -272,6 +272,19 @@ impl Catalog<'_> {
         Some(day)
     }
 
+    // Earlier dates in a series can be settled when a later one was missed.
+    // Skip each settled stretch at once instead of testing every occurrence.
+    fn first_missed(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
+        let mut from = p.day;
+        loop {
+            let day = time::next_occurrence(p, from).filter(|day| *day <= self.today)?;
+            from = time::next_unsettled(i, day)?;
+            if from == day {
+                return time::missed(self.data, i, p, day, self.now).then_some(day);
+            }
+        }
+    }
+
     fn done_on(&self, i: &Item, day: NaiveDate) -> bool {
         i.done || time::settled(i, day)
     }
@@ -376,6 +389,8 @@ impl Catalog<'_> {
             || q.f.missed == Some(false) && !p.finished && !i.done
         {
             self.next_open(i, p).into_iter().collect()
+        } else if q.f.missed == Some(true) {
+            self.first_missed(i, p).into_iter().collect()
         } else {
             time::next_occurrence(p, p.day).into_iter().collect()
         };
