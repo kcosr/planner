@@ -115,6 +115,48 @@ test('schedule details list exactly what is copied and get new identifiers', asy
   await expect(titles(page).filter({ hasText: 'Late work' })).toHaveCount(2)
 })
 
+test('a late copy whose replies were lost is saved once when Duplicate is pressed again', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const task = await planner.op('create_task', { list_id, title: 'File taxes' })
+  await planner.op('schedule_session', { task_id: task.id, day: iso(today() + 4), start: '09:00' })
+  const { revision } = (await planner.state()).items[0]
+  await planner.op('set_due_date', { id: task.id, expected_revision: revision, due: iso(today() + 2) })
+  await openCopy(page, 'File taxes')
+  await dialog(page).getByRole('checkbox', { name: 'Include schedule details' }).check()
+  await expect(dialog(page)).toContainText('After the deadline')
+  // The first reply asks for the deadline decision. The server then saves the
+  // confirmed request, and neither of those two replies arrives.
+  const sent: { operation_id: string; steps: { arguments: Record<string, unknown> }[] }[] = []
+  let lost = 0
+  await page.route('**/api/batch', async (route) => {
+    const body = route.request().postDataJSON()
+    sent.push(body)
+    const response = await route.fetch()
+    if (!response.ok() || lost === 2) return route.fulfill({ response })
+    lost++
+    await route.abort()
+  })
+  await button(page, 'Duplicate').click()
+  await expect(dialog(page).getByRole('alert')).toBeVisible()
+  expect(lost).toBe(2)
+  expect((await planner.state()).items).toHaveLength(2)
+  await button(page, 'Duplicate').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveText('Duplicated in Inbox')
+  await expect(titles(page)).toHaveText(['File taxes', 'File taxes'])
+  expect((await planner.state()).items).toHaveLength(2)
+  expect(sent).toHaveLength(4)
+  expect(sent[0].steps[0].arguments.confirm_past_due).toBeUndefined()
+  expect(sent[1].steps[0].arguments.confirm_past_due).toBeTruthy()
+  expect(sent[2]).toEqual(sent[1])
+  expect(sent[3]).toEqual(sent[1])
+  await button(page, 'Undo last change').click()
+  await expect(titles(page)).toHaveText(['File taxes'])
+})
+
 test('the dialog follows edits made elsewhere and handles a deleted task', async ({ page, planner }) => {
   const list_id = (await planner.state()).lists[0].id
   const task = await planner.op('create_task', { list_id, title: 'Plan trip' })

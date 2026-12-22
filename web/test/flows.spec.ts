@@ -248,7 +248,7 @@ test('phone actions and search omit keyboard hints while desktop keeps them', as
   await add(page, 'Plan the week')
   await button(page, 'Actions for Plan the week').click()
   const actions = dialog(page)
-  await expect(actions.locator('kbd')).toHaveText(['T', 'S', 'M'])
+  await expect(actions.locator('kbd')).toHaveText(['T', 'S', 'M', 'X'])
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(actions.getByRole('menuitem', { name: 'Add to Today' })).toHaveText('Add to Today')
   await expect(actions.getByRole('menuitem', { name: 'Schedule' })).toHaveText('Schedule')

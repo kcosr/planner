@@ -1,3 +1,4 @@
+import { nameKey } from './catalogNames.ts'
 import { compareIds, type Batch, type Build, type RawItem, type Snapshot, type Step } from './records.ts'
 import { iso, occurrences, today, type Item, type Plan } from './calendar.ts'
 
@@ -26,9 +27,10 @@ function named(rows: { id: string; name: string }[], name: string, message: stri
   return row.id
 }
 
-export function moveTasks(tasks: Item[], list: string): Build {
+export function moveTasks(tasks: Item[], list_id: string): Build {
   return (state, index) => {
-    const list_id = named(state.lists, list, 'The list changed. Choose the destination again.')
+    if (!state.lists.some((l) => l.id === list_id))
+      throw Error('This list is no longer available. Choose another.')
     const rows = current(state, tasks, index)
     return batch(
       rows,
@@ -39,23 +41,30 @@ export function moveTasks(tasks: Item[], list: string): Build {
   }
 }
 
-export const tagKey = (name: string) => name.trim().replace(/^#/, '').trim().normalize().toLowerCase()
+export const tagName = (text: string) => text.trim().replace(/^#/, '').trim()
+export const tagKey = (text: string) => nameKey(tagName(text))
+export type NewTag = { id: string; name: string }
+/** Tags are chosen by ID. Only one typed here as new is ever created. */
 export function tagTasks(
   tasks: Item[],
-  { add, remove }: { add: string[]; remove: string[] },
-  newId: () => string,
+  { add, remove, create = [] }: { add: string[]; remove: string[]; create?: NewTag[] },
 ): Build {
   return (state, index) => {
     const rows = current(state, tasks, index)
     const steps: Step[] = []
-    const added = add.map((name) => {
-      const found = state.tags.find((t) => tagKey(t.name) === tagKey(name))
-      if (found) return found.id
-      const id = newId()
-      steps.push({ name: 'create_tag', arguments: { id, name: name.trim().replace(/^#/, '').trim() } })
-      return id
+    function resolve(id: string) {
+      const typed = create.find((t) => t.id === id)
+      // Someone may have created the same tag since it was typed here.
+      const found = state.tags.find((t) => (typed ? tagKey(t.name) === tagKey(typed.name) : t.id === id))
+      if (!found && !typed) throw Error('A tag is no longer available. Choose the tags again.')
+      return { id: found?.id, typed }
+    }
+    const added = add.map((tag) => {
+      const { id, typed } = resolve(tag)
+      if (!id) steps.push({ name: 'create_tag', arguments: { id: tag, name: tagName(typed!.name) } })
+      return id ?? tag
     })
-    const removed = remove.map((name) => named(state.tags, name, 'A tag changed. Choose the tags again.'))
+    const removed = remove.flatMap((tag) => resolve(tag).id ?? [])
     for (const { task, ref } of rows) {
       for (const tag_id of removed)
         if (task.tags.includes(tag_id)) steps.push({ name: 'detach_tag', arguments: { ...ref, tag_id } })

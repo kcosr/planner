@@ -103,6 +103,91 @@ test('Day entry respects the date, view tags, star and Add to top', async ({ pag
   await expect(dayRows(page)).toHaveText(['Earlier'])
 })
 
+test('lines started from search leave an unrelated quick entry draft alone', async ({ page, planner }) => {
+  async function open() {
+    await page.keyboard.press('Control+k')
+    await page.getByRole('combobox', { name: 'Search everywhere' }).fill('several')
+    await page.keyboard.press('Enter')
+    await expect(lines(page)).toHaveValue('')
+  }
+  for (const [view, rows] of [
+    ['Lists', listRows],
+    ['Day', dayRows],
+  ] as const) {
+    await tab(page, view).click()
+    await field(page).fill('Call the dentist')
+    await open()
+    await page.keyboard.type(view + ' one\n' + view + ' two')
+    await button(page, 'Add 2 tasks').click()
+    await expect(several(page)).toHaveCount(0)
+    await expect(rows(page)).toHaveText([view + ' one', view + ' two'])
+    await expect(field(page)).toHaveValue('Call the dentist')
+    await field(page).fill('')
+  }
+  // Text pasted into a draft takes that draft with it.
+  await field(page).fill('Buy ')
+  await field(page).press('End')
+  await paste(page, 'milk\nWater plants')
+  await expect(preview(page)).toHaveText(['Buy milk', 'Water plants'])
+  await button(page, 'Add 2 tasks').click()
+  await expect(dayRows(page)).toHaveText(['Day one', 'Day two', 'Buy milk', 'Water plants'])
+  await expect(field(page)).toHaveValue('')
+  expect((await planner.state()).items).toHaveLength(6)
+})
+
+test('edited lines survive a renamed or deleted list and go where the dialog says', async ({ page, planner }) => {
+  const inbox = (await planner.state()).lists[0]
+  const work = await planner.op('create_list', { name: 'Work' })
+  await button(page, 'Work').click()
+  await field(page).fill('Draft')
+  await field(page).press('End')
+  await paste(page, ' memo\nBook room')
+  await lines(page).press('Control+End')
+  await page.keyboard.type('\nSend invites')
+  const renamed = await planner.op('rename_list', {
+    id: work.id,
+    expected_revision: work.revision,
+    name: 'Office',
+  })
+  await expect(several(page)).toContainText('Office · Unscheduled')
+  await expect(preview(page)).toHaveText(['Draft memo', 'Book room', 'Send invites'])
+  await expect(lines(page)).toBeFocused()
+  await page.keyboard.type(' today')
+  await button(page, 'Add 3 tasks').click()
+  await expect(page.locator('.toast')).toHaveText('3 tasks added to Office · Unscheduled')
+  await expect(listRows(page)).toHaveText(['Draft memo', 'Book room', 'Send invites today'])
+  await expect(field(page)).toHaveValue('')
+
+  // A list chosen in the dialog keeps its place under a new name.
+  await button(page, 'All tasks').click()
+  await paste(page, 'First\nSecond')
+  await several(page).getByLabel('List', { exact: true }).selectOption('Office')
+  const latest = await planner.op('rename_list', {
+    id: work.id,
+    expected_revision: renamed.revision,
+    name: 'Studio',
+  })
+  await expect(several(page)).toContainText('Studio · Unscheduled')
+  await button(page, 'Add 2 tasks').click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks added to Studio · Unscheduled')
+  const { items } = await planner.state()
+  expect(items.filter((i) => i.list === work.id)).toHaveLength(5)
+
+  // Deleting the list on screen leaves the text to add somewhere else.
+  for (const i of items) await planner.op('delete_task', { id: i.id, expected_revision: i.revision })
+  await button(page, 'Studio').click()
+  await expect(listRows(page)).toHaveCount(0)
+  await paste(page, 'Third\nFourth')
+  await lines(page).press('Control+End')
+  await page.keyboard.type('\nFifth')
+  await planner.op('delete_list', { id: work.id, expected_revision: latest.revision })
+  await expect(several(page)).toContainText('Inbox · Unscheduled')
+  await expect(preview(page)).toHaveText(['Third', 'Fourth', 'Fifth'])
+  await button(page, 'Add 3 tasks').click()
+  await expect(listRows(page)).toHaveText(['Third', 'Fourth', 'Fifth'])
+  expect((await planner.state()).items.every((i) => i.list === inbox.id)).toBe(true)
+})
+
 test('search opens an empty entry and a failed save keeps the lines without adding them twice', async ({
   page,
   planner,

@@ -64,7 +64,6 @@ import { Month } from './schedule'
 import { usePreferences } from './preferences'
 import { markInsertion, useTaskDrag } from './taskDrag'
 import { taskLines } from './bulk'
-import { BulkEntry, type SeveralTasks } from './bulkEntry'
 import { SelectionBar, SelectMark, useSelectable, type Selection } from './selection'
 import type { MenuContext } from './taskMenu'
 import { ChooseTag } from './views'
@@ -102,10 +101,13 @@ export type Organize = {
     lists: string[]
     defaultList?: string
     add: (title: string, list: string, tag?: string) => Promise<boolean>
-    several: SeveralTasks
+    /** Review several lines, starting with text that replaces the draft in quick entry. */
+    several: (text: string, from: { draft: string; list: string }) => void
+    /** The latest lines added from that review. */
+    added?: { draft?: string }
   }
   selection: Selection
-  group: Pick<Parameters<typeof SelectionBar>[0], 'items' | 'lists' | 'zone' | 'busy' | 'save'>
+  group: Pick<Parameters<typeof SelectionBar>[0], 'items' | 'zone' | 'busy' | 'save'>
   /** Start selecting at a task that is on screen. */
   select: (i: Item) => void
   duplicate: (i: Item) => void
@@ -548,8 +550,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
   )
 }
 function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdded?: () => void }) {
-  const { view, lists, defaultList } = capture
-  const { several } = capture
+  const { view, lists, defaultList, added } = capture
   const input = useRef<HTMLInputElement>(null)
   const [text, set] = useState('')
   const [preferred, assign] = useState<{ scope?: string; list: string }>()
@@ -572,24 +573,20 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     }
   }
 
+  const handled = useRef(added)
+  useEffect(() => {
+    if (!added || handled.current === added) return
+    handled.current = added
+    // Lines started from search leave an unrelated draft here alone.
+    set((current) => (current === added.draft ? '' : current))
+    onAdded?.()
+  }, [added])
+
   if (!list) return <p>This view excludes every list. Edit the view or create a list to add tasks.</p>
   return (
     <>
       {choosing && view?.tagsAny && (
         <ChooseTag choices={view.tagsAny} close={() => choose(false)} choose={create} />
-      )}
-      {several.text !== null && (
-        <BulkEntry
-          several={several}
-          lists={lists}
-          list={list}
-          tags={view?.tagsAny}
-          onAdded={() => {
-            // The dialog started with the text typed here.
-            set('')
-            onAdded?.()
-          }}
-        />
       )}
       <form
         className="entryInput"
@@ -612,7 +609,7 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
             // A single line, even with a trailing break, pastes as usual.
             if (taskLines(next).lines.length < 2) return
             e.preventDefault()
-            several.enter(next)
+            capture.several(next, { draft: value, list })
           }}
           placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
         />
@@ -686,9 +683,11 @@ export function TaskLists({ o }: { o: Organize }) {
     }
   }, [])
   useLayoutEffect(() => {
+    // A list or tag renamed elsewhere keeps its place under the new name.
+    o.listState.current.key = viewKey
     o.listState.current.status = status
     o.listState.current.query = q
-  }, [q, status])
+  }, [q, status, viewKey])
   const named = o.lists.includes(o.selected)
   const { settings } = usePreferences()
   const rows = o.items.filter((x) => listMatch(x, o.selected) && (!o.tag || x.tags.includes(o.tag)))

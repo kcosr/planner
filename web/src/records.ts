@@ -57,12 +57,19 @@ export type Step = { name: string; arguments: Record<string, unknown> }
 export type Batch = { steps: Step[]; guard: { id: string; revision: number }[] }
 /** Commands for a change that isn't an edited form, built from the latest confirmed records. */
 export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => Batch
+/** One save that can be repeated when its outcome is unknown. */
+export type Attempt = {
+  operation: string
+  /** For a record that this save creates. */
+  id: string
+  /** The exact request, including any deadline decision added on the way. */
+  batch?: Batch
+}
 export type SaveOptions = {
   build?: Build
   /** Review the refreshed records instead of showing a general error. */
   conflict?: () => void
-  /** Repeat an unconfirmed save under its original identity. */
-  operation?: string
+  attempt?: Attempt
   item?: { id: string; value: Item | null }
   addToTop?: 'task' | 'day_entry'
   dayList?: { day: number; tasks: Entry[] }

@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { finishTasks, moveTasks, tagKey, tagTasks } from './bulk'
+import { useAttempt } from './attempt'
+import { finishTasks, moveTasks, tagKey, tagName, tagTasks, type NewTag } from './bulk'
 import { at, dateLabel, iso, nextMonth, readClock, today, uid, type Entry, type Item } from './calendar'
 import { usePreferences } from './preferences'
 import type { SaveOptions } from './records'
@@ -12,16 +13,23 @@ export type SaveGroup = (message: string, options: SaveOptions) => Promise<boole
 export const counted = (n: number) => (n === 1 ? '1 task' : n + ' tasks')
 type Shared = { tasks: Item[]; items: Item[]; busy: boolean; close: () => void; save: SaveGroup }
 type Effect = { text: string; change: boolean }
+export const version = (i: Item) => [i.id, i.revision]
 
 // Keep the exact versions shown here. An edit elsewhere has to be reviewed
 // before anything is saved, and the whole group is saved or refused together.
 function useReview({ tasks: given, items, save }: Shared, changed = false) {
-  const [tasks, setTasks] = useState(given)
+  const [reviewed, setTasks] = useState(given)
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
   const [refused, setRefused] = useState(changed)
   const [gone, setGone] = useState(0)
+  const attempt = useAttempt()
   const live = new Map(items.map((i) => [i.id, i]))
-  const stale = tasks.some((i) => live.get(i.id)?.revision !== i.revision)
+  // Renaming a list or tag leaves the task's revision alone. Show the new name.
+  const tasks = reviewed.map((i): Item => {
+    const latest = live.get(i.id)
+    return latest && latest.revision === i.revision ? latest : i
+  })
+  const stale = tasks.some((i) => live.get(i.id) !== i)
   return {
     tasks,
     skipped,
@@ -39,8 +47,13 @@ function useReview({ tasks: given, items, save }: Shared, changed = false) {
       setTasks(latest)
       setRefused(false)
     },
-    submit: (message: string, options: SaveOptions) =>
-      save(message, { ...options, conflict: () => setRefused(true) }),
+    /** Repeats the original request if these exact versions and this choice were already sent. */
+    submit: (message: string, tasks: Item[], choice: unknown, options: SaveOptions) =>
+      save(message, {
+        ...options,
+        attempt: attempt(tasks.map(version), choice),
+        conflict: () => setRefused(true),
+      }),
   }
 }
 type Reviewed = ReturnType<typeof useReview>
@@ -83,7 +96,9 @@ function Review({
         {children}
         {blocked || stale ? (
           <div className="row wrap danger" role="alert">
-            <span className="grow">{blocked ?? 'Some of these tasks changed elsewhere. Nothing was saved.'}</span>
+            <span className="grow">
+              {blocked ?? 'Some of these tasks changed. Review the latest versions before saving.'}
+            </span>
             {!blocked && (
               <button type="button" className="border" disabled={busy} onClick={review.refresh}>
                 Review latest
@@ -191,7 +206,8 @@ export function PlanTasks({ day: shown, zone, ...shared }: Shared & { day?: numb
       action={day === undefined ? 'Choose a date' : verb + tasks.length + ' to ' + destination(day)}
       submit={() => {
         if (started !== readClock(zone).day) return expire(true)
-        void review.submit(counted(tasks.length) + (moving ? ' moved to ' : ' added to ') + destination(day!), {
+        const message = counted(tasks.length) + (moving ? ' moved to ' : ' added to ') + destination(day!)
+        void review.submit(message, tasks, [day, moving, settings.addToTop], {
           dayList: { day: day!, tasks: tasks.map(entry) },
           addToTop: settings.addToTop ? 'day_entry' : undefined,
         })
@@ -214,9 +230,12 @@ export function PlanTasks({ day: shown, zone, ...shared }: Shared & { day?: numb
   )
 }
 
-export function MoveTasks({ lists, ...shared }: Shared & { lists: string[] }) {
+export function MoveTasks(shared: Shared) {
   const review = useReview(shared)
-  const [to, choose] = useState('')
+  const { lists } = useLibrary().catalog
+  const [chosen, choose] = useState('')
+  const target = lists.find((l) => l.id === chosen)
+  const to = target?.name
   const effect = (i: Item): Effect =>
     to === i.list
       ? { text: 'Already in this list · No changes', change: false }
@@ -228,20 +247,26 @@ export function MoveTasks({ lists, ...shared }: Shared & { lists: string[] }) {
       review={review}
       busy={shared.busy}
       close={shared.close}
-      blocked={to && !lists.includes(to) ? 'This list changed. Go back and choose again.' : undefined}
+      blocked={chosen && !target ? 'This list is no longer available. Choose another.' : undefined}
       note="Tasks keep their order, plans and tags."
       ready={!!to && tasks.length > 0}
       action={to ? 'Move ' + tasks.length + ' to ' + to : 'Choose a list'}
-      submit={() => void review.submit(counted(tasks.length) + ' moved to ' + to, { build: moveTasks(tasks, to) })}
+      submit={() =>
+        void review.submit(counted(tasks.length) + ' moved to ' + to, tasks, chosen, {
+          build: moveTasks(tasks, chosen),
+        })
+      }
     >
       <label>
         Move to list
-        <select value={to} disabled={shared.busy} onChange={(e) => choose(e.target.value)}>
+        <select value={target?.id ?? ''} disabled={shared.busy} onChange={(e) => choose(e.target.value)}>
           <option value="" disabled>
             Choose a list
           </option>
           {lists.map((l) => (
-            <option key={l}>{l}</option>
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
           ))}
         </select>
       </label>
@@ -253,56 +278,65 @@ export function MoveTasks({ lists, ...shared }: Shared & { lists: string[] }) {
 export function TagTasks(shared: Shared) {
   const review = useReview(shared)
   const { catalog } = useLibrary()
+  // Changes follow a tag by ID, so a rename elsewhere keeps the same choice.
   const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map())
-  const [created, create] = useState<string[]>([])
+  const [created, create] = useState<NewTag[]>([])
   const [q, find] = useState('')
   const { tasks } = review
-  const names = [...created, ...catalog.tags.map((t) => t.name).sort((a, b) => a.localeCompare(b))]
-  const typed = q.trim().replace(/^#/, '').trim()
-  const exact = names.find((name) => tagKey(name) === tagKey(typed))
-  const having = (name: string) => tasks.filter((i) => i.tags.includes(name)).length
-  function set(name: string, value?: boolean) {
+  const typedHere = new Set(created.map((t) => tagKey(t.name)))
+  const tags: NewTag[] = [
+    ...created,
+    ...catalog.tags.filter((t) => !typedHere.has(tagKey(t.name))).sort((a, b) => a.name.localeCompare(b.name)),
+  ]
+  const typed = tagName(q)
+  const exact = tags.find((t) => tagKey(t.name) === tagKey(typed))
+  const has = (i: Item, tag: NewTag) => i.tags.some((name) => tagKey(name) === tagKey(tag.name))
+  const having = (tag: NewTag) => tasks.filter((i) => has(i, tag)).length
+  function set(tag: NewTag, value?: boolean) {
     const next = new Map(changes)
-    const n = having(name)
+    const n = having(tag)
     // Returning to what every task already has is not a change.
-    if (value === undefined || n === (value ? tasks.length : 0)) next.delete(name)
-    else next.set(name, value)
+    if (value === undefined || n === (value ? tasks.length : 0)) next.delete(tag.id)
+    else next.set(tag.id, value)
     setChanges(next)
   }
-  function toggle(name: string) {
-    const n = having(name)
-    const change = changes.get(name)
+  function toggle(tag: NewTag) {
+    const n = having(tag)
+    const change = changes.get(tag.id)
     // Some of the tasks have it: add to all, remove from all, then leave as is.
-    if (n > 0 && n < tasks.length) set(name, change === undefined ? true : change ? false : undefined)
-    else set(name, !(change ?? n > 0))
+    if (n > 0 && n < tasks.length) set(tag, change === undefined ? true : change ? false : undefined)
+    else set(tag, !(change ?? n > 0))
   }
   function enter() {
     if (!typed) return
-    if (!exact) create([typed, ...created])
-    set(exact ?? typed, true)
+    const tag = exact ?? { id: uid(), name: typed }
+    if (!exact) create([tag, ...created])
+    set(tag, true)
     find('')
   }
-  const add = [...changes].filter(([, on]) => on).map(([name]) => name)
-  const remove = [...changes].filter(([, on]) => !on).map(([name]) => name)
-  const changed = tasks.filter(
-    (i) => add.some((name) => !i.tags.includes(name)) || remove.some((name) => i.tags.includes(name)),
-  )
-  const missing = remove.some((name) => !names.includes(name))
+  const add = tags.filter((t) => changes.get(t.id) === true)
+  const remove = tags.filter((t) => changes.get(t.id) === false)
+  const changed = tasks.filter((i) => add.some((t) => !has(i, t)) || remove.some((t) => has(i, t)))
+  const missing = add.length + remove.length < changes.size
   const message =
-    add.length + remove.length === 1
-      ? '#' + (add[0] ?? remove[0]) + (add.length ? ' added to ' : ' removed from ') + counted(changed.length)
+    changes.size === 1
+      ? '#' +
+        [...add, ...remove][0]?.name +
+        (add.length ? ' added to ' : ' removed from ') +
+        counted(changed.length)
       : 'Tags updated on ' + counted(changed.length)
+  const choice = { add: add.map((t) => t.id), remove: remove.map((t) => t.id), create: created }
   return (
     <Review
       title="Change tags"
       review={review}
       busy={shared.busy}
       close={shared.close}
-      blocked={missing ? 'A tag changed elsewhere. Go back and choose the tags again.' : undefined}
+      blocked={missing ? 'A tag you chose is no longer available. Go back and choose again.' : undefined}
       note="Tags you don’t change stay as they are."
       ready={changed.length > 0}
       action={changed.length ? 'Update ' + counted(changed.length) : 'Choose tags'}
-      submit={() => void review.submit(message, { build: tagTasks(changed, { add, remove }, uid) })}
+      submit={() => void review.submit(message, changed, choice, { build: tagTasks(changed, choice) })}
     >
       <div className="row tagEntry">
         <input
@@ -326,28 +360,28 @@ export function TagTasks(shared: Shared) {
         )}
       </div>
       <div className="bringChoices">
-        {names
-          .filter((name) => tagKey(name).includes(tagKey(typed)))
-          .map((name) => {
-            const n = having(name)
-            const change = changes.get(name)
+        {tags
+          .filter((tag) => tagKey(tag.name).includes(tagKey(typed)))
+          .map((tag) => {
+            const n = having(tag)
+            const change = changes.get(tag.id)
             const mixed = change === undefined && n > 0 && n < tasks.length
             return (
-              <label key={name} className="check">
+              <label key={tag.id} className="check">
                 <input
                   type="checkbox"
-                  aria-label={'#' + name}
-                  aria-describedby={'tagged-' + name}
+                  aria-label={'#' + tag.name}
+                  aria-describedby={'tagged-' + tag.id}
                   ref={(el) => {
                     if (el) el.indeterminate = mixed
                   }}
                   checked={change ?? n === tasks.length}
                   disabled={shared.busy}
-                  onChange={() => toggle(name)}
+                  onChange={() => toggle(tag)}
                 />
                 <span>
-                  <b>#{name}</b>
-                  <small id={'tagged-' + name}>
+                  <b>#{tag.name}</b>
+                  <small id={'tagged-' + tag.id}>
                     {change === true
                       ? 'Add to ' + counted(tasks.length - n)
                       : change === false
@@ -360,7 +394,7 @@ export function TagTasks(shared: Shared) {
               </label>
             )
           })}
-        {!names.length && <p className="muted">No tags yet. Create one above.</p>}
+        {!tags.length && <p className="muted">No tags yet. Create one above.</p>}
       </div>
     </Review>
   )
@@ -391,7 +425,7 @@ export function CompleteTasks({ done, changed, ...shared }: Shared & { done: boo
       ready={tasks.length > 0}
       action={(done ? 'Complete ' : 'Reopen ') + tasks.length}
       submit={() =>
-        void review.submit(counted(tasks.length) + (done ? ' completed' : ' reopened'), {
+        void review.submit(counted(tasks.length) + (done ? ' completed' : ' reopened'), tasks, done, {
           build: finishTasks(tasks, done),
         })
       }

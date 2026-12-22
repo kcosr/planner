@@ -69,7 +69,7 @@ test('pasted lines drop blank lines and markers only when they are markers', () 
 test('a group guards each task it changes and skips tasks that already match', () => {
   const base = state([raw('a'), raw('b', { list: 'work', tags: ['home'] }), raw('c', { done: true })])
   const { items } = library(base)
-  const moved = moveTasks(items, 'Work')(base)
+  const moved = moveTasks(items, 'work')(base)
   assert.deepEqual(
     moved.steps.map((s) => [s.name, s.arguments.id, s.arguments.list_id]),
     [
@@ -94,15 +94,16 @@ test('a group guards each task it changes and skips tasks that already match', (
 test('a group refuses a task that changed after it was reviewed', () => {
   const before = library(state([raw('a'), raw('b')])).items
   const next = state([raw('a'), raw('b', { revision: 4 })])
-  assert.throws(() => moveTasks(before, 'Work')(next), /changed/)
+  assert.throws(() => moveTasks(before, 'work')(next), /changed/)
   assert.throws(() => finishTasks(before, true)(state([raw('a')])), /changed/)
-  assert.throws(() => moveTasks(library(next).items, 'Missing')(next), /destination/)
+  assert.throws(() => moveTasks(library(next).items, 'missing')(next), /no longer available/)
 })
 
-test('tag changes reuse an existing spelling, create a new tag once and leave other tags alone', () => {
+test('tag changes create a typed tag once and leave other tags alone', () => {
   const base = state([raw('a', { tags: ['home'] }), raw('b')])
   const { items } = library(base)
-  const { steps } = tagTasks(items, { add: ['#home', 'Errands'], remove: [] }, counter())(base)
+  const create = [{ id: 'new-1', name: '#Errands' }]
+  const { steps } = tagTasks(items, { add: ['home', 'new-1'], remove: [], create })(base)
   assert.deepEqual(
     steps.map((s) => [s.name, s.arguments.id, s.arguments.tag_id ?? s.arguments.name]),
     [
@@ -112,7 +113,7 @@ test('tag changes reuse an existing spelling, create a new tag once and leave ot
       ['attach_tag', 'b', 'new-1'],
     ],
   )
-  const removed = tagTasks(items, { add: [], remove: ['Home'] }, counter())(base)
+  const removed = tagTasks(items, { add: [], remove: ['home'] })(base)
   assert.deepEqual(
     removed.steps.map((s) => [s.name, s.arguments.id]),
     [['detach_tag', 'a']],
@@ -121,6 +122,37 @@ test('tag changes reuse an existing spelling, create a new tag once and leave ot
     removed.guard.map((g) => g.id),
     ['a'],
   )
+})
+
+test('a chosen tag follows a rename, and only a typed tag can be created', () => {
+  const base = state([raw('a'), raw('b')])
+  const { items } = library(base)
+  const tags = (...rows: [string, string][]) => ({
+    ...base,
+    tags: rows.map(([id, name]) => ({ id, name, revision: 2 })),
+  })
+  const names = (steps: { name: string; arguments: Record<string, unknown> }[]) =>
+    steps.map((s) => [s.name, s.arguments.tag_id ?? s.arguments.name])
+  // Chosen as Home, then renamed on another device before saving.
+  const chosen = tagTasks(items, { add: ['home'], remove: [] })
+  assert.deepEqual(names(chosen(tags(['home', 'House'])).steps), [
+    ['attach_tag', 'home'],
+    ['attach_tag', 'home'],
+  ])
+  // A deleted tag isn't brought back, even if another one now has its name.
+  assert.throws(() => chosen(tags()), /no longer available/)
+  assert.throws(() => chosen(tags(['other', 'Home'])), /no longer available/)
+  // The same name under Planner's Unicode rules reuses a tag created meanwhile.
+  const typed = tagTasks(items, { add: ['new'], remove: [], create: [{ id: 'new', name: 'Straße' }] })
+  assert.deepEqual(names(typed(tags(['street', 'STRASSE'])).steps), [
+    ['attach_tag', 'street'],
+    ['attach_tag', 'street'],
+  ])
+  assert.deepEqual(names(typed(base).steps), [
+    ['create_tag', 'Straße'],
+    ['attach_tag', 'new'],
+    ['attach_tag', 'new'],
+  ])
 })
 
 test('new tasks keep the typed order at either end of the list or date', () => {

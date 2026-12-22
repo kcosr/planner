@@ -340,7 +340,7 @@ async function write(action: Action, data: Record<string, unknown>): Promise<Rec
 async function change(
   action: Action,
   body: Record<string, unknown>,
-  { allowLate, conflict }: Pick<SaveOptions, 'allowLate' | 'conflict'> = {},
+  { allowLate, conflict, attempt }: Pick<SaveOptions, 'allowLate' | 'conflict' | 'attempt'> = {},
 ): Promise<boolean> {
   if (state.updated || state.busy || state.status !== 'ready') return false
   const current = epoch
@@ -382,6 +382,8 @@ async function change(
     await catchUp(result.seq)
     return current === epoch
   } catch (e) {
+    // A refusal means this request never took effect. Build the next one afresh.
+    if (attempt && e instanceof ApiError && !e.problem.retryable) attempt.batch = undefined
     if (current === epoch) {
       const stale = e instanceof ApiError && e.problem.code === 'conflict'
       if (stale && conflict) {
@@ -409,9 +411,11 @@ export function useLibrary() {
     save: async (next: Library, _message: string, options: SaveOptions = {}) => {
       try {
         if (current !== epoch) return false
-        const batch = commandsFor(base, next, options, byId)
+        const { attempt } = options
+        const batch = attempt?.batch ?? commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
-        return change('batch', { operation_id: options.operation ?? uid(), ...batch }, options)
+        if (attempt) attempt.batch = batch
+        return change('batch', { operation_id: attempt?.operation ?? uid(), ...batch }, options)
       } catch (e) {
         fail(e)
         return false

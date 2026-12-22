@@ -1,39 +1,36 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Confirm, Dialog } from './app/ui'
-import { useAttempt, type Attempt } from './attempt'
+import { useAttempt } from './attempt'
 import { taskLines } from './bulk'
 import { usePreferences } from './preferences'
+import type { List } from './records'
 import { useStore } from './store'
 import { counted } from './taskReview'
 import './bulkEntry.css'
 
-export type SeveralTasks = {
-  /** Text to start with, or null while the dialog is closed. */
-  text: string | null
-  enter: (text: string | null) => void
-  /** Where the new tasks go, such as “Today”. */
-  when: string
-  add: (titles: string[], list: string, tag: string | undefined, attempt: Attempt) => Promise<boolean>
-}
-
 /** Review pasted or typed lines before they become tasks in one step. */
 export function BulkEntry({
-  several,
+  text: initial,
   lists,
-  list: preferred,
+  preferred,
   tags,
-  onAdded,
+  when,
+  close,
+  add,
 }: {
-  several: SeveralTasks
-  lists: string[]
-  list: string
+  text: string
+  /** Lists in the current view. They can change while the dialog is open. */
+  lists: List[]
+  preferred: (List | undefined)[]
   tags?: string[]
-  onAdded: () => void
+  /** Where the new tasks go, such as “Today”. */
+  when: string
+  close: () => void
+  add: (titles: string[], list: List, tag: string | undefined, attempt: ReturnType<typeof useAttempt>) => void
 }) {
-  const [initial] = useState(several.text ?? '')
   const [text, edit] = useState(initial)
   const [strip, setStrip] = useState(true)
-  const [chosen, setList] = useState(preferred)
+  const [chosen, setList] = useState<string>()
   const [tag, setTag] = useState('')
   const [discarding, discard] = useState(false)
   const { busy } = useStore()
@@ -47,22 +44,15 @@ export function BulkEntry({
   // Only a view that matches any of several tags needs a choice.
   const choices = tags && tags.length > 1 ? tags : []
   const needsTag = choices.length > 0 && !choices.includes(tag)
-  const list = lists.includes(chosen) ? chosen : preferred
+  const list = [chosen, ...preferred.map((l) => l?.id)].flatMap((id) => lists.find((l) => l.id === id) ?? [])[0]
   const ready = titles.length > 0 && !needsTag && !busy
   const edited = text !== initial && !!text.trim()
-  const close = () => several.enter(null)
   useEffect(() => {
     // Continue after the pasted text instead of selecting or preceding it.
     field.current?.focus()
     field.current?.setSelectionRange(initial.length, initial.length)
   }, [])
 
-  async function submit() {
-    if (!ready) return
-    const choice = choices.length ? tag : undefined
-    const request = attempt(titles, list, choice, settings.addToTop)
-    if (await several.add(titles, list, choice, request)) onAdded()
-  }
   return (
     <>
       <Dialog title="Add several tasks" close={() => (edited ? discard(true) : close())} locked={busy}>
@@ -72,7 +62,7 @@ export function BulkEntry({
           aria-busy={busy}
           onSubmit={(e) => {
             e.preventDefault()
-            void submit()
+            if (ready && list) add(titles, list, choices.length ? tag : undefined, attempt)
           }}
         >
           <label>
@@ -106,9 +96,16 @@ export function BulkEntry({
               {lists.length > 1 && (
                 <label>
                   List
-                  <select aria-label="List" value={list} disabled={busy} onChange={(e) => setList(e.target.value)}>
+                  <select
+                    aria-label="List"
+                    value={list?.id}
+                    disabled={busy}
+                    onChange={(e) => setList(e.target.value)}
+                  >
                     {lists.map((l) => (
-                      <option key={l}>{l}</option>
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -135,7 +132,7 @@ export function BulkEntry({
               <h3 id={prefix} className="grow" aria-live="polite">
                 {titles.length ? counted(titles.length) : 'Preview'}
               </h3>
-              <small>{[list, several.when, settings.addToTop && 'Add to top'].filter(Boolean).join(' · ')}</small>
+              <small>{[list?.name, when, settings.addToTop && 'Add to top'].filter(Boolean).join(' · ')}</small>
             </div>
             {titles.length ? (
               // Scroll a long preview with the keyboard too.
@@ -148,12 +145,15 @@ export function BulkEntry({
               <p className="muted">Each line becomes a separate task.</p>
             )}
           </section>
+          {!list && (
+            <p role="alert">This view no longer includes a list for these tasks. Copy your text before closing.</p>
+          )}
           <div className="actions">
             {device === 'desktop' && <small className="grow">Ctrl / ⌘ Enter to add</small>}
             <button type="button" disabled={busy} onClick={() => (edited ? discard(true) : close())}>
               Cancel
             </button>
-            <button className="primary" disabled={!ready}>
+            <button className="primary" disabled={!ready || !list}>
               {needsTag && titles.length
                 ? 'Choose a tag'
                 : titles.length

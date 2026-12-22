@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Bell, CalendarDays, Clock3, Flag, Repeat } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { useAttempt, type Attempt } from './attempt'
+import { useAttempt } from './attempt'
 import { copiedPlans } from './bulk'
 import { clockLabel, dateLabel, name, occurrences, range, today, type Item, type Plan } from './calendar'
 import { focusTitleOnOpen } from './editor'
 import { timingLabel, usePreferences } from './preferences'
+import type { Attempt } from './records'
 import { useStore } from './store'
 import './duplicate.css'
 
