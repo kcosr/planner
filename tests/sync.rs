@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
 
+#[path = "sync/combined.rs"]
+mod combined;
+
 struct Plan {
     db: Database,
     phone: Key,
