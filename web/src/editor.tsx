@@ -17,7 +17,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
-import { missingText, progress, tidy } from './checklist'
+import { missingText, progress, tidy, written } from './checklist'
 import { ChecklistField } from './checklistField'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { trimUrl, webLink } from './links'
@@ -424,7 +424,7 @@ export function Details({
     list: i.list,
     deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
     notes: i.notes ? 'Notes' : '',
-    checklist: i.checklist.length ? 'Checklist · ' + progress(i.checklist) : '',
+    checklist: written(i.checklist).length ? 'Checklist · ' + progress(i.checklist) : '',
     url: link?.host ?? '',
     tags: i.tags.map((t) => '#' + t).join(' '),
     timing: i.timing ? timingLabel(i.timing) : '',
@@ -964,7 +964,9 @@ export function Details({
             e.preventDefault()
             if (canSave)
               save(
-                quick || existingMode ? i : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist) },
+                quick || existingMode
+                  ? i
+                  : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist, item.checklist) },
                 existingMode || quick
                   ? 'Scheduled · Still in ' + i.list
                   : fresh
@@ -1137,7 +1139,7 @@ export function Details({
                 disabled={!canSave}
                 onClick={() =>
                   save(
-                    { ...i, checklist: tidy(i.checklist), done: !i.done },
+                    { ...i, checklist: tidy(i.checklist, item.checklist), done: !i.done },
                     i.done ? 'Task reopened' : 'Task completed',
                   )
                 }

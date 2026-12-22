@@ -106,9 +106,24 @@ test('progress counts checked steps and empty rows are never saved', () => {
     { id: 'blank', title: '  ', done: true },
     { ...added('B'), revision: 4 },
   ]
-  assert.deepEqual(tidy(steps), [{ ...added(' A '), title: 'A', done: true }, steps[2]])
-  assert.equal(progress(tidy(steps)), '1/2')
-  assert.equal(progressLabel(tidy(steps)), '1 of 2 done')
+  assert.deepEqual(tidy(steps, []), [{ ...added(' A '), title: 'A', done: true }, steps[2]])
+  // The draft shows the same totals before the empty row is dropped.
+  for (const shown of [steps, tidy(steps, [])]) {
+    assert.equal(progress(shown), '1/2')
+    assert.equal(progressLabel(shown), '1 of 2 done')
+  }
+  assert.equal(progress([steps[1]]), '0/0')
   assert.equal(missingText(steps), false)
   assert.equal(missingText([{ ...steps[2], title: ' ' }]), true)
+})
+
+test('a step left alone keeps its exact text through an unrelated save', () => {
+  const before = saved('ABC').map((s) => ({ ...s, title: '  ' + s.id + '\t' }))
+  const steps = readSteps(before)
+  assert.deepEqual(stepCommands('task', before, tidy(steps, steps)), [])
+  const edited = steps.map((s) => (s.id === 'B' ? { ...s, title: ' b ' } : s))
+  assert.deepEqual(stepCommands('task', before, tidy(moveStep(edited, 'C', 0), steps)), [
+    { name: 'reorder_step', arguments: { id: 'C', expected_revision: 3, before: 'A' } },
+    { name: 'rename_step', arguments: { id: 'B', expected_revision: 2, title: 'b' } },
+  ])
 })

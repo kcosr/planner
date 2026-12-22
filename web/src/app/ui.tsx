@@ -217,6 +217,8 @@ export function Dialog({
         buttons[to].focus()
       }}
       onCancel={(e) => {
+        // React also passes on the cancel of a menu or dialog opened from here.
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         if (!locked) onBack()
       }}

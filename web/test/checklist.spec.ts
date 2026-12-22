@@ -41,8 +41,13 @@ test('the keyboard adds, edits, reorders and removes steps in the task draft', a
   await page.keyboard.press('Enter')
   expect(await texts(page)).toEqual(['Pack', 'Leave', 'Book the train'])
   await dialog(page).getByLabel('Done · Pack').press('Space')
-  await expect(dialog(page).locator('.stepCount')).toHaveAccessibleName(/^1 of \d done$/)
+  // The empty row is not a step yet, so it does not count.
+  await expect(dialog(page).locator('.step textarea')).toHaveCount(5)
+  await expect(dialog(page).locator('.stepCount')).toHaveText('1/3')
+  await expect(dialog(page).locator('.stepCount')).toHaveAccessibleName('1 of 3 done')
   await dialog(page).screenshot({ path: info.outputPath('editor.png'), animations: 'disabled' })
+  await dialog(page).getByRole('button', { name: 'Fewer options' }).click()
+  await expect(dialog(page).getByRole('button', { name: 'Show Checklist' })).toHaveText('Checklist · 1/3')
   await dialog(page).getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await steps(planner)).toEqual(['*Pack', 'Leave', 'Book the train'])
@@ -102,6 +107,145 @@ test('steps are checked off from the row without completing the task or losing a
   await button(page, 'Complete ' + title).click()
   await expect(page.locator('.listTask')).toHaveCount(0)
   expect(await steps(planner)).toEqual(['*Pack', '*Book the night train', 'Leave'])
+})
+
+test('moving between steps leaves later typing where the user clicked', async ({ page, planner }) => {
+  await seed(planner, ['Pack', 'Book', 'Leave'])
+  await badge(page).click()
+  await dialog(page).getByRole('button', { name: 'Edit checklist' }).click()
+  const step = (n: number) => dialog(page).getByLabel('Step ' + n)
+  async function typeAt(n: number) {
+    await step(n).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('xy')
+    await expect(step(n)).toBeFocused()
+  }
+  await step(1).focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowDown')
+  await expect(step(2)).toBeFocused()
+  await typeAt(3)
+  expect(await texts(page)).toEqual(['Pack', 'Book', 'Leavexy'])
+  await dialog(page).getByLabel('New step').click()
+  await page.keyboard.press('Backspace')
+  await expect(step(3)).toBeFocused()
+  await typeAt(1)
+  expect(await texts(page)).toEqual(['Packxy', 'Book', 'Leavexy'])
+  // The caret lands at the end of the row that was entered.
+  await dialog(page).getByLabel('New step').click()
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('!')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.type('?')
+  expect(await texts(page)).toEqual(['Packxy', 'Book?', 'Leavexy!'])
+  // Escape closes only the menu and keeps the unsaved draft open.
+  const grip = dialog(page).getByRole('button', { name: 'Move Packxy', exact: true })
+  await grip.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(grip).toBeFocused()
+  await grip.press('Enter')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  expect(await texts(page)).toEqual(['Book?', 'Leavexy!', 'Packxy'])
+})
+
+test('a rejected check keeps every choice until it is retried or discarded', async ({ page, planner }, info) => {
+  const names = ['Pack', 'Book the train', 'Leave', ...Array.from({ length: 20 }, (_, n) => 'Extra ' + (n + 1))]
+  await seed(planner, names)
+  let requests = 0
+  let reject = () => {}
+  await page.route('**/api/batch', async (route) => {
+    requests++
+    await new Promise<void>((resolve) => (reject = resolve))
+    await route.fulfill({
+      status: 409,
+      json: { error: { code: 'conflict', message: 'Check the latest changes.', retryable: false } },
+    })
+  })
+  const step = (name: string) => dialog(page).getByLabel(name, { exact: true })
+  const alert = dialog(page).locator('.checklistPanel').getByRole('alert')
+  await badge(page).click()
+  await step('Pack').check()
+  await expect.poll(() => requests).toBe(1)
+  await step('Book the train').check()
+  await dialog(page).getByRole('button', { name: 'Done', exact: true }).click()
+  reject()
+  await expect(alert).toHaveText('2 changes are not saved.')
+  await expect(page.locator('.plannerFault')).toContainText('Check the latest changes.')
+  const again = dialog(page).getByRole('button', { name: 'Try again' })
+  await expect(again).toBeFocused()
+  await step('Leave').focus()
+  await page.keyboard.press('Escape')
+  await expect(again).toBeFocused()
+  await expect(step('Pack')).toBeChecked()
+  await expect(step('Book the train')).toBeChecked()
+  // Another change joins the others and is not sent on its own.
+  await step('Leave').check()
+  await expect(alert).toHaveText('3 changes are not saved.')
+  expect(requests).toBe(1)
+  expect(await steps(planner)).toEqual(names)
+  // The reason and both decisions stay on screen together, however long the list.
+  for (const [width, height] of [
+    [1440, 960],
+    [360, 330],
+    [360, 640],
+  ]) {
+    await page.setViewportSize({ width, height })
+    const reason = (await page.locator('.plannerFault').boundingBox())!
+    for (const name of ['Discard changes', 'Try again']) {
+      const box = (await dialog(page).getByRole('button', { name }).boundingBox())!
+      expect(box.y).toBeGreaterThan(0)
+      expect(box.y + box.height).toBeLessThanOrEqual(reason.y)
+    }
+    // The list scrolls behind the action bar and never shows below it.
+    const bar = (await dialog(page).locator('.checklistPanel .actions').boundingBox())!
+    expect(Math.abs(bar.y + bar.height - reason.y)).toBeLessThanOrEqual(1)
+    expect(reason.y + reason.height).toBeLessThanOrEqual(height)
+    expect(await overflow(page)).toBe(0)
+    await page.screenshot({ path: info.outputPath('rejected-' + height + '.png') })
+  }
+  await again.click()
+  await expect.poll(() => requests).toBe(2)
+  reject()
+  await expect(alert).toHaveText('3 changes are not saved.')
+  await dialog(page).getByRole('button', { name: 'Discard changes' }).click()
+  await expect(alert).toHaveCount(0)
+  await expect(dialog(page).locator('.stepCount')).toHaveText('0/23')
+  await expect(step('Pack')).not.toBeChecked()
+
+  // Leaving waits for the decision, then finishes on its own.
+  await step('Pack').check()
+  await expect.poll(() => requests).toBe(3)
+  await step('Leave').check()
+  await dialog(page).getByRole('button', { name: 'Done', exact: true }).click()
+  reject()
+  await expect(alert).toHaveText('2 changes are not saved.')
+  await page.unroute('**/api/batch')
+  await again.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(badge(page)).toHaveText('2/23')
+  expect(await steps(planner)).toEqual(['*Pack', 'Book the train', '*Leave', ...names.slice(3)])
+})
+
+test('saving another field leaves the exact text of untouched steps', async ({ page, planner }) => {
+  const names = ['  Pack ', 'Book the train  ', ' Leave']
+  await seed(planner, names)
+  const before = (await planner.state()).items[0].checklist
+  await page.locator('.listTitle').click()
+  await dialog(page).getByLabel('Title', { exact: true }).fill('Plan the long trip')
+  await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('.listTitle')).toHaveText('Plan the long trip')
+  expect((await planner.state()).items[0].checklist).toEqual(before)
+  await page.locator('.listTitle').click()
+  await dialog(page).getByRole('button', { name: 'Show Checklist' }).click()
+  await dialog(page).getByLabel('Step 2').fill(' Book the night train ')
+  await dialog(page).getByRole('button', { name: 'Complete task' }).click()
+  await expect(page.locator('.listTask')).toHaveCount(0)
+  expect(await steps(planner)).toEqual(['  Pack ', 'Book the night train', ' Leave'])
 })
 
 test('step text is found in every search and progress follows the task to Day and Calendar', async ({
@@ -193,6 +337,10 @@ test.describe('on a phone', () => {
     await touch('touchMove', x, to.y + 4)
     await expect(dialog(page).locator('.step[data-insert]')).toHaveAttribute('data-insert', 'before')
     await page.screenshot({ path: info.outputPath('drag.png') })
+    // Rest before letting go. Chromium treats a moving release as a fling and
+    // ignores the next tap.
+    await page.waitForTimeout(150)
+    await touch('touchMove', x, to.y + 5)
     await touch('touchEnd')
     await expect.poll(async () => (await texts(page))[1]).toBe('Lock up')
     await expect(page.getByRole('menu')).toHaveCount(0)

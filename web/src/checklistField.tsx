@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { Dialog, IconButton } from './app/ui'
 import { uid, type Item } from './calendar'
-import { checked, moveStep, progress, progressLabel, splitStep, type Step } from './checklist'
+import { checked, moveStep, progress, progressLabel, splitStep, written, type Step } from './checklist'
 import './checklist.css'
 
 function Count({ steps }: { steps: Step[] }) {
@@ -48,6 +48,8 @@ export function ChecklistField({
   const [notice, announce] = useState('')
   const [empty] = useState(!steps.length)
   const list = useRef<HTMLUListElement>(null)
+  // Where focus goes once a change to the rows is on screen. Moving between
+  // existing rows never waits, or a later render would pull focus back.
   const focus = useRef<{ id: string; control?: 'remove'; start?: boolean }>(undefined)
   const dragged = useRef(false)
   const stop = useRef<() => void>(undefined)
@@ -55,14 +57,20 @@ export function ChecklistField({
   useLayoutEffect(() => {
     const next = focus.current
     focus.current = undefined
-    const row = next && list.current?.querySelector(`[data-step="${CSS.escape(next.id)}"]`)
-    if (!row) return
-    if (next.control) return row.querySelector<HTMLElement>('.removeStep')?.focus()
-    const text = row.querySelector('textarea')!
-    text.focus()
-    const caret = next.start ? 0 : text.value.length
-    text.setSelectionRange(caret, caret)
+    if (!next) return
+    if (next.control) row(next.id)?.querySelector<HTMLElement>('.removeStep')?.focus()
+    else enter(next.id, next.start)
   })
+  function row(id: string) {
+    return list.current?.querySelector(`[data-step="${CSS.escape(id)}"]`)
+  }
+  function enter(id: string, start?: boolean) {
+    const text = row(id)?.querySelector('textarea')
+    if (!text) return
+    text.focus()
+    const caret = start ? 0 : text.value.length
+    text.setSelectionRange(caret, caret)
+  }
   const rows: Step[] = [...steps, { id: end, title: '', done: false }]
 
   function edit(step: Step, text: string) {
@@ -106,17 +114,14 @@ export function ChecklistField({
       const next = rows[k + offset]
       if (from !== edge || to !== edge || !next) return
       e.preventDefault()
-      focus.current = { id: next.id }
-      announce('')
-      openMenu(undefined)
-      list.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(next.id)}"] textarea`)?.focus()
+      enter(next.id)
     } else if (e.key === 'Backspace' && !value) {
       e.preventDefault()
       const next = rows[k - 1] ?? (step.id === end ? undefined : rows[k + 1])
       if (!next) return
+      if (step.id === end) return enter(next.id)
       focus.current = { id: next.id }
-      if (step.id === end) list.current?.querySelectorAll('textarea')[k - 1]?.focus()
-      else remove(step)
+      remove(step)
     }
   }
   const chosen = menu && steps.find((s) => s.id === menu.id)
@@ -135,7 +140,7 @@ export function ChecklistField({
     >
       <div className="row">
         <b className="grow">Checklist</b>
-        {steps.length > 0 && <Count steps={steps} />}
+        {written(steps).length > 0 && <Count steps={steps} />}
       </div>
       <ul className="steps" ref={list}>
         {rows.map((step, k) => {
@@ -392,28 +397,43 @@ export function ChecklistDialog({
   close: () => void
 }) {
   // Taps can arrive faster than saves. Show each one now and send whatever
-  // still differs when the current save finishes.
+  // still differs when the current save finishes. After a failed save, keep
+  // every choice and send nothing more until the user decides.
   const [wanted, want] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const [failed, fail] = useState(false)
   const sending = useRef(false)
   const [leaving, leave] = useState<'edit' | 'close'>()
+  const main = useRef<HTMLButtonElement>(null)
   const steps = i.checklist.map((s) => ({ ...s, done: wanted.get(s.id) ?? s.done }))
+  const unsaved = steps.filter((s, k) => s.done !== i.checklist[k].done).length
+  function discard() {
+    want(new Map())
+    fail(false)
+  }
   useEffect(() => {
     if (busy || sending.current || !wanted.size) return
-    const sent = new Map(wanted)
-    const settle = () => {
-      sending.current = false
-      want((current) => new Map([...current].filter(([id, done]) => sent.get(id) !== done)))
-    }
-    if (!i.checklist.some((s) => (sent.get(s.id) ?? s.done) !== s.done)) return settle()
+    // Nothing is left to send, even if another device made the change.
+    if (!unsaved) return discard()
+    if (failed) return
     sending.current = true
-    void save(steps).then(settle)
-  }, [busy, wanted, i])
-  // The last taps still have to be sent before this closes.
+    void save(steps).then((ok) => {
+      sending.current = false
+      if (ok) want((current) => new Map([...current].filter(([id, done]) => wanted.get(id) !== done)))
+      else fail(true)
+    })
+  }, [busy, failed, wanted, i])
+  // The last taps still have to be saved or discarded before this closes.
   useEffect(() => {
-    if (leaving && !wanted.size) (leaving === 'edit' ? edit : close)()
-  }, [leaving, wanted])
+    if (!leaving) return
+    if (!wanted.size) (leaving === 'edit' ? edit : close)()
+    else if (failed) main.current?.focus()
+  }, [leaving, failed, wanted])
+  function exit(to: 'edit' | 'close') {
+    leave(to)
+    if (failed) main.current?.focus()
+  }
   return (
-    <Dialog title="Checklist" close={() => leave('close')} dismissOnBackdrop>
+    <Dialog title="Checklist" close={() => exit('close')} dismissOnBackdrop>
       <div className="stack checklistPanel">
         <div className="row">
           <b className="grow">{i.title}</b>
@@ -427,7 +447,10 @@ export function ChecklistDialog({
                   <input
                     type="checkbox"
                     checked={step.done}
-                    onChange={(e) => want(new Map(wanted).set(step.id, e.target.checked))}
+                    onChange={(e) => {
+                      want(new Map(wanted).set(step.id, e.target.checked))
+                      leave(undefined)
+                    }}
                   />
                   <span>{step.title}</span>
                 </label>
@@ -438,11 +461,28 @@ export function ChecklistDialog({
           <small>This checklist no longer has any steps.</small>
         )}
         <div className="actions">
-          <button type="button" className="border" onClick={() => leave('edit')}>
-            <Pencil /> Edit checklist
-          </button>
-          <button type="button" className="primary" onClick={() => leave('close')}>
-            Done
+          {failed && (
+            <small className="danger" role="alert">
+              {unsaved === 1 ? '1 change is not saved.' : unsaved + ' changes are not saved.'}
+            </small>
+          )}
+          {failed ? (
+            <button type="button" key="discard" className="border" onClick={discard}>
+              Discard changes
+            </button>
+          ) : (
+            <button type="button" key="edit" className="border" onClick={() => exit('edit')}>
+              <Pencil /> Edit checklist
+            </button>
+          )}
+          <button
+            type="button"
+            key="main"
+            ref={main}
+            className="primary"
+            onClick={() => (failed ? fail(false) : exit('close'))}
+          >
+            {failed ? 'Try again' : 'Done'}
           </button>
         </div>
       </div>
