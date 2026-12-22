@@ -11,7 +11,17 @@ import {
   tagTasks,
   taskLines,
 } from '../src/bulk.ts'
-import { fromISO, iso, item, plan, today, updateClock, type Item, type Plan } from '../src/calendar.ts'
+import {
+  fromISO,
+  iso,
+  item,
+  occurrences,
+  plan,
+  today,
+  updateClock,
+  type Item,
+  type Plan,
+} from '../src/calendar.ts'
 import type { DueRepeat, RawCompletion } from '../src/deadlines.ts'
 import { library, type RawItem, type Snapshot } from '../src/records.ts'
 
@@ -372,5 +382,29 @@ test('a copied series starts at its first open date and skips later dates settle
   )
   const bare = copyOf(source, { title: 'Again', schedule: false })
   assert.deepEqual([bare.due, bare.dueRepeat, bare.plans, bare.keepOnList], [null, undefined, [], true])
+  updateClock('UTC')
+})
+
+test('a monthly copy keeps the day that a shorter month hides', () => {
+  updateClock('UTC', new Date('2027-02-10T12:00:00Z'))
+  const monthly = (start: string, monthAnchor?: number): Plan => ({
+    ...plan(fromISO(start), 600),
+    repeat: 'monthly',
+    until: fromISO('2027-04-30'),
+    monthAnchor,
+  })
+  const dates = (p: Plan) =>
+    copiedPlans(item('Books', 'Inbox', [p])).map((copy) => [
+      copy.monthAnchor,
+      ...occurrences(copy, copy.day, fromISO('2027-12-31')).map((x) => iso(x.day)),
+    ])
+  // The original day comes from its first date, or from an anchor saved with it.
+  assert.deepEqual(dates(monthly('2027-01-31')), [[31, '2027-02-28', '2027-03-31', '2027-04-30']])
+  assert.deepEqual(dates(monthly('2027-02-28', 31)), [[31, '2027-02-28', '2027-03-31', '2027-04-30']])
+  assert.deepEqual(dates(monthly('2027-01-28')), [[28, '2027-02-28', '2027-03-28', '2027-04-28']])
+  assert.deepEqual(
+    copiedPlans(item('Weekly', 'Inbox', [{ ...plan(today), repeat: 'weekly' }]))[0].monthAnchor,
+    undefined,
+  )
   updateClock('UTC')
 })

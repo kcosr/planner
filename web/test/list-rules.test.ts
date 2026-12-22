@@ -4,7 +4,7 @@ import { fromISO, item, nextOpen, plan, updateClock, type Item, type Plan, type 
 import type { DueRepeat } from '../src/deadlines.ts'
 import { createdLabel, sortTasks, type SortKey } from '../src/listSort.ts'
 import { commandsFor, library, type Snapshot } from '../src/records.ts'
-import { matches, missedCondition, viewClock, viewSummary } from '../src/viewRules.ts'
+import { excludesTag, matches, missedCondition, viewClock, viewSummary } from '../src/viewRules.ts'
 
 const zone = 'America/New_York'
 const noon = new Date('2027-01-13T16:00:00Z') // Wednesday, 11:00 in New York
@@ -130,6 +130,15 @@ test('untagged and recurring narrow both kinds of item and every condition is de
   ]
   assert.deepEqual(found(items, everything({ untagged: true })), ['Plain', 'Rent', 'Standup'])
   assert.deepEqual(found(items, everything({ recurring: true })), ['Rent', 'Gym', 'Standup'])
+  // Only an actual tag filter conflicts with these views.
+  assert.deepEqual(
+    ['design', ''].map((tag) => excludesTag(everything({ untagged: true }), tag)),
+    [true, false],
+  )
+  assert.deepEqual(
+    ['design', 'health', ''].map((tag) => excludesTag(everything({ tagsNone: ['design'] }), tag)),
+    [true, false, false],
+  )
   assert.deepEqual(found(items, everything({ untagged: true, recurring: true })), ['Rent', 'Standup'])
   assert.equal(
     viewSummary(everything({ overdue: true, dueWithin: 7, noUpcoming: true, untagged: true, recurring: true })),

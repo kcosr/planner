@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Bell, CalendarDays, Clock3, Flag, Repeat } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { useAttempt } from './attempt'
+import { useAttempt, type Sent } from './attempt'
 import { copiedPlans, copyOf } from './bulk'
 import {
   clockLabel,
@@ -17,7 +17,6 @@ import {
 import { repeatSummary } from './deadlines'
 import { focusTitleOnOpen } from './editor'
 import { timingLabel, usePreferences } from './preferences'
-import type { Attempt } from './records'
 import { useStore } from './store'
 import './duplicate.css'
 
@@ -105,14 +104,16 @@ export function DuplicateTask({
   /** Why the active view would hide the copy. */
   hiddenHere: (copy: Item) => string | undefined
   close: () => void
-  save: (item: Item, copy: Copy, attempt: Attempt, conflict: () => void) => void
+  save: (item: Item, copy: Copy, sent: Sent, conflict: () => void) => void
 }) {
   const [title, rename] = useState<string>()
   const [schedule, include] = useState(false)
   const [refused, refuse] = useState(false)
   const { busy } = useStore()
   const { settings } = usePreferences()
-  const attempt = useAttempt()
+  // An untouched title follows the original, so only a typed one is a choice.
+  const typed = title?.trim() === item?.title.trim() ? undefined : title?.trim()
+  const attempt = useAttempt(typed, schedule)
   if (!item)
     return (
       <Dialog title="Duplicate task" close={close}>

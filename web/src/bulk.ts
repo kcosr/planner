@@ -1,6 +1,6 @@
 import { nameKey } from './catalogNames.ts'
 import { compareIds, type Batch, type Build, type RawItem, type Snapshot, type Step } from './records.ts'
-import { iso, item, nextOpen, occurrences, today, uid, type Item, type Plan } from './calendar.ts'
+import { at, iso, item, nextOpen, occurrences, today, uid, type Item, type Plan } from './calendar.ts'
 import { deadlineSteps, doneOn, finished, reopenedOn, settled } from './deadlines.ts'
 
 // Group actions send one single-task step per task in one batch. The phone can
@@ -160,7 +160,9 @@ export function copiedPlans(i: Item): Plan[] {
       if (!next?.repeat) return next ?? []
       const later = i.completions.map((c) => c.due).filter((d) => settled(i, d) && occurrences(p, d, d).length)
       const skip = [...new Set([...(p.skip ?? []), ...later])].filter((d) => d > next.day)
-      return { ...next, skip: skip.sort((a, b) => a - b) }
+      // A series from January 31 that continues on February 28 is still due on March 31.
+      const monthAnchor = p.repeat === 'monthly' ? (p.monthAnchor ?? at(p.day).getUTCDate()) : undefined
+      return { ...next, monthAnchor, skip: skip.sort((a, b) => a - b) }
     })
     .sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1) || compareIds(a.id, b.id))
 }

@@ -228,24 +228,39 @@ export function SelectionBar({
   const reopen = count > 0 && tasks.every(isDone)
   const all = count === rows.length
   const [conflicted, setConflicted] = useState(false)
-  const attempt = useAttempt()
+  const attempt = useAttempt(selection.panel)
+  const live = useRef<Selection | undefined>(undefined)
+  useLayoutEffect(() => {
+    live.current = selection
+    return () => {
+      live.current = undefined
+    }
+  })
+  // A confirmed save ends this selection unless it changed or another review
+  // was opened in the meantime.
+  const saveSelected: SaveGroup = (message, options, sent) => {
+    const { ids } = selection
+    const current = () => live.current?.ids === ids && (!live.current.panel || sent.current())
+    save(message, options, { ...sent, current })
+  }
   const close = () => {
     setConflicted(false)
     selection.show()
   }
-  async function finish() {
+  function finish() {
     const panel = reopen ? 'reopen' : 'complete'
     // A repeating deadline moves instead of closing the task. Show the dates first.
     if (tasks.some((i) => !i.done && isDone(i) === reopen && (reopen || i.dueRepeat))) return selection.show(panel)
     const changed = tasks.filter((i) => finishedAs(i, !reopen, day))
-    await save(counted(changed.length) + (reopen ? ' reopened' : ' completed'), {
+    const options = {
       build: finishTasks(changed, !reopen, day),
-      attempt: attempt(panel, day, changed.map(version)),
       conflict: () => {
         setConflicted(true)
         selection.show(panel)
       },
-    })
+    }
+    const message = counted(changed.length) + (reopen ? ' reopened' : ' completed')
+    saveSelected(message, options, attempt(panel, day, changed.map(version)))
   }
   const action = (label: string, icon: ReactNode, run: () => void, dialog = true) => (
     <button type="button" disabled={!count || busy} aria-haspopup={dialog ? 'dialog' : undefined} onClick={run}>
@@ -253,7 +268,7 @@ export function SelectionBar({
       {label}
     </button>
   )
-  const shared = { tasks, items, busy, close, save }
+  const shared = { tasks, items, busy, close, save: saveSelected }
   return (
     <>
       <div className="selectionBar" role="toolbar" aria-label="Selected tasks">
@@ -279,12 +294,7 @@ export function SelectionBar({
           {action('Add to day', <Sun />, () => selection.show('day'))}
           {action('Move', <FolderInput />, () => selection.show('move'))}
           {action('Tags', <Hash />, () => selection.show('tags'))}
-          {action(
-            reopen ? 'Reopen' : 'Complete',
-            reopen ? <Undo2 /> : <CheckCircle2 />,
-            () => void finish(),
-            false,
-          )}
+          {action(reopen ? 'Reopen' : 'Complete', reopen ? <Undo2 /> : <CheckCircle2 />, finish, false)}
         </div>
       </div>
       {selection.panel === 'day' && <PlanTasks {...shared} day={day} zone={zone} />}

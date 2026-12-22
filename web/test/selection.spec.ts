@@ -21,6 +21,17 @@ const content = (items: Awaited<ReturnType<Planner['state']>>['items']) =>
   items.map(({ revision, plans, ...task }) => ({ ...task, plans: plans.map(({ revision, ...p }) => p) }))
 const named = async (planner: Planner, title: string) =>
   (await planner.state()).items.find((i) => i.title === title)!
+// The server saves both sends of the next request, but neither reply arrives.
+async function loseReplies(page: Page) {
+  await page.route(
+    '**/api/batch',
+    async (route) => {
+      await route.fetch()
+      await route.abort()
+    },
+    { times: 2 },
+  )
+}
 
 test('keyboard selection moves a group in order, keeps every plan and undoes in one step', async ({
   page,
@@ -329,6 +340,135 @@ test('a group whose replies were lost is applied once and never reported as unsa
   expect((await planner.state()).items).toEqual(saved)
   await button(page, 'Undo last change').click()
   await expect(page.locator('.dayBadge')).toHaveCount(0)
+})
+
+test('Retry ends the selection it confirms and leaves newer choices alone', async ({ page, planner }) => {
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  // The notice moves to the dialog on top with the next update from the server.
+  const update = () => planner.op('create_tag', { name: 'elsewhere ' + Date.now() })
+  await seed(planner, ['Alpha', 'Beta', 'Gamma', 'Delta'])
+  await planner.op('create_list', { name: 'Work' })
+  await planner.op('create_list', { name: 'Home' })
+  const homes = async () => {
+    const { items, lists } = await planner.state()
+    const home = (title: string) => items.find((i) => i.title === title)!.list
+    return ['Alpha', 'Beta', 'Gamma', 'Delta'].map((t) => lists.find((l) => l.id === home(t))!.name)
+  }
+  await button(page, 'All tasks').click()
+  async function pick(...names: string[]) {
+    await listRows(page).filter({ hasText: names[0] }).focus()
+    await page.keyboard.press('x')
+    for (const name of names.slice(1)) await row(page, name).click()
+    await expect(bar(page)).toContainText(names.length + ' selected')
+  }
+  async function moveTo(list: string, n: number) {
+    await button(bar(page), 'Move').click()
+    await dialog(page, 'Move tasks').getByLabel('Move to list').selectOption(list)
+    await loseReplies(page)
+    await button(dialog(page, 'Move tasks'), 'Move ' + n + ' to ' + list).click()
+    await expect(retry).toBeVisible()
+  }
+  await pick('Alpha', 'Beta')
+  await moveTo('Work', 2)
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks moved to Work')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(bar(page)).toHaveCount(0)
+  expect(await homes()).toEqual(['Work', 'Work', 'Inbox', 'Inbox'])
+
+  // Another destination chosen since then is a newer draft.
+  await pick('Alpha', 'Beta')
+  await moveTo('Home', 2)
+  await dialog(page, 'Move tasks').getByLabel('Move to list').selectOption('Inbox')
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks moved to Home')
+  await expect(dialog(page, 'Move tasks').getByLabel('Move to list').locator(':checked')).toHaveText('Inbox')
+  await expect(bar(page)).toContainText('2 selected')
+  expect(await homes()).toEqual(['Home', 'Home', 'Inbox', 'Inbox'])
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(bar(page)).toHaveCount(0)
+
+  // So is a selection with one more task.
+  await pick('Alpha')
+  await moveTo('Work', 1)
+  await button(dialog(page, 'Move tasks'), 'Cancel').click()
+  await row(page, 'Gamma').click()
+  await update()
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('1 task moved to Work')
+  await expect(bar(page)).toContainText('2 selected')
+  await page.keyboard.press('Escape')
+  expect(await homes()).toEqual(['Work', 'Home', 'Inbox', 'Inbox'])
+
+  // Completing has no review. A task being written since then stays open.
+  await pick('Gamma', 'Delta')
+  await loseReplies(page)
+  await button(bar(page), 'Complete').click()
+  await expect(retry).toBeVisible()
+  await button(page, 'New task').click()
+  const editor = page.getByRole('dialog')
+  await editor.getByLabel('Title', { exact: true }).fill('Written meanwhile')
+  await update()
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks completed')
+  await expect(editor.getByLabel('Title', { exact: true })).toHaveValue('Written meanwhile')
+  await expect(bar(page)).toHaveCount(0)
+  const done = (await planner.state()).items.filter((i) => i.done).map((i) => i.title)
+  expect(done.sort()).toEqual(['Delta', 'Gamma'])
+})
+
+test('a conflict found by Retry is reported without replacing a newer review', async ({ page, planner }) => {
+  const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
+  const [alpha] = await seed(planner, ['Alpha', 'Beta'])
+  await planner.op('create_tag', { name: 'home' })
+  // The request never reaches the server, where a task then changes.
+  async function fail() {
+    await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+    await button(bar(page), 'Complete').click()
+    await expect(retry).toBeVisible()
+  }
+  let { revision } = alpha
+  // This window hears of the change only from the refused Retry.
+  async function star(starred: boolean) {
+    await page.route(
+      '**/api/batch',
+      async (route) => {
+        revision = (await planner.op('set_starred', { id: alpha.id, expected_revision: revision, starred }))
+          .revision
+        await route.continue()
+      },
+      { times: 1 },
+    )
+  }
+  await listRows(page).first().focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('Control+a')
+  await fail()
+  await button(bar(page), 'Tags').click()
+  const tags = dialog(page, 'Change tags')
+  await tags.getByRole('checkbox', { name: '#home' }).check()
+  // An unrelated change brings the notice into the dialog on top.
+  await planner.op('create_tag', { name: 'elsewhere' })
+  await expect(tags.locator('.plannerFault')).toBeVisible()
+  await star(true)
+  await retry.click()
+  await expect(page.locator('.toast')).toHaveText(
+    'Something changed elsewhere, so the earlier change wasn’t saved.',
+  )
+  await expect(tags.getByRole('checkbox', { name: '#home' })).toBeChecked()
+  await expect(dialog(page, 'Complete tasks')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  // With nothing newer on screen, the review opens as it does the first time.
+  await fail()
+  await star(false)
+  await retry.click()
+  const review = dialog(page, 'Complete tasks')
+  await expect(review.getByRole('alert')).toContainText('nothing was saved')
+  await button(review, 'Complete 2').click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks completed')
+  await expect(bar(page)).toHaveCount(0)
 })
 
 test('repeating deadlines are reviewed before a group is completed', async ({ page, planner }) => {

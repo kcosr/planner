@@ -27,7 +27,8 @@ function includesList(view: View, list: string) {
 }
 export const viewLists = (view: View | undefined, lists: string[]) =>
   view ? lists.filter((list) => includesList(view, list)) : lists
-export const excludesTag = (v: View, tag: string) => !!v.untagged || !!v.tagsNone?.includes(tag)
+/** Without a tag to filter by there is nothing to exclude. */
+export const excludesTag = (v: View, tag: string) => !!tag && (!!v.untagged || !!v.tagsNone?.includes(tag))
 
 /** Why an item falls outside the conditions of a view. Lists, tags and the
  * star are filled in when creating, but a date must never be invented. */
