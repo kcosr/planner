@@ -40,7 +40,6 @@ import {
   plansFor,
   planOrder,
   upcoming,
-  viewSummary,
   type View,
   clockLabel,
   dateLabel,
@@ -62,8 +61,12 @@ import type { List } from './records'
 import { validColor } from './themes/presets'
 import { Month } from './schedule'
 import { usePreferences } from './preferences'
+import { isKept, useKeptLists } from './keepOnList'
+import { createdLabel, sortTasks, type Sort } from './listSort'
+import { SortButton, SortStatus } from './sortMenu'
 import { markInsertion, useTaskDrag } from './taskDrag'
 import type { MenuContext } from './taskMenu'
+import { viewSummary } from './viewRules'
 import { ChooseTag } from './views'
 import './organizer.css'
 
@@ -81,7 +84,8 @@ const statuses = ['Open', 'Done', 'All'] as const
 export type TaskFilter = { status: (typeof statuses)[number]; query: string }
 export const openTasks: TaskFilter = { status: 'Open', query: '' }
 export type Organize = {
-  listState: { current: TaskFilter & { key: string; top: number; task: string } }
+  // The sort belongs to this visit to a list. Manual order stays in the plan.
+  listState: { current: TaskFilter & { key: string; top: number; task: string; sort?: Sort } }
   views: View[]
   active: View
   chooseView: (v: View) => void
@@ -98,6 +102,8 @@ export type Organize = {
     view?: View
     lists: string[]
     defaultList?: string
+    /** Why the active view would hide a task entered here. */
+    hidden?: string
     add: (title: string, list: string, tag?: string) => Promise<boolean>
   }
   deleteTask: (i: Item) => void
@@ -416,10 +422,11 @@ function MoreActions({ o, i, placement }: { o: Organize; i: Item; placement?: Pl
   )
 }
 function Placements({ o, i }: { o: Organize; i: Item }) {
+  const kept = isKept(i, useKeptLists())
   const entries = i.plans.map(upcoming).sort((x, y) => x.day - y.day || (x.start ?? -1) - (y.start ?? -1))
   return (
     <div className="placements">
-      {!entries.length && <span className="idle">Unscheduled</span>}
+      {!entries.length && <span className="idle">{kept ? 'Kept on list' : 'Unscheduled'}</span>}
       {entries.map((p) => {
         const daily = p.start === null
         const date = p.day === today ? 'Today' : dateLabel(p.day)
@@ -449,7 +456,8 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
     </div>
   )
 }
-function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
+function ListItem({ i, o, rows, sort }: { i: Item; o: Organize; rows: Item[]; sort?: Sort }) {
+  const { settings } = usePreferences()
   const nowEntry = todaysEntry(i)
   const ref = useRef<HTMLDivElement>(null)
   return (
@@ -459,7 +467,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
       data-task={i.id}
       data-source={i.list}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('application/x-planner-task')) {
+        if (!sort && e.dataTransfer.types.includes('application/x-planner-task')) {
           e.preventDefault()
           const source = e.currentTarget.parentElement?.querySelector('[data-native-drag]')
           if (source) markInsertion(source, e.currentTarget)
@@ -470,13 +478,13 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
         e.preventDefault()
         e.currentTarget.removeAttribute('data-insert')
         const x = rows.find((x) => x.id === e.dataTransfer.getData('application/x-planner-task'))
-        if (x && x !== i && o.lists.includes(o.selected)) o.order(rows, x, i)
+        if (x && x !== i && !sort && o.lists.includes(o.selected)) o.order(rows, x, i)
       }}
     >
       <div className="taskInfo">
         <span
           className="reorder"
-          title="Drag to reorder or move to another list"
+          title={sort ? 'Drag to move to another list' : 'Drag to reorder or move to another list'}
           draggable={o.lists.includes(o.selected)}
           onDragStart={(e) => {
             ref.current!.dataset.nativeDrag = ''
@@ -518,6 +526,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
                 Due {dateLabel(i.due)}
               </span>
             )}
+            {sort?.by === 'created' && <span className="dueText">{createdLabel(i.createdAt, settings.zone)}</span>}
           </div>
         </div>
         <Placements o={o} i={i} />
@@ -532,7 +541,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
   )
 }
 function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdded?: () => void }) {
-  const { view, lists, defaultList } = capture
+  const { view, lists, defaultList, hidden } = capture
   const input = useRef<HTMLInputElement>(null)
   const [text, set] = useState('')
   const [preferred, assign] = useState<{ scope?: string; list: string }>()
@@ -588,6 +597,7 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
           Add
         </button>
       </form>
+      {hidden && <small className="entryHint">{hidden}</small>}
     </>
   )
 }
@@ -600,7 +610,15 @@ function taskPredicate({ status, query }: TaskFilter) {
       [i.title, i.notes, i.url, i.list, ...i.tags.map((tag) => '#' + tag)].join(' ').toLowerCase().includes(text))
 }
 
-function TaskFilters({ value, change }: { value: TaskFilter; change: (next: TaskFilter) => void }) {
+function TaskFilters({
+  value,
+  change,
+  children,
+}: {
+  value: TaskFilter
+  change: (next: TaskFilter) => void
+  children?: ReactNode
+}) {
   return (
     <div className="row taskFilters">
       <div className="segment" role="group" aria-label="Task status">
@@ -621,6 +639,7 @@ function TaskFilters({ value, change }: { value: TaskFilter; change: (next: Task
           onChange={(e) => change({ ...value, query: e.target.value })}
         />
       </label>
+      {children}
     </div>
   )
 }
@@ -634,6 +653,8 @@ export function TaskLists({ o }: { o: Organize }) {
     returning ? { query: previous.query, status: previous.status } : openTasks,
   )
   const { query: q, status } = filters
+  // Revealing a new task in the same list clears its filters and keeps the sort.
+  const [sort, setSort] = useState(returning || !previous.key ? previous.sort : undefined)
   useLayoutEffect(() => {
     const s = o.listState.current
     if (s.key === viewKey) {
@@ -649,15 +670,18 @@ export function TaskLists({ o }: { o: Organize }) {
   useLayoutEffect(() => {
     o.listState.current.status = status
     o.listState.current.query = q
-  }, [q, status])
+    o.listState.current.sort = sort
+  }, [q, status, sort])
   const named = o.lists.includes(o.selected)
+  const keptLists = useKeptLists()
   const { settings } = usePreferences()
   const rows = o.items.filter((x) => listMatch(x, o.selected) && (!o.tag || x.tags.includes(o.tag)))
-  const emptyInView = named && !rows.length && o.active.name !== 'Everything'
+  // Inviting a new task is no help when the view would hide it.
+  const emptyInView = !rows.length && o.active.name !== 'Everything' && (named || !!o.capture.hidden)
   const active = rows.filter((x) => !x.done)
-  const filtered = rows.filter(taskPredicate(filters))
+  const filtered = sortTasks(rows.filter(taskPredicate(filters)), sort)
   const region = useRef<HTMLDivElement>(null)
-  const drag = useTaskDrag(o.items, status + q)
+  const drag = useTaskDrag(o.items, JSON.stringify([status, q, sort]))
   const roving = useRef('')
   const recover = useRef<number | null>(null)
   useLayoutEffect(() => {
@@ -738,20 +762,24 @@ export function TaskLists({ o }: { o: Organize }) {
           <small>
             {o.tag ? 'Across matching lists · ' : ''}
             {active.length} open · {active.filter((x) => !x.plans.length).length} unscheduled
+            {named && !o.tag && keptLists.has(o.selected) && ' · Kept on list'}
           </small>
         </div>
         <QuickEntry capture={o.capture} onAdded={() => setFilters(openTasks)} />
-        <TaskFilters value={filters} change={setFilters} />
+        <TaskFilters value={filters} change={setFilters}>
+          <SortButton sort={sort} change={setSort} />
+        </TaskFilters>
+        {sort && <SortStatus sort={sort} change={setSort} />}
         <div className="listCols">
           <span />
           <span>Task</span>
           <span>Plan</span>
         </div>
         <div
-          className={'entries' + (named ? '' : ' combined')}
+          className={'entries' + (named ? '' : ' combined') + (sort ? ' sorted' : '')}
           ref={region}
           onPointerDown={(e) => {
-            if (named) drag(e, filtered, o.order)
+            if (named && !sort) drag(e, filtered, o.order)
           }}
           onClickCapture={(e) => {
             const el = (e.target as HTMLElement).closest<HTMLElement>('[data-task]')
@@ -807,14 +835,14 @@ export function TaskLists({ o }: { o: Organize }) {
           }}
         >
           {filtered.map((i) => (
-            <ListItem key={i.id} i={i} o={o} rows={filtered} />
+            <ListItem key={i.id} i={i} o={o} rows={filtered} sort={sort} />
           ))}
           {!filtered.length && (
             <div className="quietState">
               <ListTodo />
               <h3>
                 {emptyInView
-                  ? `No tasks in ${o.selected} match ${o.active.name}.`
+                  ? `No tasks ${named ? `in ${o.selected} ` : ''}match ${o.active.name}.`
                   : q
                     ? 'No matching tasks'
                     : status === 'Done'
@@ -823,7 +851,7 @@ export function TaskLists({ o }: { o: Organize }) {
               </h3>
               <small>
                 {emptyInView
-                  ? 'Choose Everything to see the whole list.'
+                  ? `Choose Everything to see ${named ? 'the whole list' : 'all tasks'}.`
                   : q
                     ? 'Try a different title, list or tag.'
                     : 'Add a task above, with no date required.'}
@@ -1148,15 +1176,16 @@ export function ListDialog({
   order?: (offset: number) => void
   atStart: boolean
   atEnd: boolean
-  save: (name: string, color: string) => void
+  save: (edit: Pick<List, 'name' | 'color' | 'keep_on_list'>) => void
   close: () => void
 }) {
   const { busy, catalog } = useLibrary()
   const [value, set] = useState(previous?.name ?? '')
   const [color, setColor] = useState(previous?.color ?? '')
+  const [keep, setKeep] = useState(previous?.keep_on_list ?? false)
   const name = value.trim()
   const issue = nameIssue('lists', name, catalog, previous?.id)
-  const dirty = !previous || name !== previous.name || color !== previous.color
+  const dirty = !previous || name !== previous.name || color !== previous.color || keep !== previous.keep_on_list
   const canSave = !stale && dirty && !!name && !issue && (!color || validColor(color))
   return (
     <Dialog title={previous ? 'Edit list' : 'New list'} close={close}>
@@ -1166,7 +1195,7 @@ export function ListDialog({
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (canSave) save(name, color)
+          if (canSave) save({ name, color, keep_on_list: keep })
         }}
       >
         <label>
@@ -1175,6 +1204,21 @@ export function ListDialog({
         </label>
         {issue && <small className="danger">{issue}</small>}
         <ListColorPicker name={name} color={color} change={setColor} />
+        <div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={keep}
+              onChange={(e) => setKeep(e.target.checked)}
+              aria-describedby="keepListHint"
+            />
+            Keep tasks on this list
+          </label>
+          <small id="keepListHint">
+            Leaves them out of Unscheduled in Calendar. They stay here and in search, and you can still schedule
+            them.
+          </small>
+        </div>
         {stale && <small role="alert">This list changed elsewhere. Reopen it to edit the latest version.</small>}
         {previous && (
           <>

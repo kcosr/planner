@@ -22,6 +22,7 @@ import { trimUrl, webLink } from './links'
 import { useStore } from './store'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
+import { useKeptLists } from './keepOnList'
 import { TagChoices } from './views'
 import {
   usePreferences,
@@ -229,6 +230,8 @@ type Props = {
   items: Item[]
   candidates: Item[]
   chooseTags?: string[]
+  /** Why the active view would hide this new item. */
+  hiddenHere?: (i: Item) => string | undefined
   lists: string[]
   unschedule: (i: Item, p: Plan) => void
   sessionActions?: () => void
@@ -256,6 +259,7 @@ export function Details({
   items,
   candidates,
   chooseTags,
+  hiddenHere,
   addAt,
   selected,
   fresh,
@@ -285,6 +289,7 @@ export function Details({
   const [draft, setDraft] = useState(proposal)
   const [discard, promptDiscard] = useState(false)
   const { busy } = useStore()
+  const keptLists = useKeptLists()
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
   const [anotherDay, chooseDay] = useState<string | null>(null)
   const [dateNotice, explainDate] = useState('')
@@ -372,7 +377,15 @@ export function Details({
     if (event === draft.event) return
     const first = item.plans[0]
     const changed = event ? { ...(first ?? plan(day, 540)), start: first?.start ?? 540 } : first
-    setDraft({ ...draft, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
+    setDraft({
+      ...draft,
+      event,
+      plans: changed ? [changed] : [],
+      due: null,
+      dueAlert: '',
+      monthly: false,
+      keepOnList: false,
+    })
     pick(changed?.id)
   }
   function withDraft() {
@@ -408,11 +421,12 @@ export function Details({
   useLayoutEffect(() => {
     if (invalidUrl && !expanded && !extra.includes('url')) reveal([...extra, 'url'])
   }, [invalidUrl, expanded, extra])
+  const hiddenNotice = hasTarget && !needsTag && hiddenHere?.(i)
   const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     addToTop: '',
-    list: i.list,
+    list: i.list + (i.keepOnList ? ' · Kept on list' : ''),
     deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
     notes: i.notes ? 'Notes' : '',
     url: link?.host ?? '',
@@ -797,30 +811,50 @@ export function Details({
         </label>
       ),
       list: (
-        <label>
-          List
-          <select
-            aria-label="List"
-            value={needsList ? '' : i.list}
-            onChange={(e) => patch({ list: e.target.value })}
-          >
+        <div className="stack compact">
+          <label>
+            List
+            <select
+              aria-label="List"
+              value={needsList ? '' : i.list}
+              onChange={(e) => patch({ list: e.target.value })}
+            >
+              {needsList && (
+                <option disabled value="">
+                  {lists.length ? 'Choose a list' : 'No available lists'}
+                </option>
+              )}
+              {lists.map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
             {needsList && (
-              <option disabled value="">
-                {lists.length ? 'Choose a list' : 'No available lists'}
-              </option>
+              <small role="alert">
+                {lists.length
+                  ? 'The selected list is no longer available in this view. Choose another list.'
+                  : 'This view no longer includes any lists.'}
+              </small>
             )}
-            {lists.map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
-          {needsList && (
-            <small role="alert">
-              {lists.length
-                ? 'The selected list is no longer available in this view. Choose another list.'
-                : 'This view no longer includes any lists.'}
-            </small>
+          </label>
+          {/* Rarely needed, so it waits under More options until it is on. */}
+          {!i.event && (expanded || item.keepOnList || i.keepOnList) && (
+            <div>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={i.keepOnList}
+                  onChange={(e) => patch({ keepOnList: e.target.checked })}
+                />
+                Keep on list
+              </label>
+              <small>
+                {keptLists.has(i.list)
+                  ? i.list + ' keeps all of its tasks out of Unscheduled in Calendar.'
+                  : 'Leaves this task out of Unscheduled in Calendar.'}
+              </small>
+            </div>
           )}
-        </label>
+        </div>
       ),
       tags: (
         <label>
@@ -1111,6 +1145,7 @@ export function Details({
               </>
             )
           )}
+          {hiddenNotice && <small role="status">{hiddenNotice}</small>}
           {past && <small className="danger">Planned work extends past the {dateLabel(i.due!)} deadline.</small>}
           <div className="actions">
             {!newSession && !i.event && !fresh && (

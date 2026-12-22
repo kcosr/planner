@@ -8,6 +8,7 @@ import {
   ChevronRight,
   FolderInput,
   ListTodo,
+  ListX,
   Pencil,
   Star,
   Sun,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 import { Dialog } from './app/ui'
 import { isMissed, name, planOrder, time, today, upcoming, type Item, type Plan } from './calendar'
+import { keepAction, useKeptLists } from './keepOnList'
 import { todaysEntry, type Organize } from './organizer'
 import { usePreferences } from './preferences'
 
@@ -111,6 +113,7 @@ export function TaskActions({
   const showKeys = usePreferences().device === 'desktop'
   const selector = useRef<HTMLSelectElement>(null)
   const entry = placement && i.plans.find((p) => p.start === null && p.day === placement.day)
+  const keep = keepAction(i, useKeptLists())
   const back = () => (moveOnly ? close() : show('actions'))
   useEffect(() => {
     if (panel === 'move') selector.current?.focus()
@@ -225,6 +228,11 @@ export function TaskActions({
         <button role="menuitem" onClick={() => show('move')}>
           <FolderInput /> Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}
         </button>
+        {keep && (
+          <button role="menuitem" onClick={() => o.save(keep.next, keep.message)}>
+            <ListX /> {keep.label}
+          </button>
+        )}
         <button role="menuitem" className="danger" onClick={() => o.deleteTask(i)}>
           <Trash2 /> Delete task
         </button>

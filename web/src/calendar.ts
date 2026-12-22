@@ -44,6 +44,12 @@ export type View = {
   tagsAny?: string[]
   tagsNone?: string[]
   focus?: boolean
+  // Deadline choices widen each other. Everything else narrows the view.
+  overdue?: boolean
+  dueWithin?: number
+  noUpcoming?: boolean
+  untagged?: boolean
+  recurring?: boolean
 }
 // crypto.randomUUID requires a secure context. The LAN app also runs on HTTP.
 export function uid() {
@@ -80,6 +86,9 @@ export type Item = {
   tags: string[]
   event: boolean
   focus: boolean
+  keepOnList: boolean
+  // Milliseconds, or null when the original capture time was never recorded.
+  createdAt: number | null
   done: boolean
   due: number | null
   dueAlert: string
@@ -105,6 +114,8 @@ export function item(title: string, list: string, plans: Plan[], options: Partia
     tags: [],
     event: false,
     focus: false,
+    keepOnList: false,
+    createdAt: null,
     done: false,
     due: null,
     dueAlert: '',
@@ -121,41 +132,6 @@ export function isMissed(i: Item, p: Plan) {
   )
 }
 export const overdue = (i: Item) => !i.done && i.due !== null && i.due < today
-function includesList(view: View, list: string) {
-  return view.lists.length ? view.lists.includes(list) : !view.excludeLists?.includes(list)
-}
-export const viewLists = (view: View | undefined, lists: string[]) =>
-  view ? lists.filter((list) => includesList(view, list)) : lists
-export const matches = (i: Item, v: View) =>
-  includesList(v, i.list) &&
-  (!v.focus || i.focus) &&
-  (!v.tagsAll || v.tagsAll.every((tag) => i.tags.includes(tag))) &&
-  (!v.tagsAny?.length || v.tagsAny.some((tag) => i.tags.includes(tag))) &&
-  !v.tagsNone?.some((tag) => i.tags.includes(tag))
-
-export function viewSummary(v: View) {
-  const tags = (names: string[], join: string) => names.map((tag) => '#' + tag).join(join)
-  return [
-    v.lists.length
-      ? v.lists.join(' + ')
-      : v.excludeLists?.length
-        ? 'All except ' + v.excludeLists.join(', ')
-        : 'All lists',
-    v.tagsAll?.length && tags(v.tagsAll, ' and '),
-    v.tagsAny?.length && tags(v.tagsAny, ' or '),
-    v.tagsNone?.length && 'Exclude ' + tags(v.tagsNone, ' or '),
-    v.focus && 'Starred only',
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
-
-export function initialTags(view?: View, choice?: string) {
-  const tags = [...(view?.tagsAll ?? [])]
-  if (view?.tagsAny?.length === 1) tags.push(view.tagsAny[0])
-  else if (choice) tags.push(choice)
-  return tags
-}
 export type Entry = { i: Item; p?: Plan }
 export const allPlans = (items: Item[]) => items.flatMap((i) => i.plans.map((p) => ({ i, p })))
 export function freeTime(items: Item[], d: number, minutes: number, skip?: string, earliest = 540) {

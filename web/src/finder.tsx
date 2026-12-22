@@ -18,13 +18,10 @@ import { usePreferences } from './preferences'
 import { useAlarms } from './store'
 import {
   iso,
-  matches,
-  viewLists,
   occurrences,
   planOrder,
   fromISO,
   upcoming,
-  viewSummary,
   allPlans,
   dateLabel,
   isMissed,
@@ -34,7 +31,9 @@ import {
   today,
   type Item,
 } from './calendar'
+import { isKept, keepAction, useKeptLists } from './keepOnList'
 import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './organizer'
+import { excludesTag, matches, viewLists, viewSummary } from './viewRules'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
 function filterWeight(h: Hit, terms: string[], catalog: boolean) {
@@ -108,6 +107,7 @@ export function Finder({
   const [kind, select] = useState('All')
   const input = useRef<HTMLInputElement>(null)
   const alarms = useAlarms()
+  const keptLists = useKeptLists()
   const { device, settings } = usePreferences()
   const showKeys = device === 'desktop'
   const format = new Intl.DateTimeFormat('en-US', {
@@ -145,6 +145,7 @@ export function Finder({
       ...i.tags.map((t) => '#' + t),
       i.done ? 'done completed' : 'open',
       i.focus ? 'starred' : '',
+      isKept(i, keptLists) ? 'kept on list' : '',
       overdue(i) ? 'overdue' : '',
       i.due !== null ? 'due ' + name(i.due) + ' ' + iso(i.due) : '',
     ].join(' ')
@@ -162,6 +163,8 @@ export function Finder({
       if (!i.event) {
         command('Task actions', i.title, () => o.more(i, { placement: p }))
         command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
+        const keep = keepAction(i, keptLists)
+        if (keep) command(keep.label, i.title, () => o.save(keep.next, keep.message))
         command(i.done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i))
         if (!i.done) {
           command('Schedule', i.title, () => o.schedule(i, p))
@@ -231,7 +234,7 @@ export function Finder({
     ...tagNames(o.items).map((t) => ({
       text: '#' + t,
       kind: 'Tags',
-      hint: o.active.tagsNone?.includes(t) ? 'Open in Everything' : 'Filter in ' + o.active.name,
+      hint: excludesTag(o.active, t) ? 'Open in Everything' : 'Filter in ' + o.active.name,
       icon: <Hash />,
       action: () => o.browse('All tasks', t),
     })),

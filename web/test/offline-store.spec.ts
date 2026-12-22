@@ -8,7 +8,7 @@ test('phone-only capture, Undo after restart, preferences and foreground alerts 
   page,
   planner,
 }) => {
-  const list = { id: randomUUID(), name: 'Offline', color: '', revision: 1, order: 1 }
+  const list = { id: randomUUID(), name: 'Offline', color: '', revision: 1, order: 1, keep_on_list: false }
   const first = {
     id: randomUUID(),
     list: list.id,
@@ -27,6 +27,8 @@ test('phone-only capture, Undo after restart, preferences and foreground alerts 
     notes: '',
     url: '',
     timing: '',
+    keep_on_list: false,
+    created_at: null,
   }
   const local: Snapshot & { undo_id: string | null } = {
     device_id: randomUUID(),

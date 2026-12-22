@@ -61,7 +61,64 @@
 .viewGroup .tagPicker {
   padding: var(--spacing) 2px;
 }
+.conditionGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 14px;
+  align-items: center;
+}
+.conditionGrid label.check {
+  align-items: center;
+  flex: none;
+  min-height: 36px;
+  font-size: 13px;
+}
+.conditionGrid input[type='checkbox'] {
+  margin: 0;
+}
+.conditionGrid .dueWithin {
+  gap: 6px;
+  font-size: 13px;
+}
+.conditionGrid input[type='number'] {
+  width: 58px;
+  min-height: 30px;
+  padding: 3px 6px;
+}
+.viewConditions > small {
+  display: block;
+  margin-top: 4px;
+}
+.viewPreview summary {
+  width: fit-content;
+  padding: 6px 0;
+  font-size: 13px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.viewPreview ul {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.viewPreview li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.viewPreview li svg.lucide {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
 @media (max-width: 440px) {
+  .conditionGrid .dueWithin {
+    grid-column: 1 / -1;
+  }
   .viewGroup small {
     display: block;
     font-size: 12px;
