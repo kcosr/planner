@@ -85,6 +85,7 @@ type Popup = 'settings' | 'reminders' | 'access' | 'appearance' | 'shortcuts' | 
 export function Finder({
   o,
   selection,
+  several,
   undo,
   go,
   goToday,
@@ -94,7 +95,9 @@ export function Finder({
   showDate,
 }: {
   o: Organize
-  selection: { id: string; placement?: string } | null
+  selection: { id: string; placement?: string; selectable: boolean } | null
+  /** Add several tasks to the list or date on screen. */
+  several?: () => void
   undo?: () => void
   go: (v: Destination) => void
   goToday: () => void
@@ -162,6 +165,8 @@ export function Finder({
       if (!i.event) {
         command('Task actions', i.title, () => o.more(i, { placement: p }))
         command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
+        command('Duplicate task', i.title, () => o.duplicate(i))
+        if (selection.selectable) command('Select tasks', i.title, () => o.select(i))
         command(i.done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i))
         if (!i.done) {
           command('Schedule', i.title, () => o.schedule(i, p))
@@ -302,6 +307,17 @@ export function Finder({
       icon: <ListTodo />,
       action: create,
     },
+    ...(several
+      ? [
+          {
+            text: 'Add several tasks',
+            kind: 'Commands',
+            hint: 'One task per line',
+            icon: <ListTodo />,
+            action: several,
+          },
+        ]
+      : []),
     { text: 'New list', kind: 'Commands', hint: 'Create a list', icon: <Folder />, action: () => o.newList() },
     {
       text: 'Save a view',

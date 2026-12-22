@@ -25,7 +25,7 @@ type RawPlan = Entity & {
   until: string | null
   skip: string[]
 }
-type RawItem = Entity & {
+export type RawItem = Entity & {
   title: string
   list: string
   order: number
@@ -53,7 +53,16 @@ export type Snapshot = {
   views: RawView[]
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
+export type Step = { name: string; arguments: Record<string, unknown> }
+export type Batch = { steps: Step[]; guard: { id: string; revision: number }[] }
+/** Commands for a change that isn't an edited form, built from the latest confirmed records. */
+export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => Batch
 export type SaveOptions = {
+  build?: Build
+  /** Review the refreshed records instead of showing a general error. */
+  conflict?: () => void
+  /** Repeat an unconfirmed save under its original identity. */
+  operation?: string
   item?: { id: string; value: Item | null }
   addToTop?: 'task' | 'day_entry'
   dayList?: { day: number; tasks: Entry[] }
@@ -251,7 +260,6 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
 
 // Convert a form into named operations with individual revision checks. The
 // server applies all steps in one transaction and determines series exceptions.
-type Step = { name: string; arguments: Record<string, unknown> }
 function slot(p: RawPlan) {
   return {
     day: p.day,
@@ -272,7 +280,8 @@ export function commandsFor(
   lib: Library,
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
-) {
+): Batch {
+  if (options.build) return options.build(state, index)
   if (options.dayList) {
     // One reviewed batch gives the whole selection one Undo. Bind each
     // deadline decision to the exact task revision and day shown in review.

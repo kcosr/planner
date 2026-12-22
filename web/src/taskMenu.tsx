@@ -6,7 +6,9 @@ import {
   Clock3,
   Check,
   ChevronRight,
+  Copy,
   FolderInput,
+  ListChecks,
   ListTodo,
   Pencil,
   Star,
@@ -24,6 +26,7 @@ export type MenuContext = {
   placement?: Plan
   moveOnly?: boolean
   calendar?: boolean
+  canSelect?: boolean
 }
 
 function dayLabel(p: Plan) {
@@ -86,6 +89,11 @@ export function CalendarActions({
           <ListTodo /> Show in {i.list}
         </button>
         {!i.event && (
+          <button role="menuitem" onClick={() => o.duplicate(i)}>
+            <Copy /> Duplicate task
+          </button>
+        )}
+        {!i.event && (
           <button role="menuitem" onClick={() => o.removeFromRow(i, p)}>
             <CalendarMinus /> Unschedule
           </button>
@@ -105,6 +113,7 @@ export function TaskActions({
   placement,
   anchor,
   moveOnly,
+  canSelect,
 }: MenuContext & { o: Organize; i: Item; close: () => void }) {
   const [panel, show] = useState<'actions' | 'move' | 'plans'>(moveOnly ? 'move' : 'actions')
   const [to, set] = useState(i.list)
@@ -225,6 +234,14 @@ export function TaskActions({
         <button role="menuitem" onClick={() => show('move')}>
           <FolderInput /> Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}
         </button>
+        <button role="menuitem" onClick={() => o.duplicate(i)}>
+          <Copy /> Duplicate task
+        </button>
+        {canSelect && (
+          <button role="menuitem" onClick={() => o.select(i)}>
+            <ListChecks /> Select tasks {showKeys && <kbd aria-hidden="true">X</kbd>}
+          </button>
+        )}
         <button role="menuitem" className="danger" onClick={() => o.deleteTask(i)}>
           <Trash2 /> Delete task
         </button>

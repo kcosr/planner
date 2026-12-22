@@ -63,6 +63,9 @@ import { validColor } from './themes/presets'
 import { Month } from './schedule'
 import { usePreferences } from './preferences'
 import { markInsertion, useTaskDrag } from './taskDrag'
+import { taskLines } from './bulk'
+import { BulkEntry, type SeveralTasks } from './bulkEntry'
+import { SelectionBar, SelectMark, useSelectable, type Selection } from './selection'
 import type { MenuContext } from './taskMenu'
 import { ChooseTag } from './views'
 import './organizer.css'
@@ -99,7 +102,13 @@ export type Organize = {
     lists: string[]
     defaultList?: string
     add: (title: string, list: string, tag?: string) => Promise<boolean>
+    several: SeveralTasks
   }
+  selection: Selection
+  group: Pick<Parameters<typeof SelectionBar>[0], 'items' | 'lists' | 'zone' | 'busy' | 'save'>
+  /** Start selecting at a task that is on screen. */
+  select: (i: Item) => void
+  duplicate: (i: Item) => void
   deleteTask: (i: Item) => void
   openView: (v?: View) => void
   reschedule: (entry: { i: Item; p: Plan }) => void
@@ -354,16 +363,21 @@ function RowTitle({
   i,
   placement,
   onKeyDown,
+  selected,
 }: {
   o: Organize
   i: Item
   placement?: Plan
   onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>
+  /** Set only while choosing several tasks. */
+  selected?: boolean
 }) {
   const timed = placement?.start != null
   return (
     <button
       className={timed ? 'agendaTitle' : 'listTitle'}
+      role={selected === undefined ? undefined : 'checkbox'}
+      aria-checked={selected}
       aria-description={i.focus ? 'Starred' : undefined}
       onKeyDown={onKeyDown}
       onClick={() => o.open(i, placement, { showPlan: timed })}
@@ -452,10 +466,12 @@ function Placements({ o, i }: { o: Organize; i: Item }) {
 function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
   const nowEntry = todaysEntry(i)
   const ref = useRef<HTMLDivElement>(null)
+  const selected = o.selection.active ? o.selection.ids.has(i.id) : undefined
   return (
     <div
       ref={ref}
       className={'library-row listTask' + (i.done ? ' checked' : '')}
+      data-selected={selected}
       data-task={i.id}
       data-source={i.list}
       onDragOver={(e) => {
@@ -488,12 +504,12 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
         >
           <GripVertical />
         </span>
-        <CheckTask o={o} i={i} />
+        {selected === undefined ? <CheckTask o={o} i={i} /> : <SelectMark checked={selected} />}
       </div>
       <div className="taskBody">
         <div className="taskSummary">
           <LinkedTitle item={i}>
-            <RowTitle o={o} i={i} />
+            <RowTitle o={o} i={i} selected={selected} />
           </LinkedTitle>
           <div className="itemMeta">
             {i.notes && (
@@ -533,6 +549,7 @@ function ListItem({ i, o, rows }: { i: Item; o: Organize; rows: Item[] }) {
 }
 function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdded?: () => void }) {
   const { view, lists, defaultList } = capture
+  const { several } = capture
   const input = useRef<HTMLInputElement>(null)
   const [text, set] = useState('')
   const [preferred, assign] = useState<{ scope?: string; list: string }>()
@@ -561,6 +578,19 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
       {choosing && view?.tagsAny && (
         <ChooseTag choices={view.tagsAny} close={() => choose(false)} choose={create} />
       )}
+      {several.text !== null && (
+        <BulkEntry
+          several={several}
+          lists={lists}
+          list={list}
+          tags={view?.tagsAny}
+          onAdded={() => {
+            // The dialog started with the text typed here.
+            set('')
+            onAdded?.()
+          }}
+        />
+      )}
       <form
         className="entryInput"
         onSubmit={(e) => {
@@ -575,6 +605,15 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
           aria-label="New task"
           value={text}
           onChange={(e) => set(e.target.value)}
+          onPaste={(e) => {
+            const { value, selectionStart, selectionEnd } = e.currentTarget
+            const pasted = e.clipboardData.getData('text/plain')
+            const next = value.slice(0, selectionStart ?? 0) + pasted + value.slice(selectionEnd ?? 0)
+            // A single line, even with a trailing break, pastes as usual.
+            if (taskLines(next).lines.length < 2) return
+            e.preventDefault()
+            several.enter(next)
+          }}
           placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
         />
         {lists.length > 1 && (
@@ -676,6 +715,8 @@ export function TaskLists({ o }: { o: Organize }) {
     if (index < 0 || document.activeElement?.closest('[data-task]')?.getAttribute('data-task') !== roving.current)
       recover.current = null
   })
+  const selecting = o.selection.active
+  const selectable = useSelectable(region, o.selection, filtered, settings.singleKeys)
   // A jump is consumed once. Returning to Lists restores the user's scroll position.
   const reveal = useRef(returning ? '' : o.highlight)
   useLayoutEffect(() => {
@@ -696,143 +737,146 @@ export function TaskLists({ o }: { o: Organize }) {
       )
   })
   return (
-    <div
-      className="scroll catalog"
-      ref={scroll}
-      onScroll={(e) => {
-        o.listState.current.top = e.currentTarget.scrollTop
-      }}
-    >
-      <div className="pageBody">
-        <div className="catalogHead">
-          <div className="row">
-            <div className="row grow">
-              <h1>
-                {o.tag ? (
-                  <>
-                    <Hash />
-                    {o.tag}
-                  </>
-                ) : named ? (
-                  <>
-                    <ListDot list={o.selected} />
-                    {o.selected}
-                  </>
-                ) : (
-                  o.selected
+    <>
+      <div
+        className="scroll catalog"
+        ref={scroll}
+        onScroll={(e) => {
+          o.listState.current.top = e.currentTarget.scrollTop
+        }}
+      >
+        <div className="pageBody" {...selectable}>
+          <div className="catalogHead">
+            <div className="row">
+              <div className="row grow">
+                <h1>
+                  {o.tag ? (
+                    <>
+                      <Hash />
+                      {o.tag}
+                    </>
+                  ) : named ? (
+                    <>
+                      <ListDot list={o.selected} />
+                      {o.selected}
+                    </>
+                  ) : (
+                    o.selected
+                  )}
+                </h1>
+                {named && !o.tag && (
+                  <IconButton label="Edit list" onClick={() => o.newList(o.selected)}>
+                    <Pencil />
+                  </IconButton>
                 )}
-              </h1>
-              {named && !o.tag && (
-                <IconButton label="Edit list" onClick={() => o.newList(o.selected)}>
-                  <Pencil />
-                </IconButton>
+              </div>
+              {o.tag && (
+                <button className="border" onClick={() => o.browse('All tasks')}>
+                  <X />
+                  Clear tag
+                </button>
               )}
             </div>
-            {o.tag && (
-              <button className="border" onClick={() => o.browse('All tasks')}>
-                <X />
-                Clear tag
-              </button>
+            <small>
+              {o.tag ? 'Across matching lists · ' : ''}
+              {active.length} open · {active.filter((x) => !x.plans.length).length} unscheduled
+            </small>
+          </div>
+          <QuickEntry capture={o.capture} onAdded={() => setFilters(openTasks)} />
+          <TaskFilters value={filters} change={setFilters} />
+          <div className="listCols">
+            <span />
+            <span>Task</span>
+            <span>Plan</span>
+          </div>
+          <div
+            className={'entries' + (named ? '' : ' combined') + (selecting ? ' selecting' : '')}
+            ref={region}
+            onPointerDown={(e) => {
+              if (named) drag(e, filtered, o.order)
+            }}
+            onClickCapture={(e) => {
+              const el = (e.target as HTMLElement).closest<HTMLElement>('[data-task]')
+              if (el && (e.target as HTMLElement).closest('.doTask'))
+                recover.current = filtered.findIndex((x) => x.id === el.dataset.task)
+            }}
+            onFocus={(e) => {
+              const row = e.target.closest<HTMLElement>('[data-task]')
+              if (!row) return
+              roving.current = row.dataset.task!
+              o.listState.current.task = roving.current
+              for (const b of e.currentTarget.querySelectorAll<HTMLButtonElement>('.listTitle'))
+                b.tabIndex = row.contains(b) ? 0 : -1
+            }}
+            onKeyDown={(e) => {
+              const key = e.key.toLowerCase()
+              const index = filtered.findIndex(
+                (x) => x.id === (e.target as HTMLElement).closest<HTMLElement>('[data-task]')?.dataset.task,
+              )
+              const i = filtered[index]
+              if (!i || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
+              const arrow = key === 'arrowup' ? -1 : key === 'arrowdown' ? 1 : 0
+              if (arrow || key === 'home' || key === 'end') {
+                e.preventDefault()
+                const next = arrow ? index + arrow : key === 'home' ? 0 : filtered.length - 1
+                if (!filtered[next]) return
+                if (e.altKey) {
+                  if (named) o.order(filtered, i, filtered[next])
+                } else e.currentTarget.querySelectorAll<HTMLButtonElement>('.listTitle')[next]?.focus()
+                return
+              }
+              if (e.altKey) return
+              if (!settings.singleKeys && key.length === 1 && key !== ' ') return
+              if (![' ', 's', 't', '.', 'm', 'd', 'contextmenu'].includes(key) && !(e.shiftKey && key === 'f10'))
+                return
+              if (key === ' ' && !(e.target as HTMLElement).matches('.listTitle')) return
+              e.preventDefault()
+              if (e.repeat) return
+              recover.current = index
+              if (key === ' ') o.complete(i)
+              else if (key === 's') {
+                if (!i.done) o.schedule(i)
+              } else if (key === 't') {
+                if (!i.done && !todaysEntry(i)) o.today(i)
+              } else if (key === 'd' && !i.done) {
+                const p = i.plans
+                  .filter((p) => !p.finished)
+                  .map(upcoming)
+                  .sort((a, b) => a.day - b.day)[0]
+                if (p) o.open(i, p)
+                else o.more(i)
+              } else o.more(i, { moveOnly: key === 'm' })
+            }}
+          >
+            {filtered.map((i) => (
+              <ListItem key={i.id} i={i} o={o} rows={filtered} />
+            ))}
+            {!filtered.length && (
+              <div className="quietState">
+                <ListTodo />
+                <h3>
+                  {emptyInView
+                    ? `No tasks in ${o.selected} match ${o.active.name}.`
+                    : q
+                      ? 'No matching tasks'
+                      : status === 'Done'
+                        ? 'No completed tasks'
+                        : 'No tasks here yet'}
+                </h3>
+                <small>
+                  {emptyInView
+                    ? 'Choose Everything to see the whole list.'
+                    : q
+                      ? 'Try a different title, list or tag.'
+                      : 'Add a task above, with no date required.'}
+                </small>
+              </div>
             )}
           </div>
-          <small>
-            {o.tag ? 'Across matching lists · ' : ''}
-            {active.length} open · {active.filter((x) => !x.plans.length).length} unscheduled
-          </small>
-        </div>
-        <QuickEntry capture={o.capture} onAdded={() => setFilters(openTasks)} />
-        <TaskFilters value={filters} change={setFilters} />
-        <div className="listCols">
-          <span />
-          <span>Task</span>
-          <span>Plan</span>
-        </div>
-        <div
-          className={'entries' + (named ? '' : ' combined')}
-          ref={region}
-          onPointerDown={(e) => {
-            if (named) drag(e, filtered, o.order)
-          }}
-          onClickCapture={(e) => {
-            const el = (e.target as HTMLElement).closest<HTMLElement>('[data-task]')
-            if (el && (e.target as HTMLElement).closest('.doTask'))
-              recover.current = filtered.findIndex((x) => x.id === el.dataset.task)
-          }}
-          onFocus={(e) => {
-            const row = e.target.closest<HTMLElement>('[data-task]')
-            if (!row) return
-            roving.current = row.dataset.task!
-            o.listState.current.task = roving.current
-            for (const b of e.currentTarget.querySelectorAll<HTMLButtonElement>('.listTitle'))
-              b.tabIndex = row.contains(b) ? 0 : -1
-          }}
-          onKeyDown={(e) => {
-            const key = e.key.toLowerCase()
-            const index = filtered.findIndex(
-              (x) => x.id === (e.target as HTMLElement).closest<HTMLElement>('[data-task]')?.dataset.task,
-            )
-            const i = filtered[index]
-            if (!i || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
-            const arrow = key === 'arrowup' ? -1 : key === 'arrowdown' ? 1 : 0
-            if (arrow || key === 'home' || key === 'end') {
-              e.preventDefault()
-              const next = arrow ? index + arrow : key === 'home' ? 0 : filtered.length - 1
-              if (!filtered[next]) return
-              if (e.altKey) {
-                if (named) o.order(filtered, i, filtered[next])
-              } else e.currentTarget.querySelectorAll<HTMLButtonElement>('.listTitle')[next]?.focus()
-              return
-            }
-            if (e.altKey) return
-            if (!settings.singleKeys && key.length === 1 && key !== ' ') return
-            if (![' ', 's', 't', '.', 'm', 'd', 'contextmenu'].includes(key) && !(e.shiftKey && key === 'f10'))
-              return
-            if (key === ' ' && !(e.target as HTMLElement).matches('.listTitle')) return
-            e.preventDefault()
-            if (e.repeat) return
-            recover.current = index
-            if (key === ' ') o.complete(i)
-            else if (key === 's') {
-              if (!i.done) o.schedule(i)
-            } else if (key === 't') {
-              if (!i.done && !todaysEntry(i)) o.today(i)
-            } else if (key === 'd' && !i.done) {
-              const p = i.plans
-                .filter((p) => !p.finished)
-                .map(upcoming)
-                .sort((a, b) => a.day - b.day)[0]
-              if (p) o.open(i, p)
-              else o.more(i)
-            } else o.more(i, { moveOnly: key === 'm' })
-          }}
-        >
-          {filtered.map((i) => (
-            <ListItem key={i.id} i={i} o={o} rows={filtered} />
-          ))}
-          {!filtered.length && (
-            <div className="quietState">
-              <ListTodo />
-              <h3>
-                {emptyInView
-                  ? `No tasks in ${o.selected} match ${o.active.name}.`
-                  : q
-                    ? 'No matching tasks'
-                    : status === 'Done'
-                      ? 'No completed tasks'
-                      : 'No tasks here yet'}
-              </h3>
-              <small>
-                {emptyInView
-                  ? 'Choose Everything to see the whole list.'
-                  : q
-                    ? 'Try a different title, list or tag.'
-                    : 'Add a task above, with no date required.'}
-              </small>
-            </div>
-          )}
         </div>
       </div>
-    </div>
+      {selecting && <SelectionBar selection={o.selection} rows={filtered} {...o.group} />}
+    </>
   )
 }
 
@@ -1007,127 +1051,144 @@ export function DayAgenda({
       if (!i.done && !todaysEntry(i)) o.today(i)
     } else o.more(i, { placement: p, moveOnly: key === 'm' })
   }
+  const selecting = o.selection.active
+  const selectable = useSelectable(entries.ref, o.selection, rows, singleKeys)
   return (
-    <div className="scroll catalog" data-remember-scroll={'agenda-' + date}>
-      <div className="pageBody dayPage">
-        <div className="row wrap catalogHead">
-          <DayPicker date={date} choose={chooseDay} />
-          {attention}
-        </div>
-        <div className="dayLayout">
-          <div {...entries}>
-            <header className="row groupTitle">
-              <ListTodo />
-              <h2>Day list</h2>
-              <span className="count grow">
-                {standalone.length - doneCount} open{doneCount > 0 && ' · ' + doneCount + ' done'}
-              </span>
-            </header>
-            <QuickEntry capture={o.capture} />
-            <TaskFilters value={taskFilter} change={setTaskFilter} />
-            <div className="dayEntries" onPointerDown={(e) => drag(e, rows, o.order)}>
-              {daily.map(({ i, p }) => (
-                <div
-                  key={p.id}
-                  data-owner={i.id}
-                  data-placement={p.id}
-                  data-day-entry={i.id}
-                  data-source={i.list}
-                  className={'agendaTask ' + (i.done ? 'checked' : '')}
-                >
-                  <div className="taskInfo">
-                    {group(i).length > 1 && (
-                      <span className="reorder" title="Drag to reorder this Day list">
-                        <GripVertical />
-                      </span>
-                    )}
-                    <CheckTask o={o} i={i} />
+    <>
+      <div className="scroll catalog" data-remember-scroll={'agenda-' + date}>
+        <div className="pageBody dayPage">
+          <div className="row wrap catalogHead">
+            <DayPicker date={date} choose={chooseDay} />
+            {attention}
+          </div>
+          <div className="dayLayout">
+            <div {...entries} {...selectable}>
+              <header className="row groupTitle">
+                <ListTodo />
+                <h2>Day list</h2>
+                <span className="count grow">
+                  {standalone.length - doneCount} open{doneCount > 0 && ' · ' + doneCount + ' done'}
+                </span>
+              </header>
+              <QuickEntry capture={o.capture} />
+              <TaskFilters value={taskFilter} change={setTaskFilter} />
+              <div
+                className={'dayEntries' + (selecting ? ' selecting' : '')}
+                onPointerDown={(e) => drag(e, rows, o.order)}
+              >
+                {daily.map(({ i, p }) => (
+                  <div
+                    key={p.id}
+                    data-owner={i.id}
+                    data-placement={p.id}
+                    data-day-entry={i.id}
+                    data-source={i.list}
+                    data-selected={selecting ? o.selection.ids.has(i.id) : undefined}
+                    className={'agendaTask ' + (i.done ? 'checked' : '')}
+                  >
+                    <div className="taskInfo">
+                      {group(i).length > 1 && (
+                        <span className="reorder" title="Drag to reorder this Day list">
+                          <GripVertical />
+                        </span>
+                      )}
+                      {selecting ? <SelectMark checked={o.selection.ids.has(i.id)} /> : <CheckTask o={o} i={i} />}
+                    </div>
+                    <div className="agendaSummary">
+                      <LinkedTitle item={i}>
+                        <RowTitle
+                          o={o}
+                          i={i}
+                          placement={p}
+                          onKeyDown={keyFor(i, p)}
+                          selected={selecting ? o.selection.ids.has(i.id) : undefined}
+                        />
+                      </LinkedTitle>
+                      {(showSource || p.alert || i.due !== null) && (
+                        <div className="itemMeta">
+                          {showSource && <Source o={o} i={i} />}
+                          <DayDetails i={i} entry={p} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="rowTools">
+                      <RowAction
+                        action={'Remove from ' + label}
+                        task={i}
+                        icon={<X />}
+                        onClick={() => o.removeFromRow(i, p)}
+                      />
+                      <MoreActions o={o} i={i} placement={p} />
+                    </div>
                   </div>
-                  <div className="agendaSummary">
-                    <LinkedTitle item={i}>
-                      <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
-                    </LinkedTitle>
-                    {(showSource || p.alert || i.due !== null) && (
-                      <div className="itemMeta">
-                        {showSource && <Source o={o} i={i} />}
-                        <DayDetails i={i} entry={p} />
-                      </div>
-                    )}
-                  </div>
-                  <div className="rowTools">
-                    <RowAction
-                      action={'Remove from ' + label}
-                      task={i}
-                      icon={<X />}
-                      onClick={() => o.removeFromRow(i, p)}
-                    />
-                    <MoreActions o={o} i={i} placement={p} />
-                  </div>
-                </div>
-              ))}
+                ))}
+              </div>
+              {!standalone.length && blocks.some(({ i }) => dayEntries.has(i.id)) && (
+                <p className="muted quietState">All Day list tasks are on the calendar.</p>
+              )}
+              {noTasks && (taskFilter.query.trim() || taskFilter.status === 'Done' || doneCount > 0) && (
+                <p className="muted quietState">
+                  {taskFilter.query.trim()
+                    ? 'No matching tasks'
+                    : taskFilter.status === 'Done'
+                      ? 'No completed tasks'
+                      : 'No open tasks'}
+                </p>
+              )}
             </div>
-            {!standalone.length && blocks.some(({ i }) => dayEntries.has(i.id)) && (
-              <p className="muted quietState">All Day list tasks are on the calendar.</p>
-            )}
-            {noTasks && (taskFilter.query.trim() || taskFilter.status === 'Done' || doneCount > 0) && (
-              <p className="muted quietState">
-                {taskFilter.query.trim()
-                  ? 'No matching tasks'
-                  : taskFilter.status === 'Done'
-                    ? 'No completed tasks'
-                    : 'No open tasks'}
-              </p>
+            {blocks.length > 0 && (
+              <div {...agenda}>
+                <header className="row groupTitle">
+                  <Clock3 />
+                  <h2 className="grow">On the calendar</h2>
+                  <button onClick={() => o.calendar()}>
+                    Calendar
+                    <ArrowRight />
+                  </button>
+                </header>
+                {blocks.map(({ i, p }) => (
+                  <div
+                    key={p.id}
+                    data-owner={i.id}
+                    data-placement={p.id}
+                    data-appointment={p.id}
+                    className={
+                      'agendaRow ' +
+                      (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') +
+                      (i.done ? ' checked' : '')
+                    }
+                  >
+                    <div className="row sessionHeading">
+                      {!i.event && <CheckTask o={o} i={i} session={p} />}
+                      <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
+                      <ItemLink item={i} />
+                      {!i.event && <MoreActions o={o} i={i} placement={p} />}
+                    </div>
+                    <div className="itemMeta">
+                      <small>
+                        {range(p.start!, p.minutes)}
+                        {p.finished ? ' · Finished' : isMissed(i, p) ? ' · Missed' : ''}
+                      </small>
+                      {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
+                      {!i.event && firstSession.get(i.id) === p && (
+                        <DayDetails i={i} entry={dayEntries.get(i.id)} />
+                      )}
+                      <span className="sessionActions">
+                        {!i.event && <button onClick={() => o.removeFromRow(i, p)}>Unschedule</button>}
+                        <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
+                          <ChevronRight />
+                        </IconButton>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
-          {blocks.length > 0 && (
-            <div {...agenda}>
-              <header className="row groupTitle">
-                <Clock3 />
-                <h2 className="grow">On the calendar</h2>
-                <button onClick={() => o.calendar()}>
-                  Calendar
-                  <ArrowRight />
-                </button>
-              </header>
-              {blocks.map(({ i, p }) => (
-                <div
-                  key={p.id}
-                  data-owner={i.id}
-                  data-placement={p.id}
-                  data-appointment={p.id}
-                  className={
-                    'agendaRow ' +
-                    (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') +
-                    (i.done ? ' checked' : '')
-                  }
-                >
-                  <div className="row sessionHeading">
-                    {!i.event && <CheckTask o={o} i={i} session={p} />}
-                    <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
-                    <ItemLink item={i} />
-                    {!i.event && <MoreActions o={o} i={i} placement={p} />}
-                  </div>
-                  <div className="itemMeta">
-                    <small>
-                      {range(p.start!, p.minutes)}
-                      {p.finished ? ' · Finished' : isMissed(i, p) ? ' · Missed' : ''}
-                    </small>
-                    {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
-                    {!i.event && firstSession.get(i.id) === p && <DayDetails i={i} entry={dayEntries.get(i.id)} />}
-                    <span className="sessionActions">
-                      {!i.event && <button onClick={() => o.removeFromRow(i, p)}>Unschedule</button>}
-                      <IconButton label={'Show ' + i.title + ' on calendar'} onClick={() => o.calendar(i, p)}>
-                        <ChevronRight />
-                      </IconButton>
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
-    </div>
+      {selecting && <SelectionBar selection={o.selection} rows={rows} day={date} {...o.group} />}
+    </>
   )
 }
 export function ListDialog({

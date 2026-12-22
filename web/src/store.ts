@@ -337,7 +337,11 @@ async function write(action: Action, data: Record<string, unknown>): Promise<Rec
     return send()
   }
 }
-async function change(action: Action, body: Record<string, unknown>, approved = false): Promise<boolean> {
+async function change(
+  action: Action,
+  body: Record<string, unknown>,
+  { allowLate, conflict }: Pick<SaveOptions, 'allowLate' | 'conflict'> = {},
+): Promise<boolean> {
   if (state.updated || state.busy || state.status !== 'ready') return false
   const current = epoch
   emit({ busy: true, fault: undefined })
@@ -349,17 +353,17 @@ async function change(action: Action, body: Record<string, unknown>, approved = 
         break
       } catch (e) {
         if (!(e instanceof ApiError && e.problem.code === 'deadline_warning')) throw e
-        const warning = e.problem.details as { step: number; confirm_past_due: { day: string; due: string } }
+        // A copied task lists one decision for each plan past its deadline.
+        type Decision = { day: string; due: string }
+        const warning = e.problem.details as { step: number; confirm_past_due: Decision | Decision[] }
+        const [{ due }] = [warning.confirm_past_due].flat()
         const step = (body.steps as ReturnType<typeof commandsFor>['steps'])[warning.step]
         if (!step || step.arguments.confirm_past_due) throw e
-        if (!approved) {
+        if (!allowLate) {
           const go = await new Promise<boolean>((resolve) => {
             emit({
               deadline: {
-                message:
-                  'This schedule includes work after ' +
-                  warning.confirm_past_due.due +
-                  '. Keep the deadline and schedule anyway?',
+                message: 'This schedule includes work after ' + due + '. Keep the deadline and schedule anyway?',
                 decide(ok) {
                   emit({ deadline: undefined })
                   resolve(ok)
@@ -379,7 +383,13 @@ async function change(action: Action, body: Record<string, unknown>, approved = 
     return current === epoch
   } catch (e) {
     if (current === epoch) {
-      if (e instanceof ApiError && e.problem.code === 'conflict') void recover()
+      const stale = e instanceof ApiError && e.problem.code === 'conflict'
+      if (stale && conflict) {
+        await recover()
+        if (current === epoch) conflict()
+        return false
+      }
+      if (stale) void recover()
       fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(action, body))
     }
     return false
@@ -401,7 +411,7 @@ export function useLibrary() {
         if (current !== epoch) return false
         const batch = commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
-        return change('batch', { operation_id: uid(), ...batch }, options.allowLate)
+        return change('batch', { operation_id: options.operation ?? uid(), ...batch }, options)
       } catch (e) {
         fail(e)
         return false

@@ -49,7 +49,7 @@ function groups(late: Item[], missed: { i: Item; p: Plan }[]) {
   return [...result.values()]
 }
 
-function covered({ i, p }: Entry, d: number) {
+export function covered({ i, p }: Entry, d: number) {
   // A missed block from this morning can itself become today's Day entry.
   return i.plans.some((other) => occurrences(other, d, d).some((x) => x.id !== p?.id))
 }
@@ -123,7 +123,7 @@ function dateOptions() {
   return next === today + 1 ? [today, today + 1] : [today, today + 1, next]
 }
 
-function DateChoice({
+export function DateChoice({
   value,
   change,
   disabled,
@@ -168,7 +168,7 @@ function DateChoice({
   )
 }
 
-function validDay(value: string) {
+export function validDay(value: string) {
   const day = fromISO(value)
   return day >= today && day <= lastDate ? day : undefined
 }

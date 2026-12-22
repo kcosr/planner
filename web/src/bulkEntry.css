@@ -1,0 +1,56 @@
+dialog > .bulkEntry {
+  max-height: calc(100dvh - 108px);
+}
+.bulkEntry textarea {
+  min-height: 92px;
+  line-height: 1.5;
+}
+.bulkTarget {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+}
+.bulkPreview {
+  display: flex;
+  flex-direction: column;
+  min-height: 72px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.bulkPreview > .row {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.bulkPreview h3 {
+  flex-basis: max-content;
+}
+.bulkPreview ol {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Leave room for four-digit counts. */
+  padding: 4px 6px 4px 42px;
+  outline-offset: -2px;
+}
+.bulkPreview li {
+  padding: 4px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.bulkPreview li::marker {
+  color: var(--sub);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bulkPreview p {
+  padding-block: 8px;
+  font-size: 13px;
+}
+@media (max-height: 480px) {
+  /* Let everything scroll together when the keyboard leaves little room. */
+  dialog > .bulkEntry {
+    max-height: none;
+  }
+  .bulkEntry textarea {
+    min-height: 60px;
+  }
+}

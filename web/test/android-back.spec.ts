@@ -87,6 +87,23 @@ test('Back protects a draft and a manually opened sidebar also hands Back to And
   expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
 })
 
+test('Back ends a task selection before it opens the sidebar', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Water plants' })
+  await button(page, 'Actions for Water plants').tap()
+  await page.getByRole('menuitem', { name: 'Select tasks' }).tap()
+  const actions = page.getByRole('toolbar', { name: 'Selected tasks' })
+  await expect(actions).toContainText('1 selected')
+  await button(actions, 'Move').tap()
+  await back(page)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(actions).toContainText('1 selected')
+  await back(page)
+  await expect(actions).toHaveCount(0)
+  await expect(button(page, 'Dismiss sidebar')).toHaveCount(0)
+  await backToSidebar(page, 'Lists')
+})
+
 test('a deleted view is skipped even if its old name is reused', async ({ page, planner }) => {
   const lists = [(await planner.state()).lists[0].id]
   const view = await planner.op('create_view', { name: 'Weekend', lists })

@@ -487,11 +487,18 @@ const shortcuts = [
   ['Move to another list', 'M'],
   ['Open item actions', '. or Shift F10'],
   ['Reorder within list', 'Alt ↑ ↓'],
+  ['Select tasks in Lists or the Day list', 'X'],
+  ['Extend the selection', 'Shift ↑ ↓'],
+  ['Select all while selecting', 'Ctrl / ⌘ A'],
   ['Add at occupied time', 'A'],
   ['Undo', 'Ctrl / ⌘ Z'],
   ['Close the current panel', 'Esc'],
   ['Show shortcuts', '?'],
 ] as const
+
+// Shortcuts to dim because the current view doesn't have them.
+const outsideCalendar = ['A', '← →']
+const inCalendar = ['X', 'Shift ↑ ↓', 'Ctrl / ⌘ A']
 
 export function KeyboardGuide({ current, close }: { current: string; close: () => void }) {
   const { settings, patch } = usePreferences()
@@ -527,7 +534,8 @@ export function KeyboardGuide({ current, close }: { current: string; close: () =
                 key={label}
                 className={
                   'row ' +
-                  ((current !== 'Calendar' && ['A', '← →'].includes(k)) || (!settings.singleKeys && k.length === 1)
+                  ((current === 'Calendar' ? inCalendar : outsideCalendar).includes(k) ||
+                  (!settings.singleKeys && k.length === 1)
                     ? 'muted'
                     : '')
                 }

@@ -133,6 +133,7 @@ export function useNavigation(
   list: Organize['listState'],
   sidebar: boolean,
   toggleSidebar: () => void,
+  endSelection: (() => void) | undefined,
   restore: (r: Route) => void,
 ) {
   const previous = useRef<Entry | null>(null)
@@ -224,7 +225,8 @@ export function useNavigation(
       const modal = dialogs.item(dialogs.length - 1)
       if (modal) {
         modal.dispatchEvent(new Event('cancel', { cancelable: true }))
-      } else if (sidebar) {
+      } else if (endSelection) endSelection()
+      else if (sidebar) {
         if (android || depth === 0) return false
         toggleSidebar()
       } else if (depth > 0) history.back()
@@ -234,7 +236,7 @@ export function useNavigation(
     function pop(e: PopStateEvent) {
       const snapshot = e.state as Entry | null
       if (snapshot?.saved?.device !== catalog.device_id) return
-      if (document.querySelector('dialog[open]') || sidebar) {
+      if (document.querySelector('dialog[open]') || sidebar || endSelection) {
         // Preserve the current destination while dismissing the top layer.
         history.pushState(current, '')
         back()

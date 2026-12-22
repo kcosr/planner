@@ -23,6 +23,10 @@ import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
 import { Finder } from './finder'
+import { createTasks, duplicateTask } from './bulk'
+import { DuplicateTask } from './duplicate'
+import { useSelection } from './selection'
+import { counted } from './taskReview'
 import { Attention, Reschedule, destination, type DaySelection, type Shortcuts } from './reschedule'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -217,7 +221,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const original = listEditor?.original
   const staleList =
     !!original && !catalog.lists.some((l) => l.id === original.id && l.revision === original.revision)
-  const [selection, selectCommand] = useState<{ id: string; placement?: string } | null>(null)
+  const [commandTarget, selectCommand] = useState<Parameters<typeof Finder>[0]['selection']>(null)
   const [menu, options] = useState<({ i: Item } & MenuContext) | null>(null)
   // The active saved view is independent of the Lists destination. Resolve
   // stable IDs every render so remote renames keep the same selection.
@@ -259,6 +263,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (calendarDate === null) show(today)
     else if (month === prev) setMonth(today)
   }, [today])
+  // Tasks chosen in one list or on one date. Another view starts over.
+  const selection = useSelection(
+    JSON.stringify([main, activeId, main === 'Day' ? [agendaDay, activeList] : [selectedId, tag]]),
+  )
   const [toast, notify] = useState('')
   const [screen, setScreen] = useState<Popup>(null)
   function popup(next: Popup) {
@@ -267,6 +275,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   const [edit, setEdit] = useState<Editing | null>(null)
   const [rescheduling, setRescheduling] = useState<(Entry & { day: number }) | null>(null)
+  const [duplicating, setDuplicating] = useState<string | null>(null)
+  const [severalText, setSeveral] = useState<string | null>(null)
   const [warn, warning] = useState<Update | null>(null)
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
   const [builder, configure] = useState<View | null>(null)
@@ -306,6 +316,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     confirm(null)
     warning(null)
     setRescheduling(null)
+    setDuplicating(null)
+    setSeveral(null)
     ask(null)
     setEdit(null)
     setListEditor(null)
@@ -457,6 +469,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       tags: initialTags(taskView, choice),
       focus: !!taskView?.focus || (main === 'Lists' && selected === 'Starred'),
     })
+  }
+  const captureDay = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
+  function enterSeveral(text: string | null) {
+    close()
+    if (text !== null && !defaultList)
+      return notify('This view excludes every list. Edit the view or create a list first.')
+    setSeveral(text)
   }
   function newTask() {
     if (main === 'Calendar') return add(day, calendarPane === 'Schedule' ? 540 : null)
@@ -849,6 +868,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const trigger = document.activeElement
     options({
       i,
+      canSelect: selectable(i, context.placement),
       anchor: trigger instanceof HTMLElement && trigger.closest('main') ? trigger : undefined,
       ...context,
     })
@@ -893,10 +913,28 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     configure(v ?? null)
     popup('view')
   }
+  /** Save one change to a group. It has a single Undo and ends the selection. */
+  async function saveGroup(message: string, options: SaveOptions) {
+    if (!(await persist(library, message, options))) return false
+    close()
+    selection.clear()
+    notify(message)
+    return true
+  }
+  // Rows that a menu or command can start selecting from. A timed session on
+  // Day isn't in the Day list, and a filter can hide the task altogether.
+  function selectable(i: Item, p?: Plan) {
+    const id = CSS.escape(i.id)
+    return (
+      p?.start == null &&
+      !!document.querySelector(`main :is(.listTask[data-task="${id}"], [data-day-entry="${id}"])`)
+    )
+  }
   function search() {
     const row = document.activeElement?.closest<HTMLElement>('[data-task],[data-owner]')
     const id = row?.dataset.task ?? row?.dataset.owner
-    selectCommand(id ? { id, placement: row?.dataset.placement } : null)
+    const selectable = !!row?.matches('.listTask, [data-day-entry]')
+    selectCommand(id ? { id, placement: row?.dataset.placement, selectable } : null)
     close()
     popup('search')
   }
@@ -987,8 +1025,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       defaultList,
       add: async (title, list, choice) => {
         const task = draftTask(title, list, choice)
-        const when = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
-        const message = 'Added to ' + list + ' · ' + when
+        const message = 'Added to ' + list + ' · ' + captureDay
         // Clear successfully submitted text even if the user has moved to another date.
         const current = visit.current
         const ok = await storeSave(library, message, {
@@ -1001,6 +1038,30 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         }
         return ok
       },
+      several: {
+        text: severalText,
+        enter: enterSeveral,
+        when: captureDay,
+        add: async (titles, list, choice, { operation, newId }) => {
+          const message = counted(titles.length) + ' added to ' + list + ' · ' + captureDay
+          const build = createTasks(titles, draftTask('', list, choice), settings.addToTop, newId)
+          if (!(await persist(library, message, { build, operation }))) return false
+          if (main === 'Day') setDayFilter(openTasks)
+          close()
+          notify(message)
+          return true
+        },
+      },
+    },
+    selection,
+    group: { items, lists, zone, busy, save: saveGroup },
+    select: (i) => {
+      close()
+      selection.start(i.id)
+    },
+    duplicate: (i) => {
+      close()
+      setDuplicating(i.id)
     },
     deleteTask,
     reschedule: shortcutsForWork.more,
@@ -1062,6 +1123,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     mode,
     phoneMode,
   }
+  const endSelection = selection.active && screen !== 'sidebar' ? selection.clear : undefined
   const rememberScroll = useNavigation(
     catalog,
     start,
@@ -1073,6 +1135,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     () => {
       popup(screen === 'sidebar' ? null : 'sidebar')
     },
+    endSelection,
     (r) => {
       close()
       selectMain(r.main)
@@ -1123,7 +1186,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         void undoLast()
         return
       }
-      if (e.key === 'Escape') popup(null)
+      if (e.key === 'Escape') {
+        if (endSelection) endSelection()
+        else popup(null)
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || !settings.singleKeys) return
       if (e.key === '?') {
         e.preventDefault()
@@ -1170,7 +1236,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <Finder
         o={{ ...organizer, items, lists }}
-        selection={selection}
+        selection={commandTarget}
+        several={main === 'Calendar' ? undefined : () => enterSeveral('')}
         undo={
           canUndo
             ? () => {
@@ -1251,6 +1318,24 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         <TaskActions o={{ ...organizer, lists }} {...menu} close={close} />
       )
   }
+  if (duplicating)
+    modal = (
+      <DuplicateTask
+        item={items.find((i) => i.id === duplicating && !i.event)}
+        close={close}
+        save={async (i, { title, schedule, allowLate }, { operation, newId }, conflict) => {
+          const id = newId()
+          const message = 'Duplicated in ' + i.list + (schedule ? '' : ' · Unscheduled')
+          const build = duplicateTask(i, { id, title, schedule, top: settings.addToTop })
+          if (!(await persist(library, message, { build, operation, allowLate, conflict }))) return
+          // The copy has the same list, tags and star, so it shows wherever the original does.
+          if (main === 'Lists' && matches(i, scope) && listMatch(i, selected) && (!tag || i.tags.includes(tag)))
+            browse(selected, tag, id)
+          else close()
+          notify(message)
+        }}
+      />
+    )
   if (screen === 'reminders') modal = <Notifications items={items} open={open} close={close} zone={zone} />
   if (screen === 'fields') modal = <FieldSettings close={close} />
   if (screen === 'view')
@@ -1630,7 +1715,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               )}
             </>
           )}
-          {mobile && main !== 'Calendar' && (
+          {mobile && main !== 'Calendar' && !selection.active && (
             <IconButton
               label={
                 main === 'Day' ? 'Add task to ' + (agendaDay === today ? 'Today' : name(agendaDay)) : 'New item'
@@ -1644,7 +1729,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         </main>
       </div>
       {notice}
-      {mobile && destinations}
+      {mobile && !selection.active && destinations}
       {modal}
       {rescheduling && (
         <Reschedule
