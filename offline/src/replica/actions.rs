@@ -484,6 +484,9 @@ impl Action {
             for step in &item.checklist {
                 map.insert(step.id, Uuid::new_v4());
             }
+            for completion in &item.completions {
+                map.insert(completion.id, Uuid::new_v4());
+            }
             if let Some(id) = arg.get("list_id") {
                 item.list = uuid(id)?;
             }

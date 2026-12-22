@@ -134,7 +134,12 @@ fn a_copy_of_a_task_removed_elsewhere_keeps_every_choice_under_new_identities() 
     assert_eq!(copy["keep_on_list"], true);
     assert_eq!(copy["created_at"], CAPTURED);
     assert_eq!(copy["due_repeat"], base["due_repeat"]);
-    assert_eq!(copy["completions"], base["completions"]);
+    let history = copy["completions"].as_array().unwrap();
+    assert_eq!(history.len(), 1);
+    assert_ne!(history[0]["id"], base["completions"][0]["id"]);
+    for key in ["due", "completed_on", "next_due"] {
+        assert_eq!(history[0][key], base["completions"][0][key]);
+    }
     let steps = copy["checklist"].as_array().unwrap();
     assert_eq!(steps.len(), 2);
     assert_eq!(
@@ -458,4 +463,157 @@ fn a_previous_plan_converts_its_repeat_and_layout_in_one_upgrade() {
     assert_eq!(pin["body"]["previous"], fields(true, json!([])));
     assert_eq!(pin["body"]["value"], fields(true, json!(["url"])));
     assert!(!s.to_string().contains("\"monthly\":"));
+}
+
+fn find(s: &mut Value, id: &str) -> Value {
+    get(s, "snapshot")["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id)
+        .cloned()
+        .unwrap_or_default()
+}
+
+const COPY: &str = "00000000-0000-4000-8000-00000000001c";
+
+#[test]
+fn a_duplicate_made_offline_repeats_without_history_and_later_edits_follow_it() {
+    let mut base = repeating_link();
+    base["due"] = json!("2027-01-31");
+    base["completions"] = json!([completed("2026-12-31", "2027-01-01", "2027-01-31")]);
+    base["keep_on_list"] = json!(true);
+    base["checklist"][0]["done"] = json!(true);
+    let mut s = paired(json!([base]));
+    edit(
+        &mut s,
+        "duplicate_task",
+        json!({"id":TASK,"expected_revision":40,"new_id":COPY,"include_schedule":true}),
+    );
+    let shown = find(&mut s, COPY);
+    assert_eq!(shown["due"], "2027-01-31");
+    assert_eq!(shown["due_repeat"], base["due_repeat"]);
+    assert_eq!(shown["completions"], json!([]));
+    assert_eq!(shown["keep_on_list"], true);
+    assert_eq!(shown["url"], base["url"]);
+    assert_eq!(shown["created_at"], "2027-01-01T00:00:00Z");
+    let steps = shown["checklist"].as_array().unwrap().clone();
+    assert_eq!(
+        steps.iter().map(|s| &s["title"]).collect::<Vec<_>>(),
+        ["Skim", "Summarize"]
+    );
+    assert!(steps.iter().all(|s| s["done"] == false));
+    assert!(
+        steps
+            .iter()
+            .all(|s| s["id"] != SKIM && s["id"] != SUMMARIZE)
+    );
+
+    edit(
+        &mut s,
+        "complete_step",
+        json!({"id":steps[0]["id"],"expected_revision":steps[0]["revision"]}),
+    );
+    let revision = find(&mut s, COPY)["revision"].clone();
+    edit(
+        &mut s,
+        "complete_task",
+        json!({"id":COPY,"expected_revision":revision}),
+    );
+    // The source disappears before any of this is delivered.
+    let mut removed = feed(Some(40), 41, json!([]));
+    removed["removed"]["items"] = json!([TASK]);
+    call(&mut s, "pull", removed).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(
+        (&status["conflicts"], &status["pending"]),
+        (&json!([]), &json!(3))
+    );
+    let row = find(&mut s, COPY);
+    assert_eq!(row["due"], "2027-02-28");
+    assert_eq!(row["checklist"][0]["done"], true);
+
+    let sent = attempt(&mut s);
+    let args = &sent["body"]["steps"][0]["arguments"];
+    assert_eq!(sent["body"]["steps"][0]["name"], "insert_copy");
+    assert_eq!(args["completions"], json!([]));
+    assert_eq!(args["due_repeat"], base["due_repeat"]);
+    assert_eq!(args["created_at"], shown["created_at"]);
+    assert_eq!(args["checklist"][0]["id"], steps[0]["id"]);
+    ack(&mut s, &sent, 42, true);
+    let mut accepted = shown;
+    accepted["revision"] = json!(42);
+    for step in accepted["checklist"].as_array_mut().unwrap() {
+        step["revision"] = json!(42);
+    }
+    delta(&mut s, 42, json!([accepted]));
+    let check = attempt(&mut s);
+    assert_eq!(
+        check["body"]["steps"],
+        json!([step(
+            "complete_step",
+            json!({"id":steps[0]["id"],"expected_revision":42})
+        )])
+    );
+    ack(&mut s, &check, 43, true);
+    accepted["revision"] = json!(43);
+    accepted["checklist"][0]["revision"] = json!(43);
+    accepted["checklist"][0]["done"] = json!(true);
+    delta(&mut s, 43, json!([accepted]));
+    let done = attempt(&mut s)["body"]["steps"][0].clone();
+    assert_eq!(done["name"], "complete_task");
+    let args = &done["arguments"];
+    assert_eq!(
+        (&args["id"], &args["occurrence"], &args["completed_on"]),
+        (&json!(COPY), &json!("2027-01-31"), &json!("2027-01-01"))
+    );
+}
+
+/// A selection holds a repeating task and a plain one, completed together.
+fn finish_both() -> (Value, Value) {
+    let mut plain = item("Return parcel", "", 40);
+    plain["id"] = json!(OTHER);
+    let mut s = paired(json!([repeating_link(), plain]));
+    let save = batch(json!([
+        step("complete_task", json!({"id":TASK,"expected_revision":40})),
+        step("complete_task", json!({"id":OTHER,"expected_revision":40})),
+    ]));
+    call(&mut s, "edit", save.clone()).unwrap();
+    assert_eq!(find(&mut s, TASK)["due"], "2027-01-31");
+    assert_eq!(find(&mut s, OTHER)["done"], true);
+    (s, save["operation_id"].clone())
+}
+
+#[test]
+fn one_undo_restores_every_task_of_a_completed_selection() {
+    let (mut s, save) = finish_both();
+    undo(&mut s, save).unwrap();
+    let row = find(&mut s, TASK);
+    assert_eq!(
+        (&row["due"], &row["completions"]),
+        (&json!("2026-12-31"), &json!([]))
+    );
+    assert_eq!(find(&mut s, OTHER)["done"], false);
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+}
+
+#[test]
+fn a_selection_completed_offline_settles_each_occurrence_once() {
+    let (mut s, _) = finish_both();
+    // The desktop completed only the repeating task meanwhile.
+    let mut plain = item("Return parcel", "", 40);
+    plain["id"] = json!(OTHER);
+    delta(&mut s, 41, json!([completed_elsewhere(), plain]));
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let row = find(&mut s, TASK);
+    assert_eq!(row["due"], "2027-01-31");
+    assert_eq!(row["completions"], completed_elsewhere()["completions"]);
+    let sent = attempt(&mut s);
+    assert_eq!(
+        sent["body"]["steps"],
+        json!([step(
+            "complete_task",
+            json!({"id":OTHER,"expected_revision":40})
+        )])
+    );
 }
