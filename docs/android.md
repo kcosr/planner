@@ -55,7 +55,7 @@ Open **Sync details** to see the last successful sync, any error and the counts 
 | **Blocked** | Resolve the earlier difference this edit depends on. Unrelated changes can still sync. |
 | **To review** | Open the item under **Resolve differences**. Compare **Original**, **This phone** and **Server**. |
 
-For example, a title change on the phone and a notes change on the desktop can both survive. Checking different steps of one checklist also merges. Two different edits to the same notes need your decision, and so does a step you changed here that was removed elsewhere. Choose **Use this phone**, **Use server**, **Edit a combined version** or **Save a copy** where offered. Read the action button before applying a deletion. **Decide later** keeps the difference for review. If the comparison changed, choose **Review latest versions**.
+For example, a title change on the phone and a notes change on the desktop can both survive. Checking different steps of one checklist also merges. Two different edits to the same notes need your decision, and so does a step you changed here that was removed elsewhere. If you changed that step more than once, **Use server** can bring up your next change to it. Choose **Use this phone**, **Use server**, **Edit a combined version** or **Save a copy** where offered. Read the action button before applying a deletion. **Decide later** keeps the difference for review. If the comparison changed, choose **Review latest versions**.
 
 **Background sync** in **This phone** lets Android check the server while Planner is closed. Planner requests a check every 30 minutes and can request earlier work after an edit. Android decides when these jobs run. Turn it off to sync only while Planner is open. Opening the app and reconnecting in the foreground also trigger a check.
 
@@ -72,7 +72,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-The Android app and server must use the same sync protocol, currently 3. Android 0.2.6 and earlier use an older protocol. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+This guide covers Android 0.3.0 (version code 9). It uses sync protocol 3, and the server must use the same one. Android 0.2.6 and earlier use an older protocol. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
@@ -171,4 +171,4 @@ cd android
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-On a physical test phone, also check airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, notification buttons from the lock screen, denied permissions, real LAN sync, changes on two devices and recovery after revocation.
+On a physical test phone, also check an update over 0.2.6 with unsent edits, airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, notification buttons from the lock screen, denied permissions, real LAN sync, changes on two devices and recovery after revocation.
