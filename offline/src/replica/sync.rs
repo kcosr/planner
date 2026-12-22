@@ -241,7 +241,7 @@ impl State {
         let mut rest = VecDeque::from(std::mem::take(&mut self.queue));
         while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
-            a.rebase_day_moves(base, &data, &aliases);
+            a.rebase_day_orders(base, &data, &aliases);
             if a.expired(now) {
                 if self.flight.as_ref().is_some_and(|f| f.action_id == a.id) {
                     // Its receipt decides. Show the time it was sent with.

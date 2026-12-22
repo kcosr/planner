@@ -2,6 +2,14 @@ use super::*;
 
 const SOURCE: &str = "2027-04-10";
 const DESTINATION: &str = "2027-04-11";
+const NEIGHBOR: &str = "00000000-0000-4000-8000-000000000007";
+
+fn on_source(id: &str, plan: &str, order: i64, revision: i64) -> Value {
+    let mut row = item(if id == TASK { "A" } else { "Z" }, "", revision);
+    row["id"] = json!(id);
+    row["plans"] = json!([{"id":plan,"day":SOURCE,"revision":revision,"order":order,"minutes":60}]);
+    row
+}
 
 fn moving() -> Value {
     step(
@@ -24,14 +32,172 @@ fn offline(at_top: bool, steps: Value) -> Value {
 }
 
 fn pull_other(s: &mut Value) {
-    // B reaches the server first. Placing A at either edge now assigns a
-    // different order than it had on the phone's empty Day list.
-    let mut b = item("B", "", 41);
-    b["id"] = json!(OTHER);
-    b["plans"] =
-        json!([{"id":Uuid::new_v4(),"day":SOURCE,"revision":41,"order":1024,"minutes":60}]);
+    let b = on_source(OTHER, NEIGHBOR, 1024, 41);
     call(s, "pull", feed(Some(40), 41, json!([b]))).unwrap();
     assert_eq!(get(s, "status")["conflicts"], json!([]));
+}
+
+fn with_addition() -> Value {
+    let mut s = paired(json!([
+        item("A", "", 40),
+        on_source(OTHER, NEIGHBOR, 1024, 40)
+    ]));
+    edit(
+        &mut s,
+        "add_to_day_list",
+        json!({"task_id":TASK,"id":PLAN,"day":SOURCE}),
+    );
+    s
+}
+
+fn another_entry(order: i64) -> Value {
+    on_source(
+        &Uuid::new_v4().to_string(),
+        &Uuid::new_v4().to_string(),
+        order,
+        41,
+    )
+}
+
+#[test]
+fn a_reminder_on_a_phone_added_entry_survives_a_concurrent_addition() {
+    let mut s = with_addition();
+    edit(
+        &mut s,
+        "set_reminder",
+        json!({"source":"plan","id":PLAN,"expected_revision":41,"clock":"09:00"}),
+    );
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([another_entry(2048)])),
+    )
+    .unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let added = accept(&mut s, 42, "add_to_day_list");
+    call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
+    let saved = accept(&mut s, 43, "set_reminder");
+    assert_eq!(saved["plans"][0]["alert"], "09:00");
+    assert_eq!(saved["plans"][0]["order"], 3072);
+}
+
+#[test]
+fn a_reorder_after_adding_keeps_the_neighbor_even_when_positions_coincide() {
+    for coincides in [false, true] {
+        let mut s = with_addition();
+        edit(
+            &mut s,
+            "reorder_day_entry",
+            json!({"id":PLAN,"expected_revision":41,"before":NEIGHBOR}),
+        );
+        // A was 2048 then 0. If the server now ends at -1024, replaying
+        // the addition puts A at 0 too, but still on the wrong side of Z.
+        let rows = if coincides {
+            json!([on_source(OTHER, NEIGHBOR, -2048, 41), another_entry(-1024)])
+        } else {
+            json!([another_entry(2048)])
+        };
+        call(&mut s, "pull", feed(Some(40), 41, rows)).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        assert_eq!(get(&mut s, "status")["pending"], 2);
+        let added = accept(&mut s, 42, "add_to_day_list");
+        assert_eq!(added["plans"][0]["order"], if coincides { 0 } else { 3072 });
+        // Even when the order keys coincide the explicit neighbor must exist.
+        let mut missing = s.clone();
+        let mut pull = feed(Some(41), 43, json!([added]));
+        pull["removed"]["items"] = json!([OTHER]);
+        call(&mut missing, "pull", pull).unwrap();
+        assert!(get(&mut missing, "attempt").is_null());
+        assert_eq!(
+            get(&mut missing, "status")["conflicts"][0]["code"],
+            "not_found"
+        );
+        call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
+        let moved = accept(&mut s, 43, "reorder_day_entry");
+        assert_eq!(
+            moved["plans"][0]["order"],
+            if coincides { -3072 } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn moving_an_existing_entry_follows_its_earlier_replayed_reorder() {
+    let mut s = paired(json!([
+        on_source(TASK, PLAN, 1024, 40),
+        on_source(OTHER, NEIGHBOR, 2048, 40)
+    ]));
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":40,"after":NEIGHBOR}),
+    );
+    call(&mut s, "edit", batch(json!([moving()]))).unwrap();
+    // If the server moved A itself, the first decision still holds the move.
+    let mut competing = s.clone();
+    let rows = json!([another_entry(3072), on_source(TASK, PLAN, 4096, 42)]);
+    call(&mut competing, "pull", feed(Some(40), 42, rows)).unwrap();
+    let status = get(&mut competing, "status");
+    assert_eq!(status["conflicts"][0]["code"], "conflict");
+    assert_eq!(status["blocked"], 1);
+    assert!(get(&mut competing, "attempt").is_null());
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([another_entry(3072)])),
+    )
+    .unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let placed = accept(&mut s, 42, "reorder_day_entry");
+    assert_eq!(placed["plans"][0]["order"], 2560);
+    call(&mut s, "pull", feed(Some(41), 42, json!([placed]))).unwrap();
+    let moved = accept(&mut s, 43, "move_day_entry");
+    assert_eq!(moved["plans"][0]["day"], DESTINATION);
+}
+
+#[test]
+fn confirming_a_timed_session_past_its_deadline_ignores_old_day_positions() {
+    let mut task = item("A", "", 40);
+    task["due"] = json!(SOURCE);
+    let mut s = paired(json!([task]));
+    edit(
+        &mut s,
+        "add_to_day_list",
+        json!({"task_id":TASK,"id":PLAN,"day":SOURCE}),
+    );
+    edit(
+        &mut s,
+        "schedule_day_entry",
+        json!({"id":PLAN,"expected_revision":41,"day":SOURCE,"start":"11:00","minutes":45}),
+    );
+    let mut save = batch(json!([step(
+        "reschedule_session",
+        json!({"id":PLAN,"expected_revision":42,"day":DESTINATION,"start":"12:00","minutes":45})
+    )]));
+    let warning = call(&mut s, "edit", save.clone()).unwrap_err();
+    assert_eq!(warning.code, "deadline_warning");
+    save["body"]["steps"][0]["arguments"]["confirm_past_due"] =
+        warning.details.unwrap()["confirm_past_due"].clone();
+    call(&mut s, "edit", save).unwrap();
+    pull_other(&mut s);
+    let added = accept(&mut s, 42, "add_to_day_list");
+    call(&mut s, "pull", feed(Some(41), 42, json!([added]))).unwrap();
+    let scheduled = accept(&mut s, 43, "schedule_day_entry");
+    // A changed deadline still needs the owner's confirmation.
+    let mut changed = s.clone();
+    let mut earlier = scheduled.clone();
+    earlier["revision"] = json!(44);
+    earlier["due"] = json!("2027-04-09");
+    call(&mut changed, "pull", feed(Some(42), 44, json!([earlier]))).unwrap();
+    assert!(get(&mut changed, "attempt").is_null());
+    assert_eq!(
+        get(&mut changed, "status")["conflicts"][0]["code"],
+        "deadline_warning"
+    );
+    call(&mut s, "pull", feed(Some(42), 43, json!([scheduled]))).unwrap();
+    let moved = accept(&mut s, 44, "reschedule_session");
+    assert_eq!(moved["plans"][0]["day"], DESTINATION);
+    assert_eq!(moved["due"], SOURCE);
 }
 
 fn queued(at_top: bool, steps: Value) -> Value {
