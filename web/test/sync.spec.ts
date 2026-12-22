@@ -187,9 +187,16 @@ test('saving a task after a remote tag rename never recreates the old tag', asyn
   await planner.op('rename_tag', { id: tag.id, expected_revision: tag.revision, name: 'Important' })
   await response
   await expect(page.locator('.entries')).toContainText('Important')
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+  const save = dialog.getByRole('button', { name: 'Save', exact: true })
+  await expect(dialog.getByRole('alert')).toContainText('A selected tag changed')
+  await expect(save).toBeDisabled()
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Edited')
-  expect((await planner.state()).tags.map((t) => t.name)).toEqual(['Important'])
+  await dialog.getByLabel('Tags', { exact: true }).fill('Important')
+  await save.click()
+  await expect(dialog).toHaveCount(0)
+  const state = await planner.state()
+  expect(state.tags.map((t) => t.name)).toEqual(['Important'])
+  expect(state.items[0]).toMatchObject({ title: 'Edited', tags: [label.id] })
 })
 
 test('a valid cookie bootstraps again on rollback and a protocol change asks for an explicit reload', async ({

@@ -767,13 +767,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function commit({ i, show: target, message, jump, why, series, beforeId, addToTop, alert, moveDraft }: Update) {
     const existing = items.find((x) => x.id === i.id)
-    // A catalog rename changes the names shown in the draft without
-    // necessarily changing the item's revision. Never recreate an old tag.
+    // Renames can leave the item revision unchanged. Block a stale name
+    // still in this request, but allow the owner to correct it in the form.
     const opened = edit?.item ?? menu?.i
     const renamed =
       existing &&
       opened?.id === i.id &&
-      (opened.list !== existing.list || opened.tags.some((tag, n) => tag !== existing.tags[n]))
+      ((opened.list !== existing.list && i.list === opened.list) ||
+        opened.tags.some((tag) => !existing.tags.includes(tag) && i.tags.includes(tag)))
     if (renamed || i.revision !== existing?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
     let next = library
