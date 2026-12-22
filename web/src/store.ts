@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
 import { bundled, onChange, request } from './offline'
@@ -92,6 +92,39 @@ export const stillSaved = (id: string) => state.offline || feed.byId.has(id)
 export function dismissRetry(retry?: () => void) {
   if (retry && state.fault?.retry === retry) dismissError()
 }
+/** A form owns its Retry until it closes. A reply may finish only the
+ * original draft, even if the same form is still open with different edits. */
+export function useFormDraft(...fields: unknown[]) {
+  const shown = useRef<unknown[] | undefined>(undefined)
+  const pendingRetry = useRef<(() => void) | undefined>(undefined)
+  useLayoutEffect(() => {
+    shown.current = fields
+  })
+  function discard() {
+    dismissRetry(pendingRetry.current)
+    pendingRetry.current = undefined
+  }
+  useLayoutEffect(
+    () => () => {
+      shown.current = undefined
+      discard()
+    },
+    [],
+  )
+  return {
+    discard,
+    current() {
+      const live = shown.current
+      return !!live && fields.every((value, i) => Object.is(value, live[i]))
+    },
+    remember(retry?: () => void) {
+      if (shown.current) pendingRetry.current = retry
+      else dismissRetry(retry)
+    },
+  }
+}
+export type FormDraft = ReturnType<typeof useFormDraft>
+
 function disconnect() {
   source?.close()
   window.clearInterval(timer)
@@ -441,12 +474,11 @@ export function useLibrary() {
         if (current !== epoch) return false
         const { attempt } = options
         const batch = attempt?.batch ?? commandsFor(base, next, options, byId)
-        if (!batch.steps.length) return true
-        if (attempt) attempt.batch = batch
+        if (attempt && batch.steps.length) attempt.batch = batch
         const body = { operation_id: attempt?.operation ?? uid(), ...batch, alert: options.alert }
         const retry = () => void send()
         const send = async () => {
-          const outcome = await change('batch', body, options, retry)
+          const outcome = batch.steps.length ? await change('batch', body, options, retry) : 'saved'
           if (outcome !== 'ignored') options.settled?.(outcome, retry)
           return outcome === 'saved'
         }

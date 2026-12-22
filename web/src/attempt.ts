@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { uid } from './calendar'
 import type { Attempt } from './records'
+import { useFormDraft, type FormDraft } from './store'
 
 export type Sent = {
   attempt: Attempt
   /** Whether the draft on screen is still the one that was sent. */
   current: () => boolean
+  remember?: FormDraft['remember']
 }
 
 /** A save that a form can repeat, and what it sent. */
@@ -36,17 +38,10 @@ export function entryAttempt(unconfirmed: SentEntry | undefined, ...sending: unk
  */
 export function useAttempt(...draft: unknown[]) {
   const last = useRef<{ key: string; attempt: Attempt } | undefined>(undefined)
-  const shown = useRef<string | undefined>(undefined)
-  const choices = JSON.stringify(draft)
-  useLayoutEffect(() => {
-    shown.current = choices
-    return () => {
-      shown.current = undefined
-    }
-  }, [choices])
+  const { current, remember } = useFormDraft(JSON.stringify(draft))
   return (...content: unknown[]): Sent => {
     const key = JSON.stringify(content)
     if (last.current?.key !== key) last.current = { key, attempt: { operation: uid(), id: uid() } }
-    return { attempt: last.current.attempt, current: () => shown.current === choices }
+    return { attempt: last.current.attempt, current, remember }
   }
 }

@@ -1,7 +1,7 @@
 import { ChecklistLink } from './checklistField'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
-import { useLibrary } from './store'
+import { useFormDraft, useLibrary, type FormDraft } from './store'
 import { nameIssue, nameKey, shortcuts } from './catalogNames'
 import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
@@ -1315,13 +1315,14 @@ export function ListDialog({
   order?: (offset: number) => void
   atStart: boolean
   atEnd: boolean
-  save: (edit: Pick<List, 'name' | 'color' | 'keep_on_list'>) => void
+  save: (edit: Pick<List, 'name' | 'color' | 'keep_on_list'>, draft: FormDraft) => void
   close: () => void
 }) {
   const { busy, catalog } = useLibrary()
   const [value, set] = useState(previous?.name ?? '')
   const [color, setColor] = useState(previous?.color ?? '')
   const [keep, setKeep] = useState(previous?.keep_on_list ?? false)
+  const draft = useFormDraft(value, color, keep)
   const name = value.trim()
   const issue = nameIssue('lists', name, catalog, previous?.id)
   const dirty = !previous || name !== previous.name || color !== previous.color || keep !== previous.keep_on_list
@@ -1334,7 +1335,7 @@ export function ListDialog({
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (canSave) save({ name, color, keep_on_list: keep })
+          if (canSave) save({ name, color, keep_on_list: keep }, draft)
         }}
       >
         <label>

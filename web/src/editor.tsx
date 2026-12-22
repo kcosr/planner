@@ -1,4 +1,15 @@
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import { flushSync } from 'react-dom'
 import {
   Bell,
@@ -23,7 +34,7 @@ import { ChecklistField } from './checklistField'
 import { useDuplicateLinks, type DuplicateActions } from './duplicateLink'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { joinNote, trimUrl, webLink } from './links'
-import { useStore } from './store'
+import { useFormDraft, useStore, type FormDraft } from './store'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
 import { useKeptLists } from './keepOnList'
@@ -240,7 +251,9 @@ function Note({ value, change, editing }: { value: string; change: (text: string
     </div>
   )
 }
+export type EditorDraft = FormDraft & { added?: () => void }
 type Props = {
+  ref: Ref<EditorDraft>
   shared?: boolean
   duplicates?: DuplicateActions
   newSession?: Plan
@@ -275,6 +288,7 @@ export function focusTitleOnOpen(input: HTMLInputElement | null) {
 }
 
 export function Details({
+  ref,
   item,
   shared,
   duplicates,
@@ -341,7 +355,7 @@ export function Details({
   const [selection, select] = useState<{ taskId: string; plan: Plan }>()
   const [find, filter] = useState('')
   const [existingMode, choose] = useState(false)
-  const initialPlan = item.plans[0]
+  const [initialPlan, resetPlan] = useState(item.plans[0])
   const alreadyPlanned = (task: Item) => {
     // Once the user changes the proposed date or time, a new entry on the
     // original Day list doesn't invalidate that choice.
@@ -363,6 +377,41 @@ export function Details({
   const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
   const edited = history.changed || JSON.stringify(initial) !== JSON.stringify(draft)
   const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates, edited)
+  // Shortcuts such as Unschedule can save from the editor or a nested dialog.
+  // Capture the same draft for every path that can close this editor.
+  const guard = useFormDraft(
+    draft,
+    correction,
+    existingMode,
+    selection,
+    anotherDay,
+    duplicateLinks.note,
+    customize,
+  )
+  useImperativeHandle(ref, () => ({
+    ...guard,
+    // An earlier Add took these IDs. Only an explicit second Add should save
+    // the newer text, as a separate item with its own plans and steps.
+    added:
+      fresh && !existingMode
+        ? () => {
+            const ids = new Map<string, string>()
+            function renew(id: string) {
+              if (!ids.has(id)) ids.set(id, uid())
+              return ids.get(id)!
+            }
+            const copy = (p: Plan) => ({ ...p, id: renew(p.id) })
+            setDraft((live) => ({
+              ...live,
+              id: renew(live.id),
+              plans: live.plans.map(copy),
+              checklist: live.checklist.map((step) => ({ ...step, id: renew(step.id) })),
+            }))
+            pick((id) => id && renew(id))
+            resetPlan((plan) => plan && copy(plan))
+          }
+        : undefined,
+  }))
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
@@ -422,7 +471,7 @@ export function Details({
   function changeType(event: boolean) {
     choose(false)
     if (event === draft.event) return
-    const first = item.plans[0]
+    const first = initialPlan
     const changed = event ? { ...(first ?? plan(day, 540)), start: first?.start ?? 540 } : first
     setDraft({
       ...draft,
@@ -849,7 +898,7 @@ export function Details({
                 type="button"
                 onClick={() => {
                   if (!i.event) return fresh || touched || newSession ? remove() : unschedule(i, p)
-                  const original = item.plans.find((x) => x.id === p.id)
+                  const original = fresh ? p : item.plans.find((x) => x.id === p.id)
                   if (original) unschedule(item, original)
                 }}
               >

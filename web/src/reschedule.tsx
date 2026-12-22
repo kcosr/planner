@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { AlarmClock, CalendarDays, CheckCheck, Clock3, Ellipsis, FastForward, Flag, Pencil } from 'lucide-react'
+import { useFormDraft, type FormDraft } from './store'
 import { Dialog } from './app/ui'
 import {
   alertTimes,
@@ -26,7 +27,7 @@ import {
 
 import { repeatSummary, skipTo } from './deadlines'
 
-export type DaySelection = { day: number; tasks: Entry[] }
+export type DaySelection = { day: number; tasks: Entry[]; draft?: FormDraft }
 export type Shortcuts = {
   defaults: string
   day: (entry: Entry, date: number) => void
@@ -198,6 +199,7 @@ function Bulk({
   const day = validDay(date)
   const [expired, setExpired] = useState(false)
   const [checked, setChecked] = useState(() => new Set(tasks.map(({ i }) => i.id)))
+  const draft = useFormDraft(date, checked)
   const eligible = new Set(tasks.filter((e) => day !== undefined && !covered(e, day)).map(({ i }) => i.id))
   const selected = tasks.filter(({ i }) => eligible.has(i.id) && checked.has(i.id))
   const current = new Map(entries.map((e) => [e.i.id, e]))
@@ -284,7 +286,7 @@ function Bulk({
             disabled={busy || stale || !selected.length || day === undefined}
             onClick={() => {
               if (start !== readClock(zone).day) return setExpired(true)
-              if (day !== undefined) save({ day, tasks: selected })
+              if (day !== undefined) save({ day, tasks: selected, draft })
             }}
           >
             {day === undefined ? 'Choose a date' : 'Bring ' + selected.length + ' to ' + destination(day)}

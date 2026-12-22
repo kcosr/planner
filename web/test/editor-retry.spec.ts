@@ -115,4 +115,40 @@ test('Retry confirms the original task without closing or rewriting an edited dr
   await expect(title).toBeEditable()
   await expect(title).toHaveValue('Follow up tomorrow')
   expect((await planner.state()).items).toMatchObject([{ title: 'Send invoice' }])
+  await button(editor, 'Add').click()
+  await expect(editor).toHaveCount(0)
+  expect((await planner.state()).items.map((i) => i.title).sort()).toEqual(['Follow up tomorrow', 'Send invoice'])
+})
+
+test('Retry keeps a newer date picker and another Add gives its plans and steps fresh IDs', async ({
+  page,
+  planner,
+}) => {
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+  const editor = await newTask(page)
+  await button(editor, 'More options').click()
+  await editor.getByLabel('New step').fill('Check totals')
+  const confirm = await loseSave(page, button(editor, 'Add'))
+  await button(editor, 'Another day').click()
+  const picker = dialog(page, 'Add to another Day list')
+  const date = picker.getByLabel('Another date')
+  const later = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
+  await date.fill(later)
+  await expect(picker.locator('.plannerFault .retry')).toBeVisible()
+  await confirm()
+  await expect(date).toHaveValue(later)
+  await button(picker, 'Add day').click()
+  await editor.getByLabel('Title', { exact: true }).fill('Check payment')
+  await button(editor, 'Add').click()
+  await expect(editor).toHaveCount(0)
+  const { items } = await planner.state()
+  expect(items).toHaveLength(2)
+  const first = items.find((i) => i.title === 'Send invoice')!
+  const second = items.find((i) => i.title === 'Check payment')!
+  expect(first.plans).toHaveLength(1)
+  expect(second.plans).toHaveLength(2)
+  expect(second.plans.map((p) => p.day)).toContain(later)
+  expect(second.plans.map((p) => p.id)).not.toContain(first.plans[0].id)
+  expect(second.checklist[0].title).toBe('Check totals')
+  expect(first.checklist[0].id).not.toBe(second.checklist[0].id)
 })

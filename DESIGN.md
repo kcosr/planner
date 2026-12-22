@@ -120,6 +120,8 @@ For a recurring schedule, offer **This occurrence**, **This and future occurrenc
 
 ### Quick task editor
 
+**Retry and discard.** A save error follows the open dialog. Retry sends the original request and finishes the original form only if it is still open and unchanged. Keep later edits visible. If an earlier Add succeeds, the user can add the revised draft separately. Give that item, its plans and its steps fresh IDs. Discarding a draft withdraws its retry, including after a later sync. A request already sent may still succeed. Repeated Escape or Back must respect the discard prompt and leave an unsaved editor accessible.
+
 Keep task capture simple. The one-line Add control still works. Opening an editor shows the title, list, due date and notes by default. **More options** reveals the other fields in place. Pin any of them to the quick editor and use **Customize** to reorder fields or reset the layout. Show a compact, selectable summary for populated fields that are tucked away.
 
 **Add to top** starts unchecked and pinned for new tasks. Remember the choice per device, independently of editor layout. Include it in Settings and apply it to quick entry as well. In Lists, insert first in the chosen home list. For an untimed Day or Calendar addition, including **Add to Today**, insert first on the selected date while preserving the home list order. Keep timed entries chronological. Hiding the field under More options preserves its value. Existing custom layouts keep their pins.

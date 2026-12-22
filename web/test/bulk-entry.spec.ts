@@ -234,8 +234,6 @@ test('search opens an empty entry and a failed save keeps the lines without addi
 
 test('Retry finishes the entry it confirms and leaves edited or newer text alone', async ({ page, planner }) => {
   const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
-  // The notice moves to the dialog on top with the next update from the server.
-  const update = () => planner.op('create_tag', { name: 'elsewhere ' + Date.now() })
   await button(page, 'Done').click()
   await field(page).fill('Buy ')
   await field(page).press('End')
@@ -263,7 +261,7 @@ test('Retry finishes the entry it confirms and leaves edited or newer text alone
   await button(page, 'Add 2 tasks').click()
   await expect(several(page)).toHaveCount(0)
 
-  // Closed and started again: Retry must not take the newer entry with it.
+  // Cancel withdraws Retry, even if the same text is pasted again.
   await paste(page, 'One\nTwo')
   await loseReplies(page)
   await button(page, 'Add 2 tasks').click()
@@ -271,9 +269,7 @@ test('Retry finishes the entry it confirms and leaves edited or newer text alone
   await button(several(page), 'Cancel').click()
   await field(page).fill('')
   await paste(page, 'One\nTwo')
-  await update()
-  await retry.click()
-  await expect(page.locator('.toast')).toHaveText('2 tasks added to Inbox · Unscheduled')
+  await expect(retry).toHaveCount(0)
   await expect(lines(page)).toHaveValue('One\nTwo')
   expect((await planner.state()).items.map((i) => i.title)).toEqual([
     'Buy milk',

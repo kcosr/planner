@@ -1,5 +1,4 @@
 import { useEffect } from 'react'
-import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { X } from 'lucide-react'
 import App from './planner'
@@ -55,8 +54,6 @@ function Bootstrap() {
         {bundled && <PhoneSettings label="Open phone settings" />}
       </div>
     )
-  const dialogs = document.querySelectorAll('dialog[open]')
-  const target = dialogs[dialogs.length - 1]
   const notice = (updated || fault || offline) && (
     <div className="plannerFault" role="alert">
       {reload || (
@@ -80,7 +77,7 @@ function Bootstrap() {
   )
   return (
     <>
-      <App notice={notice && target ? createPortal(notice, target) : notice} />
+      <App notice={notice} />
       {deadline && (
         <Confirm
           title="Work past the deadline"

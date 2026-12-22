@@ -37,6 +37,8 @@ import {
   findAlarm,
   stillSaved,
   type Alarm,
+  type FormDraft,
+  type Library,
 } from './store'
 import {
   AlertOptions,
@@ -84,7 +86,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { Confirm, Dialog, IconButton, ShellLayout } from './app/ui'
+import { Confirm, Dialog, DialogNotice, IconButton, ShellLayout } from './app/ui'
 import './app/styles.css'
 import './app/shell.css'
 import './planner.css'
@@ -95,7 +97,7 @@ import { ViewEditor } from './views'
 import { excludesTag, hiddenBecause, initialTags, matches, missedCondition, viewLists } from './viewRules'
 import { useMatching } from './viewMatches'
 import { isKept, useKeptLists } from './keepOnList'
-import { Details, toClock } from './editor'
+import { Details, toClock, type EditorDraft } from './editor'
 import { Backlog, Month, Schedule } from './schedule'
 import {
   type Entry,
@@ -174,7 +176,10 @@ type Update = {
   addToTop?: SaveOptions['addToTop']
   alert?: SaveOptions['alert']
 }
-type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert'> & { occurrence?: Plan; once?: boolean }
+type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert'> & {
+  occurrence?: Plan
+  once?: boolean
+}
 
 const narrow = window.matchMedia('(max-width: 760px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
@@ -228,9 +233,39 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   // A save may finish after Back, navigation, or entry into a different editor.
   // The server change stands; only the original visit may close or navigate.
   const visit = useRef(0)
+  const editor = useRef<EditorDraft>(null)
   async function persist(...args: Parameters<typeof storeSave>) {
     const current = visit.current
     return (await storeSave(...args)) && visit.current === current
+  }
+  // A Retry settles the original request after its first save returned.
+  // Only a still open, unchanged draft can close or navigate on success.
+  function saveForm(
+    next: Library,
+    message: string,
+    options: SaveOptions,
+    draft: EditorDraft | null,
+    finish: () => void,
+  ) {
+    const current = visit.current
+    // A shortcut in Needs attention can be retried from a newer dialog in
+    // that same visit. Only the dialog that submitted it may be closed.
+    const top = () => Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    const opened = top()
+    let retrying = false
+    void storeSave(next, message, {
+      ...options,
+      settled(outcome, retry) {
+        draft?.remember(outcome === 'unknown' ? retry : undefined)
+        if (outcome === 'unknown') retrying = true
+        if (outcome !== 'saved' || current !== visit.current) return
+        if ((draft && !draft.current()) || (retrying && opened !== top())) {
+          draft?.added?.()
+          return notify('Earlier changes saved. New edits are still open.')
+        }
+        finish()
+      },
+    })
   }
   const { items, lists, views } = library
   const [question, ask] = useState<ReactNode>(null)
@@ -419,44 +454,44 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (i && activeList && activeList !== i.list) selectSource()
     if (p || main !== 'Day') show(p?.day ?? today, p?.start)
   }
-  async function listChange(edited: Pick<List, 'name' | 'color' | 'keep_on_list'>) {
+  function listChange(edited: Pick<List, 'name' | 'color' | 'keep_on_list'>, draft: FormDraft) {
     if (staleList) return
     const value = edited.name
     const was = original?.name
     const next = was ? lists.map((l) => (l === was ? value : l)) : [...lists, value]
     const id = original?.id ?? uid()
     const message = was ? 'List updated' : 'List created'
-    if (
-      !(await persist(
-        {
-          ...library,
-          lists: next,
-          views: views.map((view) => ({
-            ...view,
-            lists: view.lists.map((l) => (l === was ? value : l)),
-            excludeLists: view.excludeLists?.map((l) => (l === was ? value : l)),
-          })),
-        },
-        message,
-        { editList: { id, ...edited } },
-      ))
+    saveForm(
+      {
+        ...library,
+        lists: next,
+        views: views.map((view) => ({
+          ...view,
+          lists: view.lists.map((l) => (l === was ? value : l)),
+          excludeLists: view.excludeLists?.map((l) => (l === was ? value : l)),
+        })),
+      },
+      message,
+      { editList: { id, ...edited } },
+      draft,
+      () => {
+        if (was) {
+          close()
+          notify(message)
+          return
+        }
+        if (scope.lists.length) {
+          close()
+          notify(message + ' · Hidden by ' + scope.name)
+          return
+        }
+        navigate('Lists')
+        selectList(id)
+        setTag('')
+        reveal(undefined)
+        notify(message)
+      },
     )
-      return
-    if (was) {
-      close()
-      notify(message)
-      return
-    }
-    if (scope.lists.length) {
-      close()
-      notify(message + ' · Hidden by ' + scope.name)
-      return
-    }
-    navigate('Lists')
-    selectList(id)
-    setTag('')
-    reveal(undefined)
-    notify(message)
   }
   function deleteTask(i: Item) {
     confirm({
@@ -647,7 +682,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
     setEdit({ item: i, fresh: true, showPlan: !unplanned })
   }
-  async function commit({ i, show: target, message, jump, why, series, beforeId, addToTop, alert }: Update) {
+  function commit({ i, show: target, message, jump, why, series, beforeId, addToTop, alert }: Update) {
     const existing = items.find((x) => x.id === i.id)
     // A catalog rename changes the names shown in the draft without
     // necessarily changing the item's revision. Never recreate an old tag.
@@ -668,44 +703,45 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       value = ordered.find((x) => x.id === i.id)!
     }
     const options = { item: { id: i.id, value }, allowLate: !!why, series, addToTop, alert }
-    if (!(await persist(next, message, options))) return
-    if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
-    warning(null)
-    close()
-    if (main === 'Lists' && !edit?.shared) listState.current.task = i.id
-    const savedItem = withCatalogTags(i)
-    // Completing work is reason enough for it to leave a view of open tasks. A
-    // repeating task stays open and leaves with the deadline it settled.
-    const settling =
-      existing && i.completions.length > existing.completions.length ? i.completions.at(-1) : undefined
-    const finishing = settling || (i.done && !existing?.done)
-    const unfinished = {
-      ...savedItem,
-      done: false,
-      ...(settling && { due: settling.due, completions: i.completions.slice(0, -1) }),
-    }
-    const hidden =
-      !(i.event && !i.plans.length) && !matches(savedItem, scope) && !(finishing && matches(unfinished, scope))
-    if (hidden) message += hiddenNote(savedItem)
-    else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
-    else if (!edit?.shared) {
-      if (jump && target) calendar(i, target)
-      else if (target && main === 'Calendar') show(target.day, target.start)
-      else if (main === 'Lists') {
-        // Saving can take a task out of a shortcut or tag. Reveal it without
-        // silently turning its home list into a filter on the entire agenda.
-        if (i.event) {
-          if (!existing) calendar(i, target)
-        } else if (!existing || selected !== 'Starred') {
-          if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
-            browse('All tasks', '', i.id)
-          else if (!existing) browse(selected, tag, i.id)
+    saveForm(next, message, options, editor.current, () => {
+      if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
+      warning(null)
+      close()
+      if (main === 'Lists' && !edit?.shared) listState.current.task = i.id
+      const savedItem = withCatalogTags(i)
+      // Completing work is reason enough for it to leave a view of open tasks. A
+      // repeating task stays open and leaves with the deadline it settled.
+      const settling =
+        existing && i.completions.length > existing.completions.length ? i.completions.at(-1) : undefined
+      const finishing = settling || (i.done && !existing?.done)
+      const unfinished = {
+        ...savedItem,
+        done: false,
+        ...(settling && { due: settling.due, completions: i.completions.slice(0, -1) }),
+      }
+      const hidden =
+        !(i.event && !i.plans.length) && !matches(savedItem, scope) && !(finishing && matches(unfinished, scope))
+      if (hidden) message += hiddenNote(savedItem)
+      else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
+      else if (!edit?.shared) {
+        if (jump && target) calendar(i, target)
+        else if (target && main === 'Calendar') show(target.day, target.start)
+        else if (main === 'Lists') {
+          // Saving can take a task out of a shortcut or tag. Reveal it without
+          // silently turning its home list into a filter on the entire agenda.
+          if (i.event) {
+            if (!existing) calendar(i, target)
+          } else if (!existing || selected !== 'Starred') {
+            if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
+              browse('All tasks', '', i.id)
+            else if (!existing) browse(selected, tag, i.id)
+          }
         }
       }
-    }
-    if (main === 'Calendar' && !existing && !i.plans.length && isKept(i, keptLists)) message += ' · Kept on list'
-    const conflict = target && target.start !== null && overlaps(items, i, target)[0]
-    notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
+      if (main === 'Calendar' && !existing && !i.plans.length && isKept(i, keptLists)) message += ' · Kept on list'
+      const conflict = target && target.start !== null && overlaps(items, i, target)[0]
+      notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
+    })
   }
   function save(i: Item, message: string, target?: Plan, { occurrence, once, ...context }: SaveContext = {}) {
     const before = items.find((x) => x.id === i.id)
@@ -929,24 +965,28 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     move(i, p, d, t, undefined, { reminder: !week && !timed ? Math.min(1439, now + 120) : undefined })
   }
-  async function saveDayList({ day, tasks }: DaySelection, started: number) {
+  function saveDayList({ day, tasks, draft }: DaySelection, started: number) {
     if (readClock(zone).day !== started) return notify('The day changed. Review the dates again.')
     const count = tasks.length
     const message = (count === 1 ? '1 task' : count + ' tasks') + ' brought to ' + destination(day)
-    if (
-      !(await persist(library, message, {
+    saveForm(
+      library,
+      message,
+      {
         dayList: { day, tasks },
         addToTop: settings.addToTop ? 'day_entry' : undefined,
-      }))
+      },
+      draft ?? editor.current,
+      () => {
+        close()
+        if (main === 'Calendar') show(day, null)
+        else if (main === 'Day') {
+          chooseDay(day)
+          setDayFilter(openTasks)
+        }
+        notify(message)
+      },
     )
-      return
-    close()
-    if (main === 'Calendar') show(day, null)
-    else if (main === 'Day') {
-      chooseDay(day)
-      setDayFilter(openTasks)
-    }
-    notify(message)
   }
   const shortcutsForWork: Shortcuts = {
     busy,
@@ -1050,7 +1090,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   /** Finish a draft when its save is confirmed, even by Retry in the error
    * notice. A draft that was edited or replaced since then stays as it is. */
-  function saveDraft(message: string, options: SaveOptions, { attempt, current }: Sent, finish: () => void) {
+  function saveDraft(
+    message: string,
+    options: SaveOptions,
+    { attempt, current, remember }: Sent,
+    finish: () => void,
+  ) {
     const { conflict } = options
     void storeSave(library, message, {
       ...options,
@@ -1059,7 +1104,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         conflict &&
         (() =>
           current() ? conflict() : notify('Something changed elsewhere, so the earlier change wasn’t saved.')),
-      settled(outcome) {
+      settled(outcome, retry) {
+        remember?.(outcome === 'unknown' ? retry : undefined)
         if (outcome !== 'saved') return
         if (current()) finish()
         notify(message)
@@ -1069,7 +1115,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   /** Save one change to a group. It has a single Undo and ends the selection
    * with its review. Anything else opened before a Retry stays open. */
   function saveGroup(message: string, options: SaveOptions, sent: Sent) {
-    saveDraft(message, options, sent, selection.clear)
+    // The selection owns this action even after closing its choices.
+    saveDraft(message, options, { attempt: sent.attempt, current: sent.current }, selection.clear)
   }
   // Rows that a menu or command can start selecting from. A timed session on
   // Day isn't in the Day list, and a filter can hide the task altogether.
@@ -1631,20 +1678,22 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               }
             : undefined
         }
-        save={async (v) => {
+        save={(v, draft) => {
           if (builder && !views.some((x) => x.id === builder.id && x.revision === builder.revision))
             return notify('This view changed elsewhere. Reopen it before saving.')
           const saved = { ...v, id: v.id ?? uid() }
           const next = builder ? views.map((x) => (x.id === builder.id ? saved : x)) : [...views, saved]
-          if (!(await persist({ ...library, views: next }, 'View saved'))) return
-          if (!builder) chooseView(saved)
-          else close()
+          saveForm({ ...library, views: next }, 'View saved', {}, draft, () => {
+            if (!builder) chooseView(saved)
+            else close()
+          })
         }}
       />
     )
   if (edit)
     modal = (
       <Details
+        ref={editor}
         key={edit.item.id + (edit.suggestTime ? ':schedule' : '')}
         {...edit}
         duplicates={edit.shared ? { open, append: appendNote } : undefined}
@@ -1994,7 +2043,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           )}
         </main>
       </div>
-      {notice}
+      <DialogNotice>{notice}</DialogNotice>
       {mobile && !selection.active && destinations}
       {modal}
       {rescheduling && (
@@ -2020,8 +2069,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           key={listed.id}
           i={listed}
           busy={busy}
-          save={(checklist) =>
-            storeSave(library, 'Checklist updated', { item: { id: listed.id, value: { ...listed, checklist } } })
+          save={(checklist, guard) =>
+            storeSave(library, 'Checklist updated', {
+              item: { id: listed.id, value: { ...listed, checklist } },
+              settled: (outcome, retry) => guard.remember(outcome === 'unknown' ? retry : undefined),
+            })
           }
           edit={() => open(listed, undefined, { field: 'checklist' })}
           close={close}

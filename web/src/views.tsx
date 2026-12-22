@@ -4,7 +4,7 @@ import { Dialog } from './app/ui'
 import type { View } from './calendar'
 import { nameIssue } from './catalogNames'
 import { ListDot } from './listMarker'
-import { useLibrary } from './store'
+import { useFormDraft, useLibrary, type FormDraft } from './store'
 import { ViewConditions, ViewPreview, useConditions } from './viewConditions'
 import { matches } from './viewRules'
 import './views.css'
@@ -56,7 +56,7 @@ export function ViewEditor({
 }: {
   current: View | null
   close: () => void
-  save: (v: View) => void
+  save: (v: View, draft: FormDraft) => void
   remove?: () => void
 }) {
   const {
@@ -73,6 +73,14 @@ export function ViewEditor({
   const name = v.name.trim()
   const issue = nameIssue('views', name, catalog, current?.id)
   const conditions = useConditions(current)
+  const draft = useFormDraft(
+    v,
+    dynamic,
+    search,
+    conditions.days,
+    conditions.soon,
+    JSON.stringify(conditions.value),
+  )
   const view = {
     ...v,
     ...conditions.value,
@@ -135,7 +143,7 @@ export function ViewEditor({
         aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault()
-          if (enabled) save(view)
+          if (enabled) save(view, draft)
         }}
       >
         <label>

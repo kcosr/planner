@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { Dialog, IconButton } from './app/ui'
+import { useFormDraft, type FormDraft } from './store'
 import { uid, type Item } from './calendar'
 import { checked, moveStep, progress, progressLabel, splitStep, written, type Step } from './checklist'
 import './checklist.css'
@@ -392,7 +393,7 @@ export function ChecklistDialog({
 }: {
   i: Item
   busy: boolean
-  save: (steps: Step[]) => Promise<boolean>
+  save: (steps: Step[], guard: FormDraft) => Promise<boolean>
   edit: () => void
   close: () => void
 }) {
@@ -406,7 +407,9 @@ export function ChecklistDialog({
   const main = useRef<HTMLButtonElement>(null)
   const steps = i.checklist.map((s) => ({ ...s, done: wanted.get(s.id) ?? s.done }))
   const unsaved = steps.filter((s, k) => s.done !== i.checklist[k].done).length
+  const guard = useFormDraft()
   function discard() {
+    guard.discard()
     want(new Map())
     fail(false)
   }
@@ -416,7 +419,7 @@ export function ChecklistDialog({
     if (!unsaved) return discard()
     if (failed) return
     sending.current = true
-    void save(steps).then((ok) => {
+    void save(steps, guard).then((ok) => {
       sending.current = false
       if (ok) want((current) => new Map([...current].filter(([id, done]) => wanted.get(id) !== done)))
       else fail(true)

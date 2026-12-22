@@ -344,3 +344,19 @@ test('a reminder from an open editor leaves an unrelated weekly series untouched
     expect.arrayContaining([series, expect.objectContaining({ day: day(), start: null, alert: '12:01' })]),
   )
 })
+
+test('Retry of a missed work shortcut preserves newer edits in the task editor', async ({ page, planner }) => {
+  const id = await task(planner, 'Expenses')
+  await planner.op('add_to_day_list', { task_id: id, day: day(-2) })
+  await open(page)
+  await button(row(page, 'Expenses'), 'Expenses').click()
+  const title = dialog(page).getByLabel('Title', { exact: true })
+  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await button(dialog(page), 'Tomorrow').click()
+  await expect(button(dialog(page), 'Retry')).toBeVisible()
+  await title.fill('Expenses for January')
+  await button(dialog(page), 'Retry').click()
+  await expect.poll(() => plan(planner, id)).toMatchObject([{ day: day(1) }])
+  await expect(dialog(page).locator('form')).toHaveAttribute('aria-busy', 'false')
+  await expect(title).toHaveValue('Expenses for January')
+})

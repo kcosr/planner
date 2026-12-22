@@ -344,8 +344,6 @@ test('a group whose replies were lost is applied once and never reported as unsa
 
 test('Retry ends the selection it confirms and leaves newer choices alone', async ({ page, planner }) => {
   const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
-  // The notice moves to the dialog on top with the next update from the server.
-  const update = () => planner.op('create_tag', { name: 'elsewhere ' + Date.now() })
   await seed(planner, ['Alpha', 'Beta', 'Gamma', 'Delta'])
   await planner.op('create_list', { name: 'Work' })
   await planner.op('create_list', { name: 'Home' })
@@ -394,7 +392,6 @@ test('Retry ends the selection it confirms and leaves newer choices alone', asyn
   await moveTo('Work', 1)
   await button(dialog(page, 'Move tasks'), 'Cancel').click()
   await row(page, 'Gamma').click()
-  await update()
   await retry.click()
   await expect(page.locator('.toast')).toHaveText('1 task moved to Work')
   await expect(bar(page)).toContainText('2 selected')
@@ -409,7 +406,6 @@ test('Retry ends the selection it confirms and leaves newer choices alone', asyn
   await button(page, 'New task').click()
   const editor = page.getByRole('dialog')
   await editor.getByLabel('Title', { exact: true }).fill('Written meanwhile')
-  await update()
   await retry.click()
   await expect(page.locator('.toast')).toHaveText('2 tasks completed')
   await expect(editor.getByLabel('Title', { exact: true })).toHaveValue('Written meanwhile')
@@ -448,8 +444,7 @@ test('a conflict found by Retry is reported without replacing a newer review', a
   await button(bar(page), 'Tags').click()
   const tags = dialog(page, 'Change tags')
   await tags.getByRole('checkbox', { name: '#home' }).check()
-  // An unrelated change brings the notice into the dialog on top.
-  await planner.op('create_tag', { name: 'elsewhere' })
+  // The existing notice must follow the top dialog without a server update.
   await expect(tags.locator('.plannerFault')).toBeVisible()
   await star(true)
   await retry.click()
