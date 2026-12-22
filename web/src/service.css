@@ -107,14 +107,68 @@ dialog:has(> .plannerFault) > .details {
   overflow: auto;
 }
 .plannerAlerts article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-}
-.plannerAlerts p {
-  margin: 3px 0 9px;
-  color: var(--sub);
 }
 .plannerAlerts .actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 6px;
+  grid-column: 1 / -1;
+}
+.plannerAlerts .alertTitle {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.plannerAlerts .alertTitle small {
+  display: block;
+  margin-top: 3px;
+  color: var(--sub);
+}
+.plannerAlerts .actions button {
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.plannerAlerts article > svg {
+  margin-top: 2px;
+}
+.plannerAlerts article > .icon {
+  margin: -6px -6px 0 0;
+}
+.snoozeUntil {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: end;
+}
+.snoozeUntil label,
+.snoozeUntil input {
+  min-width: 0;
+  max-width: 100%;
+}
+.snoozeUntil button {
+  padding-inline: 12px;
+  font-size: 13px;
+}
+.snoozeUntil small {
+  grid-column: 1 / -1;
+}
+.snoozeUntil small:empty {
+  display: none;
+}
+@media (max-width: 480px) {
+  .snoozeUntil {
+    grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+  }
+  .snoozeUntil button {
+    grid-column: 1 / -1;
+  }
 }

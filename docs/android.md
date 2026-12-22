@@ -118,6 +118,26 @@ The phone calculates the next 30 days of alerts from its complete local plan. A 
 - A visible Planner screen shows alerts in the app. In the background, Android posts notifications when permitted. Tap one to open its task or appointment. Check **Android notification settings** and, on Android 12 or later, **Alarms and reminders permission** for precise timing.
 - Planner arms the earliest pending time. The sync interval does not set alarm precision. Android can delay or suppress alerts under battery restrictions, after a force-stop or without exact alarm access. Relaunch after a force-stop. Planner delivers alerts up to 30 minutes late and skips older ones to avoid replaying a backlog.
 
+### Act on a notification
+
+A background notification has up to three buttons. They work offline and use the same rules as the editor.
+
+| Alert | Buttons |
+| --- | --- |
+| Work session | **Finish session**, **Snooze 10 min**, **More…** |
+| Day list entry or current deadline | **Complete**, **Snooze 10 min**, **More…** |
+| Appointment | **Snooze 10 min**, **When it starts** if that is still ahead and silent, **More…** |
+
+**Finish session** ends the occurrence that rang and leaves the task open. **Complete** completes the task, or advances a repeating deadline to its next date. A Day list alert leaves out **Complete** while an older repeating deadline would keep that day open. Use **More…** to see which date you are completing. To reverse either one, open Planner and tap **Undo**. On Android 12 or later, a locked phone asks you to unlock it before finishing or completing work. **Snooze 10 min** works without unlocking.
+
+**More…** opens a small panel over the app you are using. Choose another [snooze time](time.md#snoozing), finish or complete the work, or dismiss the reminder. **Pick a date and time…** and **Reschedule…** open Planner for that alert. A snooze never moves the session or its deadline.
+
+- Swiping a notification away clears it from this phone only. **Dismiss reminder** also removes it from your other devices after a sync.
+- A notification updates in place when you edit its title or time. It disappears when the alert is handled, moved or paused, including on another device after this phone syncs.
+- If you tap a button just as the alert changes, Planner saves nothing and says that the reminder changed.
+- If the phone's registration is rejected or you replace its plan, Planner removes the notifications. Their buttons can no longer change anything.
+- Alerts delivered before the first complete download only open Planner.
+
 ## Build and verify
 
 Use Android SDK 36, NDK 29.0.14206865, JDK 21, the [repository Rust toolchain](../rust-toolchain.toml), [Node version](../.node-version) and npm. The minimum supported Android API is 29. Install the Android command-line tools and set `ANDROID_HOME`. From the repository root, install the matching NDK and Rust targets.
@@ -148,4 +168,4 @@ cd android
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-On a physical test phone, also check airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, denied permissions, real LAN sync, changes on two devices and recovery after revocation.
+On a physical test phone, also check airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, notification buttons from the lock screen, denied permissions, real LAN sync, changes on two devices and recovery after revocation.

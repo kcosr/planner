@@ -89,13 +89,21 @@ public final class AlarmLedgerTest {
         assertEquals(Set.of(new AlarmQueue.Key("deadline", at + 500)), retained.consumed());
     }
 
-    @Test public void onlyWithdrawPostsMissingFromTheCheckedWindow() throws Exception {
-        var old = new AlarmQueue.Key("outside", START - 1);
-        var removed = new AlarmQueue.Key("deleted", START);
-        var moved = new AlarmQueue.Key("snoozed", START);
-        var unchanged = new AlarmQueue.Key("active", START);
-        var current = schedule(START, true, alert("snoozed", START + 1), alert("active", START).put("revision", 8));
-        assertEquals(Set.of(removed, moved), current.withdrawn(Set.of(old, removed, moved, unchanged), START));
+    @Test public void openNotificationsAreRecognizedByPlanAndExactTime() throws Exception {
+        var active = new AlarmQueue.Key("active", START);
+        var snoozed = new AlarmQueue.Key("snoozed", START);
+        var old = new AlarmQueue.Key("older:than:window", START - DAY);
+        for (var key : List.of(active, snoozed, old)) {
+            assertEquals(key, AlarmQueue.Key.read(key.tag("plan"), "plan"));
+            assertNull(AlarmQueue.Key.read(key.tag("plan"), "another"));
+            assertNull(AlarmQueue.Key.read(key.tag("setup:phone"), "setup"));
+            assertEquals(key, AlarmQueue.Key.read(key.tag("setup:phone"), "setup:phone"));
+        }
+        assertNull(AlarmQueue.Key.read(null, "plan"));
+        assertNull(AlarmQueue.Key.read("4:plan:soon:active", "plan"));
+        var current = schedule(START, true, alert("snoozed", START + 1), alert("active", START).put("revision", 8),
+                alert("older:than:window", START - DAY));
+        assertEquals(Set.of(active, old, new AlarmQueue.Key("snoozed", START + 1)), current.valid().keySet());
     }
 
     @Test public void pausedAndBackgroundOffIntervalsNeverCatchUp() throws Exception {

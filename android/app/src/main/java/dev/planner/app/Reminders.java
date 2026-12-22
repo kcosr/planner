@@ -8,12 +8,15 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AtomicFile;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -22,7 +25,9 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -30,7 +35,10 @@ import java.util.concurrent.Executors;
 /** One phone schedule. Phone and delivery callbacks run on main. Only LOCAL touches the ledger. */
 final class Reminders {
     private static final String CHANNEL = "reminders";
+    private static final String FACE = "planner.face";
     private static final int TIMER = 100, PRECISE = 101, NOTIFICATION = 1;
+    // An updated notification must not keep the choices of the one it replaces.
+    private static final int REPLACE = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
     private static final long RETRY_MS = 60_000;
     private static final Executor LOCAL = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -178,13 +186,48 @@ final class Reminders {
         long now = System.currentTimeMillis();
         if (visible.showing() && now < visible.from()) visible = InApp.HIDDEN.show(true, now);
         long since = background ? Math.min(now, settings(app).getLong("since", 0)) : visible.from();
-        var check = new Check(app, generation, mode, key, now, since, visible);
+        var check = new Check(app, generation, mode, key, now, since, visible, notifications(app, key, upgrade(app, mode)));
         running = generation;
         if (setup) check.prepare(null);
-        else Phone.alarms(app, now - AlarmQueue.LATE_WINDOW_MS, (result, error) -> {
+        else Phone.alarms(app, now - AlarmQueue.LATE_WINDOW_MS, open(check.posted), (result, error) -> {
             if (check.stale()) return;
             if (error != null || result == null) check.retry();
             else check.prepare(result);
+        });
+    }
+
+    /** A notification of this plan that is still open, and what it shows. */
+    private record Post(AlarmQueue.Key key, String face) {}
+
+    private static String upgrade(Context app, String mode) {
+        return mode.equals("paired") ? "setup:" + Device.storage(app).getString("id", "") : null;
+    }
+
+    private static Map<String, Post> notifications(Context app, String plan, String upgrade) {
+        var posts = new HashMap<String, Post>();
+        for (var post : app.getSystemService(NotificationManager.class).getActiveNotifications()) {
+            if (post.getId() != NOTIFICATION) continue;
+            var key = AlarmQueue.Key.read(post.getTag(), plan);
+            if (key == null && upgrade != null) key = AlarmQueue.Key.read(post.getTag(), upgrade);
+            if (key != null) posts.put(post.getTag(), new Post(key, post.getNotification().extras.getString(FACE)));
+        }
+        return posts;
+    }
+
+    private static JSONArray open(Map<String, Post> posted) {
+        var active = new JSONArray();
+        try {
+            for (var post : posted.values()) {
+                active.put(new JSONObject().put("id", post.key.id()).put("at", post.key.at()));
+            }
+        } catch (JSONException impossible) { throw new AssertionError(impossible); }
+        return active;
+    }
+
+    /** Remove one handled alert at once. The next check would also find it. */
+    static void withdraw(Context app, String plan, AlarmQueue.Key key) {
+        notifications(app, plan, upgrade(app, Phone.mode(app))).forEach((tag, post) -> {
+            if (post.key.equals(key)) app.getSystemService(NotificationManager.class).cancel(tag, NOTIFICATION);
         });
     }
 
@@ -205,7 +248,8 @@ final class Reminders {
         }
     }
 
-    private record Check(Context app, long ticket, String mode, String key, long started, long since, InApp screen) {
+    private record Check(Context app, long ticket, String mode, String key, long started, long since, InApp screen,
+                         Map<String, Post> posted) {
         // Never apply an older read after an edit, a visibility change or a plan switch.
         // Several such signals while reading require only one more computation.
         boolean current(long sequence) {
@@ -240,13 +284,9 @@ final class Reminders {
             finish();
         }
 
-        private String upgrade() {
-            return mode.equals("paired") ? "setup:" + Device.storage(app).getString("id", "") : null;
-        }
-
         private AlarmQueue.Ledger load() throws IOException, JSONException {
             var device = Device.storage(app);
-            String upgrade = upgrade();
+            String upgrade = upgrade(app, mode);
             try {
                 var previous = AlarmQueue.Ledger.read(new String(file(app).readFully(), StandardCharsets.UTF_8));
                 var bound = previous.bind(key, upgrade);
@@ -274,31 +314,27 @@ final class Reminders {
                     if (result != null && current.through() <= started) throw new JSONException("Expired schedule");
                     var delivery = ledger.evaluate(current, started, System.currentTimeMillis(), since);
                     var withdrawn = new HashSet<String>();
+                    var outdated = new HashMap<String, AlarmQueue.Alert>();
                     if (result != null && current.enabled()) {
-                        String upgrade = upgrade();
-                        for (var old : current.withdrawn(ledger.consumed(), started - AlarmQueue.LATE_WINDOW_MS)) {
-                            withdrawn.add(old.tag(key));
-                            if (upgrade != null) withdrawn.add(old.tag(upgrade));
-                        }
-                    }
-                    var active = new HashSet<String>();
-                    if (!delivery.change().due().isEmpty() || !withdrawn.isEmpty()) {
-                        for (var post : app.getSystemService(NotificationManager.class).getActiveNotifications()) {
-                            if (post.getId() == NOTIFICATION) active.add(post.getTag());
-                        }
-                        withdrawn.retainAll(active);
+                        var valid = current.valid();
+                        posted.forEach((tag, post) -> {
+                            var alert = valid.get(post.key);
+                            if (alert == null) withdrawn.add(tag);
+                            else if (!alert.face().equals(post.face)) outdated.put(tag, alert);
+                        });
                     }
                     // A JS event has no OS notification to reconcile after a crash.
                     // Claim it first. For system delivery persist the unfinished batch.
                     save(app, screen.showing() ? delivery.complete() : delivery.staged());
-                    MAIN.post(() -> deliver(delivery, active, withdrawn, sequence));
+                    MAIN.post(() -> deliver(delivery, withdrawn, outdated, sequence));
                 } catch (IOException | JSONException | IllegalArgumentException unavailable) {
                     MAIN.post(this::retry);
                 }
             });
         }
 
-        void deliver(AlarmQueue.Delivery delivery, Set<String> active, Set<String> withdrawn, long sequence) {
+        void deliver(AlarmQueue.Delivery delivery, Set<String> withdrawn, Map<String, AlarmQueue.Alert> outdated,
+                     long sequence) {
             var due = delivery.change().due();
             if (running != ticket) return;
             if (!current(sequence)) {
@@ -319,17 +355,23 @@ final class Reminders {
             else arm(app, wake);
             if (!next.enabled()) cancelNotifications(app);
             for (var tag : withdrawn) app.getSystemService(NotificationManager.class).cancel(tag, NOTIFICATION);
+            // A session can move under a fixed reminder time. Describe and act on
+            // the current one, unless the owner cleared the notification since.
+            if (next.enabled() && !outdated.isEmpty()) {
+                outdated.keySet().retainAll(notifications(app, key, upgrade(app, mode)).keySet());
+                outdated.forEach((tag, alert) -> notifyAlarm(app, key, alert, tag));
+            }
             boolean background = background(app);
-            String upgrade = upgrade();
+            String upgrade = upgrade(app, mode);
             for (var alert : due) {
                 if (alert.at() < System.currentTimeMillis() - AlarmQueue.LATE_WINDOW_MS
-                        || delivery.alreadyPosted(alert, active, upgrade)) continue;
+                        || delivery.alreadyPosted(alert, posted.keySet(), upgrade)) continue;
                 if (screen.accepts(alert.at(), background)) {
                     try {
                         Phone.fireAlarm(alert.json());
                     } catch (JSONException impossible) { throw new AssertionError(impossible); }
                 } else if (background && allowed(app)) {
-                    notifyAlarm(app, alert, alert.key().tag(key));
+                    notifyAlarm(app, key, alert, alert.key().tag(key));
                 }
             }
             if (posting) {
@@ -385,19 +427,45 @@ final class Reminders {
         }
     }
 
-    private static void notifyAlarm(Context context, AlarmQueue.Alert alert, String tag) {
-        var intent = new Intent(context, MainActivity.class)
-                .setData(Uri.parse("planner://alert/" + alert.item()))
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        var tap = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+    private static PendingIntent button(Context context, String plan, String tag, AlertAction action) {
+        var intent = new Intent(context, AlertReceiver.class).setData(Uri.fromParts("planner", tag, action.name()))
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra(AlertReceiver.PLAN, plan).putExtra(AlertReceiver.REQUEST, action.request().toString());
+        return PendingIntent.getBroadcast(context, 0, intent, REPLACE);
+    }
+
+    private static Notification.Action action(Context context, int label, PendingIntent intent, boolean unlock) {
+        var action = new Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_reminder),
+                context.getString(label), intent);
+        if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(unlock);
+        return action.build();
+    }
+
+    private static void notifyAlarm(Context context, String plan, AlarmQueue.Alert alert, String tag) {
+        var tap = PendingIntent.getActivity(context, 0, AlertLink.item(alert.item()).intent(context),
+                PendingIntent.FLAG_IMMUTABLE);
+        var face = new Bundle();
+        face.putString(FACE, alert.face());
         var notification = new Notification.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_reminder)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentTitle(alert.title()).setContentText(alert.body())
                 .setCategory(Notification.CATEGORY_REMINDER).setOnlyAlertOnce(true)
-                .setContentIntent(tap).setWhen(alert.at()).setAutoCancel(true).build();
+                .setContentIntent(tap).setWhen(alert.at()).setAutoCancel(true).addExtras(face);
         try {
-            context.getSystemService(NotificationManager.class).notify(tag, NOTIFICATION, notification);
+            for (var action : AlertAction.of(alert, System.currentTimeMillis())) {
+                notification.addAction(action(context, action.label(), button(context, plan, tag, action),
+                        action.unlock()));
+            }
+            // Before the first complete download there is no local plan to change.
+            if (alert.work() != null) {
+                var picker = PendingIntent.getActivity(context, 0,
+                        AlertActivity.intent(context, plan, tag, alert), REPLACE);
+                notification.addAction(action(context, R.string.alert_more, picker, true));
+            }
+            context.getSystemService(NotificationManager.class).notify(tag, NOTIFICATION, notification.build());
+        } catch (JSONException impossible) {
+            throw new AssertionError(impossible);
         } catch (SecurityException permissionChanged) {
             // The owner can still use in-app reminders without notification permission.
         }

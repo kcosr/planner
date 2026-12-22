@@ -90,6 +90,8 @@ A browser timer or Android alarm can run late when a device sleeps. Both clients
 
 ### Snoozing
 
+A browser alert offers **Finish session** or **Complete** where it applies, **Snooze 10 min** and **More…** for every other choice. You can also move an upcoming alert before it rings. Open the bell and choose **Snooze or change** beside it. See [Android notifications](android.md#act-on-a-notification) for the phone.
+
 Snooze an alert for 10 minutes, 30 minutes or one hour, or choose one of these times when it applies:
 
 | Choice | Time |

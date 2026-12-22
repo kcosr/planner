@@ -26,9 +26,16 @@ fn later_today(minute: i32) -> Option<i32> {
     (target - minute >= 90).then_some(target)
 }
 
-/// Every choice is later than both now and the alert's current time. Offer the
-/// start of a session or appointment unless it already has its own alert.
-/// The TypeScript copy must match tests/data/snooze.json as well.
+/// The start of a session or appointment, unless it already has its own alert.
+pub fn silent_start(data: &Data, alarm: &Alarm) -> Option<DateTime<Utc>> {
+    let item = data.items.iter().find(|i| i.id == alarm.item_id)?;
+    let plan = item.plans.iter().find(|p| Some(p.id) == alarm.plan_id)?;
+    let start = resolve(data.zone(), alarm.day, plan.start?);
+    (!alerts_at(data, item, plan, alarm.day, start)).then_some(start)
+}
+
+/// Every choice is later than both now and the alert's current time. The
+/// TypeScript copy must match tests/data/snooze.json as well.
 pub fn snooze_choices(data: &Data, alarm: &Alarm, now: DateTime<Utc>) -> Vec<SnoozeChoice> {
     let zone = data.zone();
     let local = now.with_timezone(&zone);
@@ -38,14 +45,7 @@ pub fn snooze_choices(data: &Data, alarm: &Alarm, now: DateTime<Utc>) -> Vec<Sno
         .map(|(choice, minutes)| (choice, Some(minutes), now + Duration::minutes(minutes)))
         .collect();
     let mut fixed = |choice, at| result.push((choice, None, at));
-    if let Some((item, plan)) = data
-        .items
-        .iter()
-        .find(|i| i.id == alarm.item_id)
-        .and_then(|i| Some((i, i.plans.iter().find(|p| Some(p.id) == alarm.plan_id)?)))
-        && let Some(start) = plan.start.map(|t| resolve(zone, alarm.day, t))
-        && !alerts_at(data, item, plan, alarm.day, start)
-    {
+    if let Some(start) = silent_start(data, alarm) {
         fixed("at_start", start);
     }
     if let Some(minute) = later_today((local.hour() * 60 + local.minute()) as i32) {

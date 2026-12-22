@@ -25,12 +25,14 @@ import {
   Plus,
   ListTodo,
   CheckCircle2,
+  AlarmClock,
+  X,
 } from 'lucide-react'
 import { bundled } from './offline'
 import { SyncControl, PhoneSettings } from './SyncButton'
 import { Dialog, IconButton } from './app/ui'
 import { type Item, type Plan } from './calendar'
-import { useSettingsData, setPreference, useAlarms, actOnAlarm } from './store'
+import { useSettingsData, setPreference, useAlarms, actOnAlarm, type Alarm } from './store'
 
 export const fields = {
   list: { label: 'List', Icon: Folder },
@@ -347,11 +349,13 @@ export function Notifications({
   items,
   zone,
   open,
+  more,
   close,
 }: {
   items: Item[]
   zone: string
   open: (i: Item, p?: Plan) => void
+  more: (alarm: Alarm) => void
   close: () => void
 }) {
   const {
@@ -447,9 +451,17 @@ export function Notifications({
                     </span>
                     <ChevronRight />
                   </button>
-                  <button type="button" title="Dismiss this alert" onClick={() => void actOnAlarm(alarm)}>
-                    Dismiss
-                  </button>
+                  <IconButton
+                    label="Snooze or change"
+                    aria-haspopup="dialog"
+                    disabled={!i}
+                    onClick={() => more(alarm)}
+                  >
+                    <AlarmClock />
+                  </IconButton>
+                  <IconButton label="Dismiss" onClick={() => void actOnAlarm(alarm)}>
+                    <X />
+                  </IconButton>
                 </div>
               )
             })

@@ -1,30 +1,40 @@
 package dev.planner.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.job.JobScheduler;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.SystemClock;
+import android.service.notification.StatusBarNotification;
 import android.view.View;
+import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.lifecycle.Lifecycle;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -176,7 +186,7 @@ public class PlannerDeviceTest {
             var args = new JSONObject().put("id", item).put("title", "Long note").put("notes", notes)
                     .put("list_id", snapshot.getJSONArray("lists").getJSONObject(0).getString("id"));
             var step = new JSONObject().put("name", "create_task").put("arguments", args);
-            var batch = new JSONObject().put("steps", new org.json.JSONArray().put(step));
+            var batch = new JSONObject().put("steps", new JSONArray().put(step));
             edit.put("action", "batch").put("operation_id", UUID.randomUUID().toString()).put("body", batch);
             var next = Engine.apply(original, "edit", edit);
             store.getWritableDatabase().execSQL("CREATE TEMP TRIGGER abort_write BEFORE INSERT ON replica "
@@ -382,5 +392,139 @@ public class PlannerDeviceTest {
     private String alert(String id, long at) {
         return "{\"id\":\"" + id + "\",\"revision\":1,\"at\":" + at + ",\"item_id\":\"" + item
                 + "\",\"title\":\"Atlas\",\"body\":\"Draft FAQ\"}";
+    }
+
+    private JSONObject request(String method, JSONObject body) throws Exception {
+        var response = new AtomicReference<JSONObject>();
+        runner.runOnMainSync(() -> Phone.request(app, method, body, response::set));
+        await(method, () -> response.get() != null);
+        assertFalse(response.get().toString(), response.get().has("error"));
+        return response.get().getJSONObject("result");
+    }
+
+    /** A repeating session that rings at the next minute, and its notification. */
+    private StatusBarNotification ring() throws Exception {
+        complete(done -> Phone.create(app, "UTC", done));
+        var ready = new AtomicBoolean();
+        runner.runOnMainSync(() -> Reminders.recheck(app, () -> ready.set(true)));
+        await("empty alarm queue", ready::get);
+        var start = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1);
+        if (start.toInstant(ZoneOffset.UTC).toEpochMilli() < System.currentTimeMillis() + 10_000) start = start.plusMinutes(1);
+        var session = new JSONObject().put("day", start.toLocalDate().toString())
+                .put("start", start.toLocalTime().toString()).put("minutes", 30).put("repeat", "daily");
+        var list = request("snapshot", new JSONObject()).getJSONArray("lists").getJSONObject(0).getString("id");
+        var step = new JSONObject().put("name", "create_task").put("arguments", new JSONObject()
+                .put("id", item).put("list_id", list).put("title", "Practice").put("session", session));
+        request("edit", new JSONObject().put("operation_id", UUID.randomUUID().toString()).put("action", "batch")
+                .put("body", new JSONObject().put("steps", new JSONArray().put(step))));
+        long at = start.toInstant(ZoneOffset.UTC).toEpochMilli();
+        SystemClock.sleep(Math.max(0, at + 100 - System.currentTimeMillis()));
+        app.sendBroadcast(new Intent(app, AlarmReceiver.class));
+        var manager = app.getSystemService(NotificationManager.class);
+        await("notification", () -> manager.getActiveNotifications().length == 1);
+        return manager.getActiveNotifications()[0];
+    }
+
+    private JSONArray alarms() throws Exception {
+        return request("alarms", new JSONObject().put("from", System.currentTimeMillis())).getJSONArray("alarms");
+    }
+
+    @Test public void aNotificationButtonFinishesOneOccurrenceOnce() throws Exception {
+        var post = ring();
+        var actions = post.getNotification().actions;
+        assertEquals(3, actions.length);
+        assertEquals(app.getString(R.string.alert_finish), actions[0].title);
+        assertEquals(app.getString(R.string.alert_snooze), actions[1].title);
+        assertEquals(app.getString(R.string.alert_more), actions[2].title);
+        if (Build.VERSION.SDK_INT >= 31) {
+            assertTrue(actions[0].isAuthenticationRequired());
+            assertFalse(actions[1].isAuthenticationRequired());
+        }
+        // Another check must neither repeat nor withdraw a valid notification.
+        var checked = new AtomicBoolean();
+        runner.runOnMainSync(() -> Reminders.recheck(app, () -> checked.set(true)));
+        await("second check", checked::get);
+        var manager = app.getSystemService(NotificationManager.class);
+        assertEquals(post.getPostTime(), manager.getActiveNotifications()[0].getPostTime());
+
+        actions[0].actionIntent.send();
+        actions[0].actionIntent.send();
+        await("handled notification", () -> manager.getActiveNotifications().length == 0);
+        var task = request("snapshot", new JSONObject()).getJSONArray("items").getJSONObject(0);
+        assertFalse(task.optBoolean("done"));
+        assertEquals(2, task.getJSONArray("plans").length());
+        long seq = Phone.status(app).getLong("seq");
+        // The other buttons no longer describe a current alert.
+        actions[1].actionIntent.send();
+        SystemClock.sleep(1_000);
+        assertEquals(seq, Phone.status(app).getLong("seq"));
+        String today = LocalDate.now(ZoneOffset.UTC).toString();
+        assertNotEquals(today, alarms().getJSONObject(0).getString("day"));
+    }
+
+    @Test public void morePicksASnoozeOverTheCurrentScreen() throws Exception {
+        var post = ring();
+        var monitor = runner.addMonitor(AlertActivity.class.getName(), null, false);
+        var manager = app.getSystemService(NotificationManager.class);
+        AlertActivity picker = null;
+        try {
+            post.getNotification().actions[2].actionIntent.send();
+            picker = (AlertActivity) runner.waitForMonitorWithTimeout(monitor, TimeUnit.MINUTES.toMillis(1));
+            assertNotNull("picker", picker);
+            var screen = picker;
+            awaitUi("snooze choices", () -> choice(screen, R.string.alert_1h) != null);
+            runner.runOnMainSync(() -> {
+                assertEquals("Practice", ((TextView) screen.findViewById(R.id.alert_title)).getText().toString());
+                assertNotNull(choice(screen, R.string.alert_finish));
+                assertNotNull(choice(screen, R.string.alert_reschedule));
+                assertTrue(choice(screen, R.string.alert_1h).performClick());
+            });
+            await("handled notification", () -> manager.getActiveNotifications().length == 0);
+            awaitUi("picker closes", screen::isFinishing);
+            long hour = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(1);
+            assertEquals(hour, alarms().getJSONObject(0).getLong("at"), TimeUnit.MINUTES.toMillis(5));
+            assertEquals("local", Phone.mode(app));
+        } finally {
+            runner.removeMonitor(monitor);
+            if (picker != null) runner.runOnMainSync(picker::finish);
+        }
+    }
+
+    private static View choice(Activity screen, int label) {
+        ViewGroup rows = screen.findViewById(R.id.alert_choices);
+        for (int i = 0; i < rows.getChildCount(); i++) {
+            TextView text = rows.getChildAt(i).findViewById(R.id.choice_label);
+            if (text != null && screen.getString(label).contentEquals(text.getText())) return rows.getChildAt(i);
+        }
+        return null;
+    }
+
+    @Test public void moreOpensTheFullPickerForThatAlert() throws Exception {
+        var post = ring();
+        var key = AlarmQueue.Key.read(post.getTag(), Phone.status(app).getString("planKey"));
+        var link = new AlertLink(UUID.fromString(item), key.id(), key.at(), AlertLink.SNOOZE);
+        activity = (MainActivity) runner.startActivitySync(link.intent(app)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        workspace();
+        awaitJs("date field", "document.activeElement?.type === 'date'");
+        assertEquals("\"/\"", evaluate("location.pathname+location.search"));
+        // Opening the screen changes nothing. The notification stays until a choice.
+        assertEquals(1, app.getSystemService(NotificationManager.class).getActiveNotifications().length);
+    }
+
+    @Test public void aButtonCannotReachAReplacementPlan() throws Exception {
+        var action = ring().getNotification().actions[0].actionIntent;
+        complete(done -> Phone.unpair(app, true, done));
+        var manager = app.getSystemService(NotificationManager.class);
+        await("withdrawn notification", () -> manager.getActiveNotifications().length == 0);
+        complete(done -> Phone.create(app, "UTC", done));
+        long seq = Phone.status(app).getLong("seq");
+        try {
+            action.send();
+        } catch (PendingIntent.CanceledException alsoSafe) {
+            // Android may retire the intent with its notification.
+        }
+        SystemClock.sleep(1_000);
+        assertEquals(seq, Phone.status(app).getLong("seq"));
     }
 }

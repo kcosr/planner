@@ -1,0 +1,228 @@
+package dev.planner.app;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.time.ZoneId;
+import java.util.UUID;
+
+/**
+ * Every choice for one notification, over whatever the owner was doing. It
+ * reads the working plan again whenever it opens, so it never offers a time
+ * that has passed or acts on work that changed.
+ */
+public final class AlertActivity extends Activity {
+    private static final String PLAN = "plan", ALERT = "alert";
+    private final Runnable listener = this::load;
+    private String plan;
+    private JSONObject alert;
+    private UUID item;
+    private LinearLayout choices;
+    private String displayed;
+    private boolean saving;
+    private int loading;
+
+    static Intent intent(Context context, String plan, String tag, AlarmQueue.Alert alert) throws JSONException {
+        return new Intent(context, AlertActivity.class).setData(Uri.fromParts("planner", tag, "choices"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(PLAN, plan).putExtra(ALERT, alert.brief().toString());
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        setContentView(R.layout.activity_alert);
+        choices = findViewById(R.id.alert_choices);
+        read(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        read(intent);
+    }
+
+    private void read(Intent intent) {
+        try {
+            plan = intent.getStringExtra(PLAN);
+            alert = new JSONObject(intent.getStringExtra(ALERT));
+            item = UUID.fromString(alert.getString("item_id"));
+            heading(alert);
+        } catch (JSONException | RuntimeException malformed) {
+            finishAndRemoveTask();
+            return;
+        }
+        displayed = null;
+        saving = false;
+        choices.removeAllViews();
+        note(null);
+    }
+
+    private void heading(JSONObject alarm) throws JSONException {
+        ((TextView) findViewById(R.id.alert_title)).setText(alarm.getString("title"));
+        ((TextView) findViewById(R.id.alert_body)).setText(alarm.getString("body"));
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        Phone.addListener(listener);
+        load();
+    }
+
+    @Override protected void onPause() {
+        Phone.removeListener(listener);
+        super.onPause();
+    }
+
+    private void load() {
+        if (saving || isFinishing()) return;
+        int request = ++loading;
+        JSONObject shown;
+        try {
+            shown = new JSONObject().put("id", alert.getString("id")).put("at", alert.getLong("at"));
+        } catch (JSONException impossible) { throw new AssertionError(impossible); }
+        Phone.alert(getApplicationContext(), plan, "alert", shown, (details, error) -> {
+            if (request != loading || saving || isFinishing() || isDestroyed()) return;
+            if (error == null) try {
+                // Sync signals are frequent. Keep focus and scroll while nothing changed.
+                if (details.toString().equals(displayed)) return;
+                show(details);
+                displayed = details.toString();
+                return;
+            } catch (JSONException unexpected) {
+                error = getString(R.string.format_error);
+            }
+            displayed = null;
+            choices.removeAllViews();
+            note(error);
+            row(R.string.alert_open, null, null, this::open);
+            Reminders.recheck(getApplicationContext(), () -> {});
+        });
+    }
+
+    private void show(JSONObject details) throws JSONException {
+        var text = AlertText.of(this);
+        var alarm = details.getJSONObject("alarm");
+        var shown = AlertAction.shown(alert.getString("id"), alert.getLong("at"), details.getJSONObject("basis"));
+        String today = details.getString("today"), zone = details.getString("zone");
+        boolean event = details.getBoolean("event");
+        String due = details.isNull("due") ? null : text.day(details.getString("due"));
+        choices.removeAllViews();
+        heading(alarm);
+        note(zone.equals(ZoneId.systemDefault().getId()) ? null : getString(R.string.alert_zone, zone));
+
+        section(R.string.alert_snooze_heading);
+        var times = details.getJSONArray("snooze");
+        for (int i = 0; i < times.length(); i++) {
+            var time = times.getJSONObject(i);
+            row(label(time.getString("choice")), null, text.when(time.getString("local"), today), () -> {
+                var request = AlertAction.request(shown, "snooze");
+                // Count minutes from the tap, not from when this opened.
+                if (time.isNull("minutes")) request.put("until", time.getLong("at"));
+                else request.put("minutes", time.getInt("minutes"));
+                save(request);
+            });
+        }
+        row(R.string.alert_pick, null, null, () -> browse(AlertLink.SNOOZE));
+
+        section(event ? R.string.alert_event : R.string.alert_work);
+        if (details.getBoolean("finish")) {
+            int hint = details.getBoolean("repeat") ? R.string.alert_finish_one : R.string.alert_finish_hint;
+            row(R.string.alert_finish, getString(hint), null, () -> save(AlertAction.request(shown, "finish")));
+        }
+        if (!event) {
+            String hint = null;
+            if (!details.isNull("next_due")) {
+                hint = getString(R.string.alert_complete_next, due, text.day(details.getString("next_due")));
+            } else if (details.getBoolean("others")) hint = getString(R.string.alert_complete_hint);
+            row(R.string.alert_complete_task, hint, null, () -> save(AlertAction.request(shown, "complete")));
+        }
+        row(alarm.getString("kind").equals("due") ? R.string.alert_plan : R.string.alert_reschedule,
+                due == null ? null : getString(R.string.alert_deadline, due), null, () -> browse(AlertLink.RESCHEDULE));
+        row(R.string.alert_open, null, null, this::open);
+        row(R.string.alert_dismiss, getString(R.string.alert_dismiss_hint), null,
+                () -> save(AlertAction.request(shown, "dismiss")));
+    }
+
+    private static int label(String choice) throws JSONException {
+        return switch (choice) {
+            case "10m" -> R.string.alert_10m;
+            case "30m" -> R.string.alert_30m;
+            case "1h" -> R.string.alert_1h;
+            case "at_start" -> R.string.alert_start;
+            case "later_today" -> R.string.alert_later;
+            case "tomorrow" -> R.string.alert_morning;
+            default -> throw new JSONException("Unknown snooze choice");
+        };
+    }
+
+    private void section(int heading) {
+        var view = (TextView) getLayoutInflater().inflate(R.layout.alert_section, choices, false);
+        view.setText(heading);
+        choices.addView(view);
+    }
+
+    private interface Choice { void pick() throws JSONException; }
+
+    private void row(int label, String hint, String time, Choice choice) {
+        View row = getLayoutInflater().inflate(R.layout.alert_choice, choices, false);
+        ((TextView) row.findViewById(R.id.choice_label)).setText(label);
+        text(row.findViewById(R.id.choice_hint), hint);
+        text(row.findViewById(R.id.choice_time), time);
+        row.setOnClickListener(view -> {
+            if (saving) return;
+            try {
+                choice.pick();
+            } catch (JSONException impossible) { throw new AssertionError(impossible); }
+        });
+        choices.addView(row);
+    }
+
+    private static void text(TextView view, String value) {
+        view.setVisibility(value == null ? View.GONE : View.VISIBLE);
+        view.setText(value);
+    }
+
+    private void note(String value) {
+        text(findViewById(R.id.alert_note), value);
+    }
+
+    // The save completes even if the owner leaves this screen first.
+    private void save(JSONObject request) {
+        saving = true;
+        choices.setAlpha(0.5f);
+        String opened = plan + alert;
+        AlertAction.save(getApplicationContext(), plan, request, saved -> {
+            if (isFinishing() || isDestroyed() || !opened.equals(plan + alert)) return;
+            saving = false;
+            choices.setAlpha(1);
+            if (saved) finishAndRemoveTask();
+            else load();
+        });
+    }
+
+    private void open() {
+        // Like a tap on the notification itself.
+        try {
+            Reminders.withdraw(getApplicationContext(), plan,
+                    new AlarmQueue.Key(alert.getString("id"), alert.getLong("at")));
+        } catch (JSONException impossible) { throw new AssertionError(impossible); }
+        startActivity(AlertLink.item(item).intent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        finishAndRemoveTask();
+    }
+
+    // Keep the notification until the owner has chosen a time there.
+    private void browse(String view) throws JSONException {
+        startActivity(new AlertLink(item, alert.getString("id"), alert.getLong("at"), view).intent(this)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        finishAndRemoveTask();
+    }
+}

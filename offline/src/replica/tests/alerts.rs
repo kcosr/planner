@@ -709,3 +709,63 @@ fn a_day_reminder_completes_in_one_tap_only_if_that_settles_its_day() {
         assert_eq!(args["occurrence"], due);
     }
 }
+
+#[test]
+fn an_appointment_can_snooze_to_its_start_until_something_else_rings_then() {
+    let mut event = task(json!([plan(json!({"alert":"15"}))]));
+    event["event"] = json!(true);
+    let mut s = paired(json!([event.clone()]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let start = row["at"].as_i64().unwrap() + 15 * MINUTE;
+    assert_eq!(row["at_start"], start);
+    let now = start - 10 * MINUTE;
+    at(&mut s, now, "alert_action", snooze(&row, start)).unwrap();
+    let moved = rows(&mut s, now)[0].clone();
+    assert_eq!(
+        (&moved["at"], &moved["at_start"]),
+        (&json!(start), &Value::Null)
+    );
+
+    event["plans"] = json!([plan(json!({"alert":"15,0"}))]);
+    let mut s = paired(json!([event]));
+    for row in rows(&mut s, NOW) {
+        assert_eq!(row["at_start"], Value::Null);
+    }
+    // A work session uses that place for Finish.
+    let mut s = paired(json!([task(json!([plan(json!({"alert":"15"}))]))]));
+    assert!(rows(&mut s, NOW)[0].get("at_start").is_none());
+}
+
+#[test]
+fn a_native_picker_shows_the_calendar_zone_across_a_clock_change() {
+    let mut s = paired(json!([task(json!([
+        plan(json!({"day":"2027-03-13","start":1200,"alert":"0","repeat":"daily"})),
+        plan(json!({"id":"00000000-0000-4000-8000-000000000008","day":"2027-03-20"}))
+    ]))]));
+    let zone = json!({"key":"zone","previous":"UTC","value":"America/New_York"});
+    let edit = json!({"operation_id":Uuid::new_v4(),"action":"preference","body":zone});
+    call(&mut s, "edit", edit).unwrap();
+    // 8 PM on the evening before clocks move forward.
+    let now = DateTime::parse_from_rfc3339("2027-03-14T01:00:00Z")
+        .unwrap()
+        .timestamp_millis();
+    let row = rows(&mut s, now)[0].clone();
+    assert_eq!(row["at"], now);
+    let shown = json!({"id":row["id"],"at":row["at"]});
+    let details = at(&mut s, now, "alert", shown).unwrap();
+    assert_eq!(details["zone"], "America/New_York");
+    assert_eq!(details["today"], "2027-03-13");
+    assert_eq!(
+        (&details["repeat"], &details["others"]),
+        (&json!(true), &json!(true))
+    );
+    let choices = details["snooze"].as_array().unwrap();
+    let morning = choices.iter().find(|c| c["choice"] == "tomorrow").unwrap();
+    assert_eq!(morning["local"], "2027-03-14T09:00");
+    // Thirteen hours on the clock, of which twelve elapse.
+    let until = morning["at"].as_i64().unwrap();
+    assert_eq!(until - now, 12 * 60 * MINUTE);
+    let saved = at(&mut s, now, "alert_action", snooze(&row, until)).unwrap();
+    assert_eq!(saved["until_local"], "2027-03-14T09:00");
+    assert_eq!(saved["today"], "2027-03-13");
+}

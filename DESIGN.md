@@ -170,6 +170,18 @@ Offer a single preference for timed sessions and events so the owner can get an 
 
 **Acceptance check.** Set the default to **At start**. Schedule a work session and a meeting at 9 AM. Set only the meeting to **5 minutes before** and **At start**. Expect the meeting at 8:55 and both items at 9. Mute one meeting occurrence and verify the work session, later meetings and any deadline reminder remain unchanged.
 
+### Acting on an alert
+
+An alert offers the next step for its kind with one tap. The same rules apply in the browser, on Android and to agents.
+
+- A work session offers **Finish session** for that occurrence alone. The current deadline or a Day list entry offers **Complete**, unless an older repeating deadline would leave that day open. An appointment has no completion. **Snooze 10 min** and **More…** are always available.
+- **More…** adds 30 minutes, one hour, the start time, later today, tomorrow morning and any date and time. It also offers rescheduling and dismissal. Show the resulting time beside each choice.
+- A snooze moves one alert. It leaves the session, repeats, other alerts and deadline unchanged. Rescheduling and completing are separate choices.
+- Compare the alert with the current plan before saving. A copy that was moved, handled or superseded changes nothing. A repeated tap saves once.
+- On Android these choices save offline and sync later. Require an unlocked phone to mark work done. Update or withdraw an open notification when its work changes.
+
+**Acceptance check.** Let a repeating session ring on a phone in airplane mode. Finish it from the notification, reconnect and verify that only that occurrence ended. Snooze the next one to tomorrow morning, restart the phone and expect one alert at 9 AM in Planner's calendar zone. Move a session on the desktop while its notification is open and verify that the old button changes nothing.
+
 ### Context, tags and search
 
 **List colors.** In **New list** and **Edit list**, offer a color picker, a hex field and **Automatic**. Automatic uses the list name to choose a marker from the current theme. A chosen color belongs to the list across renames, themes and devices. Apply it to list dots wherever they appear, keeping task, appointment and status styles independent. Save the name and color together with one Undo.
@@ -319,7 +331,7 @@ Use Dispatch’s connection setup, shared web UI, keyboard and system insets, an
 
 ### Android reminders
 
-Android builds a rolling 30-day schedule from the working copy. Rebuild it after local saves and sync, clock or time zone changes, reboot and periodic maintenance. A delivery record for each plan, occurrence and effective time prevents normal retries from duplicating an alert. Check the global switch and current permissions before delivery. Tapping an alert opens the relevant local task or event.
+Android builds a rolling 30-day schedule from the working copy. Rebuild it after local saves and sync, clock or time zone changes, reboot and periodic maintenance. A delivery record for each plan, occurrence and effective time prevents normal retries from duplicating an alert. Check the global switch and current permissions before delivery. Tapping an alert opens the relevant local task or event. Its buttons follow [Acting on an alert](#acting-on-an-alert).
 
 Keep **Background reminders** and **Background sync** independent. Reminders can continue without network access. While disconnected, the phone can only honor changes it knows about. In-app alerts can still appear when Android notification permission is denied. See [scheduling and phone replacement](docs/android.md#what-gets-scheduled).
 

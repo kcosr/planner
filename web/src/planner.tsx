@@ -18,7 +18,16 @@ import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
 import { compareIds, type List, type SaveOptions } from './records'
-import { useLibrary, useSettingsData, useAlarms } from './store'
+import { useLibrary, useSettingsData, useAlarms, alertChanged, findAlarm, type Alarm } from './store'
+import {
+  AlertOptions,
+  Alerts,
+  alertWork,
+  sameWork,
+  useAlertRequests,
+  type AlertActions,
+  type AlertWork,
+} from './alerts'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
 import { SyncButton } from './SyncButton'
@@ -272,6 +281,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [checklistId, showChecklist] = useState<string>()
   const listed = checklistId ? items.find((i) => i.id === checklistId) : undefined
   const [rescheduling, setRescheduling] = useState<(Entry & { day: number }) | null>(null)
+  const [reminder, remind] = useState<{ alarm: Alarm; pick: boolean } | null>(null)
   const [warn, warning] = useState<Update | null>(null)
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
   const [builder, configure] = useState<View | null>(null)
@@ -311,6 +321,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     confirm(null)
     warning(null)
     setRescheduling(null)
+    remind(null)
     ask(null)
     setEdit(null)
     showChecklist(undefined)
@@ -1133,6 +1144,65 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     window.addEventListener('planner:open', showItem)
     return () => window.removeEventListener('planner:open', showItem)
   }, [items])
+  // This effect follows the listener above. A cold start then opens its item.
+  useEffect(() => {
+    const id = new URL(location.href).searchParams.get('item')
+    if (!id) return
+    history.replaceState(history.state, '', location.pathname + location.hash)
+    window.dispatchEvent(new CustomEvent('planner:open', { detail: id }))
+  }, [])
+  // An alert can go stale at any time. Confirm it, then edit the latest records.
+  const alertEdits = {
+    finish({ i, p, primary }: AlertWork, alarm: Alarm, whole?: boolean) {
+      if (!whole && alarm.kind === 'session' && p) finish(i, p)
+      else if (whole || primary) complete(i)
+    },
+    reschedule({ i, p }: AlertWork) {
+      close()
+      if (i.event) open(i, p)
+      else shortcutsForWork.more({ i, p })
+    },
+    items,
+  }
+  const latest = useRef(alertEdits)
+  useEffect(() => {
+    latest.current = alertEdits
+  })
+  const alertActions: AlertActions = {
+    items,
+    busy,
+    open(alarm) {
+      const work = alertWork(items, alarm)
+      if (work) open(work.i, work.p)
+      else notify('This task or appointment is no longer available.')
+    },
+    async finish(alarm, whole) {
+      const shown = alertWork(items, alarm)
+      const current = await findAlarm(alarm.id, alarm.at)
+      if (!current) return
+      const work = alertWork(latest.current.items, current)
+      if (!shown || !work || current.body !== alarm.body || !sameWork(shown, work)) return alertChanged()
+      latest.current.finish(work, current, whole)
+    },
+    async reschedule(alarm) {
+      const current = await findAlarm(alarm.id, alarm.at)
+      const work = current && alertWork(latest.current.items, current)
+      if (work) latest.current.reschedule(work)
+    },
+    more(alarm) {
+      close()
+      remind({ alarm, pick: false })
+    },
+  }
+  useAlertRequests(async ({ id, at, view }) => {
+    if (document.querySelector('dialog[open]'))
+      return notify('Finish the current edit before opening another item.')
+    const alarm = await findAlarm(id, at)
+    if (!alarm) return
+    if (view === 'reschedule') return alertActions.reschedule(alarm)
+    close()
+    remind({ alarm, pick: view === 'snooze' })
+  })
   async function undoLast() {
     if (await undo()) notify('Change undone')
   }
@@ -1283,7 +1353,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         <TaskActions o={{ ...organizer, lists }} {...menu} close={close} />
       )
   }
-  if (screen === 'reminders') modal = <Notifications items={items} open={open} close={close} zone={zone} />
+  if (screen === 'reminders')
+    modal = <Notifications items={items} open={open} close={close} zone={zone} more={alertActions.more} />
   if (screen === 'fields') modal = <FieldSettings close={close} />
   if (screen === 'view')
     modal = (
@@ -1709,6 +1780,23 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           close={close}
         />
       )}
+      {reminder && (
+        <AlertOptions
+          key={reminder.alarm.id + '@' + reminder.alarm.at}
+          {...alertActions}
+          {...reminder}
+          zone={zone}
+          close={() => remind(null)}
+          snoozed={(when) => {
+            close()
+            notify('Snoozed until ' + when)
+          }}
+          dismissed={() => {
+            close()
+            notify('Reminder dismissed')
+          }}
+        />
+      )}
       {question}
       {confirmation && (
         <Confirm
@@ -1737,6 +1825,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           </div>
         </Dialog>
       )}
+      <Alerts {...alertActions} />
     </ShellLayout>
   )
 }

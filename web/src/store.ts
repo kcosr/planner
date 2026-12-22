@@ -6,7 +6,18 @@ import { Coordinator, PlannerUpdated, applyPull, snapshot, syncProtocol, type Fe
 import { commandsFor, type Library, type SaveOptions, type SaveOutcome, type Snapshot } from './records'
 export type { Library, Snapshot }
 
-export type Alarm = { id: string; revision: number; at: number; title: string; body: string; item_id: string }
+export type Alarm = {
+  id: string
+  revision: number
+  at: number
+  title: string
+  body: string
+  item_id: string
+  plan_id: string | null
+  /** Local date of the occurrence or deadline, not of a snoozed delivery. */
+  day: string
+  kind: 'session' | 'event' | 'day' | 'due'
+}
 type Schedule = { alarm_seq: number; enabled: boolean; through: number; alarms: Alarm[] }
 type Fault = { message: string; retry?: () => void }
 type State = {
@@ -107,11 +118,14 @@ window.addEventListener('planner:unpaired', () => {
 const suspended = () => Boolean(window.PlannerAndroid && document.hidden)
 let loadingAlarms: { version: number; task: Promise<void> } | undefined
 let extendAt = 0
-let active: string[] = []
-export function trackAlerts(cards: Alarm[]) {
-  active = cards.map((a) => a.id)
+// Alerts on screen can be older than the delivery window. Keep asking for them.
+type Shown = Pick<Alarm, 'id' | 'at'>
+const tracked = new Set<Shown[]>()
+export function trackAlerts(alerts: Shown[]) {
+  const shown = alerts.map(({ id, at }) => ({ id, at }))
+  tracked.add(shown)
   return () => {
-    active = []
+    tracked.delete(shown)
   }
 }
 function checkAlarms() {
@@ -123,9 +137,13 @@ function checkAlarms() {
   async function load() {
     try {
       const from = Date.now() - 30 * 60000
+      const active = [...tracked].flat()
       const alarms = bundled
         ? await request<Schedule>('alarms', { from, active })
-        : await api<Schedule>('/api/alarms?from=' + from, active.length ? { active } : undefined)
+        : await api<Schedule>(
+            '/api/alarms?from=' + from,
+            active.length ? { active: [...new Set(active.map((a) => a.id))] } : undefined,
+          )
       if (current !== epoch || feed.raw.alarm_seq !== version) return
       if (alarms.alarm_seq === version) {
         extendAt = Date.now() + 86400000
@@ -495,23 +513,41 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
   })
   return saves
 }
-export async function actOnAlarm(alarm: Alarm, minutes?: number) {
-  if (state.updated || state.status !== 'ready') return false
+// Confirm that an alert still exists as it was shown. One that arrived through
+// a notification can be missing from the loaded schedule, so ask for it by ID.
+export async function findAlarm(id: string, at: number) {
+  if (state.updated || state.status !== 'ready') return
   const current = epoch
-  if (!state.alarms || state.alarmPending) await checkAlarms()
-  if (current !== epoch || state.alarmPending) return false
-  const trigger = state.alarms?.alarms.find((a) => a.id === alarm.id && a.at === alarm.at)
-  const item = feed.byId.get(alarm.item_id)
-  if (!trigger || !item) {
-    fail(Error('This reminder changed. Check the current schedule.'))
-    return false
-  }
+  const find = () =>
+    current === epoch && !state.alarmPending
+      ? state.alarms?.alarms.find((a) => a.id === id && a.at === at)
+      : undefined
+  await loadingAlarms?.task
+  let alarm = find()
+  if (alarm || current !== epoch) return alarm
+  const before = state.alarms
+  const release = trackAlerts([{ id, at }])
+  extendAt = 0
+  await checkAlarms()
+  release()
+  alarm = find()
+  // A failed refresh reports itself and proves nothing about this alert.
+  if (!alarm && current === epoch && !state.alarmPending && state.alarms !== before) alertChanged()
+  return alarm
+}
+export const alertChanged = () => fail(Error('This reminder changed. Check the current schedule.'))
+/** Snooze to a time in UTC milliseconds, or dismiss without one. */
+export async function actOnAlarm({ id, at }: Shown, until?: number) {
+  const current = epoch
+  const trigger = await findAlarm(id, at)
+  if (!trigger || current !== epoch) return false
+  const item = feed.byId.get(trigger.item_id)
   try {
-    const result = await write(minutes ? 'snooze_reminder' : 'dismiss_reminder', {
-      id: alarm.id,
+    const result = await write(until === undefined ? 'dismiss_reminder' : 'snooze_reminder', {
+      id,
       operation_id: uid(),
-      expected_revision: Math.max(trigger.revision, item.revision),
-      until: minutes ? Date.now() + minutes * 60000 : undefined,
+      expected_revision: Math.max(trigger.revision, item?.revision ?? 0),
+      until,
     })
     if (current !== epoch) return false
     await catchUp(result.seq)

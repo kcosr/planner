@@ -120,6 +120,13 @@ public final class OfflineLiveTest {
             return until;
         }
 
+        /** Exactly what a notification for this alert would send. */
+        JSONObject button(String name) throws Exception {
+            var queue = AlarmQueue.read((JSONObject) apply("alarms", new JSONObject()), 0);
+            return AlertAction.of(queue.pending().get(0), 0).stream().filter(a -> a.name().equals(name))
+                    .findFirst().orElseThrow().request();
+        }
+
         void pull() throws Exception {
             var delta = PlannerApi.pull(origin, identity, status);
             if (status != null) assertEquals(status.getLong("after"), delta.getLong("after"));
@@ -319,5 +326,42 @@ public final class OfflineLiveTest {
         assertEquals(until, tablet.alarm().getLong("at"));
         assertTrue(phone.snapshot().getJSONObject("settings").getBoolean("addToTop"));
         assertFalse(tablet.snapshot().getJSONObject("settings").has("addToTop"));
+    }
+
+    @Test(timeout = 60_000) public void notificationActionsSyncOnceAndIgnoreWorkTheTabletMoved() throws Exception {
+        phone.pull();
+        phone.create();
+        phone.syncOne();
+        var tablet = pairTablet();
+        var snooze = phone.button("snooze");
+        var finish = phone.button("finish");
+        long before = phone.alarm().getLong("at");
+        // This alert is two days ahead. A picked time still has to move it later.
+        snooze.remove("minutes");
+        snooze.put("until", before + 600_000);
+        var saved = (JSONObject) phone.apply("alert_action", snooze);
+        assertEquals(saved.toString(), phone.apply("alert_action", snooze).toString());
+        assertEquals(1, phone.status.getInt("pending"));
+        phone.syncOne();
+        tablet.pull();
+        assertEquals(before + 600_000, tablet.alarm().getLong("at"));
+        assertThrows(Engine.Failure.class, () -> phone.apply("alert_action", finish));
+
+        var current = phone.button("finish");
+        var session = only(tablet.item(), "plans");
+        var move = new JSONObject().put("id", session.getString("id")).put("day", session.getString("day"))
+                .put("expected_revision", session.getLong("revision")).put("start", "13:00");
+        tablet.edit("batch", new JSONObject().put("steps", new JSONArray()
+                .put(new JSONObject().put("name", "reschedule_session").put("arguments", move))));
+        tablet.syncOne();
+        phone.pull();
+        var stale = assertThrows(Engine.Failure.class, () -> phone.apply("alert_action", current));
+        assertEquals("stale_alert", stale.error.getString("code"));
+        assertEquals(0, phone.status.getInt("pending"));
+        phone.apply("alert_action", phone.button("finish"));
+        phone.syncOne();
+        tablet.pull();
+        assertTrue(only(tablet.item(), "plans").getBoolean("finished"));
+        assertFalse(tablet.item().optBoolean("done"));
     }
 }

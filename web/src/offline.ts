@@ -60,6 +60,8 @@ function isAlarm(value: unknown): value is Alarm {
     typeof value.item_id === 'string' &&
     typeof value.title === 'string' &&
     typeof value.body === 'string' &&
+    typeof value.kind === 'string' &&
+    typeof value.day === 'string' &&
     Number.isSafeInteger(value.at) &&
     Number.isSafeInteger(value.revision)
   )
