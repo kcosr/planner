@@ -178,10 +178,25 @@ type Update = {
   addToTop?: SaveOptions['addToTop']
   alert?: SaveOptions['alert']
   moveDraft?: FormDraft
+  removal?: string
 }
-type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert' | 'moveDraft'> & {
+type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert' | 'moveDraft' | 'removal'> & {
   occurrence?: Plan
   once?: boolean
+}
+
+// Saving a title or notes from Reschedule → Edit doesn't act on the
+// reminder. Keep its guard for changes to the work or its alerts.
+function scheduleChanged(before: Item, after: Item) {
+  return (
+    before.done !== after.done ||
+    before.due !== after.due ||
+    before.dueAlert !== after.dueAlert ||
+    before.timing !== after.timing ||
+    historyChanged(before, after) ||
+    JSON.stringify(before.dueRepeat) !== JSON.stringify(after.dueRepeat) ||
+    JSON.stringify(before.plans) !== JSON.stringify(after.plans)
+  )
 }
 
 // The series prompt is kept in state. Read the current save status here
@@ -289,7 +304,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           (draft && !draft.current()) ||
           (retrying && opened && opened.findLast((d) => d.isConnected && d.open) !== dialogs().at(-1))
         ) {
-          if (draft && confirmed && !resumeEditor(draft, confirmed))
+          if (draft && confirmed && !resumeEditor(draft, confirmed, !!options.alert))
             return notify('Earlier changes saved. Copy your new edits before reopening this item.')
           return notify('Earlier changes saved. New edits are still open.')
         }
@@ -299,7 +314,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   // Advance only to this receipt's revision. A newer remote edit keeps
   // the usual stale-form protection even when Retry returns success.
-  function resumeEditor(draft: EditorDraft, { seq, library, lists }: Confirmation) {
+  function resumeEditor(draft: EditorDraft, { seq, library, lists }: Confirmation, actedOnAlert: boolean) {
     if (original) {
       const saved = lists.find((l) => l.id === original.id && l.revision === seq)
       if (!saved) return false
@@ -322,7 +337,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       const source = root && date != null ? (occurrences(root, date, date)[0] ?? upcoming(root, saved)) : undefined
       const item = editorItem(saved, source)
       if (!editor.current?.resume?.(draft.item, item)) return false
-      setEdit({ ...edit, item, source })
+      // A confirmed move can retire the original alert. A metadata-only
+      // Retry still needs that guard if the owner then changes the time.
+      setEdit({ ...edit, item, source, alert: actedOnAlert ? undefined : edit.alert })
     }
     return true
   }
@@ -765,7 +782,19 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
     setEdit({ item: i, fresh: true, showPlan: !unplanned })
   }
-  function commit({ i, show: target, message, jump, why, series, beforeId, addToTop, alert, moveDraft }: Update) {
+  function commit({
+    i,
+    show: target,
+    message,
+    jump,
+    why,
+    series,
+    beforeId,
+    addToTop,
+    alert,
+    moveDraft,
+    removal,
+  }: Update) {
     const existing = items.find((x) => x.id === i.id)
     // Renames can leave the item revision unchanged. Block a stale name
     // still in this request, but allow the owner to correct it in the form.
@@ -786,14 +815,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       next = { ...library, items: ordered }
       value = ordered.find((x) => x.id === i.id)!
     }
+    // Removal acts on the saved placement, independently of the open
+    // draft. Only confirming the same removal can replay that request.
+    const intent = removal && 'remove:' + removal + ':' + series.map((s) => s.scope).join(',')
+    if (intent && editor.current?.retryUnchanged(intent)) return
+    const trigger = sourceAlert(i)
+    const metadataOnly = trigger && existing && value && !series.length && !scheduleChanged(existing, value)
     const options = {
       item: { id: i.id, value },
       allowLate: !!why,
       series,
       addToTop,
-      alert: alert ?? sourceAlert(i),
+      alert: alert ?? (metadataOnly ? undefined : trigger),
     }
-    saveForm(next, message, options, moveDraft ?? editor.current, () => {
+    const finish = () => {
       if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
       warning(null)
       close()
@@ -831,7 +866,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (main === 'Calendar' && !existing && !i.plans.length && isKept(i, keptLists)) message += ' · Kept on list'
       const conflict = target && target.start !== null && overlaps(items, i, target)[0]
       notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
-    })
+    }
+    saveForm(next, message, options, moveDraft ?? editor.current, finish, intent)
   }
   function save(i: Item, message: string, target?: Plan, { occurrence, once, ...context }: SaveContext = {}) {
     const before = items.find((x) => x.id === i.id)
@@ -1258,6 +1294,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
   }
   function detach(i: Item, p: Plan) {
+    const remaining = { ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) }
+    const removal = seriesKey(p) + ':' + p.day
     if (i.event && !p.repeat) {
       ask(
         <Dialog title="Delete appointment?" close={() => ask(null)}>
@@ -1269,9 +1307,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               <button onClick={() => ask(null)}>Cancel</button>
               <button
                 className="primary"
-                onClick={() =>
-                  save({ ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) }, 'Appointment deleted')
-                }
+                onClick={() => save(remaining, 'Appointment deleted', undefined, { removal })}
               >
                 Delete appointment
               </button>
@@ -1283,12 +1319,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     const action =
       p.start !== null ? 'Unscheduled' : p.day === today ? 'Removed from Today' : 'Removed from Day list'
-    save(
-      { ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) },
-      i.event ? 'Appointment updated' : action + ' · Still in ' + i.list,
-      undefined,
-      { occurrence: p.series ? p : undefined },
-    )
+    save(remaining, i.event ? 'Appointment updated' : action + ' · Still in ' + i.list, undefined, {
+      occurrence: p.series ? p : undefined,
+      removal,
+    })
   }
   const organizer: Organize = {
     views,

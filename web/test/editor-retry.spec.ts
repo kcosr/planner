@@ -583,3 +583,119 @@ test('a five-digit year cannot replace a valid placement or repeat date', async 
   await expect(editor).toHaveCount(0)
   expect((await planner.state()).items[0].plans).toMatchObject([{ day: today, until: null, repeat: 'weekly' }])
 })
+
+for (const repeating of [false, true])
+  test(
+    'Save after failed appointment removal edits notes instead of deleting ' +
+      (repeating ? 'an occurrence' : 'the event'),
+    async ({ page, planner }) => {
+      const list_id = (await planner.state()).lists[0].id
+      const day = new Date().toISOString().slice(0, 10)
+      await planner.op('create_event', {
+        list_id,
+        title: 'Dentist',
+        day,
+        start: '09:00',
+        ...(repeating && { repeat: 'weekly' }),
+      })
+      await button(page.getByRole('navigation', { name: 'Main' }), 'Calendar').click()
+      await button(page.getByRole('group', { name: 'Calendar range' }), 'Day').click()
+      await page.locator('.blockItem').click()
+      const editor = dialog(page, 'Appointment')
+      await button(editor, 'More options').click()
+      await editor.getByLabel('Notes', { exact: true }).fill('Keep this')
+      await button(editor, 'Delete appointment').click()
+      const prompt = dialog(page, repeating ? 'Remove repeating time' : 'Delete appointment?')
+      await loseSave(page, button(prompt, repeating ? 'This occurrence' : 'Delete appointment'), false)
+      if (!repeating) await button(prompt, 'Cancel').click()
+
+      const sent = page.waitForRequest('**/api/batch')
+      await button(editor, 'Save').click()
+      expect((await sent).postDataJSON().steps).toMatchObject([{ name: 'update_event' }])
+      await expect(editor).toHaveCount(0)
+      expect((await planner.state()).items).toMatchObject([{ notes: 'Keep this', plans: [{ day, skip: [] }] }])
+    },
+  )
+
+async function reminderEditor(page: Page, planner: Planner) {
+  const list_id = (await planner.state()).lists[0].id
+  const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  await planner.op('create_task', { list_id, title: 'Call', session: { day, start: '09:00', minutes: 30 } })
+  const [plan] = (await planner.state()).items[0].plans
+  await planner.op('set_reminder', {
+    id: plan.id,
+    expected_revision: plan.revision,
+    source: 'plan',
+    minutes_before: [0],
+  })
+  const {
+    alarms: [alert],
+  } = await (await page.request.get(planner.origin + '/api/alarms')).json()
+  const query = new URLSearchParams({ alert: alert.id, at: String(alert.at), view: 'reschedule' })
+  await page.goto(planner.origin + '/?' + query)
+  await button(dialog(page, 'Reschedule'), 'Edit').click()
+  const editor = dialog(page, 'Work session')
+  return {
+    editor,
+    title: editor.getByLabel('Title', { exact: true }),
+    starts: editor.getByLabel('Starts'),
+    save: button(editor, 'Save'),
+    alert,
+  }
+}
+
+test('reminder editor releases the original alert after Retry confirms a time change', async ({
+  page,
+  planner,
+}) => {
+  const { editor, starts, save, title } = await reminderEditor(page, planner)
+  await starts.fill('10:30')
+  const confirm = await loseSave(page, save, false)
+  await title.fill('Later title')
+  await confirm()
+  await expect(editor.locator('form')).toHaveAttribute('aria-busy', 'false')
+  await starts.fill('11:45')
+  const sent = page.waitForRequest('**/api/batch')
+  await save.click()
+  expect((await sent).postDataJSON().alert).toBeUndefined()
+  await expect(editor).toHaveCount(0)
+  expect((await planner.state()).items).toMatchObject([{ title: 'Later title', plans: [{ start: 705 }] }])
+})
+
+for (const moving of [false, true])
+  test(
+    'reminder editor with a dismissed alert ' + (moving ? 'protects the schedule' : 'can still edit the title'),
+    async ({ page, planner }) => {
+      const { editor, starts, save, title, alert } = await reminderEditor(page, planner)
+      await planner.op('dismiss_reminder', {
+        id: alert.id,
+        expected_revision: (await planner.state()).items[0].revision,
+      })
+      await title.fill('New title')
+      if (moving) await starts.fill('11:45')
+      const sent = page.waitForRequest('**/api/batch')
+      await save.click()
+      expect((await sent).postDataJSON().alert).toEqual(moving ? { id: alert.id, at: alert.at } : undefined)
+      if (moving) await expect(page.locator('.plannerFault')).toContainText('This reminder changed')
+      else await expect(editor).toHaveCount(0)
+      expect((await planner.state()).items).toMatchObject([
+        { title: moving ? 'Call' : 'New title', plans: [{ start: 540 }] },
+      ])
+    },
+  )
+
+test('reminder editor keeps the time guard after Retry of a title alone', async ({ page, planner }) => {
+  const { editor, starts, save, title, alert } = await reminderEditor(page, planner)
+  await title.fill('Updated title')
+  const confirm = await loseSave(page, save, false)
+  await starts.fill('11:45')
+  await confirm()
+  await expect(editor.locator('form')).toHaveAttribute('aria-busy', 'false')
+  await planner.op('dismiss_reminder', {
+    id: alert.id,
+    expected_revision: (await planner.state()).items[0].revision,
+  })
+  await save.click()
+  await expect(page.locator('.plannerFault')).toContainText('This reminder changed')
+  expect((await planner.state()).items).toMatchObject([{ title: 'Updated title', plans: [{ start: 540 }] }])
+})
