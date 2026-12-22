@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.KeyguardManager;
+import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.job.JobScheduler;
@@ -39,7 +40,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -386,13 +389,28 @@ public class PlannerDeviceTest {
             SystemClock.sleep(Math.max(0, at + 100 - System.currentTimeMillis()));
             app.sendBroadcast(new Intent(app, AlarmReceiver.class));
             app.sendBroadcast(new Intent(app, AlarmReceiver.class));
-            await("one session and one due notification", () -> manager.getActiveNotifications().length == 2);
-            var posts = manager.getActiveNotifications();
-            assertNotEquals(posts[0].getTag(), posts[1].getTag());
+            String plan = "setup:" + registration;
+            var expected = Set.of(new AlarmQueue.Key("work", at).tag(plan), new AlarmQueue.Key("due", at).tag(plan));
+            await("one session and one due notification", () -> postedTags(manager).containsAll(expected));
+            var posted = postedTags(manager);
+            assertEquals(expected, new HashSet<>(posted));
+            assertEquals("Each alert is posted once", 2, posted.size());
             runner.runOnMainSync(() -> Reminders.setBackground(app, false));
             await("cancelled notifications", () -> manager.getActiveNotifications().length == 0);
             assertEquals(registration, Device.current(app).id());
         }
+    }
+
+    /** The tag of every open notification except the group summary that Android adds by itself. */
+    private static List<String> postedTags(NotificationManager manager) {
+        // 0x400 is Notification.FLAG_AUTOGROUP_SUMMARY, which the SDK hides. A
+        // summary posted by the application lacks it and still counts.
+        int automatic = Notification.FLAG_GROUP_SUMMARY | 0x400;
+        var tags = new ArrayList<String>();
+        for (var post : manager.getActiveNotifications()) {
+            if ((post.getNotification().flags & automatic) != automatic) tags.add(post.getTag());
+        }
+        return tags;
     }
 
     private String alert(String id, long at) {
