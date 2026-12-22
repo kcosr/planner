@@ -49,12 +49,37 @@ fn grouped_capture_survives_losing_its_home_and_tag_on_the_server() {
         if detach {
             get(&mut s, "detach");
         }
+        let group = get(&mut s, "status")["conflicts"][0]["waiting_list"].clone();
+        assert!(group.is_string());
+        let lists = s["working"]["lists"].as_array_mut().unwrap();
+        lists.iter_mut().find(|l| l["id"] == group).unwrap()["order"] = json!(i64::MAX);
+        let seq = s["generation"].clone();
+        assert!(
+            call(
+                &mut s,
+                "resolve",
+                json!({"choice":"copy","id":add["operation_id"],"review_seq":seq,"list_id":group})
+            )
+            .is_err()
+        );
         let new_list = Uuid::new_v4();
         edit(
             &mut s,
             "create_list",
             json!({"id":new_list,"name":"New home"}),
         );
+        let seq = s["working"]["lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["id"] == json!(OTHER))
+            .unwrap()["revision"]
+            .clone();
+        let shuffle = batch(json!([step(
+            "reorder_list",
+            json!({"id":OTHER,"expected_revision":seq,"after":group})
+        )]));
+        assert_eq!(call(&mut s, "edit", shuffle).unwrap_err().code, "conflict");
         let status = get(&mut s, "status");
         call(&mut s,"resolve",json!({"choice":"copy","id":add["operation_id"],"review_seq":status["generation"],"list_id":new_list})).unwrap();
         let snap = get(&mut s, "snapshot");

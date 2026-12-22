@@ -80,6 +80,28 @@ impl State {
         now: DateTime<Utc>,
     ) -> Result<Value> {
         self.generation = self.next()?;
+        // Keep the display-only row out of any rebalance when creating a
+        // rescue list. It reserves no persistent position on the server.
+        if let Some(group) = self.waiting_list()
+            && self
+                .working
+                .lists
+                .iter()
+                .any(|l| l.id == group && l.order > i64::MAX - 1024)
+        {
+            let last = self
+                .working
+                .lists
+                .iter()
+                .filter(|l| l.id != group)
+                .map(|l| l.order)
+                .max()
+                .unwrap_or_default();
+            if let Some(list) = self.working.lists.iter_mut().find(|l| l.id == group) {
+                list.order = last.saturating_add(1).min(i64::MAX - 1024);
+            }
+            db::normalize(&mut self.working);
+        }
         let mut undoable = false;
         if kind == "undo" {
             self.undo(id, uuid(&body["undo_id"])?, now)?;
@@ -536,7 +558,12 @@ fn unique(name: &mut String, taken: &mut BTreeSet<String>) {
 
 impl Action {
     fn uses_list(&self, id: Uuid) -> bool {
-        [&self.before, &self.proposed].into_iter().any(|side| {
+        merge::steps(&self.body).iter().any(|s| {
+            s["name"] == "reorder_list"
+                && ["before", "after"]
+                    .iter()
+                    .any(|key| uuid(&s["arguments"][key]).ok() == Some(id))
+        }) || [&self.before, &self.proposed].into_iter().any(|side| {
             side.lists.iter().any(|l| l.id == id)
                 || side.items.iter().any(|i| i.list == id)
                 || side.views.iter().any(|v| v.list_ids().any(|l| *l == id))
