@@ -398,13 +398,7 @@ for (const from of ['error notice', 'draft'])
     await page.unroute('**/api/batch')
     const settled = page.waitForRequest('**/api/batch')
     if (from === 'draft') await button(unfinished(page), 'Try again').tap()
-    else {
-      // The error notice moves to the open dialog with the next plan update.
-      const other = await save(planner, 'From another device', { url: '' })
-      await expect(button(editor(page), 'Retry')).toBeVisible()
-      await planner.op('delete_task', { id: other.id, expected_revision: other.revision })
-      await button(editor(page), 'Retry').tap()
-    }
+    else await button(editor(page), 'Retry').tap()
     expect((await settled).postData()).toBe(bodies[0])
     await addKeptDraft(page, planner, ['Read it', 'Reply'])
     expect((await find(planner, saved.id)).notes).toBe('Original\n\nOnly once')
@@ -473,24 +467,89 @@ test('a refused retry unlocks the note for another choice', async ({ page, plann
   expect((await planner.state()).items.map((i) => [i.title, i.notes])).toContainEqual(['Separate', 'Mine'])
 })
 
-test('a retry that finishes after leaving the draft does not close the next one', async ({ page, planner }) => {
+test('discarding the share withdraws Retry for its unsent note, even after a remote edit', async ({
+  page,
+  planner,
+}) => {
   const saved = await save(planner, 'Article')
   await android(page, planner, { text: url })
-  await share(page, { subject: 'Next', text: 'https://other.example.test/' })
+  await share(page, { subject: 'Next', text: url })
   await button(panel(page), 'Add note to Article').tap()
-  await noteDialog(page).getByLabel('Note to add').fill('Late')
+  await noteDialog(page).getByLabel('Note to add').fill('Discard me')
   await loseReplies(page, false)
   await button(noteDialog(page), 'Add note').tap()
   await expect(button(noteDialog(page), 'Retry')).toBeVisible()
+  await page.unroute('**/api/batch')
   await button(noteDialog(page), 'Back').tap()
+  await expect(button(unfinished(page), 'Try again')).toBeVisible()
   await button(editor(page), 'Cancel').tap()
   await button(question(page, 'Discard changes?'), 'Discard changes').tap()
   await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Next')
+  await expect(button(page, 'Retry')).toHaveCount(0)
+  await planner.op('update_task', { id: saved.id, expected_revision: saved.revision, title: 'Renamed' })
+  await expect(button(panel(page), 'Open Renamed')).toBeVisible()
+  await expect(button(page, 'Retry')).toHaveCount(0)
+  await expect(unfinished(page)).toHaveCount(0)
+  expect((await find(planner, saved.id)).notes).toBe('')
+})
+
+for (const reply of ['delayed', 'lost'])
+  test(`a ${reply} reply to a note already sent cannot close or leave Retry on the next share`, async ({
+    page,
+    planner,
+  }) => {
+    const saved = await save(planner, 'Article')
+    await android(page, planner, { text: url })
+    await share(page, { subject: 'Next', text: 'https://other.example.test/' })
+    await button(panel(page), 'Add note to Article').tap()
+    await noteDialog(page).getByLabel('Note to add').fill('Already sent')
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    let sends = 0
+    await page.route('**/api/batch', async (route) => {
+      // In the lost case, hold the final reply after the automatic retry.
+      if (++sends === 1 && reply === 'lost') return route.abort()
+      const response = await route.fetch()
+      await held
+      if (reply === 'lost') return route.abort()
+      await route.fulfill({ response })
+    })
+    try {
+      await button(noteDialog(page), 'Add note').tap()
+      await expect.poll(async () => (await find(planner, saved.id)).notes).toBe('Already sent')
+      expect(await back(page)).toBe(true)
+      await expect(noteDialog(page)).toHaveCount(0)
+      expect(await back(page)).toBe(true)
+      await button(question(page, 'Leave while saving?'), 'Leave editor').tap()
+      await expect(editor(page)).toHaveCount(0)
+    } finally {
+      release()
+    }
+    await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Next')
+    await expect(button(page, 'Retry')).toHaveCount(0)
+    await expect(unfinished(page)).toHaveCount(0)
+    expect((await find(planner, saved.id)).notes).toBe('Already sent')
+  })
+
+test('Retry for Add without note keeps a later edit to that unfinished note', async ({ page, planner }) => {
+  const saved = await save(planner, 'Article')
+  await android(page, planner, { subject: 'Separate', text: url })
+  await button(panel(page), 'Add note to Article').tap()
+  await noteDialog(page).getByLabel('Note to add').fill('First draft')
+  await button(noteDialog(page), 'Back').tap()
+  await button(editor(page), 'Add separate task').tap()
+  await loseReplies(page, false)
+  await button(question(page, 'Add without this note?'), 'Add without note').tap()
+  const retry = button(editor(page), 'Retry')
+  await expect(retry).toBeVisible()
   await page.unroute('**/api/batch')
-  // The error notice moves to the open dialog with the next plan update.
-  await save(planner, 'From another device', { url: '' })
-  await button(editor(page), 'Retry').tap()
-  await expect.poll(async () => (await find(planner, saved.id)).notes).toBe('Late')
-  await expect(page.getByText('Note added to Article')).toBeVisible()
-  await expect(editor(page).getByLabel('Title', { exact: true })).toHaveValue('Next')
+  const note = unfinished(page).getByLabel('Unfinished note')
+  await note.fill('Revised text')
+  await retry.tap()
+  await expect(page.getByText('Earlier changes saved. New edits are still open.')).toBeVisible()
+  await expect(note).toHaveValue('Revised text')
+  expect((await planner.state()).items).toMatchObject([
+    { id: saved.id, notes: '' },
+    { title: 'Separate', notes: '' },
+  ])
 })

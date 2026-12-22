@@ -5,6 +5,7 @@ import { dateLabel, type Item } from './calendar'
 import { linkMatches, noteFromShare } from './links'
 import { ListDot } from './listMarker'
 import type { SaveOutcome } from './records'
+import { useFormDraft } from './store'
 import './duplicateLink.css'
 
 /** Tells what a saved note leaves behind: a draft with nothing more to save, one
@@ -130,12 +131,11 @@ export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean, 
   const [missing, miss] = useState('')
   // A retry runs the callback from the first attempt. Read the draft as it is
   // when the note is saved, including changes made while waiting to try again.
-  const state = useRef<ReturnType<Settle>>('gone')
+  // The share owns Retry even after Back closes the note dialog.
+  const noteForm = useFormDraft()
+  const draftEdited = useRef(edited)
   useLayoutEffect(() => {
-    state.current = edited ? 'edited' : 'done'
-    return () => {
-      state.current = 'gone'
-    }
+    draftEdited.current = edited
   }, [edited])
   const find = (id: string) => matches.find((i) => i.id === id)
   const current = target && find(target.id)
@@ -146,6 +146,7 @@ export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean, 
   }
   return {
     matched: matches.length > 0,
+    note,
     find,
     /** Explain why Open kept the draft instead. */
     miss,
@@ -266,12 +267,14 @@ export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean, 
             // Hold the text steady while the plan updates, and keep it if the save fails.
             type(text)
             append(current, text, (outcome, retry) => {
+              noteForm.remember(outcome === 'unknown' ? retry : undefined)
+              if (!noteForm.current()) return 'gone'
               hold(outcome === 'unknown' ? { title: current.title, retry } : null)
               if (outcome === 'saved') {
                 type(null)
                 choose(null)
               }
-              return state.current
+              return draftEdited.current ? 'edited' : 'done'
             })
           }}
         />
