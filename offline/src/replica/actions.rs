@@ -470,6 +470,9 @@ impl Action {
             for plan in &item.plans {
                 map.insert(plan.id, Uuid::new_v4());
             }
+            for step in &item.checklist {
+                map.insert(step.id, Uuid::new_v4());
+            }
             if let Some(id) = arg.get("list_id") {
                 item.list = uuid(id)?;
             }

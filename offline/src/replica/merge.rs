@@ -45,17 +45,19 @@ fn content<T: Serialize>(record: &T) -> Value {
     if let Some(o) = v.as_object_mut() {
         o.remove("revision");
     }
-    if let Some(plans) = v.get_mut("plans").and_then(Value::as_array_mut) {
-        for p in plans {
-            p.as_object_mut().unwrap().remove("revision");
+    for children in ["plans", "checklist"] {
+        if let Some(rows) = v.get_mut(children).and_then(Value::as_array_mut) {
+            for row in rows {
+                row.as_object_mut().unwrap().remove("revision");
+            }
         }
     }
     v
 }
 
 // A Day-list decision reviews the named task, its deadlines and its schedule.
-// An unrelated note, URL, star, tag or list-order change need not interrupt
-// delivery of the entire selection. Keep other command checks strict.
+// An unrelated note, URL, checklist, star, tag or list-order change need not
+// interrupt delivery of the entire selection. Keep other command checks strict.
 fn decision_content(name: &str, item: &Item) -> Value {
     let mut value = content(item);
     if matches!(
@@ -63,7 +65,7 @@ fn decision_content(name: &str, item: &Item) -> Value {
         "add_to_day_list" | "move_day_entry" | "move_session_to_day_list"
     ) && let Some(fields) = value.as_object_mut()
     {
-        for key in ["notes", "url", "focus", "tags", "order"] {
+        for key in ["notes", "url", "checklist", "focus", "tags", "order"] {
             fields.remove(key);
         }
     }
@@ -95,6 +97,13 @@ fn item_fields(i: &Item) -> Fields {
         p.as_object_mut().unwrap().remove("order");
         fields.insert(format!("plan/{}", plan.id), p);
         fields.insert(format!("plan/{}/order", plan.id), json!(plan.order));
+    }
+    // Checking, renaming and moving a step are separate decisions.
+    for step in &i.checklist {
+        let path = format!("step/{}", step.id);
+        fields.insert(format!("{path}/title"), json!(step.title));
+        fields.insert(format!("{path}/done"), json!(step.done));
+        fields.insert(format!("{path}/order"), json!(step.order));
     }
     fields
 }
@@ -193,6 +202,13 @@ fn revision(data: &Data, id: &Value) -> Option<i64> {
                 .find(|p| p.id == id)
                 .map(|p| p.revision)
         })
+        .or_else(|| {
+            data.items
+                .iter()
+                .flat_map(|t| &t.checklist)
+                .find(|s| s.id == id)
+                .map(|s| s.revision)
+        })
         .or_else(|| data.lists.iter().find(|l| l.id == id).map(|l| l.revision))
         .or_else(|| data.tags.iter().find(|l| l.id == id).map(|l| l.revision))
         .or_else(|| data.views.iter().find(|l| l.id == id).map(|l| l.revision))
@@ -221,6 +237,16 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
         }
         if name == "create_task" && args["session"].is_object() && args["session"]["id"].is_null() {
             args["session"]["id"] = json!(Uuid::new_v4());
+        }
+        if name == "create_task"
+            && let Some(steps) = args.get_mut("checklist").and_then(Value::as_array_mut)
+        {
+            for step in steps
+                .iter_mut()
+                .filter(|s| s.is_object() && s["id"].is_null())
+            {
+                step["id"] = json!(Uuid::new_v4());
+            }
         }
         if name == "add_to_day_list" && args["day"].is_null() {
             args["day"] = json!(data.today(now));
@@ -594,6 +620,7 @@ impl Action {
         let steps = body["steps"]
             .as_array_mut()
             .ok_or_else(|| Error::invalid("Missing steps."))?;
+        checklist::rebase(steps, &self.proposed, data, force);
         steps.retain_mut(|s| {
             let name = s["name"].as_str().unwrap_or("").to_owned();
             let args = &mut s["arguments"];
@@ -694,6 +721,9 @@ fn remap_data(data: &mut Data, map: &Aliases) {
         for p in &mut i.plans {
             remap(&mut p.id, map);
         }
+        for step in &mut i.checklist {
+            remap(&mut step.id, map);
+        }
     }
     if let Some(entries) = data
         .settings
@@ -729,7 +759,7 @@ fn remap_args(value: &mut Value, map: &Aliases) {
                     }
                 }
                 "arguments" | "confirm_past_due" | "session" => remap_args(v, map),
-                "guard" | "steps" => {
+                "guard" | "steps" | "checklist" => {
                     if let Some(values) = v.as_array_mut() {
                         for item in values {
                             remap_args(item, map);
@@ -762,6 +792,11 @@ impl Action {
     ) -> Result<()> {
         if self.action != "batch" {
             return Ok(());
+        }
+        if reviewed {
+            let restored = checklist::replacements(steps(&self.body), &self.before, current);
+            self.remap(&restored);
+            map.extend(restored);
         }
         let mut adopted = Aliases::new();
         let mut days = Vec::new();
