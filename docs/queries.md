@@ -108,7 +108,7 @@ Before creating a task for a web page, call `list_tasks` with its full address i
 
 Planner compares the addresses without opening them. To search for part of an address, use `text`. The filter also works in `search`, `list_events` and the other collections. A task’s link requires `list_tasks`, and an appointment’s link requires `list_events`.
 
-To add to a task you find, use [`append_note`](commands.md#add-to-an-existing-note).
+To add to a task you find, use [`append_note`](commands.md#add-to-an-existing-note) with the same link as `expected_url`.
 
 ## Schedules and reminders
 

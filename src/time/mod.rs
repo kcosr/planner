@@ -11,7 +11,7 @@ pub use alarms::{
     Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, prune_overrides,
     reminder_times, restore_overrides, set_override,
 };
-pub use checks::{clock, validate_item, validate_plan, validate_settings, web_link};
+pub use checks::{clock, validate_item, validate_plan, validate_settings};
 pub use deadlines::{
     Completion, DueRepeat, complete, correct, due_dates, next_due, next_unsettled, recorded,
     revert, settled,

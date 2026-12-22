@@ -520,6 +520,44 @@ async fn append_note_keeps_newer_edits_and_every_other_field() {
         json!({"id":task,"text":"Rename","title":"Changed"}),
         "invalid_input",
     );
+    // A caller that chose the task by its link can require that link.
+    let same = json!({"id":task,"text":"By link","expected_url":"https://EXAMPLE.test/article"});
+    h.call("append_note", same.clone()).await;
+    h.call(
+        "update_task",
+        json!({"id":task,"expected_revision":h.item(task).revision,"url":format!("{url}?page=2")}),
+    )
+    .await;
+    let before = h.item(task).clone();
+    h.reject("append_note", same.clone(), "conflict");
+    h.reject(
+        "append_note",
+        json!({"id":event,"text":"No link","expected_url":url}),
+        "conflict",
+    );
+    h.reject(
+        "append_note",
+        json!({"id":task,"text":"Bad","expected_url":"example.test"}),
+        "invalid_input",
+    );
+    // An empty link is a condition too, not the same as leaving it out.
+    let unlinked = |id| json!({"id":id,"text":"No link","expected_url":""});
+    h.reject("append_note", unlinked(task), "conflict");
+    h.call("append_note", unlinked(event)).await;
+    assert_eq!(h.item(event).notes, "Agenda\n\nNo link");
+    assert_eq!(h.item(task), &before);
+    // The answer reveals the address, so the caller must be able to read it.
+    let by_link = |id, url| json!({"id":id,"text":"Read","expected_url":url});
+    h.allow(&["append_note"]);
+    h.reject("append_note", by_link(task, &before.url), "forbidden");
+    h.reject("append_note", same, "forbidden");
+    h.allow(&["append_note", "list_events"]);
+    h.reject("append_note", by_link(task, &before.url), "forbidden");
+    h.reject("append_note", by_link(event, &before.url), "conflict");
+    h.allow(&["append_note", "list_tasks"]);
+    h.reject("append_note", by_link(event, &before.url), "forbidden");
+    h.call("append_note", by_link(task, &before.url)).await;
+
     // Appending and rewriting are independent permissions.
     h.allow(&["update_task", "update_event"]);
     h.reject("append_note", json!({"id":task,"text":"No"}), "forbidden");

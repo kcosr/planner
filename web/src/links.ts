@@ -79,7 +79,7 @@ export function sharedFields(subject: string, text: string) {
   return { title, url, notes: trimUrl(lines.join('\n')) }
 }
 
-// Mirrors src/queries/links.rs. Parsing ignores spelling differences such as
+// Mirrors src/links.rs. Parsing ignores spelling differences such as
 // letter case in the host. A different path, query or fragment is another page.
 export function sameLink(a?: string, b?: string) {
   const left = webLink(a)
@@ -96,7 +96,8 @@ type Saved = {
   done: boolean
 }
 
-/** Tasks already holding this link. Open tasks come first, then the latest changes. */
+/** Tasks already holding this link. Open tasks come first. Revisions order the
+ * rest only roughly, since a phone gives every change in one sync the same one. */
 export function linkMatches<T extends Saved>(items: T[], url?: string): T[] {
   if (!webLink(url)) return []
   return items
@@ -119,4 +120,11 @@ export function noteFromShare(
   const known =
     !start || title === webLink(draft.url)?.hostname || title === trimUrl(task.title) || notes.includes(start)
   return [known ? '' : title, notes].filter((text) => text && !saved.includes(text)).join('\n\n')
+}
+
+/** Move an unfinished note into a draft. Repeat nothing the draft already says. */
+export function joinNote(notes: string, text: string) {
+  const lines = (value: string) => '\n' + value.trim() + '\n'
+  if (!notes.trim() || lines(text).includes(lines(notes))) return text
+  return lines(notes).includes(lines(text)) ? notes : notes.trimEnd() + '\n\n' + text
 }

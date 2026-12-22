@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { linkMatches, noteFromShare, sameLink, sharedFields } from '../src/links.ts'
+import { joinNote, linkMatches, noteFromShare, sameLink, sharedFields } from '../src/links.ts'
 
 test('Android browser shares keep a single link and prefer the supplied title', () => {
   const url = 'https://example.test/path_(test)?q=a%20b&ref=two#here'
@@ -91,7 +91,7 @@ test('only spellings of the same address count as the same link', () => {
   assert.equal(sameLink('not a link', 'not a link'), false)
 })
 
-test('matching tasks list open work first, then the latest change, and leave out appointments', () => {
+test('matching tasks list open work first and leave out appointments', () => {
   const url = 'https://example.test/post'
   const row = (id: string, fields = {}) => ({
     id,
@@ -130,4 +130,14 @@ test('a proposed note keeps shared text that the saved task lacks and repeats no
   assert.equal(note('', url + '\nRead by Friday'), '')
   const long = 'x'.repeat(130)
   assert.equal(note('', long + '\n' + url), long)
+})
+
+test('an unfinished note joins the draft without losing or repeating a line', () => {
+  assert.equal(joinNote('', 'Mine'), 'Mine')
+  assert.equal(joinNote('A quote', 'Mine'), 'A quote\n\nMine')
+  assert.equal(joinNote('A quote\n', '  Mine'), 'A quote\n\n  Mine')
+  assert.equal(joinNote('A quote', 'Headline\n\nA quote\n- [ ] Check'), 'Headline\n\nA quote\n- [ ] Check')
+  assert.equal(joinNote('First\nMine\nLast', 'Mine'), 'First\nMine\nLast')
+  // Part of a longer line is not the same note.
+  assert.equal(joinNote('Call Bob', 'Call'), 'Call Bob\n\nCall')
 })

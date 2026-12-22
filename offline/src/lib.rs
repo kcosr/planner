@@ -9,6 +9,8 @@ pub mod changes;
 #[path = "../../src/commands/mod.rs"]
 mod commands;
 pub mod import;
+#[path = "../../src/links.rs"]
+mod links;
 #[path = "../../src/model.rs"]
 pub mod model;
 pub mod registry;

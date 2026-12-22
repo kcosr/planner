@@ -97,10 +97,11 @@ Planner checks the shared link against every task on the phone, including comple
 | **Add note** | Shows the shared text for you to edit, then adds it below the task’s current notes. Everything else stays the same, and a completed task stays completed. |
 | **Add separate task** | Saves the draft as a new task with the same link. |
 
-- Open tasks come first, then the most recently changed. If more than three match, tap **Show more**.
+- Open tasks come first. If more than three match, tap **Show more**.
 - The whole address must match, including anything after `?` or `#`. Capital letters in the site name make no difference. Planner never opens the page or combines tasks for you.
-- **Back** in **Add note** returns to the draft and keeps your text. **Undo** removes a note you just added.
-- If the notes also changed on another device before the phone syncs, Planner keeps both. If the task was deleted there, the note waits in **Sync details** for you to decide.
+- **Back** in **Add note** returns to the draft and keeps your text under **Unfinished note**. Add it to any of the saved tasks, or tap **Use in new task**. Planner asks before you leave it behind. **Undo** removes a note you just added.
+- If Planner cannot confirm that a note was saved, the text stays locked. Tap **Try again** or **Retry**. The note is never added twice.
+- If the notes also changed on another device before the phone syncs, Planner keeps both. If the task was deleted or given another link there, the note waits in **Sync details** for you to decide.
 
 ## Back and notifications
 

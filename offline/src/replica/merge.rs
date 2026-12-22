@@ -683,6 +683,15 @@ impl Action {
             {
                 args["expected_revision"] = json!(r);
             }
+            // The owner compared the links and chose to apply this anyway.
+            // Keep even a missing link as a condition. Another device can
+            // still point the task at a page the owner has not seen.
+            if force
+                && args.get("expected_url").is_some()
+                && let Some(item) = data.items.iter().find(|i| Some(i.id) == id)
+            {
+                args["expected_url"] = json!(item.url);
+            }
             if matches!(name.as_str(), "update_task" | "update_event")
                 && let Some(old) = self.before.items.iter().find(|i| Some(i.id) == id)
             {

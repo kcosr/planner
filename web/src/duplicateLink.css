@@ -89,6 +89,22 @@
 .duplicateLinks > .minorLink {
   justify-self: start;
 }
+.unfinishedNote {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.unfinishedNote .row {
+  gap: 12px;
+}
+.unfinishedNote button {
+  flex: none;
+  min-height: 36px;
+  padding-inline: 14px;
+  font-size: 13px;
+}
 .currentNotes summary {
   width: max-content;
   padding: 4px 0;

@@ -1,12 +1,17 @@
 //! Decide if two links are the same address. The Android share editor applies
 //! the same rule in web/src/links.ts, using the browser's URL parser.
-use crate::{
-    model::{Error, Result},
-    time::web_link,
-};
+use crate::model::{Error, Result};
 use url::Url;
 
-pub(super) struct Link {
+pub fn web_link(value: &str) -> bool {
+    !value.chars().any(|c| c.is_whitespace() || c.is_control())
+        && value.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
+        && Url::parse(value).is_ok_and(|url| url.has_host())
+}
+
+pub struct Link {
     text: String,
     address: Option<Url>,
 }
@@ -16,7 +21,7 @@ impl Link {
         let text = value.trim();
         if !web_link(text) {
             return Err(Error::invalid(
-                "Use a complete web address starting with https:// or http:// in url. Use text to search part of an address.",
+                "Use a complete web address starting with https:// or http://.",
             ));
         }
         Ok(Self {

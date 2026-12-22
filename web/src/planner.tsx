@@ -11,6 +11,7 @@ import {
   type Destination,
 } from './organizer'
 import { shortcuts } from './catalogNames'
+import type { DuplicateActions } from './duplicateLink'
 import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
@@ -454,14 +455,21 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   )
   // Neither action moves the screen behind the draft, even when the saved task
   // is outside the active view. The next queued share opens once this closes.
-  async function appendNote(i: Item, text: string, operation: string) {
+  const appendNote: DuplicateActions['append'] = (i, text, settled) => {
     let message = 'Note added to ' + i.title
-    if (!(await persist(library, message, { appendNote: { id: i.id, text, operation } }))) return
-    close()
     if (i.done) message += ' · Still completed'
     if (!matches(i, scope)) message += ' · Hidden by ' + scope.name
     else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
-    notify(message)
+    void storeSave(library, message, {
+      appendNote: { id: i.id, text, url: i.url! },
+      settled(outcome, retry) {
+        // Retry can finish long after the user left this draft for something else.
+        const waiting = settled(outcome, retry)
+        if (outcome !== 'saved') return
+        if (waiting) close()
+        notify(message)
+      },
+    })
   }
   function draftTask(title: string, list: string, choice?: string) {
     return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
@@ -1309,7 +1317,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       <Details
         key={edit.item.id + (edit.suggestTime ? ':schedule' : '')}
         {...edit}
-        duplicates={edit.shared ? { open, append: (...args) => void appendNote(...args) } : undefined}
+        duplicates={edit.shared ? { open, append: appendNote } : undefined}
         items={items}
         candidates={tasks}
         chooseTags={edit.fresh && !edit.shared ? taskView.tagsAny : undefined}

@@ -746,8 +746,26 @@ async fn agents_find_a_saved_link_and_append_once_while_the_owner_edits_the_note
         "conflict",
     )
     .await;
+    // The owner moves the task to another page after the agent finds it.
+    let revision = item(&s.state(&desk).await, &saved)["revision"].clone();
+    let edit = op(json!({"id":saved["id"],"expected_revision":revision,"url":format!("{url}-2")}));
+    ok(s.write(&desk, "ops/update_task", &edit)).await;
+    let state = s.state(&desk).await;
+    let by_link = op(json!({"id":saved["id"],"text":"Wrong page","expected_url":url}));
+    error(
+        s.post("ops/append_note", &by_link).bearer_auth(token),
+        409,
+        "conflict",
+    )
+    .await;
     // Revoking either permission takes effect on the next call.
     ok(grant(&["append_note"])).await;
+    error(
+        s.post("ops/append_note", &by_link).bearer_auth(token),
+        403,
+        "forbidden",
+    )
+    .await;
     error(
         s.post("ops/list_tasks", &json!({"url":url}))
             .bearer_auth(token),

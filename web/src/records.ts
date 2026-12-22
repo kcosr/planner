@@ -53,9 +53,14 @@ export type Snapshot = {
   views: RawView[]
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
+// After an unknown outcome the change may have been saved. Only the identical
+// request is safe to repeat, so hold the text behind it until that settles.
+export type SaveOutcome = 'saved' | 'rejected' | 'unknown'
 export type SaveOptions = {
+  /** Runs after every attempt that was sent, including Retry from the error notice. */
+  settled?: (outcome: SaveOutcome, retry: () => void) => void
   item?: { id: string; value: Item | null }
-  appendNote?: { id: string; text: string; operation: string }
+  appendNote?: { id: string; text: string; url: string }
   addToTop?: 'task' | 'day_entry'
   dayList?: { day: number; tasks: Entry[] }
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
@@ -276,10 +281,11 @@ export function commandsFor(
 ) {
   if (options.appendNote) {
     // The server adds to its latest notes, so this needs no revision guard.
-    const { id, text } = options.appendNote
+    // The link chose this task, so it must still be there when the note lands.
+    const { id, text, url } = options.appendNote
     if (!(index ? index.get(id) : state.items.find((i) => i.id === id)))
       throw Error('This task was deleted. Go back to choose another action.')
-    return { steps: [{ name: 'append_note', arguments: { id, text } }] as Step[], guard: [] }
+    return { steps: [{ name: 'append_note', arguments: { id, text, expected_url: url } }] as Step[], guard: [] }
   }
   if (options.dayList) {
     // One reviewed batch gives the whole selection one Undo. Bind each

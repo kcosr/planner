@@ -3,7 +3,7 @@ import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
 import { bundled, onChange, request } from './offline'
 import { Coordinator, PlannerUpdated, applyPull, snapshot, syncProtocol, type Feed, type Pull } from './feed'
-import { commandsFor, type Library, type SaveOptions, type Snapshot } from './records'
+import { commandsFor, type Library, type SaveOptions, type SaveOutcome, type Snapshot } from './records'
 export type { Library, Snapshot }
 
 export type Alarm = { id: string; revision: number; at: number; title: string; body: string; item_id: string }
@@ -337,8 +337,14 @@ async function write(action: Action, data: Record<string, unknown>): Promise<Rec
     return send()
   }
 }
-async function change(action: Action, body: Record<string, unknown>, approved = false): Promise<boolean> {
-  if (state.updated || state.busy || state.status !== 'ready') return false
+// An ignored attempt sent nothing new, or its reply belongs to a closed plan.
+async function change(
+  action: Action,
+  body: Record<string, unknown>,
+  approved = false,
+  retry = () => void change(action, body),
+): Promise<SaveOutcome | 'ignored'> {
+  if (state.updated || state.busy || state.status !== 'ready') return 'ignored'
   const current = epoch
   emit({ busy: true, fault: undefined })
   try {
@@ -367,22 +373,23 @@ async function change(action: Action, body: Record<string, unknown>, approved = 
               },
             })
           })
-          if (!go || current !== epoch) return false
+          if (current !== epoch) return 'ignored'
+          if (!go) return 'rejected'
         }
         step.arguments.confirm_past_due = warning.confirm_past_due
       }
     }
-    if (current !== epoch) return false
+    if (current !== epoch) return 'ignored'
     lastUndo = result.undoable ? String(body.operation_id) : undefined
     emit({ canUndo: !!lastUndo })
     await catchUp(result.seq)
-    return current === epoch
+    return current === epoch ? 'saved' : 'ignored'
   } catch (e) {
-    if (current === epoch) {
-      if (e instanceof ApiError && e.problem.code === 'conflict') void recover()
-      fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(action, body))
-    }
-    return false
+    if (current !== epoch) return 'ignored'
+    if (e instanceof ApiError && e.problem.code === 'conflict') void recover()
+    const final = e instanceof ApiError && !e.problem.retryable
+    fail(e, final ? undefined : retry)
+    return final ? 'rejected' : 'unknown'
   } finally {
     if (current === epoch) emit({ busy: false })
   }
@@ -401,17 +408,20 @@ export function useLibrary() {
         if (current !== epoch) return false
         const batch = commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
-        return change(
-          'batch',
-          { operation_id: options.appendNote?.operation ?? uid(), ...batch },
-          options.allowLate,
-        )
+        const body = { operation_id: uid(), ...batch }
+        const retry = () => void send()
+        const send = async () => {
+          const outcome = await change('batch', body, options.allowLate, retry)
+          if (outcome !== 'ignored') options.settled?.(outcome, retry)
+          return outcome === 'saved'
+        }
+        return send()
       } catch (e) {
         fail(e)
         return false
       }
     },
-    undo: async () => (lastUndo ? change('undo', { operation_id: uid(), undo_id: lastUndo }) : false),
+    undo: async () => !!lastUndo && (await change('undo', { operation_id: uid(), undo_id: lastUndo })) === 'saved',
   }
 }
 export const useSettingsData = () => useStore().settings

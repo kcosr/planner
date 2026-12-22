@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import {
   Bell,
   Ellipsis,
@@ -19,7 +20,7 @@ import {
 import { Confirm, Dialog, IconButton } from './app/ui'
 import { useDuplicateLinks, type DuplicateActions } from './duplicateLink'
 import { ItemLink, LinkedTitle } from './itemLink'
-import { trimUrl, webLink } from './links'
+import { joinNote, trimUrl, webLink } from './links'
 import { useStore } from './store'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
@@ -286,7 +287,8 @@ export function Details({
     }
   })
   const [draft, setDraft] = useState(proposal)
-  const [discard, promptDiscard] = useState<{ leave: () => void } | null>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const [question, ask] = useState<{ about: 'close' | 'add' } | { about: 'open'; task: Item } | null>(null)
   const { busy } = useStore()
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
   const [anotherDay, chooseDay] = useState<string | null>(null)
@@ -358,7 +360,7 @@ export function Details({
   // A suggested time is an unsaved change to the plan, but closing its
   // editor should only warn after the user actually changes the proposal.
   const dirty =
-    duplicateLinks.dirty || (touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft)))
+    !!duplicateLinks.warning || (touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft)))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -368,11 +370,22 @@ export function Details({
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
-  const leave = (next: () => void) => {
-    if (!dirty) next()
-    else promptDiscard({ leave: next })
+  const dismiss = () => (dirty ? ask({ about: 'close' }) : close())
+  // The plan can change while the question waits for an answer. Leave the draft
+  // only for a task that still has this link, and open its latest version.
+  function openSaved(task: Item) {
+    const current = duplicateLinks.find(task.id)
+    ask(null)
+    if (current) duplicates?.open(current)
+    else duplicateLinks.miss(task.title)
   }
-  const dismiss = () => leave(close)
+  function keepNote(note: string) {
+    flushSync(() => {
+      patch({ notes: joinNote(draft.notes ?? '', note) })
+      reveal([...new Set<Field>([...extra, 'notes'])])
+    })
+    form.current?.querySelector<HTMLElement>('.note textarea, .renderNote')?.focus()
+  }
   function changeType(event: boolean) {
     choose(false)
     if (event === draft.event) return
@@ -415,6 +428,15 @@ export function Details({
     if (invalidUrl && !expanded && !extra.includes('url')) reveal([...extra, 'url'])
   }, [invalidUrl, expanded, extra])
   const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
+  function submit() {
+    if (!canSave) return
+    save(
+      quick || existingMode ? i : { ...i, title: i.title.trim(), tags },
+      existingMode || quick ? 'Scheduled · Still in ' + i.list : fresh ? 'Added to ' + i.list : 'Changes saved',
+      p,
+      settings.addToTop ? topTarget : undefined,
+    )
+  }
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     addToTop: '',
@@ -949,22 +971,15 @@ export function Details({
           className="stack details"
           inert={busy}
           aria-busy={busy}
+          ref={form}
           onSubmit={(e) => {
             e.preventDefault()
-            if (canSave)
-              save(
-                quick || existingMode ? i : { ...i, title: i.title.trim(), tags },
-                existingMode || quick
-                  ? 'Scheduled · Still in ' + i.list
-                  : fresh
-                    ? 'Added to ' + i.list
-                    : 'Changes saved',
-                p,
-                settings.addToTop ? topTarget : undefined,
-              )
+            if (duplicateLinks.warning) ask({ about: 'add' })
+            else submit()
           }}
         >
-          {duplicates && duplicateLinks.panel((task) => leave(() => duplicates.open(task)))}
+          {duplicates &&
+            duplicateLinks.panel((task) => (dirty ? ask({ about: 'open', task }) : openSaved(task)), keepNote)}
           {fresh && !shared && (
             <div className="segment kind">
               <button type="button" aria-pressed={!i.event && !existingMode} onClick={() => changeType(false)}>
@@ -1174,18 +1189,33 @@ export function Details({
           </form>
         </Dialog>
       )}
-      {discard && (
+      {question?.about === 'add' ? (
         <Confirm
-          title={busy ? 'Leave while saving?' : 'Discard changes?'}
-          body={
-            busy
-              ? 'The request has already been sent. Check the saved item after leaving.'
-              : 'The changes to this item have not been saved.'
-          }
-          action={busy ? 'Leave editor' : 'Discard changes'}
-          onAccept={discard.leave}
-          close={() => promptDiscard(null)}
+          title="Add without this note?"
+          body={duplicateLinks.warning + ' The new task will not include it.'}
+          action="Add without note"
+          onAccept={() => {
+            ask(null)
+            submit()
+          }}
+          close={() => ask(null)}
         />
+      ) : (
+        question && (
+          <Confirm
+            title={busy ? 'Leave while saving?' : 'Discard changes?'}
+            body={
+              busy
+                ? 'The request has already been sent. Check the saved item after leaving.'
+                : duplicateLinks.warning
+                  ? duplicateLinks.warning + ' This shared task has not been saved either.'
+                  : 'The changes to this item have not been saved.'
+            }
+            action={busy ? 'Leave editor' : 'Discard changes'}
+            onAccept={() => (question.about === 'open' ? openSaved(question.task) : close())}
+            close={() => ask(null)}
+          />
+        )
       )}
       {customize && (
         <FieldSettings
