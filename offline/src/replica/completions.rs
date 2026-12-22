@@ -270,6 +270,19 @@ impl Action {
                 continue;
             }
             let before = mine.item().clone();
+            // A queued proposal records the exact yearly day, even if the
+            // move omitted it. Prefer that choice over inferring it from
+            // the old month. The move can precede a completion in this save.
+            if name == "set_due_date"
+                && step["arguments"]["due_repeat"].is_null()
+                && let Some(rule @ DueRepeat::Yearly { .. }) = before.due_repeat
+                && let Some(saved) = find(&self.proposed, id)
+                && let Some(due) = added(old, saved).next().map(|c| c.due).or(saved.due)
+                && step["arguments"]["due"] == json!(due)
+                && saved.due_repeat == Some(rule.anchored(due))
+            {
+                step["arguments"]["due_repeat"] = json!(saved.due_repeat);
+            }
             batch::canonical_yearly(name, &mut step["arguments"], &mine.data);
             let understood = mine.run(&step);
             let after = mine.item();

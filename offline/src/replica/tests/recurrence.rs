@@ -1905,8 +1905,13 @@ fn stored_yearly_anchors_survive_a_phone_restart_without_server_rows() {
 }
 
 #[test]
-fn queued_yearly_moves_keep_their_saved_leap_day_when_rebuilt() {
-    for explicit in [false, true] {
+fn queued_yearly_moves_keep_their_recorded_day_when_rebuilt() {
+    for (explicit, saved, expected) in [
+        (true, 31, 29),
+        (false, 31, 29),
+        (false, 28, 28),
+        (true, 28, 28),
+    ] {
         let mut s = paired(json!([repeating(
             "2027-01-31",
             json!({"every":"yearly","day":31}),
@@ -1916,23 +1921,24 @@ fn queued_yearly_moves_keep_their_saved_leap_day_when_rebuilt() {
             &mut s,
             "set_due_date",
             json!({"id":TASK,"expected_revision":40,"due":"2027-02-28",
-            "due_repeat":{"every":"yearly","day":29}}),
+            "due_repeat":{"every":"yearly","day":expected}}),
         );
-        // Earlier copies clipped day 31 to the end of every February.
-        s["working"]["items"][0]["due_repeat"]["day"] = json!(31);
+        // Both rules display February 28 now, but only a clipped day 31
+        // should advance to the 29th in the next leap year.
+        s["working"]["items"][0]["due_repeat"]["day"] = json!(saved);
         let action = &mut s["queue"][0];
-        action["proposed"]["items"][0]["due_repeat"]["day"] = json!(31);
+        action["proposed"]["items"][0]["due_repeat"]["day"] = json!(saved);
         let args = &mut action["body"]["steps"][0]["arguments"];
         if explicit {
-            args["due_repeat"]["day"] = json!(31);
+            args["due_repeat"]["day"] = json!(saved);
         } else {
             args.as_object_mut().unwrap().remove("due_repeat");
         }
         pull(&mut s, 41, json!([]));
         assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
-        assert_eq!(live(&mut s)["due_repeat"]["day"], 29);
+        assert_eq!(live(&mut s)["due_repeat"]["day"], expected);
         let msg = sent(&mut s);
-        assert_eq!(msg[0]["arguments"]["due_repeat"]["day"], 29);
+        assert_eq!(msg[0]["arguments"]["due_repeat"]["day"], expected);
         assert_eq!(sent(&mut s), msg);
     }
 }
