@@ -6,6 +6,7 @@ use planner::{
     db::Database,
     model::{Completion, Data, DueRepeat, Error, Item, Plan, Step},
     registry::{Context, tool, tools, with_grants},
+    time,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -475,6 +476,156 @@ async fn deadline_decisions_are_collected_and_stay_bound_to_each_task() {
     h.reject("update_tasks", args, "forbidden");
 }
 
+/// Due on January 23 after its January 16 occurrence was finished early.
+fn weekly(title: &str) -> Item {
+    Item {
+        title: title.into(),
+        due: Some(day("2027-01-23")),
+        due_repeat: Some(DueRepeat::Weekly {}),
+        completions: vec![Completion {
+            id: Uuid::new_v4(),
+            due: day("2027-01-16"),
+            completed_on: day("2027-01-12"),
+            next_due: day("2027-01-23"),
+        }],
+        ..Default::default()
+    }
+}
+
+fn decision(item: &Item, due: &str, day: &str) -> Value {
+    json!({
+        "task_id":item.id,"revision":item.revision,"due":due,"day":day,
+        "start":null,"minutes":null,"repeat":null,"until":null
+    })
+}
+
+#[tokio::test]
+async fn reopening_a_group_checks_the_day_against_each_restored_deadline() {
+    let mut h = Harness::new().await;
+    let review = h.seed(weekly("Review")).await;
+    let done = Item {
+        title: "Report".into(),
+        done: true,
+        due: Some(day("2027-01-18")),
+        ..Default::default()
+    };
+    let report = h.seed(done).await;
+    let free = h.task("Any time").await;
+    let group = [review, report, free];
+    let removed = h.item(review).completions[0].id;
+    let mut args = json!({"tasks":h.edits(&group),"done":false,"starred":true,"day":"2027-01-20"});
+    let expected = json!([
+        decision(h.item(review), "2027-01-16", "2027-01-20"),
+        decision(h.item(report), "2027-01-18", "2027-01-20"),
+    ]);
+    let error = h.reject("update_tasks", args.clone(), "deadline_warning");
+    assert_eq!(error.details.unwrap()["confirm_past_due"], expected);
+
+    // Only a decision about the restored deadline counts.
+    for (key, value) in [
+        ("due", json!("2027-01-23")),
+        ("day", json!("2027-01-21")),
+        ("revision", json!(h.item(review).revision + 1)),
+        ("task_id", json!(free)),
+    ] {
+        args["confirm_past_due"] = expected.clone();
+        args["confirm_past_due"][0][key] = value;
+        let error = h.reject("update_tasks", args.clone(), "deadline_warning");
+        assert_eq!(
+            error.details.unwrap()["confirm_past_due"],
+            json!([expected[0]])
+        );
+    }
+
+    // A decision replaces none of the permissions.
+    args["confirm_past_due"] = expected;
+    let grants = [
+        "update_tasks",
+        "reopen_task",
+        "delete_completion",
+        "set_starred",
+        "add_to_day_list",
+        "get_task",
+    ];
+    for (missing, named) in [
+        ("reopen_task", "reopen_task"),
+        ("delete_completion", "delete_completion"),
+        ("add_to_day_list", "add_to_day_list"),
+        ("get_task", "Task read permission"),
+    ] {
+        let others: Vec<_> = grants.into_iter().filter(|g| *g != missing).collect();
+        h.allow(&others);
+        let error = h.reject("update_tasks", args.clone(), "forbidden");
+        assert!(error.message.contains(named), "{error:?}");
+    }
+    h.allow(&grants);
+    let (result, used) = h.used("update_tasks", args).await;
+    assert_eq!(used, grants.iter().map(|g| g.to_string()).collect());
+    let item = h.item(review);
+    assert_eq!(item.due, Some(day("2027-01-16")));
+    assert!(item.completions.is_empty() && !h.item(report).done);
+    assert_eq!(h.on_day("2027-01-20"), ["Review", "Report", "Any time"]);
+    let row = &result["tasks"][0];
+    assert_eq!(row["due"], "2027-01-16");
+    assert_eq!(row["completion_id"], json!(removed));
+    assert_eq!(row["day_entry_id"], json!(item.plans[0].id));
+    assert_eq!(row["revision"], item.revision);
+}
+
+#[tokio::test]
+async fn completing_a_group_checks_the_day_against_each_next_deadline() {
+    let mut h = Harness::new().await;
+    let mut weekly = weekly("Review");
+    weekly.due = Some(day("2027-01-16"));
+    weekly.completions.clear();
+    let review = h.seed(weekly).await;
+    let free = h.task("Any time").await;
+    let group = [review, free];
+    let mut args = json!({"tasks":h.edits(&group),"done":true,"starred":true,"day":"2027-01-25"});
+    let expected = json!([decision(h.item(review), "2027-01-23", "2027-01-25")]);
+    let error = h.reject("update_tasks", args.clone(), "deadline_warning");
+    assert_eq!(error.details.unwrap()["confirm_past_due"], expected);
+    // The deadline being settled is not the one the new entry would miss.
+    args["confirm_past_due"] = json!([decision(h.item(review), "2027-01-16", "2027-01-25")]);
+    let error = h.reject("update_tasks", args.clone(), "deadline_warning");
+    assert_eq!(error.details.unwrap()["confirm_past_due"], expected);
+
+    // January 20 is past the settled deadline and within the next one, so
+    // there is nothing to decide and no need to read the task.
+    let grants = [
+        "update_tasks",
+        "complete_task",
+        "set_starred",
+        "add_to_day_list",
+    ];
+    h.allow(&grants);
+    h.reject("update_tasks", args.clone(), "forbidden");
+    let mut within = args.clone();
+    within["day"] = json!("2027-01-20");
+    within["confirm_past_due"] = json!([]);
+    let (result, used) = h.used("update_tasks", within).await;
+    assert_eq!(used, grants.iter().map(|g| g.to_string()).collect());
+    let item = h.item(review);
+    assert_eq!((item.due, item.done), (Some(day("2027-01-23")), false));
+    assert_eq!(item.completions[0].due, day("2027-01-16"));
+    assert!(h.item(free).done);
+    assert_eq!(h.on_day("2027-01-20"), ["Review", "Any time"]);
+    let row = &result["tasks"][0];
+    assert_eq!(row["due"], "2027-01-23");
+    assert_eq!(row["completion_id"], json!(item.completions[0].id));
+    assert_eq!(row["day_entry_id"], json!(item.plans[0].id));
+
+    // The next completion can still go past its own deadline once confirmed.
+    h.ctx.grants = None;
+    let confirmed = decision(h.item(review), "2027-01-30", "2027-02-01");
+    let args = json!({
+        "tasks":h.edits(&[review]),"done":true,"day":"2027-02-01","confirm_past_due":[confirmed]
+    });
+    h.call("update_tasks", args).await;
+    assert_eq!(h.item(review).due, Some(day("2027-01-30")));
+    assert_eq!(h.on_day("2027-02-01"), ["Review"]);
+}
+
 #[tokio::test]
 async fn new_tasks_with_the_same_deadline_each_need_their_own_decision() {
     let mut h = Harness::new().await;
@@ -737,6 +888,25 @@ async fn a_scheduled_copy_keeps_only_unfinished_plans_from_today_on() {
     assert_eq!(h.on_day("2027-01-14"), ["Top", "Pack", "Other", "Pack"]);
 }
 
+fn january(date: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(2027, 1, date).unwrap()
+}
+
+/// Every date of a task's plans from today through `to`.
+fn dates(item: &Item, to: &str) -> Vec<(NaiveDate, Option<i32>)> {
+    let mut dates: Vec<_> = item
+        .plans
+        .iter()
+        .flat_map(|p| {
+            time::occurrences(p, january(13), day(to))
+                .into_iter()
+                .map(|d| (d, p.start))
+        })
+        .collect();
+    dates.sort();
+    dates
+}
+
 #[tokio::test]
 async fn a_scheduled_copy_skips_dates_settled_by_a_completion() {
     let mut h = Harness::new().await;
@@ -761,18 +931,122 @@ async fn a_scheduled_copy_skips_dates_settled_by_a_completion() {
         let args = json!({"id":source,"expected_revision":revision,"include_schedule":true});
         let copy = id(&h.call("duplicate_task", args).await);
         let item = h.item(copy);
-        let mut days: Vec<_> = item.plans.iter().map(|p| (p.day, p.start)).collect();
-        days.sort();
-        (item.due, days)
+        (item.due, dates(item, "2027-01-31"))
     };
     let today = day("2027-01-13");
-    let both = vec![(today, None), (today, Some(600))];
+    let mut both = vec![(today, None)];
+    both.extend((13..=16).map(|d| (january(d), Some(600))));
     assert_eq!(copy(&mut h).await, (Some(day("2027-01-16")), both));
-    // Today's work is done for the source. Its copy starts with what is left.
+    // Today's work is done for the source, and so is the deadline it settled
+    // early. Its copy has what is left between them.
     let args = json!({"id":source,"expected_revision":h.item(source).revision});
     h.call("complete_task", args).await;
-    let rest = vec![(day("2027-01-14"), Some(600))];
+    let rest = vec![(january(14), Some(600)), (january(15), Some(600))];
     assert_eq!(copy(&mut h).await, (Some(day("2027-01-23")), rest));
+}
+
+#[tokio::test]
+async fn an_endless_copy_leaves_out_later_dates_settled_early() {
+    let mut h = Harness::new().await;
+    // Two weekly deadlines were settled ahead of time on January 13.
+    let settled = |due: &str, next: &str| Completion {
+        id: Uuid::new_v4(),
+        due: day(due),
+        completed_on: day("2027-01-13"),
+        next_due: day(next),
+    };
+    let series = |repeat: &str, start: &str, skip: &[&str]| Plan {
+        repeat: Some(repeat.into()),
+        skip: skip.iter().map(|d| day(d)).collect(),
+        ..plan(start, Some(600))
+    };
+    let source = h
+        .seed(Item {
+            title: "Backup".into(),
+            due: Some(day("2027-01-30")),
+            due_repeat: Some(DueRepeat::Weekly {}),
+            completions: vec![
+                settled("2027-01-16", "2027-01-23"),
+                settled("2027-01-23", "2027-01-30"),
+            ],
+            plans: vec![
+                // An existing exception can fall on a settled date.
+                series("daily", "2027-01-11", &["2027-01-18", "2027-01-23"]),
+                // Both settled dates come first here.
+                series("weekly", "2027-01-16", &["2027-02-06"]),
+                // Nothing has happened yet in this one.
+                series("daily", "2027-01-22", &[]),
+            ],
+            ..Default::default()
+        })
+        .await;
+    let copy = async |h: &mut Harness| {
+        let revision = h.item(source).revision;
+        let mut args = json!({"id":source,"expected_revision":revision,"include_schedule":true});
+        // An endless series always goes past the deadline.
+        let error = h.reject("duplicate_task", args.clone(), "deadline_warning");
+        args["confirm_past_due"] = error.details.unwrap()["confirm_past_due"].take();
+        id(&h.call("duplicate_task", args).await)
+    };
+    let first = copy(&mut h).await;
+    let (old, new) = (h.item(source), h.item(first));
+    assert!(new.completions.is_empty());
+    let plans: Vec<_> = new.plans.iter().map(|p| (p.day, p.skip.clone())).collect();
+    assert_eq!(
+        plans,
+        [
+            (january(14), [16, 18, 23].map(january).to_vec()),
+            (january(22), vec![january(23)]),
+            (january(30), vec![day("2027-02-06")]),
+        ]
+    );
+    // The copy is open on exactly the dates that are open in the source.
+    let mut open = dates(old, "2027-04-30");
+    open.retain(|(d, _)| !time::settled(old, *d));
+    assert_eq!(dates(new, "2027-04-30"), open);
+
+    // Moving the deadline back opens those dates again for both.
+    let back = json!({"id":source,"expected_revision":h.item(source).revision,"due":"2027-01-14"});
+    h.call("set_due_date", back).await;
+    let second = copy(&mut h).await;
+    let daily = &h.item(second).plans[0];
+    assert_eq!(
+        (daily.day, daily.skip.clone()),
+        (january(14), [18, 23].map(january).to_vec())
+    );
+    assert_eq!(h.item(second).plans[1].day, january(16));
+}
+
+#[tokio::test]
+async fn a_copy_leaves_out_consecutive_dates_settled_early() {
+    let mut h = Harness::new().await;
+    let source = h
+        .seed(Item {
+            title: "Practice".into(),
+            due: Some(day("2027-01-15")),
+            due_repeat: Some(DueRepeat::Daily {}),
+            plans: vec![Plan {
+                repeat: Some("daily".into()),
+                until: Some(day("2027-01-19")),
+                ..plan("2027-01-14", Some(600))
+            }],
+            ..Default::default()
+        })
+        .await;
+    for _ in 15..=17 {
+        let args = json!({"id":source,"expected_revision":h.item(source).revision});
+        h.call("complete_task", args).await;
+    }
+    let revision = h.item(source).revision;
+    let mut args = json!({"id":source,"expected_revision":revision,"include_schedule":true});
+    let error = h.reject("duplicate_task", args.clone(), "deadline_warning");
+    args["confirm_past_due"] = error.details.unwrap()["confirm_past_due"].take();
+    let copy = id(&h.call("duplicate_task", args).await);
+    let copy = h.item(copy);
+    assert_eq!(copy.due, Some(january(18)));
+    assert_eq!(copy.plans[0].skip, [15, 16, 17].map(january));
+    let left = [14, 18, 19].map(|d| (january(d), Some(600)));
+    assert_eq!(dates(copy, "2027-01-31"), left);
 }
 
 #[tokio::test]
