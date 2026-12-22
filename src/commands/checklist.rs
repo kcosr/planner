@@ -75,17 +75,16 @@ pub(super) fn build(data: &Data, steps: Vec<NewStep>) -> Result<Vec<Step>> {
         .collect()
 }
 
-/// Move one step beside a neighbor. Returns whether its own position changed.
+/// Move one step beside a neighbor. Returns whether anything moved. The named
+/// step is always part of a move, even when its siblings are respaced too.
 fn place(steps: &mut [Step], position: &Position) -> Result<bool> {
     let keys = reordered(position, steps.iter().map(|s| (s.order, s.id)).collect())?;
-    let mut moved = false;
     for step in steps {
         if let Some(&order) = keys.get(&step.id) {
-            moved |= step.id == position.id && step.order != order;
             step.order = order;
         }
     }
-    Ok(moved)
+    Ok(!keys.is_empty())
 }
 
 pub(super) fn create_step(a: CreateStep, data: &mut Data, ctx: &Context) -> Result<Change> {

@@ -22,7 +22,7 @@ pub struct Edit {
 mod rules;
 pub use rules::{Preference, preference, setting_name, settings_for, stored_preference, validate};
 pub(crate) use rules::{RESERVED_NAMES, name_key, validate_view};
-use rules::{conflict, index_plans, stamp_plans, stamp_row, stamp_steps};
+use rules::{conflict, index_plans, index_steps, stamp_plans, stamp_row, stamp_steps};
 
 /// Read the latest planning change in the same snapshot as the query. The
 /// (seq,kind,id) primary key covers this backwards walk. Device preferences,
@@ -111,7 +111,19 @@ pub async fn persist(
             return Err(conflict());
         }
     }
-    stamp_steps(new, old, seq)?;
+    // A step's text lives in its task. Log only when its identity appears or
+    // goes away, so an ID stays retired after the step or its task is removed.
+    let steps = index_steps(old);
+    for id in stamp_steps(new, &steps, seq)? {
+        if !undoing && db::changed_after(tx, "steps", &id.to_string(), 0).await? {
+            return Err(conflict());
+        }
+        db::log_change(tx, seq, "steps", &id.to_string(), false).await?;
+    }
+    let remaining = index_steps(new);
+    for id in steps.keys().filter(|id| !remaining.contains_key(id)) {
+        db::log_change(tx, seq, "steps", &id.to_string(), true).await?;
+    }
     let current = index_plans(new);
     // Remove changed slots first so two placements can swap dates atomically.
     for (id, (_, prev)) in &originals {

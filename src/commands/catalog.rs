@@ -332,7 +332,9 @@ pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -
 }
 
 // Fractional positions in an integer gap. Rebalance only when neighbors are
-// adjacent. Absolute order values need not be stable across rebalances.
+// adjacent. Absolute order values need not be stable across rebalances, but the
+// moved row always gets a new one. Its revision and a phone's queued edit both
+// recognize a move by that change.
 pub(super) fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i64>> {
     if a.before.is_some() && a.after.is_some() {
         return Err(Error::invalid("Choose before or after, never both."));
@@ -343,7 +345,7 @@ pub(super) fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<Hash
         .iter()
         .position(|r| r.1 == a.id)
         .ok_or_else(not_found)?;
-    rows.remove(old);
+    let target = rows.remove(old);
     let pos = if let Some(neighbor) = a.before.or(a.after) {
         rows.iter()
             .position(|r| r.1 == neighbor)
@@ -369,9 +371,15 @@ pub(super) fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<Hash
     if let Some(v) = gap {
         map.insert(a.id, v);
     } else {
-        rows.insert(pos, (0, a.id));
+        let (order, id) = target;
+        rows.insert(pos, (0, id));
+        let first = if order == (pos as i64 + 1) * GAP {
+            2
+        } else {
+            1
+        };
         for (n, (_, id)) in rows.into_iter().enumerate() {
-            map.insert(id, (n as i64 + 1) * GAP);
+            map.insert(id, (n as i64 + first) * GAP);
         }
     }
     Ok(map)

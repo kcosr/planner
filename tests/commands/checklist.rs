@@ -93,6 +93,37 @@ async fn steps_keep_their_identity_through_every_edit() {
 }
 
 #[tokio::test]
+async fn respacing_siblings_reports_the_saved_revisions() {
+    let mut h = Harness::new().await;
+    let task = h.task("Launch").await;
+    let first = h.step(task, "First").await;
+    let second = h.step(task, "Second").await;
+    let third = h.step(task, "Third").await;
+    // Repeated insertion has used up the gap, and the target's own key happens
+    // to match its position after respacing.
+    let item = h.data.items.iter_mut().find(|i| i.id == task).unwrap();
+    for (step, order) in item.checklist.iter_mut().zip([2048, 4096, 4097]) {
+        step.order = order;
+    }
+    // The harness compares both receipt revisions with the reloaded row.
+    let moved = h
+        .call("reorder_step", with(h.edit(first), json!({"after":second})))
+        .await;
+    assert_eq!(moved["revision"], h.ctx.seq);
+    assert_eq!(moved["item_revision"], h.ctx.seq);
+    let order: Vec<_> = h.item(task).checklist.iter().map(|s| s.id).collect();
+    assert_eq!(order, [second, first, third]);
+
+    let added = h
+        .call(
+            "create_step",
+            json!({"task_id":task,"title":"Between","before":first}),
+        )
+        .await;
+    assert_eq!(added["item_revision"], h.ctx.seq);
+}
+
+#[tokio::test]
 async fn unchanged_steps_keep_their_revision() {
     let mut h = Harness::new().await;
     let task = h.task("Pack").await;

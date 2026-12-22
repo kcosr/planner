@@ -739,3 +739,72 @@ async fn checklist_attempts_replay_undo_and_leave_the_alarm_clock_alone() {
     assert_eq!(p.push(&undo).await.unwrap_err().code, "conflict");
     assert!(steps().await[1].2);
 }
+
+#[tokio::test]
+async fn a_removed_step_retires_its_identity_except_for_undo() {
+    let p = Plan::new().await;
+    let (task, other, step) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let checklist = json!([{"id":step,"title":"Pack"}]);
+    let mut create = p.task(1, task);
+    create["body"]["steps"][0]["arguments"]["checklist"] = checklist.clone();
+    p.push(&create).await.unwrap();
+    p.push(&p.task(2, other)).await.unwrap();
+
+    let reuse = async |after: i64| {
+        let mut nested = p.task(after, Uuid::new_v4());
+        nested["body"]["steps"][0]["arguments"]["checklist"] = checklist.clone();
+        let import = json!({"lists":[],"tags":[],"views":[],"settings":{},"items":[
+            {"id":Uuid::new_v4(),"list":p.inbox,"title":"Imported","checklist":checklist}
+        ]});
+        for request in [
+            p.batch(
+                after,
+                "create_step",
+                json!({"id":step,"task_id":other,"title":"Again"}),
+            ),
+            nested,
+            p.attempt(after, "import", import),
+        ] {
+            assert_eq!(p.push(&request).await.unwrap_err().code, "conflict");
+        }
+        assert_eq!(p.snapshot().await.seq, after);
+    };
+    let remove = p.batch(3, "delete_step", json!({"id":step,"expected_revision":2}));
+    p.push(&remove).await.unwrap();
+    reuse(4).await;
+    p.push(&p.attempt(4, "undo", json!({"undo_id":remove["operation_id"]})))
+        .await
+        .unwrap();
+    let restored = p.snapshot().await;
+    let item = restored.data.items.iter().find(|i| i.id == task).unwrap();
+    assert_eq!(
+        (item.checklist[0].id, item.checklist[0].revision),
+        (step, 5)
+    );
+
+    // Removing the task retires its steps too.
+    let remove = p.batch(5, "delete_task", json!({"id":task,"expected_revision":5}));
+    p.push(&remove).await.unwrap();
+    reuse(6).await;
+    p.push(&p.attempt(6, "undo", json!({"undo_id":remove["operation_id"]})))
+        .await
+        .unwrap();
+
+    // Undoing a creation retires the step as well.
+    let added = Uuid::new_v4();
+    let create = p.batch(
+        7,
+        "create_step",
+        json!({"id":added,"task_id":other,"title":"New"}),
+    );
+    p.push(&create).await.unwrap();
+    p.push(&p.attempt(8, "undo", json!({"undo_id":create["operation_id"]})))
+        .await
+        .unwrap();
+    let again = p.batch(
+        9,
+        "create_step",
+        json!({"id":added,"task_id":other,"title":"New"}),
+    );
+    assert_eq!(p.push(&again).await.unwrap_err().code, "conflict");
+}
