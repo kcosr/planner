@@ -266,15 +266,24 @@ test('a revision conflict with an empty delta repairs once in full and keeps the
   page.on('request', (r) => {
     if (r.url().includes('/api/sync/pull')) seen.push(r.url().includes('?after='))
   })
-  await page.route(
-    '**/api/batch',
-    (r) => r.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Conflict' } } }),
-    { times: 1 },
-  )
+  // Keep interception installed while the 409 triggers its immediate
+  // recovery pull. Removing a one-shot route can stall that request in Chromium.
+  let attempts = 0
+  await page.route('**/api/batch', (route) => {
+    attempts++
+    return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Conflict' } } })
+  })
+  const refused = page.waitForResponse('**/api/batch')
+  const delta = page.waitForResponse(pulls)
   const full = page.waitForResponse('**/api/sync/pull')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await full
+  expect((await refused).status()).toBe(409)
+  const empty = (await (await delta).json()) as Pull
+  expect(empty.after).toBe(empty.seq)
+  expect(empty.items).toEqual([])
+  expect(await (await full).json()).toMatchObject({ after: null, seq: empty.seq, items: [{ title: 'Existing' }] })
   await expect(field).toHaveValue('Draft')
+  expect(attempts).toBe(1)
   expect(seen).toEqual([true, false])
 })
 
