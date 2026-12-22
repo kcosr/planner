@@ -96,7 +96,8 @@ export type Organize = {
   lists: string[]
   selected: string
   tag: string
-  highlight: string
+  /** The task to show in Lists. Each request is a new object. */
+  jump?: { id: string }
   browse: (list: string, tag?: string, id?: string) => void
   newList: (list?: string) => void
   open: (i: Item, p?: Plan, options?: { showPlan?: boolean; field?: Field }) => void
@@ -692,8 +693,13 @@ export function TaskLists({ o }: { o: Organize }) {
     returning ? { query: previous.query, status: previous.status } : openTasks,
   )
   const { query: q, status } = filters
-  // Revealing a new task in the same list clears its filters and keeps the sort.
   const [sort, setSort] = useState(returning || !previous.key ? previous.sort : undefined)
+  // Revealing a task in the same list clears its filters. The sort and quick entry stay.
+  const [jump, follow] = useState(o.jump)
+  if (jump !== o.jump) {
+    follow(o.jump)
+    if (o.jump) setFilters(openTasks)
+  }
   useLayoutEffect(() => {
     const s = o.listState.current
     if (s.key === viewKey) {
@@ -712,7 +718,7 @@ export function TaskLists({ o }: { o: Organize }) {
     o.listState.current.status = status
     o.listState.current.query = q
     o.listState.current.sort = sort
-  }, [q, status, sort, viewKey])
+  }, [q, status, sort, viewKey, jump])
   const named = o.lists.includes(o.selected)
   const keptLists = useKeptLists()
   const { settings } = usePreferences()
@@ -748,17 +754,14 @@ export function TaskLists({ o }: { o: Organize }) {
   const selecting = o.selection.active
   const selectable = useSelectable(region, o.selection, filtered, settings.singleKeys)
   // A jump is consumed once. Returning to Lists restores the user's scroll position.
-  const reveal = useRef(returning ? '' : o.highlight)
+  const revealed = useRef(returning ? jump : undefined)
   useLayoutEffect(() => {
-    if (!reveal.current) return
-    const row = region.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(reveal.current)}"]`)
-    if (!row) {
-      if (status === 'Open' && rows.some((i) => i.id === reveal.current && i.done))
-        setFilters((f) => ({ ...f, status: 'All' }))
-      else reveal.current = ''
-      return
-    }
-    reveal.current = ''
+    if (!jump || revealed.current === jump) return
+    const row = region.current?.querySelector<HTMLElement>(`[data-task="${CSS.escape(jump.id)}"]`)
+    if (!row && status === 'Open' && rows.some((i) => i.id === jump.id && i.done))
+      return setFilters((f) => ({ ...f, status: 'All' }))
+    revealed.current = jump
+    if (!row) return
     row.scrollIntoView({ block: 'nearest' })
     if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches)
       row.animate(
@@ -813,7 +816,11 @@ export function TaskLists({ o }: { o: Organize }) {
               {named && !o.tag && keptLists.has(o.selected) && ' · Kept on list'}
             </small>
           </div>
-          <QuickEntry capture={o.capture} onAdded={() => setFilters(openTasks)} />
+          <QuickEntry
+            key={o.active.id ?? o.active.name}
+            capture={o.capture}
+            onAdded={() => setFilters(openTasks)}
+          />
           <TaskFilters value={filters} change={setFilters}>
             <SortButton sort={sort} change={setSort} />
           </TaskFilters>

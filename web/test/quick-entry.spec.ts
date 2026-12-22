@@ -280,6 +280,115 @@ test('quick entry and the editor agree on Inbox even after reordering lists, and
   await expect(page.locator('.entries .listTitle')).toHaveText(['Read the news', 'Breakfast'])
 })
 
+const listRows = (page: Page) => page.locator('.entries .listTitle')
+async function duplicate(page: Page, title: string, copy: string) {
+  await button(page, 'Actions for ' + title).click()
+  await page.getByRole('menuitem', { name: 'Duplicate task' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Duplicate task' })
+  await dialog.getByRole('textbox', { name: 'Title' }).fill(copy)
+  await dialog.getByRole('button', { name: 'Duplicate', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+}
+async function locate(page: Page, title: string) {
+  await button(page, 'Search').click()
+  await page.getByRole('combobox').fill(title)
+  await page.getByRole('option', { name: new RegExp('^' + title) }).click()
+}
+
+test('a draft and its list stay while other tasks are added, copied and found in the same list', async ({
+  page,
+  planner,
+}) => {
+  const inbox = (await planner.state()).lists[0].id
+  const errands = await planner.op('create_list', { name: 'Errands' })
+  await planner.op('create_task', { list_id: inbox, title: 'Read' })
+  await planner.op('create_view', { name: 'Work', all_lists: true })
+  const search = page.getByRole('searchbox', { name: 'Filter tasks' })
+  const draft = async (text: string, list?: string) => {
+    await expect(field(page)).toHaveValue(text)
+    if (list) await expect(destination(page)).toHaveValue(list)
+  }
+  await button(page, 'All tasks').click()
+  await destination(page).selectOption('Errands')
+  await field(page).fill('Buy stamps')
+
+  // Showing the copy still clears a filter that would hide it.
+  await search.fill('Read')
+  await duplicate(page, 'Read', 'Walk')
+  await expect(search).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Read', 'Walk'])
+  await draft('Buy stamps', 'Errands')
+
+  await search.fill('Read')
+  await button(page, 'New task').click()
+  const editor = page.getByRole('dialog', { name: 'New item' })
+  await editor.getByLabel('Title', { exact: true }).fill('Write')
+  await editor.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(search).toHaveValue('')
+  await expect(listRows(page)).toHaveText(['Read', 'Walk', 'Write'])
+  await draft('Buy stamps', 'Errands')
+
+  // Adding the draft clears it, and showing another task doesn't bring it back.
+  await field(page).press('Enter')
+  await draft('', 'Errands')
+  await expect(listRows(page)).toHaveText(['Read', 'Walk', 'Write', 'Buy stamps'])
+  await duplicate(page, 'Read', 'Run')
+  await draft('')
+  const { items } = await planner.state()
+  expect(items.filter((i) => i.title === 'Buy stamps')).toMatchObject([{ list: errands.id }])
+  expect(items).toHaveLength(5)
+
+  // A draft belongs to the list and saved view it was typed in.
+  await field(page).fill('Call home')
+  await button(page, 'Inbox').click()
+  await draft('')
+  await field(page).fill('Water plants')
+  await locate(page, 'Walk')
+  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
+  await draft('Water plants')
+  await button(page, 'All tasks').click()
+  await draft('')
+  await destination(page).selectOption('Errands')
+  await field(page).fill('Call home')
+  await chooseView(page, 'Work')
+  await draft('', 'Inbox')
+  await chooseView(page, 'Everything')
+  await draft('', 'Inbox')
+})
+
+test('finding a task during a slow save still clears the added title and nothing typed since', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Read' })
+  await button(page, 'Inbox').click()
+  for (const [title, later] of [
+    ['First', ''],
+    ['Second', 'Typed since'],
+  ]) {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/batch', async (route) => {
+      await held
+      await route.continue()
+    })
+    await field(page).fill(title)
+    await field(page).press('Enter')
+    await expect(add(page)).toBeDisabled()
+    await locate(page, 'Read')
+    await expect(field(page)).toHaveValue(title)
+    await expect(add(page)).toBeDisabled()
+    if (later) await field(page).fill(later)
+    release()
+    await expect(listRows(page).filter({ hasText: title })).toHaveCount(1)
+    await expect(field(page)).toHaveValue(later)
+    await page.unroute('**/api/batch')
+  }
+  expect((await planner.state()).items.map((i) => i.title)).toEqual(['Read', 'First', 'Second'])
+})
+
 test('changing dates during a save preserves newly typed text without carrying the old task or toast forward', async ({
   page,
   planner,

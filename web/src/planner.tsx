@@ -243,7 +243,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const setTag = (name: string) => selectTag(tagId(name))
   const listState = useRef(start.list)
   // Each search jump is a separate request, even when the same task is chosen twice.
-  const [jump, reveal] = useState<{ id: string; key: string }>()
+  const [jump, reveal] = useState<{ id: string }>()
   const [listEditor, setListEditor] = useState<{ original?: List } | null>(null)
   const original = listEditor?.original
   const staleList =
@@ -393,7 +393,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const same = list === selected && filter === tag
     if (id || !same) {
       listState.current.key = ''
-      if (!same) listState.current.sort = undefined
+      // Returning to Lists later shouldn't focus the row used before this one.
+      if (same) listState.current.task = ''
+      else listState.current.sort = undefined
     }
     if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || excludesTag(scope, filter)) {
       setViewId('Everything')
@@ -401,7 +403,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     selectList(listIdFor(list) ?? list)
     setTag(filter)
-    reveal(id ? { id, key: uid() } : undefined)
+    reveal(id ? { id } : undefined)
   }
   function calendar(i?: Item, p?: Plan) {
     navigate('Calendar')
@@ -1137,7 +1139,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     lists: visibleLists,
     selected,
     tag,
-    highlight: jump?.id ?? '',
+    jump,
     browse,
     calendar,
     save,
@@ -1818,7 +1820,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {sidebar.separator}
         <main className="planner">
           {main === 'Lists' ? (
-            <TaskLists key={JSON.stringify([selectedId, tag && filterId, jump?.key])} o={organizer} />
+            <TaskLists key={JSON.stringify([selectedId, tag && filterId])} o={organizer} />
           ) : main === 'Day' ? (
             <DayAgenda
               o={{ ...organizer, items: tasks }}

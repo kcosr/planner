@@ -16,7 +16,7 @@ Selecting a saved view in the sidebar filters tasks, appointments and the schedu
 
 For quick entry, type a title and press **Enter** or tap **Add**. In **Lists** the task starts unscheduled. In **Day** the same action also adds one untimed entry to the date on screen. One **Undo** reverses both changes. The field stays ready for the next title.
 
-Quick entry and the new task editor use the selected list. If several lists qualify, they prefer **Inbox** and let you change the destination. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Planner uses the first eligible list in your list order. New tasks inherit required tags and stars from the view. If a view allows several **Any of** tags, choose one when prompted. Dismissing the tag picker keeps the title you typed.
+Quick entry and the new task editor use the selected list. If several lists qualify, they prefer **Inbox** and let you change the destination. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Planner uses the first eligible list in your list order. New tasks inherit required tags and stars from the view. If a view allows several **Any of** tags, choose one when prompted. Dismissing the tag picker keeps the title you typed. In **Lists**, so does adding, duplicating or finding another task in the same list. Opening a different list or saved view clears it.
 
 On phones the round **+** stays visible while you scroll. Use it for extra details, appointments or existing tasks.
 
