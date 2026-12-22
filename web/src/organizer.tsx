@@ -145,7 +145,7 @@ export type Organize = {
   removeFromRow: (i: Item, p: Plan) => void
   calendar: (i?: Item, p?: Plan) => void
   order: (rows: Item[], source: Item, target: Item) => void
-  move: (i: Item, list: string) => void
+  move: (i: Item, list: string, draft?: FormDraft) => void
   more: (i: Item, context?: MenuContext) => void
   finish: (i: Item, p: Plan) => void
 }
@@ -1311,8 +1311,8 @@ export function ListDialog({
   previous?: List
   stale: boolean
   usedIn: string[]
-  remove?: () => void
-  order?: (offset: number) => void
+  remove?: (draft: FormDraft) => void
+  order?: (offset: number, draft: FormDraft) => void
   atStart: boolean
   atEnd: boolean
   save: (edit: Pick<List, 'name' | 'color' | 'keep_on_list'>, draft: FormDraft) => void
@@ -1326,16 +1326,16 @@ export function ListDialog({
   const name = value.trim()
   const issue = nameIssue('lists', name, catalog, previous?.id)
   const dirty = !previous || name !== previous.name || color !== previous.color || keep !== previous.keep_on_list
-  const canSave = !stale && dirty && !!name && !issue && (!color || validColor(color))
+  const canSave = draft.matches() || (!stale && dirty && !!name && !issue && (!color || validColor(color)))
   return (
-    <Dialog title={previous ? 'Edit list' : 'New list'} close={close}>
+    <Dialog title={previous ? 'Edit list' : 'New list'} close={close} locked={busy}>
       <form
         inert={busy}
         aria-busy={busy}
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (canSave) save({ name, color, keep_on_list: keep }, draft)
+          if (canSave && !draft.retryUnchanged()) save({ name, color, keep_on_list: keep }, draft)
         }}
       >
         <label>
@@ -1367,8 +1367,8 @@ export function ListDialog({
                 <button
                   className="border"
                   type="button"
-                  disabled={atStart || dirty || stale}
-                  onClick={() => order(-1)}
+                  disabled={!draft.matches('up') && (atStart || dirty || stale)}
+                  onClick={() => order(-1, draft)}
                 >
                   <ArrowUp />
                   Move up
@@ -1376,8 +1376,8 @@ export function ListDialog({
                 <button
                   className="border"
                   type="button"
-                  disabled={atEnd || dirty || stale}
-                  onClick={() => order(1)}
+                  disabled={!draft.matches('down') && (atEnd || dirty || stale)}
+                  onClick={() => order(1, draft)}
                 >
                   <ArrowDown />
                   Move down
@@ -1385,7 +1385,12 @@ export function ListDialog({
               </div>
             )}
             {remove ? (
-              <button type="button" className="danger" disabled={stale} onClick={remove}>
+              <button
+                type="button"
+                className="danger"
+                disabled={stale && !draft.matches('delete')}
+                onClick={() => remove(draft)}
+              >
                 Delete list
               </button>
             ) : (

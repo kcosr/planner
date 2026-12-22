@@ -175,8 +175,9 @@ type Update = {
   beforeId?: string
   addToTop?: SaveOptions['addToTop']
   alert?: SaveOptions['alert']
+  moveDraft?: FormDraft
 }
-type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert'> & {
+type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert' | 'moveDraft'> & {
   occurrence?: Plan
   once?: boolean
 }
@@ -246,6 +247,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     options: SaveOptions,
     draft: EditorDraft | null,
     finish: () => void,
+    intent = 'save',
   ) {
     const current = visit.current
     // Shortcuts without a form can still open another dialog while waiting.
@@ -255,8 +257,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     let retrying = false
     void storeSave(next, message, {
       ...options,
+      verifyUnchanged: draft?.unconfirmed,
       settled(outcome, retry, confirmed) {
-        draft?.remember(outcome === 'unknown' ? retry : undefined)
+        draft?.remember(outcome === 'unknown' ? retry : undefined, intent)
         if (outcome === 'unknown') retrying = true
         if (outcome !== 'saved' || current !== visit.current) return
         if (
@@ -282,6 +285,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       const saved = library.views.find((v) => v.id === builder.id && v.revision === seq)
       if (!saved) return false
       configure(saved)
+    } else if (menu) {
+      const saved = library.items.find((i) => i.id === menu.i.id && i.revision === seq)
+      if (!saved) return false
+      options({ ...menu, i: saved })
     } else if (edit && !edit.fresh && draft.item) {
       const saved = library.items.find((i) => i.id === edit.item.id && i.revision === seq)
       if (!saved) return false
@@ -360,7 +367,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const prev = lastToday.current
     lastToday.current = today
     if (prev === today) return
-    if (calendarDate === null) show(today)
+    // Following midnight keeps the current visit and its open draft.
+    if (calendarDate === null) positionCalendar(today)
     else if (month === prev) setMonth(today)
   }, [today])
   // Tasks chosen in one list or on one date. Another view starts over.
@@ -435,6 +443,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function show(day: number, t?: number | null) {
     visit.current++
+    positionCalendar(day, t)
+  }
+  function positionCalendar(day: number, t?: number | null) {
     setCalendarDate(day === today ? null : day)
     setMonth(day)
     if (t !== undefined && settings.calendarPane === (t === null ? 'Schedule' : 'Day list')) setShowBoth(true)
@@ -541,21 +552,27 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const dependentViews = views.filter(
     (g) => g.id && [...g.lists, ...(g.excludeLists ?? [])].includes(original?.name ?? ''),
   )
-  function deleteList() {
+  function deleteList(draft: FormDraft) {
+    if (draft.retryUnchanged('delete')) return
     const name = original?.name
     if (!name || staleList || dependentViews.length) return
     confirm({
       title: 'Delete list?',
       action: 'Delete list',
       body: 'Delete the empty list “' + name + '”?',
-      accept: () => void removeList(name),
+      accept: () =>
+        saveForm(
+          { ...library, lists: lists.filter((l) => l !== name) },
+          'List deleted',
+          {},
+          draft,
+          () => {
+            browse('All tasks')
+            notify('List deleted')
+          },
+          'delete',
+        ),
     })
-  }
-  async function removeList(name: string) {
-    if (await persist({ ...library, lists: lists.filter((l) => l !== name) }, 'List deleted')) {
-      browse('All tasks')
-      notify('List deleted')
-    }
   }
   const taskView =
     main === 'Lists' && tag
@@ -714,7 +731,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
     setEdit({ item: i, fresh: true, showPlan: !unplanned })
   }
-  function commit({ i, show: target, message, jump, why, series, beforeId, addToTop, alert }: Update) {
+  function commit({ i, show: target, message, jump, why, series, beforeId, addToTop, alert, moveDraft }: Update) {
     const existing = items.find((x) => x.id === i.id)
     // A catalog rename changes the names shown in the draft without
     // necessarily changing the item's revision. Never recreate an old tag.
@@ -735,7 +752,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       value = ordered.find((x) => x.id === i.id)!
     }
     const options = { item: { id: i.id, value }, allowLate: !!why, series, addToTop, alert }
-    saveForm(next, message, options, editor.current, () => {
+    saveForm(next, message, options, moveDraft ?? editor.current, () => {
       if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
       warning(null)
       close()
@@ -1326,8 +1343,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     schedule,
     remove: detach,
     removeFromRow,
-    move: (i, list) => {
-      if (i.list !== list) save({ ...i, list }, 'Moved to ' + list)
+    move: (i, list, moveDraft) => {
+      if (i.list !== list) save({ ...i, list }, 'Moved to ' + list, undefined, { moveDraft })
     },
     order: async (rows, i, dest) => {
       if (!rows.includes(i) || !rows.includes(dest) || i === dest) return
@@ -1575,19 +1592,26 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         stale={staleList}
         atStart={lists[0] === original?.name}
         atEnd={lists.at(-1) === original?.name}
-        order={async (direction) => {
+        order={(direction, draft) => {
+          const intent = direction < 0 ? 'up' : 'down'
+          if (draft.retryUnchanged(intent)) return
           const name = original!.name
           const from = lists.indexOf(name)
           const neighbor = lists[from + direction]
           if (from < 0 || !neighbor) return
-          if (
-            await persist(library, 'List order updated', {
+          saveForm(
+            library,
+            'List order updated',
+            {
               reorder: { kind: 'list', target: name, neighbor, edge: direction < 0 ? 'before' : 'after' },
-            })
-          ) {
-            close()
-            notify('List order updated')
-          }
+            },
+            draft,
+            () => {
+              close()
+              notify('List order updated')
+            },
+            intent,
+          )
         }}
         usedIn={dependentViews.map((v) => v.name)}
         close={close}
@@ -1688,24 +1712,26 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         close={close}
         remove={
           builder
-            ? () => {
+            ? (draft) => {
+                if (draft.retryUnchanged('delete')) return
                 if (!views.some((x) => x.id === builder.id && x.revision === builder.revision))
                   return notify('This view changed elsewhere. Reopen it before deleting.')
                 confirm({
                   title: 'Delete view?',
                   action: 'Delete view',
                   body: 'Delete “' + builder.name + '”? All lists and tasks stay in place.',
-                  accept: async () => {
-                    if (
-                      await persist(
-                        { ...library, views: views.filter((g) => g.id !== builder.id) },
-                        'View deleted',
-                      )
-                    ) {
-                      close()
-                      notify('View deleted')
-                    }
-                  },
+                  accept: () =>
+                    saveForm(
+                      { ...library, views: views.filter((g) => g.id !== builder.id) },
+                      'View deleted',
+                      {},
+                      draft,
+                      () => {
+                        close()
+                        notify('View deleted')
+                      },
+                      'delete',
+                    ),
                 })
               }
             : undefined

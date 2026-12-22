@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
 import { bundled, onChange, request } from './offline'
@@ -19,7 +19,7 @@ export type Alarm = {
   kind: 'session' | 'event' | 'day' | 'due'
 }
 type Schedule = { alarm_seq: number; enabled: boolean; through: number; alarms: Alarm[] }
-type Fault = { message: string; retry?: () => void }
+type Fault = { message: string; retry?: () => void; preference?: { key: string; previous: unknown } }
 type State = {
   status: 'loading' | 'ready' | 'unpaired' | 'error'
   library: Library
@@ -51,6 +51,7 @@ let feed: Feed
 let coordinator: Coordinator
 let epoch = 0
 let lastUndo: string | undefined
+let undoSeq = -1
 let source: EventSource | undefined
 let timer: number | undefined
 let reconnect: number | undefined
@@ -78,10 +79,10 @@ function settings() {
   }
   return result
 }
-function fail(e: unknown, retry?: () => void) {
+function fail(e: unknown, retry?: () => void, preference?: Fault['preference']) {
   if (state.status === 'unpaired') return
   const message = e instanceof Error ? e.message : 'Could not save. Check the connection and retry.'
-  emit({ fault: { message, retry } })
+  emit({ fault: { message, retry, preference } })
 }
 export function dismissError() {
   emit(state.fault ? { fault: undefined } : { alarmFault: undefined })
@@ -96,13 +97,15 @@ export function dismissRetry(retry?: () => void) {
  * original draft, even if the same form is still open with different edits. */
 export function useFormDraft(...fields: unknown[]) {
   const shown = useRef<unknown[] | undefined>(undefined)
-  const pendingRetry = useRef<{ retry: () => void; current: () => boolean } | undefined>(undefined)
+  const pendingRetry = useRef<{ retry: () => void; fields: unknown[]; intent: string } | undefined>(undefined)
+  const [unconfirmed, hold] = useState(false)
   useLayoutEffect(() => {
     shown.current = fields
   })
   function discard() {
     dismissRetry(pendingRetry.current?.retry)
     pendingRetry.current = undefined
+    if (shown.current) hold(false)
   }
   useLayoutEffect(
     () => () => {
@@ -115,19 +118,32 @@ export function useFormDraft(...fields: unknown[]) {
     const live = shown.current
     return !!live && fields.every((value, i) => Object.is(value, live[i]))
   }
+  function matches(intent = 'save') {
+    const held = pendingRetry.current
+    return held?.intent === intent && held.fields.every((value, i) => Object.is(value, fields[i]))
+  }
   return {
     discard,
     current,
-    retryUnchanged() {
-      const held = pendingRetry.current
-      if (!held?.current()) return false
-      held.retry()
+    unconfirmed,
+    matches,
+    retryUnchanged(intent = 'save') {
+      if (!matches(intent)) return false
+      pendingRetry.current!.retry()
       return true
     },
-    remember(retry?: () => void) {
+    remember(retry?: () => void, intent = 'save') {
       if (pendingRetry.current?.retry !== retry) discard()
-      if (!shown.current) dismissRetry(retry)
-      else if (retry) pendingRetry.current = { retry, current }
+      if (!retry) return
+      if (!shown.current) {
+        // Leaving while the request was in flight withdraws the action,
+        // but a late delivery failure must remain visible.
+        if (state.fault?.retry === retry)
+          emit({ fault: { message: 'Could not confirm the save. Check the saved item before trying again.' } })
+      } else {
+        pendingRetry.current = { retry, fields, intent }
+        hold(true)
+      }
     },
   }
 }
@@ -148,6 +164,7 @@ function stop() {
   endSession()
   epoch++
   lastUndo = undefined
+  undoSeq = -1
   loadingAlarms = undefined
   pending.clear()
   committed.clear()
@@ -237,6 +254,7 @@ async function readPhone(previous?: Feed) {
   }
   const next = snapshot({ ...local, format: 1 })
   lastUndo = local.undo_id ?? undefined
+  undoSeq = local.seq
   return next
 }
 async function readBrowser(full: boolean, previous?: Feed): Promise<Feed | undefined> {
@@ -283,6 +301,8 @@ async function pull(full: boolean) {
   if (next !== previous) {
     feed = next
     for (const [key, ack] of committed) if (ack.seq <= feed.raw.seq) committed.delete(key)
+    const failed = state.fault?.preference
+    if (failed && !samePreference(failed.key, failed.previous)) dismissError()
     if (refresh && !bundled && !document.hidden) window.PlannerAndroid?.refresh()
     if (refresh || previous?.library !== next.library || cursor?.settings !== next.raw.settings || state.offline)
       emit({
@@ -439,14 +459,22 @@ async function change(
             })
           })
           if (current !== epoch) return 'ignored'
-          if (!go) return 'rejected'
+          if (!go) {
+            if (attempt) attempt.batch = undefined
+            return 'rejected'
+          }
         }
         step.arguments.confirm_past_due = warning.confirm_past_due
       }
     }
     if (current !== epoch) return 'ignored'
-    lastUndo = result.undoable ? String(body.operation_id) : undefined
-    emit({ canUndo: !!lastUndo })
+    // A delayed receipt for an older save confirms it, but the server
+    // retains only the latest reversible action for this device.
+    if (result.seq > undoSeq && (result.undoable || action === 'undo')) {
+      undoSeq = result.seq
+      lastUndo = result.undoable ? String(body.operation_id) : undefined
+      emit({ canUndo: !!lastUndo })
+    }
     await catchUp(result.seq)
     return current === epoch ? result : 'ignored'
   } catch (e) {
@@ -477,12 +505,29 @@ export function useLibrary() {
     catalog: { device_id: base.device_id, lists: base.lists, tags: base.tags, views: base.views },
     busy,
     canUndo,
-    save: async (next: Library, _message: string, options: SaveOptions = {}) => {
+    sequence: base.seq,
+    refresh: catchUp,
+    save: async (next: Library, _message: string, options: SaveOptions & { verifyUnchanged?: boolean } = {}) => {
       try {
         if (current !== epoch) return false
         const { attempt } = options
         const batch = attempt?.batch ?? commandsFor(base, next, options, byId)
         if (attempt && batch.steps.length) attempt.batch = batch
+        if (!batch.steps.length && options.verifyUnchanged) {
+          // A reverted draft can match the old local snapshot even though
+          // the first edit has already committed. Verify before closing.
+          const refreshed = await catchUp()
+          if (current !== epoch || !refreshed || feed.raw.seq !== base.seq) {
+            if (current === epoch)
+              emit({
+                fault: {
+                  message: 'Check the earlier save with Retry before saving these changes.',
+                  retry: state.fault?.retry,
+                },
+              })
+            return false
+          }
+        }
         const body = { operation_id: attempt?.operation ?? uid(), ...batch, alert: options.alert }
         const retry = () => void send()
         const send = async () => {
@@ -533,16 +578,27 @@ const preferenceLabels: Record<string, string> = {
   compact: 'Hide empty hours',
 }
 let saves = Promise.resolve(true)
+function samePreference(key: string, previous: unknown) {
+  return JSON.stringify(settings()[key] ?? null) === JSON.stringify(previous)
+}
 export function setPreference(key: string, next: unknown): Promise<boolean> {
+  return savePreference(key, next)
+}
+function savePreference(key: string, next: unknown, retry?: { previous: unknown }): Promise<boolean> {
   if (state.updated || state.status !== 'ready') return Promise.resolve(false)
   const current = epoch,
     op = uid(),
     value = next ?? null
+  if (state.fault?.preference?.key === key) dismissError()
   pending.set(key, { value, op })
   emit({ settings: settings() })
   saves = saves.then(async () => {
     if (current !== epoch || pending.get(key)?.op !== op) return false
-    const previous = committed.has(key) ? committed.get(key)!.value : (feed.raw.settings[key] ?? null)
+    const previous = retry
+      ? retry.previous
+      : committed.has(key)
+        ? committed.get(key)!.value
+        : (feed.raw.settings[key] ?? null)
     try {
       const ack = await write('preference', { operation_id: op, key, previous, value })
       if (current !== epoch) return false
@@ -564,8 +620,9 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
           ),
           () => {
             dismissError()
-            void setPreference(key, value)
+            if (current === epoch && samePreference(key, previous)) void savePreference(key, value, { previous })
           },
+          { key, previous },
         )
       return false
     } finally {

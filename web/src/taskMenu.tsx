@@ -21,6 +21,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
+import { useFormDraft, useLibrary } from './store'
 import { progress } from './checklist'
 import {
   datedLabel,
@@ -138,31 +139,49 @@ export function TaskActions({
   canSelect,
 }: MenuContext & { o: Organize; i: Item; close: () => void }) {
   const [panel, show] = useState<'actions' | 'move' | 'plans'>(moveOnly ? 'move' : 'actions')
-  const [to, set] = useState(i.list)
+  const { busy, catalog } = useLibrary()
+  const [to, set] = useState(() => catalog.lists.find((l) => l.name === i.list)?.id)
+  const target = catalog.lists.find((l) => l.id === to)
+  const draft = useFormDraft(to, panel)
   const showKeys = usePreferences().device === 'desktop'
   const selector = useRef<HTMLSelectElement>(null)
   const next = skipTo(i)
   const entry = placement && i.plans.find((p) => p.start === null && p.day === placement.day)
   const keep = keepAction(i, useKeptLists())
-  const back = () => (moveOnly ? close() : show('actions'))
+  function back() {
+    draft.discard()
+    if (moveOnly) close()
+    else show('actions')
+  }
   useEffect(() => {
     if (panel === 'move') selector.current?.focus()
   }, [panel])
 
   if (panel === 'move')
     return (
-      <Dialog key="move" title="Move task" close={back}>
+      <Dialog key="move" title="Move task" close={back} locked={busy}>
         <form
           className="stack"
+          inert={busy}
+          aria-busy={busy}
           onSubmit={(e) => {
             e.preventDefault()
-            if (to !== i.list) o.move(i, to)
+            if (!draft.retryUnchanged() && target && target.name !== i.list) o.move(i, target.name, draft)
           }}
         >
           <b>{i.title}</b>
           <label>
             Move to list
-            <select ref={selector} value={to} onChange={(e) => set(e.target.value)}>
+            <select
+              ref={selector}
+              value={target?.name ?? ''}
+              onChange={(e) => set(catalog.lists.find((l) => l.name === e.target.value)?.id)}
+            >
+              {!target && (
+                <option disabled value="">
+                  Choose a list
+                </option>
+              )}
               {o.lists.map((l) => (
                 <option key={l}>{l}</option>
               ))}
@@ -172,7 +191,11 @@ export function TaskActions({
             <button type="button" onClick={back}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={to === i.list}>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!draft.matches() && (!target || target.name === i.list)}
+            >
               Move
             </button>
           </div>

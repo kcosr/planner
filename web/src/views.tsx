@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Check, Plus, X } from 'lucide-react'
 import { Dialog } from './app/ui'
 import type { View } from './calendar'
-import { nameIssue } from './catalogNames'
+import { nameIssue, nameKey as key } from './catalogNames'
 import { ListDot } from './listMarker'
 import { useFormDraft, useLibrary, type FormDraft } from './store'
 import { ViewConditions, ViewPreview, useConditions } from './viewConditions'
@@ -15,7 +15,6 @@ const groups = [
   ['tagsNone', 'None of', 'Exclude any match'],
 ] as const
 type Group = (typeof groups)[number][0]
-const key = (s: string) => s.trim().normalize().toLowerCase()
 
 type TagChoiceProps = {
   choices: string[]
@@ -57,7 +56,7 @@ export function ViewEditor({
   current: View | null
   close: () => void
   save: (v: View, draft: FormDraft) => void
-  remove?: () => void
+  remove?: (draft: FormDraft) => void
 }) {
   const {
     busy,
@@ -74,7 +73,7 @@ export function ViewEditor({
   const issue = nameIssue('views', name, catalog, current?.id)
   const conditions = useConditions(current)
   const draft = useFormDraft(
-    v,
+    JSON.stringify(v),
     dynamic,
     search,
     conditions.days,
@@ -136,14 +135,14 @@ export function ViewEditor({
     closePicker()
   }
   return (
-    <Dialog title={current ? 'Edit view' : 'Save a view'} close={close}>
+    <Dialog title={current ? 'Edit view' : 'Save a view'} close={close} locked={busy}>
       <form
         className="stack viewEditor"
         inert={busy}
         aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault()
-          if (enabled) save(view, draft)
+          if (!draft.retryUnchanged() && enabled) save(view, draft)
         }}
       >
         <label>
@@ -291,14 +290,14 @@ export function ViewEditor({
         )}
         <div className="actions">
           {remove && (
-            <button type="button" className="danger" onClick={remove}>
+            <button type="button" className="danger" onClick={() => remove(draft)}>
               Delete view
             </button>
           )}
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button className="primary" disabled={!enabled}>
+          <button className="primary" disabled={!enabled && !draft.matches()}>
             Save view
           </button>
         </div>

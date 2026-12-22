@@ -199,7 +199,7 @@ function Bulk({
   const day = validDay(date)
   const [expired, setExpired] = useState(false)
   const [checked, setChecked] = useState(() => new Set(tasks.map(({ i }) => i.id)))
-  const draft = useFormDraft(date, checked)
+  const draft = useFormDraft(date, JSON.stringify([...checked].sort()))
   const eligible = new Set(tasks.filter((e) => day !== undefined && !covered(e, day)).map(({ i }) => i.id))
   const selected = tasks.filter(({ i }) => eligible.has(i.id) && checked.has(i.id))
   const current = new Map(entries.map((e) => [e.i.id, e]))
@@ -283,8 +283,9 @@ function Bulk({
           </button>
           <button
             className="primary"
-            disabled={busy || stale || !selected.length || day === undefined}
+            disabled={busy || (!draft.matches() && (stale || !selected.length || day === undefined))}
             onClick={() => {
+              if (draft.retryUnchanged()) return
               if (start !== readClock(zone).day) return setExpired(true)
               if (day !== undefined) save({ day, tasks: selected, draft })
             }}
