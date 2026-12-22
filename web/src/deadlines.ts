@@ -1,6 +1,7 @@
 import {
   at,
   datedLabel,
+  firstDate,
   fromISO,
   iso,
   lastDate,
@@ -21,7 +22,7 @@ export type Completion = { id: string; due: number; completedOn: number; nextDue
 export type RawCompletion = { id: string; due: string; completed_on: string; next_due: string }
 export const maxRepeatDays = 36500
 
-type Repeating = Pick<Item, 'due' | 'dueRepeat' | 'completions'>
+type Repeating = Pick<Item, 'due' | 'dueRepeat' | 'completions'> & { done?: boolean }
 
 export const readCompletion = (c: RawCompletion): Completion => ({
   id: c.id,
@@ -52,7 +53,8 @@ export function anchorChoices(rule: DueRepeat, due: number) {
 // Keep an intended day that a shorter month hides. Any other date replaces it.
 export function anchored(rule: DueRepeat, due: number): DueRepeat {
   if (rule.every !== 'monthly' && rule.every !== 'yearly') return rule
-  return { every: rule.every, day: inMonth(due, rule.day) === due ? rule.day : dayOfMonth(due) }
+  const keep = rule.every === 'monthly' || (rule.day === 29 && at(due).getUTCMonth() === 1)
+  return { every: rule.every, day: keep && inMonth(due, rule.day) === due ? rule.day : dayOfMonth(due) }
 }
 export function sameRule(a?: DueRepeat, b?: DueRepeat) {
   const key = (rule?: DueRepeat) =>
@@ -132,6 +134,7 @@ export function recorded({ due, dueRepeat: rule, completions }: Repeating, compl
   return (
     rule?.every === 'after_completion' &&
     !!last &&
+    last.nextDue === due &&
     last.completedOn + rule.days === due &&
     completions.some((c) => c.due === due && c.completedOn === completedOn)
   )
@@ -154,6 +157,7 @@ export function correct<T extends Repeating>(item: T, id: string, completedOn: n
     rule?.every === 'after_completion' &&
     old === item.completions.at(-1) &&
     !!old &&
+    item.due === old.nextDue &&
     item.due === old.completedOn + rule.days
   const next = counts ? supported(completedOn + rule.days) : undefined
   return {
@@ -238,7 +242,7 @@ export function corrected<T extends Repeating>(item: T, correction?: Correction)
   if (!correction || !entry || correction.value === iso(entry.completedOn))
     return { item, changed: false, valid: true }
   const day = correction.value ? fromISO(correction.value) : NaN
-  const valid = Number.isFinite(day) && day <= today
+  const valid = Number.isFinite(day) && day >= firstDate && day <= today
   return { item: valid ? correct(item, entry.id, day) : item, changed: true, valid }
 }
 
@@ -251,6 +255,8 @@ export function deadlineSteps(ref: { id: string; expected_revision: number }, ol
     completing: Step[] = []
   const known = new Set(old.completions.map((c) => c.id))
   const kept = new Map(next.completions.map((c) => [c.id, c]))
+  if (kept.size !== next.completions.length)
+    throw Error('These completions share an identifier. Reopen the task before saving.')
   const added = next.completions.filter((c) => !known.has(c.id))
   // A form can move the deadline and then complete it.
   const due = added[0]?.due ?? next.due
@@ -279,7 +285,7 @@ export function deadlineSteps(ref: { id: string; expected_revision: number }, ol
 
   let removed = old.completions.length
   while (removed && !kept.has(old.completions[removed - 1]!.id)) removed--
-  if (old.dueRepeat && old.completions[removed]?.due === due)
+  if (!old.done && old.dueRepeat && old.completions[removed]?.due === due)
     while (now.completions.length > removed) {
       send('reopen_task')
       now = revert(now)
@@ -304,10 +310,15 @@ export function deadlineSteps(ref: { id: string; expected_revision: number }, ol
     if (!arrives(now) && wanted.nextDue !== last.nextDue) {
       // The deadline was counted from this entry and then one of them changed
       // again. Count to that date once more before going on.
-      const on = Math.max(wanted.nextDue - maxRepeatDays, Math.min(wanted.completedOn, wanted.nextDue - 1))
-      const days = wanted.nextDue - on
-      move(last.completedOn + days, { every: 'after_completion', days })
-      fix(id, on)
+      const days = Math.min(maxRepeatDays, last.nextDue - firstDate, wanted.nextDue - firstDate)
+      // Both dates must count from the same interval. Start by restoring
+      // the prior date and matching the recorded next deadline.
+      if (last.completedOn !== last.nextDue - days) {
+        stop()
+        fix(id, last.nextDue - days)
+      }
+      move(last.nextDue, { every: 'after_completion', days })
+      fix(id, wanted.nextDue - days)
     }
     if (!arrives(now)) stop()
     const current = now.completions.at(-1)!

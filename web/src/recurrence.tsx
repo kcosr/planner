@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronDown, FastForward, Flag, History, Pencil, Repeat, Undo2, X } from 'lucide-react'
 import { IconButton } from './app/ui'
-import { at, datedLabel, fromISO, iso, name, overdue, today, type Item } from './calendar'
+import { at, datedLabel, firstDate, fromISO, iso, lastDate, name, overdue, today, type Item } from './calendar'
 import {
   anchorChoices,
   anchored,
@@ -96,10 +96,14 @@ export function DeadlineField({
           Due date
           <input
             type="date"
+            min={iso(firstDate)}
+            max={iso(lastDate)}
             value={due === null ? '' : iso(due)}
             onChange={(e) => {
+              if (e.target.validity.badInput) return
               if (!e.target.value) return change({ due: null, dueAlert: '', dueRepeat: undefined })
               const day = fromISO(e.target.value)
+              if (!Number.isFinite(day) || day < firstDate || day > lastDate) return
               change({ due: day, dueRepeat: repeat && anchored(repeat, day) })
             }}
           />
@@ -325,6 +329,7 @@ function EditCompletion({
         <input
           autoFocus
           type="date"
+          min={iso(firstDate)}
           max={iso(today)}
           aria-invalid={!valid}
           value={value}

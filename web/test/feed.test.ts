@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPull, Coordinator, type Pull } from '../src/feed.ts'
+import { applyPull, phoneSnapshot, Coordinator, type Pull } from '../src/feed.ts'
 import { commandsFor, library } from '../src/records.ts'
 
 function data(after: number | null, seq: number): Pull {
@@ -203,4 +203,47 @@ test('a receipt above the server head does not spin or advance the applied curso
   assert.equal(calls, 2)
   await c.reach(9)
   assert.equal(calls, 3)
+})
+
+test('phone snapshots reuse unchanged completion histories without hiding same-revision changes', () => {
+  const raw = structuredClone(initial().raw)
+  raw.items[0].completions = Array.from({ length: 1000 }, (_, index) => ({
+    id: String(index),
+    due: '2027-03-01',
+    completed_on: '2027-03-01',
+    next_due: '2027-03-02',
+  }))
+  const before = phoneSnapshot(raw)
+  const next = structuredClone(raw)
+  next.seq++
+  next.items[1].revision++
+  next.items[1].title = 'Renamed'
+  const changed = phoneSnapshot(next, before)
+  assert.equal(changed.library.items[1], before.library.items[1])
+  assert.equal(changed.library.items[1].completions, before.library.items[1].completions)
+  assert.equal(changed.library.items[0].title, 'Renamed')
+  const adjusted = structuredClone(next)
+  adjusted.items[0].created_at = '2027-01-01T00:00:00Z'
+  assert.deepEqual(phoneSnapshot(adjusted, changed).library, library(adjusted))
+  const relabeled = structuredClone(next)
+  relabeled.tags[0].name = 'Changed'
+  assert.deepEqual(phoneSnapshot(relabeled, changed).library, library(relabeled))
+})
+
+test('editing history sends the saved closed state through the record adapter', () => {
+  const before = structuredClone(initial().raw)
+  const row = before.items[0]
+  row.done = true
+  row.due = '2027-01-02'
+  row.due_repeat = { every: 'daily' }
+  row.completions = [{ id: 'one', due: '2027-01-01', completed_on: '2027-01-01', next_due: '2027-01-02' }]
+  const lib = library(before)
+  const entry = lib.items.find((i) => i.id === row.id)!
+  const value = { ...entry, due: entry.completions[0].due, completions: [] }
+  const { steps } = commandsFor(before, lib, { item: { id: row.id, value } })
+  assert.deepEqual(
+    steps.map((s) => s.name),
+    ['delete_completion', 'set_due_date'],
+  )
+  assert.equal(steps[1].arguments.due, '2027-01-01')
 })

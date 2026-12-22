@@ -64,7 +64,7 @@ export function destination(d: number) {
 }
 
 function source(p: Plan) {
-  return dateLabel(p.day) + ' · ' + (p.start === null ? 'Day list' : range(p.start, p.minutes))
+  return dateLabel(p.day) + ' · ' + (p.start === null ? 'Day list' : range(p.start, p.minutes, p.day))
 }
 
 export function dayEffect({ i, p }: Entry, defaults: string, day?: number) {
@@ -555,7 +555,7 @@ export function Reschedule({
                         ? 'No opening before 5 PM'
                         : 'No time left'
                       : timed
-                        ? range(later, p.minutes)
+                        ? range(later, p.minutes, today)
                         : 'Day list · ' + time(later)}
                 </small>
               </button>

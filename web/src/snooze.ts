@@ -1,21 +1,8 @@
 import { readClock } from './calendar.ts'
+import { instantAt as resolve } from './zoneTime.ts'
 
+export { resolve }
 const MINUTE = 60000
-const DAY = 86400000
-
-// A browser converts an instant to local time but not back. Compare the
-// offsets on either side of a possible clock change. Like the service, use the
-// first of two repeated times and move a skipped one forward by the gap.
-export function resolve(zone: string, day: number, minute: number) {
-  const wall = day * DAY + minute * MINUTE
-  const local = (at: number) => {
-    const c = readClock(zone, new Date(at))
-    return c.day * DAY + c.minute * MINUTE
-  }
-  const [before, after] = [wall - DAY, wall + DAY].map((at) => local(at) - at)
-  const matches = [wall - before, wall - after].filter((at) => local(at) === wall)
-  return matches.length ? Math.min(...matches) : wall - before
-}
 
 /**
  * The first suggestion for a picked time: an hour from the current or scheduled

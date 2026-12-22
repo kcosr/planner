@@ -19,6 +19,10 @@ import {
   isMissed,
   overdue,
   overlaps,
+  range,
+  nextOpen,
+  missedBetween,
+  blockTimes,
   upcoming,
   uid,
   type Plan,
@@ -163,4 +167,72 @@ test('a crowded Day list only rebalances keys belonging to that date', () => {
   )
   assert.equal(next[0].plans[1], other)
   assert.equal(tasks[0].plans[0].order, 100)
+})
+
+test('monthly edits retain the selected date even when the selected or root month is short', () => {
+  const jan = fromISO('2027-01-31'),
+    feb = fromISO('2027-02-28'),
+    mar = fromISO('2027-03-31')
+  const root: Plan = { ...plan(jan, 480), repeat: 'monthly', skip: [mar], until: fromISO('2027-04-30') }
+  const changed = reviseSeries(root, feb, { ...root, day: feb - 1 }, 'all')[0]!
+  assert.equal(iso(changed.day), '2027-01-27')
+  assert.deepEqual(changed.skip, [fromISO('2027-03-27')])
+  assert.deepEqual(
+    occurrences(changed, jan - 4, root.until!).map((p) => iso(p.day)),
+    ['2027-01-27', '2027-02-27', '2027-04-27'],
+  )
+  const short = { ...root, day: feb - 1, skip: [] }
+  const longer = reviseSeries(short, mar - 4, { ...short, day: mar }, 'all')[0]!
+  assert.equal(longer.day, feb)
+  assert.equal(longer.monthAnchor, 31)
+  assert.equal(occurrences(longer, mar, mar).length, 1)
+})
+
+test('elapsed ends, labels, overlaps and free slots follow the Planner zone through DST', () => {
+  updateClock('America/New_York', new Date('2027-03-01T12:00:00Z'))
+  const spring = fromISO('2027-03-14')
+  const session = plan(spring, 105, 60)
+  const owner = item('Session', 'Work', [session])
+  const event = item('Appointment', 'Work', [plan(spring, 210)], { event: true })
+  assert.deepEqual(blockTimes(spring, 105, 60), { start: 105, end: 225 })
+  assert.equal(range(105, 60, spring), '1:45 – 3:45 AM')
+  assert.equal(overlaps([owner, event], owner, session).length, 1)
+  assert.equal(overlaps([owner, event], owner, { ...session, minutes: 45 }).length, 0)
+  const full = item('Morning', 'Work', [plan(spring, 105, 405)])
+  assert.equal(freeTime([full], spring, 30), 570)
+  const long = { ...session, start: 60, minutes: 1380 }
+  assert.equal(range(60, long.minutes, spring), '1 AM – 1 AM next day')
+  const tomorrow = item('Midnight', 'Work', [plan(spring + 1, 15)])
+  assert.equal(overlaps([owner, tomorrow], owner, long)[0]?.p.day, spring + 1)
+  const fall = fromISO('2027-11-07')
+  assert.equal(range(105, 60, fall), '1:45 – 1:45 AM (60 min)')
+  assert.equal(overlaps([owner, item('Later', 'Work', [plan(fall, 120)])], owner, plan(fall, 105, 60)).length, 0)
+  updateClock('UTC')
+})
+
+test('two weekly series can first overlap on a clock change', () => {
+  updateClock('America/New_York')
+  const jump = fromISO('2027-03-14')
+  const left: Plan = { ...plan(jump - 7, 105), repeat: 'weekly', until: jump + 7 }
+  const right: Plan = { ...plan(jump - 7, 210), repeat: 'weekly', until: jump + 7 }
+  const a = item('A', 'Work', [left]),
+    b = item('B', 'Work', [right])
+  assert.equal(overlaps([a, b], a, left)[0]?.p.day, jump)
+  assert.deepEqual(overlaps([a, b], a, { ...left, skip: [jump] }), [])
+  updateClock('UTC')
+})
+
+test('lazy next occurrence skips closed history and the missed rows split across the day boundary exactly once', () => {
+  updateClock('UTC', new Date('2027-04-01T12:00:00Z'))
+  const p: Plan = { ...plan(today - 3, 600), repeat: 'daily', skip: [today - 2] }
+  const task = item('A', 'Work', [p], {
+    completions: [{ id: 'c', due: today - 3, completedOn: today - 3, nextDue: today - 2 }],
+  })
+  assert.equal(nextOpen(task, p, today - 3)?.day, today - 1)
+  const older = missedBetween([task], -Infinity, today - 2)
+  const recent = missedBetween([task], today - 1, today)
+  assert.deepEqual(
+    older.concat(recent).map(({ p }) => p.day),
+    [today - 1, today],
+  )
 })

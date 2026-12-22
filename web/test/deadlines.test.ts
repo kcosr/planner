@@ -8,6 +8,7 @@ import {
   completedMessage,
   completionTiming,
   correct,
+  corrected,
   deadlineSteps,
   doneOn,
   forget,
@@ -302,4 +303,48 @@ test('combined history, rule and date edits always arrive at the form', () => {
       JSON.stringify({ round, old: state(old), next: state(next), edits }),
     )
   }
+})
+
+test('yearly anchors retain only real leap days and monthly anchors still clip', () => {
+  const january = { every: 'yearly', day: 31 } as const
+  assert.deepEqual(anchored(january, day('2027-04-30')), { every: 'yearly', day: 30 })
+  assert.deepEqual(anchored(january, day('2027-02-28')), { every: 'yearly', day: 28 })
+  assert.deepEqual(anchored({ ...january, day: 29 }, day('2027-02-28')), { every: 'yearly', day: 29 })
+  assert.deepEqual(anchored({ ...january, every: 'monthly' }, day('2027-02-28')), { every: 'monthly', day: 31 })
+})
+
+test('undo completion on a closed task removes history and restores the deadline without reopening', () => {
+  const closed = {
+    ...finish(repeating('2027-01-31', { every: 'monthly', day: 31 }), '2027-01-31', 'c'),
+    done: true,
+  }
+  const desired = revert(closed)
+  const { edits } = deadlineSteps(ref, closed, desired)
+  assert.deepEqual(
+    edits.map((step) => step.name),
+    ['delete_completion', 'set_due_date'],
+  )
+  assert.deepEqual(run(closed, edits), desired)
+})
+
+test('correcting a deadline with a coincidental new interval preserves the date and recorded advance', () => {
+  const fixed = finish(repeating('2027-01-01', { every: 'daily' }), '2027-01-01', 'c')
+  const manually = { ...fixed, due: day('2027-01-08'), dueRepeat: { every: 'after_completion', days: 7 } as const }
+  const changed = correct(manually, 'c', day('2026-12-31'))
+  assert.equal(changed.due, manually.due)
+  assert.equal(iso(changed.completions[0].nextDue), '2027-01-02')
+  assert.deepEqual(
+    deadlineSteps(ref, manually, changed).edits.map((s) => s.name),
+    ['update_completion'],
+  )
+  for (const value of ['0000-01-01', '10000-01-01'])
+    assert.equal(corrected(changed, { id: 'c', value }).valid, false)
+  assert.throws(
+    () =>
+      deadlineSteps(ref, manually, {
+        ...manually,
+        completions: [...manually.completions, ...manually.completions],
+      }),
+    /identifier/,
+  )
 })

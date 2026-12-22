@@ -35,6 +35,7 @@ import { IconButton } from './app/ui'
 import {
   at,
   alertTimes,
+  blockTimes,
   dateLabel,
   firstDate,
   isMissed,
@@ -492,23 +493,31 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
   )
 }
 
-function layout(blocks: Block[]) {
-  const placed: { i: Item; p: Plan; lane: number; n: number }[] = []
+function positioned(block: Block) {
+  const { p } = block
+  const { start, end } = blockTimes(p.day, p.start!, p.minutes)
+  // A repeated hour has a single lane on the grid. Keep the interval
+  // visible even when the real end clock reads earlier than the start.
+  return { ...block, start, end: end > start ? end : start + p.minutes }
+}
+
+function layout(blocks: ReturnType<typeof positioned>[]) {
+  const placed: (ReturnType<typeof positioned> & { lane: number; n: number })[] = []
   let group: typeof placed = [],
     end = 0
-  for (const b of blocks.sort((a, b) => a.p.start! - b.p.start!)) {
-    if (b.p.start! >= end) {
+  for (const b of blocks.sort((a, b) => a.start - b.start)) {
+    if (b.start >= end) {
       group = []
       end = 0
     }
     let lane = 0
-    while (group.some((x) => x.lane === lane && x.p.start! + x.p.minutes > b.p.start!)) lane++
+    while (group.some((x) => x.lane === lane && x.end > b.start)) lane++
     const val = { ...b, lane, n: 1 }
     group.push(val)
     placed.push(val)
     const columns = Math.max(...group.map((x) => x.lane)) + 1
     group.forEach((x) => (x.n = columns))
-    end = Math.max(end, b.p.start! + b.p.minutes)
+    end = Math.max(end, b.end)
   }
   return placed
 }
@@ -518,6 +527,8 @@ function TimeBlock({
   p,
   lane,
   n,
+  start,
+  end,
   position,
   actions,
   full,
@@ -526,6 +537,8 @@ function TimeBlock({
   p: Plan
   lane: number
   n: number
+  start: number
+  end: number
   position: (t: number) => number
   actions: Interact
   full: boolean
@@ -538,8 +551,8 @@ function TimeBlock({
   const ended = doneOn(i, p) || p.finished
   const scale = full ? 'full' : ''
   const bounds = {
-    top: position(p.start!) + '%',
-    height: 'calc(' + (position(p.start! + p.minutes) - position(p.start!)) + '% - 4px)',
+    top: position(start) + '%',
+    height: 'calc(' + (position(end) - position(start)) + '% - 4px)',
     left: 'calc(' + (lane / n) * 100 + '% + 4px)',
     width: 'calc(' + 100 / n + '% - 8px)',
   }
@@ -548,12 +561,12 @@ function TimeBlock({
       data-owner={i.id}
       data-placement={p.id}
       data-block={p.id}
-      data-minute={p.start}
-      data-end={p.start! + p.minutes}
+      data-minute={start}
+      data-end={end}
       data-lane={lane}
       tabIndex={-1}
-      aria-label={i.title + ', ' + range(p.start!, p.minutes)}
-      title={i.title + ' · ' + range(p.start!, p.minutes) + ' · ' + i.list}
+      aria-label={i.title + ', ' + range(p.start!, p.minutes, p.day)}
+      title={i.title + ' · ' + range(p.start!, p.minutes, p.day) + ' · ' + i.list}
       className={[
         'blockItem',
         n > 1 ? 'overlapping' : '',
@@ -580,7 +593,7 @@ function TimeBlock({
       {!small && (
         <span className="eventTime clip">
           {missed ? 'Missed · ' : ''}
-          {n > 1 && !full ? time(p.start!) : range(p.start!, p.minutes)}
+          {n > 1 && !full ? time(start) : range(p.start!, p.minutes, p.day)}
         </span>
       )}
       {!summary && full && (
@@ -707,11 +720,11 @@ export function Schedule({
     el.addEventListener('touchmove', move, { passive: false })
     return () => el.removeEventListener('touchmove', move)
   }, [])
-  const activeBlocks = blocks.filter(({ p }) => days.includes(p.day) && p.start !== null)
+  const activeBlocks = blocks.filter(({ p }) => days.includes(p.day) && p.start !== null).map(positioned)
   // A common vertical scale keeps the week aligned. Never fold a slot touched by a block.
   const segments: { start: number; end: number; gap: boolean }[] = []
   for (let start = 0; start < 1440; start += 30) {
-    const occupied = activeBlocks.some(({ p }) => p.start! < start + 30 && p.start! + p.minutes > start)
+    const occupied = activeBlocks.some((b) => b.start < start + 30 && b.end > start)
     const free = tight && !occupied && !(days.includes(today) && now >= start && now < start + 30)
     const last = segments.at(-1)
     if (free && last?.gap) last.end = start + 30
@@ -1043,9 +1056,7 @@ export function Schedule({
                       type="button"
                       className="emptySlot"
                       aria-hidden={
-                        activeBlocks.some(
-                          ({ p }) => p.day === d && p.start! <= start && p.start! + p.minutes > start,
-                        ) || undefined
+                        activeBlocks.some((b) => b.p.day === d && b.start <= start && b.end > start) || undefined
                       }
                       tabIndex={-1}
                       key={start}
@@ -1058,7 +1069,7 @@ export function Schedule({
                     </button>
                   ),
                 )}
-                {layout(blocks.filter(({ p }) => p.day === d && p.start !== null)).map((value) => (
+                {layout(activeBlocks.filter(({ p }) => p.day === d)).map((value) => (
                   <TimeBlock position={position} key={value.p.id} {...value} actions={actions} full={full} />
                 ))}
                 {d === today && <span className="nowLine" style={{ top: position(now) + '%' }} />}
