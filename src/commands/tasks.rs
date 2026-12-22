@@ -23,6 +23,9 @@ pub(super) struct CreateTask {
     /// Existing tag IDs. Requires attach_tag.
     #[serde(default)]
     tags: Vec<Uuid>,
+    /// Checklist steps in order, all unchecked. Requires create_step.
+    #[serde(default)]
+    checklist: Vec<checklist::NewStep>,
     /// Optional deadline. Requires set_due_date.
     due: Option<NaiveDate>,
     /// Also book a first block. Requires schedule_session.
@@ -114,7 +117,7 @@ pub(super) struct Due {
     monthly: bool,
 }
 
-fn checked_title(title: String) -> Result<String> {
+pub(super) fn checked_title(title: String) -> Result<String> {
     if title.trim().is_empty() {
         return Err(Error::invalid("A title is required."));
     }
@@ -134,6 +137,9 @@ fn add(
     }
     if item.due.is_some() {
         ctx.require("set_due_date")?;
+    }
+    if !item.checklist.is_empty() {
+        ctx.require("create_step")?;
     }
     catalog::check_source(data, item.list, &item.tags)?;
     item.order = catalog::insertion_order(
@@ -176,6 +182,7 @@ pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Resu
         url: a.url.trim().to_owned(),
         tags: a.tags,
         due: a.due,
+        checklist: checklist::build(data, a.checklist)?,
         ..Default::default()
     };
     add(data, ctx, item, a.at_top, a.session, a.confirm_past_due)

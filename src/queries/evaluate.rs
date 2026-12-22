@@ -116,6 +116,7 @@ impl Catalog<'_> {
         // without appointments cannot infer them by asking for a free interval.
         let tasks = kinds.contains(&Kind::Task);
         let task_filter = f.status.is_some()
+            || f.checklist.is_some()
             || f.overdue.is_some()
             || f.has_due.is_some()
             || f.due_from.is_some()
@@ -280,6 +281,16 @@ impl Catalog<'_> {
             .is_some_and(|s| i.event || (s == Status::Completed) != i.done)
             || f.overdue.is_some_and(|b| i.event || b != self.overdue(i))
             || f.has_due.is_some_and(|b| i.event || b != i.due.is_some())
+            || f.checklist.is_some_and(|state| {
+                let open = i.checklist.iter().any(|s| !s.done);
+                i.event
+                    || !match state {
+                        ChecklistState::None => i.checklist.is_empty(),
+                        ChecklistState::Any => !i.checklist.is_empty(),
+                        ChecklistState::Incomplete => open,
+                        ChecklistState::Complete => !i.checklist.is_empty() && !open,
+                    }
+            })
         {
             return false;
         }
@@ -411,6 +422,7 @@ impl Catalog<'_> {
             ]);
         } else if self.ctx.can("list_tasks") {
             fields.extend([i.notes.clone(), i.url.clone()]);
+            fields.extend(i.checklist.iter().map(|s| s.title.clone()));
             fields.push(if i.done { "done completed" } else { "open" }.into());
             if self.overdue(i) {
                 fields.push("overdue".into())
@@ -667,6 +679,7 @@ impl Query<'_> {
             || f.item_id.is_some()
             || f.starred.is_some()
             || f.status.is_some()
+            || f.checklist.is_some()
             || f.placement.is_some()
             || f.recurring.is_some()
             || f.has_due.is_some()

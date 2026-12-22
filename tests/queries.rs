@@ -1033,6 +1033,103 @@ fn get_view_describes_actual_sources_grouping_order_and_date_defaults() {
     assert!(one["next_cursor"].is_string());
 }
 
+#[test]
+fn checklists_are_complete_filterable_and_follow_the_task_grant() {
+    use planner::model::Step;
+    let (mut data, c) = fixture();
+    let steps = |first: u128, done: [bool; 2]| {
+        vec![
+            Step {
+                id: id(first),
+                revision: 6,
+                title: "Export artboards".into(),
+                done: done[0],
+                order: 1024,
+            },
+            Step {
+                id: id(first + 1),
+                revision: 7,
+                title: "Email Priya".into(),
+                done: done[1],
+                order: 2048,
+            },
+        ]
+    };
+    let mut set = |task: u128, steps| {
+        data.items
+            .iter_mut()
+            .find(|i| i.id == id(task))
+            .unwrap()
+            .checklist = steps
+    };
+    set(12, steps(60, [true, false]));
+    set(15, steps(62, [true, true]));
+    let detail = read(&data, &c, "get_task", json!({"id":id(12)}));
+    assert_eq!(
+        detail["checklist"],
+        json!([
+            {"id":id(60),"revision":6,"title":"Export artboards","done":true},
+            {"id":id(61),"revision":7,"title":"Email Priya","done":false}
+        ])
+    );
+    assert_eq!(
+        detail["checklist_progress"],
+        json!({"completed":1,"total":2})
+    );
+    let plain = read(&data, &c, "get_task", json!({"id":id(17)}));
+    assert_eq!(plain["checklist"], json!([]));
+    assert!(plain.get("checklist_progress").is_none());
+    let event = read(&data, &c, "get_event", json!({"id":id(13)}));
+    assert!(event.get("checklist").is_none());
+
+    let list = |state: &str| {
+        let page = read(
+            &data,
+            &c,
+            "list_tasks",
+            json!({"checklist":state,"sort":"title"}),
+        );
+        titles(&page).join(", ")
+    };
+    assert_eq!(list("incomplete"), "Send mockups");
+    assert_eq!(list("complete"), "Draft FAQ");
+    assert_eq!(list("any"), "Draft FAQ, Send mockups");
+    assert_eq!(
+        list("none"),
+        "Home project, Launch brief, Review onboarding checklist"
+    );
+    let entry = read(&data, &c, "get_day_list", json!({"checklist":"incomplete"}));
+    assert_eq!(titles(&entry), ["Send mockups"]);
+    assert_eq!(
+        entry["rows"][0]["checklist_progress"],
+        json!({"completed":1,"total":2})
+    );
+    let found = |c: &Context, kinds: Value| {
+        let page = read(
+            &data,
+            c,
+            "search",
+            json!({"text":"priya artboards","kinds":kinds}),
+        );
+        page["rows"].as_array().unwrap().len()
+    };
+    assert_eq!(found(&c, json!(["task"])), 2);
+    assert_eq!(found(&c, json!(["day_entry"])), 1);
+
+    // A placement grant alone reveals neither step text nor progress.
+    let day_only = restricted(&c, &["search", "get_day_list"]);
+    assert_eq!(found(&day_only, json!(["day_entry"])), 0);
+    let entry = read(&data, &day_only, "get_day_list", json!({}));
+    assert!(entry["rows"][0].get("checklist_progress").is_none());
+    let denied = run(
+        &data,
+        &day_only,
+        "get_day_list",
+        json!({"checklist":"incomplete"}),
+    );
+    assert_eq!(denied.unwrap_err().code, "forbidden");
+}
+
 mod stored_reads {
     use axum::http::{HeaderMap, header};
     use planner::{
@@ -1102,7 +1199,7 @@ mod stored_reads {
             .await
             .unwrap();
         let layout = json!({
-            "order":["list","deadline","notes","tags","schedule","timing","url","addToTop"],
+            "order":["list","deadline","notes","checklist","tags","schedule","timing","url","addToTop"],
             "pinned":["tags"],
             "schedulePins":["placement","reminder","repeat"]
         });

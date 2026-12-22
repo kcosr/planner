@@ -31,12 +31,12 @@ pub(super) struct ListColor {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Position {
-    id: Uuid,
-    expected_revision: i64,
+    pub id: Uuid,
+    pub expected_revision: i64,
     /// Neighbor in the same collection. Omit both neighbors to move to the end.
-    before: Option<Uuid>,
+    pub before: Option<Uuid>,
     /// Set only one neighbor. Hidden rows retain their relative order.
-    after: Option<Uuid>,
+    pub after: Option<Uuid>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -319,7 +319,7 @@ pub(super) fn delete_view(a: Edit, data: &mut Data, _: &Context) -> Result<Chang
     Ok(Change::row(a.id, Kind::View, a.expected_revision).remove())
 }
 
-const GAP: i64 = 1024;
+pub(super) const GAP: i64 = 1024;
 pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -> Result<i64> {
     let (edge, step) = if at_top {
         (values.min(), -GAP)
@@ -333,7 +333,7 @@ pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -
 
 // Fractional positions in an integer gap. Rebalance only when neighbors are
 // adjacent. Absolute order values need not be stable across rebalances.
-fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i64>> {
+pub(super) fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i64>> {
     if a.before.is_some() && a.after.is_some() {
         return Err(Error::invalid("Choose before or after, never both."));
     }

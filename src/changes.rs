@@ -22,7 +22,7 @@ pub struct Edit {
 mod rules;
 pub use rules::{Preference, preference, setting_name, settings_for, stored_preference, validate};
 pub(crate) use rules::{RESERVED_NAMES, name_key, validate_view};
-use rules::{conflict, index_plans, stamp_plans, stamp_row};
+use rules::{conflict, index_plans, stamp_plans, stamp_row, stamp_steps};
 
 /// Read the latest planning change in the same snapshot as the query. The
 /// (seq,kind,id) primary key covers this backwards walk. Device preferences,
@@ -111,6 +111,7 @@ pub async fn persist(
             return Err(conflict());
         }
     }
+    stamp_steps(new, old, seq)?;
     let current = index_plans(new);
     // Remove changed slots first so two placements can swap dates atomically.
     for (id, (_, prev)) in &originals {

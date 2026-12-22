@@ -6,8 +6,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-// Earlier replicas reject plans with a list and a saved view of the same name.
-pub(crate) const SYNC_PROTOCOL: i64 = 2;
+// Earlier replicas reject tasks that carry a checklist.
+pub(crate) const SYNC_PROTOCOL: i64 = 3;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -81,7 +81,13 @@ record!(Item {
     #[serde(default)]pub event:bool,#[serde(default)]pub done:bool,#[serde(default)]pub focus:bool,
     pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,#[serde(default)]pub monthly:bool,
     pub month_anchor:Option<u32>,#[serde(default)]pub notes:String,#[serde(default)]pub url:String,
-    #[serde(default)]pub timing:String,
+    #[serde(default)]pub timing:String,#[serde(default)]pub checklist:Vec<Step>,
+});
+// A step keeps its identity and revision when it is renamed or moved, so two
+// devices can change different steps of one task independently.
+record!(Step {
+    pub id:Uuid,#[serde(default)]pub revision:i64,pub title:String,
+    #[serde(default)]pub done:bool,#[serde(default)]pub order:i64,
 });
 record!(Plan {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,
@@ -155,5 +161,6 @@ pub fn normalize(data: &mut Data) {
     data.items.sort_by_key(|i| (i.list, i.order, i.id));
     for i in &mut data.items {
         i.plans.sort_by_key(|p| (p.day, p.start, p.order, p.id));
+        i.checklist.sort_by_key(|s| (s.order, s.id));
     }
 }
