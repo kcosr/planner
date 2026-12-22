@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link2 } from 'lucide-react'
 import { Dialog } from './app/ui'
 import { dateLabel, type Item } from './calendar'
@@ -7,8 +7,9 @@ import { ListDot } from './listMarker'
 import type { SaveOutcome } from './records'
 import './duplicateLink.css'
 
-/** Returns whether the draft that asked is still open. */
-type Settle = (outcome: SaveOutcome, retry: () => void) => boolean
+/** Tells what a saved note leaves behind: a draft with nothing more to save, one
+ * with other changes, or none because the user already left it. */
+type Settle = (outcome: SaveOutcome, retry: () => void) => 'done' | 'edited' | 'gone'
 export type DuplicateActions = {
   open: (task: Item) => void
   append: (task: Item, text: string, settled: Settle) => void
@@ -115,7 +116,7 @@ function AppendNote({
 // Matches follow the draft's URL and the current plan, including tasks outside
 // the active view. The draft holds one unfinished note. It follows the user to
 // another match, and stays in the draft if every match goes away.
-export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean) {
+export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean, edited: boolean) {
   const { id, url } = draft
   // Saving the draft adds it to the plan just before the editor closes.
   const matches = useMemo(
@@ -127,13 +128,15 @@ export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean) 
   const [note, type] = useState<string | null>(null)
   const [unconfirmed, hold] = useState<{ title: string; retry: () => void } | null>(null)
   const [missing, miss] = useState('')
-  const mounted = useRef(false)
-  useEffect(() => {
-    mounted.current = true
+  // A retry runs the callback from the first attempt. Read the draft as it is
+  // when the note is saved, including changes made while waiting to try again.
+  const state = useRef<ReturnType<Settle>>('gone')
+  useLayoutEffect(() => {
+    state.current = edited ? 'edited' : 'done'
     return () => {
-      mounted.current = false
+      state.current = 'gone'
     }
-  }, [])
+  }, [edited])
   const find = (id: string) => matches.find((i) => i.id === id)
   const current = target && find(target.id)
   const text = target ? (note ?? noteFromShare(draft, target)) : ''
@@ -264,7 +267,11 @@ export function useDuplicateLinks(draft: Item, items: Item[], enabled: boolean) 
             type(text)
             append(current, text, (outcome, retry) => {
               hold(outcome === 'unknown' ? { title: current.title, retry } : null)
-              return mounted.current
+              if (outcome === 'saved') {
+                type(null)
+                choose(null)
+              }
+              return state.current
             })
           }}
         />
