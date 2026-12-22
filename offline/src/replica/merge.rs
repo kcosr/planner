@@ -446,6 +446,7 @@ impl Action {
             proposed: difference(after, before),
             conflict: None,
             blocked_by: None,
+            reviewed_note: None,
             confirmed: None,
             limit: None,
         };
@@ -767,6 +768,9 @@ impl Action {
         let mut ids = BTreeSet::new();
         let mut neighbors = BTreeSet::new();
         let mut links = BTreeSet::new();
+        if let Some(id) = self.reviewed_note {
+            links.insert(format!("{id}/url"));
+        }
         for s in steps(&self.body) {
             let a = &s["arguments"];
             if s["name"] == "append_note"
@@ -835,9 +839,60 @@ impl Action {
         &ids(true) - &ids(false)
     }
 
+    /// A full rewrite uses the ordinary revision-checked update command.
+    /// Preserve the link locally before assigning a newer revision on replay.
+    pub(super) fn keep_note_condition(&mut self, prior: &Action) {
+        let [item] = prior.proposed.items.as_slice() else {
+            return;
+        };
+        let id = item.id;
+        let on_item = |step: &Value| uuid(&step["arguments"]["id"]).ok() == Some(id);
+        if prior.reviewed_note != Some(id)
+            && !steps(&prior.body).iter().any(|s| {
+                s["name"] == "append_note"
+                    && s["arguments"]["expected_url"].is_string()
+                    && on_item(s)
+            })
+        {
+            return;
+        }
+        if steps(&self.body)
+            .iter()
+            .any(|s| s["arguments"]["notes"].is_string() && on_item(s))
+            && let Some(old) = self.before.items.iter().find(|i| i.id == id)
+            && self
+                .proposed
+                .items
+                .iter()
+                .any(|i| i.id == id && i.notes != old.notes)
+        {
+            self.reviewed_note = Some(id);
+        }
+    }
+
     // A link-based append is only satisfied when the same item still
     // represents the chosen page, even if the text already matches.
     fn check_links(&self, current: &Data) -> Result<()> {
+        let check = |task: Uuid, url: &str| {
+            if let Some(item) = current.items.iter().find(|i| i.id == task)
+                && !(url == item.url
+                    || !url.is_empty() && crate::links::Link::parse(url)?.matches(&item.url))
+            {
+                return Err(conflict(
+                    "The link on this item changed. Check that the note still belongs here.",
+                ));
+            }
+            Ok(())
+        };
+        if let Some(task) = self.reviewed_note {
+            let old = self
+                .before
+                .items
+                .iter()
+                .find(|i| i.id == task)
+                .ok_or_else(|| conflict("Review the link before saving this note."))?;
+            check(task, &old.url)?;
+        }
         let mut changed = BTreeSet::new();
         for s in steps(&self.body) {
             let a = &s["arguments"];
@@ -846,15 +901,7 @@ impl Action {
                 && let Some(url) = a["expected_url"].as_str()
                 && !changed.contains(id)
             {
-                let task = uuid(&a["id"])?;
-                if let Some(item) = current.items.iter().find(|i| i.id == task)
-                    && !(url == item.url
-                        || !url.is_empty() && crate::links::Link::parse(url)?.matches(&item.url))
-                {
-                    return Err(conflict(
-                        "The link on this item changed. Check that the note still belongs here.",
-                    ));
-                }
+                check(uuid(&a["id"])?, url)?;
             }
             // The command itself checks a link set earlier in this batch.
             if let Some(link) = a["url"].as_str()
@@ -956,7 +1003,7 @@ impl Action {
 
     // Compare the fields this action changes, including changes made to a
     // record since deleted. Unrelated placements can pass independently.
-    pub(super) fn compare(&self, current: &Data) -> Result<bool> {
+    fn compare(&self, current: &Data, appended: &BTreeSet<String>) -> Result<bool> {
         if self.action == "import"
             && (self.before.lists.iter().any(|old| {
                 !current
@@ -992,7 +1039,6 @@ impl Action {
         if local.iter().all(|(k, v)| remote.get(k) == Some(v)) {
             return Ok(true);
         }
-        let appended = self.appended_notes();
         for (key, value) in &local {
             if remote.get(key) == Some(value) {
                 continue;
@@ -1095,7 +1141,8 @@ impl Action {
         if matches!(self.action.as_str(), "snooze_reminder" | "dismiss_reminder") {
             return self.alarm_body(data, now, force);
         }
-        if !force && self.compare(data)? {
+        let appended = self.appended_notes();
+        if !force && self.compare(data, &appended)? {
             return Ok(None);
         }
         let mut body = self.body.clone();
@@ -1154,6 +1201,18 @@ impl Action {
                 args["expected_url"] = json!(item.url);
             }
             if name == "append_note" {
+                // A reviewed link change or another step can still require
+                // this batch after the entire note has already converged.
+                if let Some(task) = id
+                    && appended.contains(&format!("{task}/notes"))
+                    && let Some(mine) = self.proposed.items.iter().find(|i| i.id == task)
+                    && data
+                        .items
+                        .iter()
+                        .any(|i| i.id == task && i.notes == mine.notes)
+                {
+                    return false;
+                }
                 written.insert((id, "notes"));
             }
             if matches!(name.as_str(), "update_task" | "update_event")
@@ -1312,6 +1371,9 @@ impl Action {
         remap_args(&mut self.body, map);
         remap_data(&mut self.before, map);
         remap_data(&mut self.proposed, map);
+        if let Some(id) = &mut self.reviewed_note {
+            remap(id, map);
+        }
         for ids in self.confirmed.iter_mut().flat_map(BTreeMap::values_mut) {
             for id in ids {
                 remap(id, map);

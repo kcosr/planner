@@ -86,6 +86,10 @@ struct Action {
     proposed: Data,
     conflict: Option<Error>,
     blocked_by: Option<Uuid>,
+    // Review replaced a conditional append with an explicit note rewrite.
+    // The accepted address, including an empty one, is in before.items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reviewed_note: Option<Uuid>,
     // Checklist order by task, kept only while a removed step may come back.
     #[serde(skip_serializing_if = "Option::is_none")]
     confirmed: Option<BTreeMap<Uuid, Vec<Uuid>>>,

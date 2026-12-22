@@ -969,6 +969,12 @@ fn matching_note_text_still_checks_the_link_and_review_can_remove_the_append() {
     let row = get(&mut s, "snapshot")["items"][0].clone();
     assert_eq!(row["title"], "Combined");
     assert_eq!(row["notes"], "Original");
+    // Restoring the current notes leaves an ordinary title-only change.
+    let mut later = s.clone();
+    delta(&mut later, 42, json!([linked(LINK, "New", 42)]));
+    assert_eq!(get(&mut later, "status")["conflicts"], json!([]));
+    assert_eq!(find(&mut later, TASK)["notes"], "New");
+    assert_eq!(find(&mut later, TASK)["title"], "Combined");
     assert_eq!(
         attempt(&mut s)["body"]["steps"],
         json!([step(
@@ -995,4 +1001,166 @@ fn sparse_updates_do_not_cancel_a_later_explicit_reset_in_the_same_save() {
     .unwrap();
     delta(&mut s, 41, json!([item("A", "Old", 41)]));
     assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Old");
+}
+
+fn stale_note_delivery(s: &mut Value) {
+    let first = attempt(s);
+    assert_eq!(first, attempt(s));
+    call(
+        s,
+        "receipt",
+        json!({"operation_id":first["operation_id"],
+        "error":Error::new("stale_head","Pull the latest changes.")}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_reviewed_note_guard_follows_the_remapped_item() {
+    let mut s = append_by_link(linked("https://example.test/updated", "Desktop", 41));
+    resolve(&mut s, json!({"choice":"edit","notes":"Rewritten"})).unwrap();
+    let mut action: Action = parse(s["queue"][0].clone()).unwrap();
+    let mut data: Data = parse(s["base"].clone()).unwrap();
+    let next = Uuid::new_v4();
+    let mut aliases = merge::Aliases::default();
+    aliases.records.insert(data.items[0].id, next);
+    action.remap(&aliases);
+    data.items[0].id = next;
+    let now = DateTime::from_timestamp_millis(NOW).unwrap();
+    let send = action.body_for(&data, now, false).unwrap().unwrap();
+    assert_eq!(send["steps"][0]["arguments"]["id"], json!(next));
+    data.items[0].url = LINK.into();
+    assert_eq!(
+        action.body_for(&data, now, false).unwrap_err().code,
+        "conflict"
+    );
+}
+
+#[test]
+fn a_reviewed_note_rewrite_remains_bound_to_the_link_across_retries() {
+    let target = "https://example.test/other";
+    let third = "https://example.test/third";
+    let combined = "Original\n\nWording chosen for the reviewed page";
+    for reviewed in [target, ""] {
+        for rejected in [false, true] {
+            let mut s = append_by_link(linked(reviewed, "Desktop", 41));
+            resolve(&mut s, json!({"choice":"edit","notes":combined})).unwrap();
+            assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], combined);
+            if rejected {
+                stale_note_delivery(&mut s);
+            }
+            delta(&mut s, 42, json!([linked(third, "Desktop", 42)]));
+            let status = get(&mut s, "status");
+            assert_eq!(status["conflicts"].as_array().unwrap().len(), 1);
+            assert!(
+                status["conflicts"][0]["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains("link")
+            );
+            assert_eq!(
+                status["conflicts"][0]["phone"]["items"][0]["notes"],
+                combined
+            );
+            assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+            assert!(get(&mut s, "attempt").is_null());
+
+            // Even another decision keeps checking the newly accepted link.
+            resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            let mut again = s.clone();
+            delta(&mut again, 43, json!([linked(LINK, "Desktop", 43)]));
+            assert_eq!(
+                get(&mut again, "status")["conflicts"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            let mut renamed = linked("https://EXAMPLE.test/third", "Desktop", 43);
+            renamed["title"] = json!("Changed elsewhere");
+            delta(&mut s, 43, json!([renamed]));
+            assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+            let outgoing = attempt(&mut s);
+            assert_eq!(
+                outgoing["body"]["steps"],
+                json!([step(
+                    "update_task",
+                    json!({"id":TASK,"expected_revision":43,"notes":combined})
+                )])
+            );
+            let data = rules::apply(
+                &parse(s["base"].clone()).unwrap(),
+                DEVICE.parse().unwrap(),
+                44,
+                DateTime::from_timestamp_millis(NOW).unwrap(),
+                "batch",
+                outgoing["body"].clone(),
+            )
+            .unwrap();
+            assert_eq!(data.items[0].notes, combined);
+            assert_eq!(data.items[0].title, "Changed elsewhere");
+            ack(&mut s, &outgoing, 44, true);
+            delta(&mut s, 44, json!(data.items));
+            assert_eq!(get(&mut s, "status")["pending"], 0);
+        }
+    }
+}
+
+#[test]
+fn accepting_identical_notes_after_a_link_change_does_not_append_again() {
+    let other = "https://example.test/other";
+    for rejected in [false, true] {
+        for extra in [false, true] {
+            let mut s = paired(json!([linked(LINK, "Old", 40)]));
+            let mut commands = vec![step(
+                "append_note",
+                json!({"id":TASK,"text":"Read","expected_url":LINK}),
+            )];
+            if extra {
+                commands.push(step(
+                    "set_starred",
+                    json!({"id":TASK,"starred":true,"expected_revision":40}),
+                ));
+            }
+            call(&mut s, "edit", batch(json!(commands))).unwrap();
+            if rejected {
+                stale_note_delivery(&mut s);
+            }
+            let same = "Old\n\nRead";
+            delta(&mut s, 41, json!([linked(other, same, 41)]));
+            assert_eq!(
+                get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+                1
+            );
+            resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            let row = &get(&mut s, "snapshot")["items"][0];
+            assert_eq!(row["notes"], same);
+            assert_eq!(row["focus"], extra);
+            assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+            if extra {
+                let sent = attempt(&mut s);
+                assert_eq!(
+                    sent["body"]["steps"],
+                    json!([step(
+                        "set_starred",
+                        json!({"id":TASK,"starred":true,"expected_revision":41})
+                    )])
+                );
+                let data = rules::apply(
+                    &parse(s["base"].clone()).unwrap(),
+                    DEVICE.parse().unwrap(),
+                    42,
+                    DateTime::from_timestamp_millis(NOW).unwrap(),
+                    "batch",
+                    sent["body"].clone(),
+                )
+                .unwrap();
+                assert_eq!(data.items[0].notes, same);
+                assert!(data.items[0].focus);
+            } else {
+                assert_eq!(get(&mut s, "status")["pending"], 0);
+                assert!(get(&mut s, "attempt").is_null());
+            }
+        }
+    }
 }

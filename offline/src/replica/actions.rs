@@ -197,6 +197,7 @@ impl State {
             proposed: undo.action.before,
             conflict: None,
             blocked_by: None,
+            reviewed_note: None,
             confirmed: None,
             limit: None,
         };
@@ -379,7 +380,11 @@ impl State {
                 )?
             };
             if self.base.is_some() && changed != self.working {
-                let replacement = Action::new(Uuid::new_v4(), kind, body, &self.working, &changed);
+                let mut replacement =
+                    Action::new(Uuid::new_v4(), kind, body, &self.working, &changed);
+                if replacement.action == "batch" {
+                    replacement.keep_note_condition(&a);
+                }
                 if replacement.uses_list(Uuid::new_v5(&self.epoch, b"waiting-for-review")) {
                     return Err(conflict("Choose a real destination list before saving."));
                 }

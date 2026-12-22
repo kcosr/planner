@@ -1834,3 +1834,54 @@ fn an_impossible_history_recount_keeps_the_original_review_and_both_versions() {
         assert_eq!(row["completions"][0]["next_due"], expected);
     }
 }
+
+#[test]
+fn an_open_task_correction_can_match_an_earlier_entry_without_coalescing_it() {
+    let mut source = repeating(
+        "2026-01-09",
+        json!({"every":"after_completion","days":7}),
+        40,
+    );
+    source["completions"] = json!([
+        completed("2026-01-08", "2026-01-01", "2026-01-08"),
+        entry(PLAN, "2026-01-08", "2026-01-02", "2026-01-09")
+    ]);
+    let mut s = paired(json!([source]));
+    edit(
+        &mut s,
+        "update_completion",
+        json!({"id":TASK,"expected_revision":40,
+        "completion_id":PLAN,"completed_on":"2026-01-01"}),
+    );
+    let phone = live(&mut s);
+    assert_eq!(phone["due"], "2026-01-08");
+    assert_eq!(
+        phone["completions"],
+        json!([
+            completed("2026-01-08", "2026-01-01", "2026-01-08"),
+            entry(PLAN, "2026-01-08", "2026-01-01", "2026-01-08")
+        ])
+    );
+    source["revision"] = json!(41);
+    source["due_repeat"] = json!({"every":"weekly"});
+    pull(&mut s, 41, json!([source]));
+    keep(&mut s, "phone");
+    let result = live(&mut s);
+    let msg = attempt(&mut s);
+    let data = rules::apply(
+        &parse(s["base"].clone()).unwrap(),
+        DEVICE.parse().unwrap(),
+        42,
+        DateTime::from_timestamp_millis(NOW).unwrap(),
+        "batch",
+        msg["body"].clone(),
+    )
+    .unwrap();
+    ack(&mut s, &msg, 42, true);
+    pull(&mut s, 42, json!(data.items));
+    for row in [result, live(&mut s)] {
+        for field in ["done", "due", "due_repeat", "completions"] {
+            assert_eq!(row[field], phone[field]);
+        }
+    }
+}
