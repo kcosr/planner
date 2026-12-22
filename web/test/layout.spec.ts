@@ -1,4 +1,4 @@
-import { test, expect, scheduleTask } from './fixture'
+import { test, expect, scheduleTask, sidebarButton } from './fixture'
 import { randomUUID } from 'node:crypto'
 import type { Locator } from '@playwright/test'
 
@@ -209,6 +209,7 @@ test('compact task rows use one Today chip and keep Schedule and the home list a
   await page.emulateMedia({ colorScheme: 'dark' })
   const day = new Date().toISOString().slice(0, 10)
   const list_id = (await planner.state()).lists[0].id
+  await (await sidebarButton(page, 'Inbox')).click()
   const daily = randomUUID()
   await planner.op('create_tag', { name: 'daily', id: daily })
   for (const title of ['Dishes', 'Breakfast', 'Treadmill', 'Empty litter boxes', 'Walk the dog', 'Read']) {

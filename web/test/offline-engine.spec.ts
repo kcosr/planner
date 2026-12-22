@@ -353,3 +353,50 @@ test('offline Calendar keeps scheduling pins and can undo a task deletion after 
   expect(phone.alarms).toHaveLength(1)
   expect(phone.network).toEqual([])
 })
+
+test('both shared filters fit beside offline controls and survive a phone restart', async ({
+  phone,
+  planner,
+}, info) => {
+  const p = phone.page
+  const list = 'Atlas conference planning'
+  const view = 'Work and volunteering'
+  const { id } = await planner.op('create_list', { name: list })
+  await planner.op('create_view', { name: view, lists: [id] })
+  await p.emulateMedia({ colorScheme: 'dark' })
+  await phone.open(true)
+  await button(p, view).click()
+  await button(p, list).click()
+  await capture(p, 'Offline agenda')
+  await p.reload()
+  const header = p.locator('.topbar')
+  const clearView = button(p, 'Clear saved view · ' + view)
+  const clearList = button(p, 'Clear list filter · ' + list)
+  await expect(clearView).toBeVisible()
+  await expect(clearList).toBeVisible()
+  await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).click()
+  await expect(button(p, 'Undo last change')).toBeVisible()
+  await expect(header.locator('.syncControl')).toBeVisible()
+  for (const width of [1440, 1132, 820, 761, 480, 390, 360, 320]) {
+    await p.setViewportSize({ width, height: 710 })
+    await expect(button(p, width > 760 ? 'New' : 'New item')).toBeInViewport({ ratio: 1 })
+    await header.screenshot({ path: info.outputPath('badges-' + width + '.png') })
+    for (const badge of [clearView, clearList]) {
+      await expect(badge.locator('.lucide-x')).toBeInViewport({ ratio: 1 })
+      expect.soft(await badge.locator('.clip').evaluate((el) => el.clientWidth), String(width)).toBeGreaterThan(24)
+    }
+    expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth), String(width)).toBe(0)
+    expect((await header.boundingBox())!.height).toBeLessThan(width <= 510 ? 100 : 62)
+  }
+  await clearView.click()
+  await expect(clearList).toBeVisible()
+  await expect(clearList.locator('.lucide-x')).toBeInViewport({ ratio: 1 })
+  expect((await header.boundingBox())!.height).toBeLessThan(62)
+  await header.screenshot({ path: info.outputPath('list-320.png') })
+  await clearList.click()
+  await expect(header.locator('.activeFilters')).toHaveCount(0)
+  await button(p, 'Toggle sidebar').click()
+  await expect(button(p, 'All lists')).toHaveAttribute('aria-current', 'page')
+  await expect(button(p, 'Everything')).toHaveAttribute('aria-pressed', 'true')
+  expect(phone.network).toEqual([])
+})

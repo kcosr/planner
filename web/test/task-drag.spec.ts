@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect, type Planner, chooseScheduleList } from './fixture'
+import { test, expect, type Planner, chooseScheduleList, sidebarButton } from './fixture'
 
 async function seed(planner: Planner, titles: string[]) {
   const list_id = (await planner.state()).lists[0].id
@@ -19,6 +19,7 @@ async function finger(page: Page) {
 
 test('mouse drag still reorders tasks and moves them to a sidebar list', async ({ page, planner }) => {
   await planner.op('create_list', { name: 'Work' })
+  await (await sidebarButton(page, 'Inbox')).click()
   await seed(planner, ['Draft', 'Review'])
   const titles = page.locator('.entries .listTitle')
   const grip = page.locator('.entries .reorder').first()
@@ -208,6 +209,7 @@ test.describe('Touch task order', () => {
   })
 
   test('a live update during a drag cancels the drop', async ({ page, planner }) => {
+    await (await sidebarButton(page, 'Inbox')).tap()
     await seed(planner, ['First', 'Second'])
     const grips = page.locator('.entries .reorder')
     await expect(grips).toHaveCount(2)
@@ -225,6 +227,7 @@ test.describe('Touch task order', () => {
 
   test('filtered drops use visible neighbors and leave hidden tasks in order', async ({ page, planner }) => {
     const names = ['Keep 1', 'Hidden 1', 'Keep 2', 'Hidden 2', 'Keep 3']
+    await (await sidebarButton(page, 'Inbox')).tap()
     await seed(planner, names)
     const titles = page.locator('.entries .listTitle')
     await expect(titles).toHaveText(names)
@@ -250,6 +253,7 @@ test.describe('Touch task order', () => {
     planner,
   }, info) => {
     const names = ['Draft brief', 'Call Sam', 'Send notes']
+    await (await sidebarButton(page, 'Inbox')).tap()
     await seed(planner, names)
     const titles = page.locator('.entries .listTitle')
     const grips = page.locator('.entries .reorder')
@@ -294,6 +298,7 @@ test.describe('Touch task order', () => {
   }, info) => {
     await page.setViewportSize({ width: 320, height: 640 })
     const names = Array.from({ length: 12 }, (_, n) => 'Idea ' + (n + 1))
+    await (await sidebarButton(page, 'Inbox')).tap()
     await seed(planner, names)
     const titles = page.locator('.entries .listTitle')
     await expect(titles).toHaveText(names)

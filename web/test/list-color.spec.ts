@@ -6,6 +6,7 @@ test('a list color follows its list across devices, views and renames and resets
   planner,
 }, info) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Inbox').click()
   const heading = page.locator('.catalogHead .dot')
   const original = await heading.evaluate((el) => getComputedStyle(el).backgroundColor)
   const dialog = page.getByRole('dialog')
@@ -14,6 +15,7 @@ test('a list color follows its list across devices, views and renames and resets
   const other = await browser.newPage({ colorScheme: 'dark' })
   try {
     await planner.pair(other)
+    await (await sidebarButton(other, 'Inbox')).click()
     const remote = other.locator('.catalogHead .dot')
     await expect(remote).not.toHaveCSS('background-color', original)
     await button('Edit list').click()
@@ -28,7 +30,7 @@ test('a list color follows its list across devices, views and renames and resets
     await page.screenshot({ path: info.outputPath('color-desktop.png'), animations: 'disabled' })
     await button('Save').click()
     const blue = 'rgb(26, 124, 213)'
-    for (const dot of [heading, button('Inbox').locator('.dot'), remote]) {
+    for (const dot of [heading, button('Inbox').locator('.dot'), page.locator('.activeList .dot'), remote]) {
       await expect(dot).toHaveCSS('background-color', blue)
     }
     await page.reload()
@@ -107,6 +109,7 @@ test('on a narrow phone the name and color save and undo together', async ({ pag
 
 test('a stale list editor cannot overwrite a color saved elsewhere', async ({ page, planner }) => {
   const list = (await planner.state()).lists[0]
+  await (await sidebarButton(page, 'Inbox')).click()
   await page.getByRole('button', { name: 'Edit list' }).click()
   await page.getByLabel('List color').fill('#af30fc')
   await planner.op('set_list_color', { id: list.id, expected_revision: list.revision, color: '#1a7cd5' })

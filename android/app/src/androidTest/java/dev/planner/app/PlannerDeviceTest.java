@@ -273,6 +273,18 @@ public class PlannerDeviceTest {
         back();
         workspace();
         assertEquals("true", evaluate("document.body.innerText.includes('Local task')"));
+        evaluate("document.querySelector('.destinations button:nth-child(2)').click()");
+        awaitJs("Day tab", "document.querySelector('.dayLayout')");
+        evaluate("document.querySelector('.destinations button').click()");
+        awaitJs("Lists tab", "document.querySelector('.entries')");
+        // A tablet may start with the sidebar pinned.
+        evaluate("if(document.querySelector('#library')) document.querySelector('.brandline button').click()");
+        awaitJs("sidebar hidden", "!document.querySelector('#library')");
+        back();
+        awaitJs("Back opens sidebar on Lists", "document.querySelector('#library.overlay')"
+                + " && document.querySelector('.entries')");
+        evaluate("document.querySelector('#library.overlay button').click()");
+        awaitJs("sidebar dismissed", "!document.querySelector('#library.overlay')");
         changeBackCallback("undefined");
         back();
         awaitUi("missing Back callback offers recovery", () -> activity.findViewById(R.id.device).isShown());

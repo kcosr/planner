@@ -13,7 +13,7 @@ import { shortcuts } from './catalogNames'
 import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
-import { ListColors } from './listMarker'
+import { ListColors, ListDot } from './listMarker'
 import { compareIds, type List, type SaveOptions } from './records'
 import { useLibrary, useSettingsData, useAlarms } from './store'
 import { Appearance, useAppearance } from './themes'
@@ -33,6 +33,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Keyboard,
+  Layers,
   Clock3,
   Flag,
   Settings,
@@ -221,7 +222,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   // The active saved view is independent of the Lists destination. Resolve
   // stable IDs every render so remote renames keep the same selection.
   const [viewId, setViewId] = useState(start.route.viewId)
-  const [planListId, setPlanListId] = useState(start.route.planListId)
   const scope = views.find((v) => (v.id ?? v.name) === viewId) ?? views[0]!
   const activeId = scope.id ?? scope.name
   const tag = scope.tagsNone?.includes(tagFilter) ? '' : tagFilter
@@ -229,15 +229,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const allowedIds = catalog.lists.filter((l) => visibleLists.includes(l.name)).map((l) => l.id)
   const selectedId = shortcuts.includes(listId) || allowedIds.includes(listId) ? listId : 'All tasks'
   const selected = listName(catalog, selectedId)!
-  const currentPlanListId = allowedIds.includes(planListId) ? planListId : ''
-  const planList = currentPlanListId ? listName(catalog, currentPlanListId) : undefined
-  const scheduleList = main !== 'Lists' ? planList : undefined
+  // Starred, Unscheduled and tag searches only narrow the Lists tab.
+  const activeList = shortcuts.includes(selectedId) ? undefined : selected
   useEffect(() => {
     if (!tag && filterId) selectTag(undefined)
     if (activeId !== viewId) setViewId(activeId)
     if (selectedId !== listId) selectList(selectedId)
-    if (currentPlanListId !== planListId) setPlanListId(currentPlanListId)
-  }, [tag, filterId, activeId, viewId, selectedId, listId, currentPlanListId, planListId])
+  }, [tag, filterId, activeId, viewId, selectedId, listId])
   const [dayFilter, setDayFilter] = useState(start.route.dayFilter)
   // A null date follows midnight and zone changes. Browsing Calendar has its own cursor.
   const [agendaDate, setAgendaDate] = useState(start.route.agendaDate)
@@ -274,8 +272,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [builder, configure] = useState<View | null>(null)
   const matching = useMemo(() => items.filter((i) => matches(i, scope)), [items, scope])
   const tasks = useMemo(
-    () => (scheduleList ? matching.filter((i) => i.list === scheduleList) : matching),
-    [matching, scheduleList],
+    () => (activeList ? matching.filter((i) => i.list === activeList) : matching),
+    [matching, activeList],
   )
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = useMemo(() => plansFor(tasks, days[0]!, days.at(-1)!), [tasks, days[0], days.at(-1)])
@@ -328,22 +326,25 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     setTag('')
     reveal(undefined)
   }
-  function selectScheduleList(list?: string) {
+  function selectSource(list?: string) {
     close()
-    setPlanListId(listIdFor(list) ?? '')
+    const id = listIdFor(list) ?? 'All tasks'
+    selectList(id)
+    setTag('')
+    reveal(undefined)
   }
-  function navigate(dest: Destination) {
+  function navigate(dest: Destination, tab = false) {
+    rememberScroll(dest, tab)
     close()
     setShowBoth(false)
     selectMain(dest)
-    if (dest === 'Calendar' && main === 'Day') show(agendaDay)
+    if (dest === 'Calendar' && main === 'Day' && !(tab && window.PlannerAndroid)) show(agendaDay)
   }
   function browse(list: string, filter = '', id = '') {
     navigate('Lists')
     if (id || list !== selected || filter !== tag) listState.current.key = ''
     if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || scope.tagsNone?.includes(filter)) {
       setViewId('Everything')
-      setPlanListId('')
       notify('Showing Everything · ' + (filter ? '#' + filter : list) + ' is outside ' + scope.name)
     }
     selectList(listIdFor(list) ?? list)
@@ -352,7 +353,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function calendar(i?: Item, p?: Plan) {
     navigate('Calendar')
-    if (i && planList && planList !== i.list) setPlanListId('')
+    if (i && activeList && activeList !== i.list) selectSource()
     if (p || main !== 'Day') show(p?.day ?? today, p?.start)
   }
   async function listChange(value: string, color: string) {
@@ -436,8 +437,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           tagsAny: scope.tagsAny?.includes(tag) ? [] : scope.tagsAny,
         }
       : scope
-  const targetList = main === 'Lists' && visibleLists.includes(selected) ? selected : scheduleList
-  const eligible = targetList ? [targetList] : visibleLists
+  const eligible = activeList ? [activeList] : visibleLists
   function inboxOrFirst(choices: string[]) {
     return choices.find((name) => name.toLowerCase() === 'inbox') ?? choices[0]
   }
@@ -509,7 +509,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function add(d: number, start: number | null, unplanned = false, target?: string) {
     const list = target ?? defaultList
-    if (target && planList && planList !== target) setPlanListId('')
+    if (target && activeList && activeList !== target) selectSource()
     if (!list) return notify('This view excludes every list. Edit the view or create a list first.')
     close()
     const i = item('', list, unplanned ? [] : [plan(d, start, start !== null && start > 1380 ? 30 : 60)], {
@@ -557,7 +557,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const savedItem = { ...i, tags: i.tags.map((t) => labels.get(t.toLowerCase()) ?? t) }
     const hidden = !(i.event && !i.plans.length) && !matches(savedItem, scope)
     if (hidden) message += ' · Hidden by ' + scope.name
-    else if (scheduleList && scheduleList !== i.list) message += ' · Outside ' + scheduleList
+    else if ((main !== 'Lists' || edit?.shared) && activeList && activeList !== i.list)
+      message += ' · Outside ' + activeList
     else if (!edit?.shared) {
       if (jump && target) calendar(i, target)
       else if (target && main === 'Calendar') show(target.day, target.start)
@@ -566,7 +567,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       else if (main === 'Lists' && selected === 'Unscheduled' && i.plans.length) browse(i.list, '', i.id)
       else if (main === 'Lists' && !existing) {
         if (i.event) calendar(i, target)
-        else browse(i.list, '', i.id)
+        else browse(selected === 'All tasks' ? selected : i.list, '', i.id)
       }
     }
     const conflict = target && target.start !== null && overlaps(items, i, target)[0]
@@ -1052,21 +1053,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     selected: selectedId,
     tag,
     viewId: activeId,
-    planListId: currentPlanListId,
     dayFilter,
     agendaDate,
     calendarDate,
     mode,
     phoneMode,
   }
-  useNavigation(
+  const rememberScroll = useNavigation(
     catalog,
     start,
     pinned,
     route,
     allowedIds,
     listState,
-    screen === 'sidebar',
+    screen === 'sidebar' || (!!window.PlannerAndroid && sidebar.visible),
     () => {
       popup(screen === 'sidebar' ? null : 'sidebar')
     },
@@ -1235,7 +1235,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             // Appointments belong to a calendar list but aren't tasks in Lists.
             if (i.event) {
               calendar(i, placement)
-              setPlanListId(listIdFor(i.list) ?? '')
+              selectSource(i.list)
             } else browse(i.list, '', i.id)
             // Global search can open an editor outside the active view.
             if (!matches(i, scope)) {
@@ -1299,7 +1299,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         candidates={tasks}
         chooseTags={edit.fresh && !edit.shared ? taskView.tagsAny : undefined}
         addAt={add}
-        lists={edit.fresh && !edit.shared ? (scheduleList ? [scheduleList] : visibleLists) : lists}
+        lists={edit.fresh && !edit.shared ? (main === 'Lists' ? visibleLists : eligible) : lists}
         unschedule={detach}
         sessionActions={
           edit.source?.start != null && !edit.newSession
@@ -1347,8 +1347,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     layout === 'Day'
       ? name(day, { weekday: mobile ? 'short' : 'long', month: mobile ? 'short' : 'long', day: 'numeric' })
       : name(day, { month: 'long', year: 'numeric' })
-  const destinations = <Destinations selected={main} choose={navigate} />
-  const addTarget = main === 'Day' ? (agendaDay === today ? 'Today' : name(agendaDay)) : !mobile && targetList
+  const destinations = <Destinations selected={main} choose={(dest) => navigate(dest, true)} />
+  const filtered = activeId !== 'Everything' || !!activeList
+  const addTarget = main === 'Day' ? (agendaDay === today ? 'Today' : name(agendaDay)) : !mobile && activeList
   const addButton = (
     <IconButton
       label={addTarget ? 'Add task to ' + addTarget : 'New item'}
@@ -1364,8 +1365,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         <div className="brandline">
           <IconButton
             label="Toggle sidebar"
-            title={scheduleList ? 'Showing ' + scheduleList + ' on Day and Calendar' : 'Toggle sidebar'}
-            className={'icon' + (activeId !== 'Everything' || scheduleList ? ' filtered' : '')}
+            title={activeList ? 'Showing ' + activeList + ' on all tabs' : 'Toggle sidebar'}
+            className={'icon' + (filtered ? ' filtered' : '')}
             aria-expanded={sidebar.visible}
             onClick={toggleSidebar}
           >
@@ -1375,23 +1376,39 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           <b>Planner</b>
         </div>
         {!mobile && destinations}
-        {activeId !== 'Everything' ? (
-          <button
-            className="activeView"
-            aria-label={'Clear saved view · ' + scope.name}
-            title={'Clear ' + scope.name + ' and show Everything'}
-            onClick={() => chooseView(views[0]!)}
-          >
-            <span className="clip">{scope.name}</span>
-            <X />
+        {filtered && (
+          <div className="activeFilters">
+            {activeId !== 'Everything' && (
+              <button
+                className="activeView"
+                aria-label={'Clear saved view · ' + scope.name}
+                title={'Clear saved view · ' + scope.name}
+                onClick={() => chooseView(views[0]!)}
+              >
+                <Layers />
+                <span className="clip">{scope.name}</span>
+                <X />
+              </button>
+            )}
+            {activeList && (
+              <button
+                className="activeList"
+                aria-label={'Clear list filter · ' + activeList}
+                title={'Clear list filter · ' + activeList}
+                onClick={() => selectSource()}
+              >
+                <ListDot list={activeList} />
+                <span className="clip">{activeList}</span>
+                <X />
+              </button>
+            )}
+          </div>
+        )}
+        {mobile && (
+          <button className="currentView" onClick={toggleSidebar}>
+            <span className="clip">{main}</span>
+            <ChevronDown />
           </button>
-        ) : (
-          mobile && (
-            <button className="currentView" onClick={toggleSidebar}>
-              <span className="clip">{main}</span>
-              <ChevronDown />
-            </button>
-          )
         )}
         <span className="grow" />
         {canUndo && (
@@ -1458,8 +1475,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               <Browser
                 o={organizer}
                 main={main}
-                scheduleList={scheduleList}
-                selectScheduleList={selectScheduleList}
+                selectSource={selectSource}
                 quickAdd={main === 'Calendar' ? (l) => add(day, null, false, l) : undefined}
               >
                 {main === 'Calendar' && (
@@ -1476,7 +1492,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               </Browser>
               {main === 'Calendar' && (
                 <Backlog
-                  key={activeId + ':' + currentPlanListId}
+                  key={activeId + ':' + selectedId}
                   tasks={tasks}
                   actions={actions}
                   open={sidebar.backlogOpen}
@@ -1516,7 +1532,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               o={{ ...organizer, items: tasks }}
               date={agendaDay}
               chooseDay={chooseDay}
-              showSource={!scheduleList}
+              showSource={!activeList}
               taskFilter={dayFilter}
               setTaskFilter={setDayFilter}
               addButton={!mobile && addButton}

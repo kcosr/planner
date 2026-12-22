@@ -70,7 +70,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-Android 0.2.4 uses sync protocol 2, introduced in 0.2.1, so a list and a saved view can share a name. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+Android 0.2.5 uses sync protocol 2, introduced in 0.2.1, so a list and a saved view can share a name. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
@@ -88,7 +88,9 @@ In another app, share a web link or selected text and pick **Planner**. A privat
 
 ## Back and notifications
 
-**Back** closes the current dialog or sheet first. Planner keeps three distinct destinations, including the current one. Tabs and individual lists count separately. Revisiting one moves it to the front. After **Inbox → Day → Inbox → Calendar**, Back returns to Inbox, then Day. Date and filter changes add no step. Back keeps the active saved view, skips excluded lists and restores each visit's date, filters and scroll position. At the root, Back opens the sidebar. Press Back again to leave. Back from **This phone** returns to Planner.
+**Back** closes the current dialog or menu first and asks before discarding edits. From Lists, Day or Calendar, Back opens the sidebar. Press Back with the sidebar open to leave Planner. From **This phone**, Back returns to Planner.
+
+Use the bottom tabs to switch screens. Each tab remembers its place. The list and saved view apply across all three tabs. Tap **×** beside either filter to clear it while keeping the other.
 
 ### What gets scheduled
 

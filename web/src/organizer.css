@@ -55,21 +55,93 @@
   color: var(--accent);
   background: var(--sel);
 }
-.topbar .activeView {
+.activeFilters {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-inline-start: 4px;
+}
+.topbar .activeFilters + .currentView {
+  display: none;
+}
+.activeFilters button {
   min-width: 0;
   max-width: 175px;
   min-height: 36px;
-  margin-left: 4px;
   gap: 6px;
   padding: 5px 8px;
   font-size: 13px;
   font-weight: 550;
+  background: color-mix(in srgb, var(--ink) 9%, var(--paper));
+}
+.activeFilters .activeView {
   color: var(--accent);
   background: var(--sel);
 }
-.topbar .activeView .lucide {
-  width: 14px;
-  height: 14px;
+.activeFilters .lucide-x {
+  width: 15px;
+  height: 15px;
+  opacity: 0.85;
+}
+.activeFilters button:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+/* Keep Search compact when the filters share space with desktop navigation. */
+@container layout (1130px < width <= 1490px) {
+  .topbar:has(.activeFilters) .globalFind {
+    padding: 6px;
+    min-width: 35px;
+    border: 0;
+    justify-content: center;
+  }
+  .topbar:has(.activeFilters) .globalFind :is(span, kbd) {
+    display: none;
+  }
+}
+@container layout (min-width: 761px) {
+  .topbar:has(.activeList):has(.activeView) .destinations button {
+    padding-inline: 7px;
+  }
+}
+@container layout (761px <= width <= 860px) {
+  .topbar:has(.activeList):has(.activeView) .destinations svg {
+    display: none;
+  }
+}
+@container layout (max-width: 510px) {
+  .activeFilters {
+    gap: 5px;
+    margin-inline-start: 0;
+  }
+  .activeFilters button {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  /* On a crowded phone keep every toolbar action and give both filters
+     a single shared row, including when Undo and sync are present. */
+  .topbar:has(.activeView + .activeList) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .topbar:has(.activeView + .activeList) .currentView {
+    display: inline-flex;
+    flex: 1 1 0;
+    justify-content: flex-start;
+  }
+  .topbar:has(.activeView + .activeList) > .grow {
+    display: none;
+  }
+  .activeFilters:has(.activeView + .activeList) {
+    order: 1;
+    flex-basis: 100%;
+    padding-inline: 4px;
+  }
+}
+@container layout (max-width: 360px) {
+  .topbar:has(.syncControl):has(.headerAdd) .currentView > svg {
+    display: none;
+  }
 }
 button.globalFind svg.lucide {
   width: 15px;

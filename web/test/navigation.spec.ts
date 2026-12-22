@@ -361,7 +361,7 @@ test.describe('Phone', () => {
     await expect(toggle).not.toHaveClass(/filtered/)
     await chooseScheduleList(page, 'Travel')
     await expect(toggle).toHaveClass(/filtered/)
-    await expect(toggle).toHaveAccessibleDescription('Showing Travel on Day and Calendar')
+    await expect(toggle).toHaveAccessibleDescription('Showing Travel on all tabs')
     await tab(page, 'Calendar').tap()
     await page.reload()
     await expect(toggle).toHaveClass(/filtered/)

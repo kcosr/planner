@@ -23,6 +23,7 @@ test('a grouped view follows new lists, narrows Day and Calendar, and captures i
   planner,
 }, info) => {
   const inbox = (await planner.state()).lists[0].id
+  await button(page, 'Inbox').click()
   const personal = await label(planner, 'list', 'Personal')
   const project = await label(planner, 'tag', 'project')
   const email = await label(planner, 'tag', 'email')
@@ -167,6 +168,8 @@ test('a list and a saved view with the same name stay independent in search, sel
   await button(editor, 'Save view').click()
   await expect(button(views, 'Straße')).toHaveAttribute('aria-pressed', 'true')
   await expect(button(lists, 'Straße')).toHaveAttribute('aria-current', 'page')
+  await expect(button(page, 'Clear saved view · Straße').locator('.lucide-layers')).toBeVisible()
+  await expect(button(page, 'Clear list filter · Straße').locator('.dot')).toBeVisible()
   const saved = (await planner.state()).views[0]
   await button(views, 'Everything').click()
   await button(page, 'All tasks').click()
@@ -397,9 +400,19 @@ test('a saved view applies in place across tabs, keeps eligible browsing and cle
   await button(page, 'Travel').click()
   await expect(rows(page)).toHaveText(['Train'])
   await nav(page, 'Calendar')
+  await expect(page.locator('.dayItems .task')).toHaveText([/Train/])
+  await expect(page.locator('.blockItem')).toHaveText([/Train meeting/])
+  await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
+  await page.screenshot({ path: info.outputPath('shared-calendar.png'), animations: 'disabled' })
+  await button(page, 'Clear saved view · Personal').click()
+  await expect(page.locator('.activeList')).toHaveText('Travel')
+  await expect(page.locator('.blockItem')).toHaveCount(1)
+  await chooseView(page, 'Personal')
+  await button(page, 'Clear list filter · Travel').click()
+  await expect(button(page, 'All lists')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.activeView')).toHaveText('Personal')
   await expect(page.locator('.dayItems .task')).toHaveCount(2)
   await expect(page.locator('.blockItem')).toHaveCount(2)
-  await page.screenshot({ path: info.outputPath('shared-calendar.png'), animations: 'disabled' })
   await chooseView(page, 'Everything')
   await expect(page.locator('.blockItem')).toHaveCount(3)
   await expect(page.locator('.dayItems .task')).toHaveCount(3)
@@ -461,7 +474,7 @@ test('a filtered list inherits the saved view, appointments use the same tags an
   const editor = dialog(page)
   await button(editor, 'Appointment').click()
   await editor.getByLabel('Title', { exact: true }).fill('Planning meeting')
-  await expect(editor.getByLabel('List', { exact: true }).locator('option')).toHaveText(['Work', 'Other'])
+  await expect(editor.getByLabel('List', { exact: true }).locator('option')).toHaveText(['Work'])
   await editor.getByLabel('Starts', { exact: true }).fill('09:00')
   await expect(editor.locator('.overlapNote')).toContainText('Private meeting')
   await button(editor, 'Add').click()
@@ -476,6 +489,8 @@ test('a filtered list inherits the saved view, appointments use the same tags an
   await button(page, 'Unscheduled 1').click()
   await expect(page.locator('aside .backlog .task')).toHaveCount(1)
   await button(page, 'Clear saved view · Projects').click()
+  await expect(page.locator('.blockItem')).toHaveCount(3)
+  await button(page, 'Clear list filter · Work').click()
   await expect(page.locator('.blockItem')).toHaveCount(4)
 })
 
@@ -505,10 +520,7 @@ test('global search and edits outside the view preserve the active filter and Un
   await expect(page.locator('.activeView')).toHaveText('Personal')
 })
 
-test('the phone sidebar selects a list independently of the saved view without adding toolbar controls', async ({
-  page,
-  planner,
-}, info) => {
+test('phone header shows both filters and stays in sync with the sidebar', async ({ page, planner }, info) => {
   await page.setViewportSize({ width: 320, height: 640 })
   const inbox = (await planner.state()).lists[0].id
   const travel = await label(planner, 'list', 'Travel')
@@ -527,9 +539,10 @@ test('the phone sidebar selects a list independently of the saved view without a
   await expect(page.getByPlaceholder('Add a task to Travel')).toBeVisible()
   await nav(page, 'Calendar')
   await expect(page.locator('.activeView')).toHaveText('Personal')
-  await expect(page.locator('.topbar')).not.toContainText('Travel')
+  await expect(page.locator('.activeList')).toHaveText('Travel')
   await expect(page.locator('.topbar')).toBeInViewport({ ratio: 1 })
-  expect((await page.locator('.topbar').boundingBox())!.height).toBeLessThan(62)
+  expect((await page.locator('.topbar').boundingBox())!.height).toBeLessThan(100)
+  await expect(page.locator('.activeFilters')).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: info.outputPath('one-view.png'), animations: 'disabled' })
   await expect(await sidebarButton(page, 'Travel')).toHaveAttribute('aria-current', 'page')
   await expect(button(page, 'Personal')).toHaveAttribute('aria-pressed', 'true')
@@ -622,6 +635,7 @@ test('explicit global search jumps name the context change and preserve the prev
   page,
   planner,
 }) => {
+  await button(page, 'Inbox').click()
   const work = await label(planner, 'list', 'Business')
   const tag = await label(planner, 'tag', 'client')
   await planner.op('create_task', { list_id: work, title: 'Proposal', tags: [tag] })

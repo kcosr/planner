@@ -136,15 +136,13 @@ export function Destinations({
 export function Browser({
   o,
   main,
-  scheduleList,
-  selectScheduleList,
+  selectSource,
   quickAdd,
   children,
 }: {
   o: Organize
   main: Destination
-  scheduleList?: string
-  selectScheduleList: (list?: string) => void
+  selectSource: (list?: string) => void
   quickAdd?: (list: string) => void
   children?: ReactNode
 }) {
@@ -166,15 +164,14 @@ export function Browser({
   const tags = tagNames(o.items.filter((i) => !i.event))
   function row(l: string, icon: ReactNode, src = false) {
     const count = o.items.filter((x) => listMatch(x, l) && !x.done).length
-    const schedule = main !== 'Lists' && src
-    const current = schedule ? scheduleList === l : main === 'Lists' && o.selected === l && !o.tag
+    const current = o.selected === l && (src || (main === 'Lists' && !o.tag))
     return (
       <button
         key={l}
         className="sourceRow grow"
         aria-label={l}
         aria-current={current ? 'page' : undefined}
-        onClick={() => (schedule ? selectScheduleList(l) : o.browse(l))}
+        onClick={() => (src ? selectSource(l) : o.browse(l))}
         title={l + ' · ' + count + ' open tasks'}
         onDragOver={(e) => {
           if (src && e.dataTransfer.types.includes('application/x-planner-task')) {
@@ -288,8 +285,8 @@ export function Browser({
         {main !== 'Lists' && !q && o.lists.length > 0 && (
           <button
             className="sourceRow"
-            aria-current={!scheduleList ? 'page' : undefined}
-            onClick={() => selectScheduleList()}
+            aria-current={shortcuts.includes(o.selected) ? 'page' : undefined}
+            onClick={() => selectSource()}
           >
             <Layers />
             All lists

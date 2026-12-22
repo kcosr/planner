@@ -41,6 +41,9 @@ test('list identities survive scheduling, removing from Today and unscheduling, 
   await expect(page.locator('.blockItem')).toContainText('Draft FAQ')
   await expect(page.locator('.dayItems .task')).toContainText('Draft FAQ')
   await page.getByRole('navigation').getByRole('button', { name: 'Day' }).click()
+  await expect(page.locator('.activeList')).toHaveText('Atlas')
+  await expect(page.locator('.agendaRow .sourceLink')).toHaveCount(0)
+  await button(page, 'Clear list filter · Atlas').click()
   await expect(page.locator('.agendaRow .sourceLink')).toContainText('Atlas')
   await expect(page.locator('.agendaTask')).toHaveCount(0)
   await button(page, 'Actions for Draft FAQ · 11:30 AM').click()
@@ -270,6 +273,7 @@ test('keyboard-only ordering, completion, menus, scheduling, shortcut search and
   page,
   planner,
 }) => {
+  await button(page, 'Inbox').click()
   await add(page, 'Morning plan')
   await add(page, 'Reading')
   await add(page, 'Finish report')
@@ -340,7 +344,7 @@ test('task notes and tags support global search and preserve a persistent list',
   expect(state.items[0].tags).toHaveLength(1)
 })
 
-test('phone navigation returns to the exact list and filters, then opens the sidebar at root', async ({
+test('mobile browser navigation returns to the exact list and filters, then opens the sidebar at root', async ({
   page,
   planner,
 }) => {
@@ -356,7 +360,7 @@ test('phone navigation returns to the exact list and filters, then opens the sid
   await expect(page.getByRole('heading', { name: 'Travel' })).toBeVisible()
   await expect(page.getByRole('searchbox', { name: 'Filter tasks' })).toHaveValue('museum')
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'All tasks' })).toBeVisible()
   await back(page)
   await expect(button(page, 'Dismiss sidebar')).toBeVisible()
   expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
