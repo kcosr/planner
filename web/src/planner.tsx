@@ -2152,7 +2152,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               <button
                 className="primary"
                 onClick={() => {
-                  if (!editor.current?.retryUnchanged()) commit(warn)
+                  if (!(edit?.fresh && editor.current?.retryUnchanged())) commit(warn)
                 }}
               >
                 Keep deadline and continue

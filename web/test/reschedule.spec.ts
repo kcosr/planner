@@ -390,3 +390,22 @@ test('Retry preserves an overlapping schedule draft without applying it to the m
   expect(attempts).toBe(3)
   expect(await plan(planner, id)).toMatchObject([{ day: day(1) }])
 })
+
+test('confirming Next week cannot resend a failed Later today on the same draft', async ({ page, planner }) => {
+  const id = await task(planner, 'Expenses', day(2))
+  await planner.op('add_to_day_list', { task_id: id, day: day() })
+  await page.clock.setFixedTime(new Date(day() + 'T10:00:00Z'))
+  await page.reload()
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+  await page.locator('.agendaTask .listTitle').click()
+  await button(dialog(page), 'More options').click()
+  let attempts = 0
+  await page.route('**/api/batch', (route) => (++attempts <= 2 ? route.abort() : route.continue()))
+  await button(dialog(page), 'Later today').click()
+  await expect(button(dialog(page), 'Retry')).toBeVisible()
+  await button(dialog(page), 'Next week').click()
+  await button(dialog(page), 'Keep deadline and continue').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await plan(planner, id)).toMatchObject([{ day: day(7), start: null, alert: '' }])
+  expect((await planner.state()).items[0].due).toBe(day(2))
+})
