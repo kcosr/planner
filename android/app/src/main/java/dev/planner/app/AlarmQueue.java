@@ -148,10 +148,6 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         return new JSONObject().put("enabled", enabled).put("through", through).put("alarms", alarms);
     }
 
-    String encode() throws JSONException {
-        return json().toString();
-    }
-
     Change advance(long now) {
         if (!enabled) return new Change(this, Collections.emptyList());
         int end = 0;
@@ -161,24 +157,6 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         int first = 0;
         while (first < end && pending.get(first).at < now - LATE_WINDOW_MS) first++;
         return new Change(next, pending.subList(first, end));
-    }
-
-    // A forward-only /api/alarms response omits delayed triggers. The local
-    // scheduler below requests the full late window and can verify each one.
-    Change replace(AlarmQueue snapshot, long now) {
-        if (!snapshot.enabled) return new Change(snapshot, Collections.emptyList());
-        var incoming = snapshot.advance(now);
-        var due = new LinkedHashMap<String, Alert>();
-        if (enabled) {
-            for (Alert previous : advance(now).due) due.put(previous.id, previous);
-            for (Alert future : incoming.next.pending) due.remove(future.id);
-            // An edit may have changed the title or reminder details right as this fired.
-            for (Alert updated : incoming.due) {
-                var prior = due.get(updated.id);
-                if (prior != null && updated.revision > prior.revision) due.put(updated.id, updated);
-            }
-        }
-        return new Change(incoming.next, new ArrayList<>(due.values()));
     }
 
     long nextTime() {

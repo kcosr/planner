@@ -490,3 +490,159 @@ test('a late reminder suggests a time after midnight and changes nothing until i
   expect((await overrides(page, planner)).map((a) => a.at)).toEqual([at(3, '00:30')])
   expect((await work.read()).plans).toMatchObject([{ day: day(2), start: before.plans[0].start }])
 })
+
+test('a reminder shortcut preserves a snooze made while Reschedule is open', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Call', session: { day: day(1), start: '09:00', minutes: 30 } })
+  await remindAtStart(planner, work.id)
+  await deliver(page, at(1, '09:00'))
+  const [alert] = await overrides(page, planner)
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  await options(page)
+    .getByRole('button', { name: /^Reschedule/ })
+    .click()
+  const move = page.getByRole('dialog', { name: 'Reschedule', exact: true })
+  await expect(move).toBeVisible()
+  const before = await work.read()
+  const until = at(1, '15:00')
+  await planner.op('snooze_reminder', { id: alert.id, expected_revision: before.revision, until })
+  await expect(cards(page)).toHaveCount(0)
+  const sent = page.waitForRequest('**/api/batch')
+  await move.getByRole('button', { name: /^Tomorrow at 9 AM/ }).click()
+  expect((await sent).postDataJSON().alert).toEqual({ id: alert.id, at: alert.at })
+  await expect(page.locator('.plannerFault')).toContainText('This reminder changed')
+  expect(await work.read()).toEqual(before)
+  expect((await overrides(page, planner))[0].at).toBe(until)
+})
+
+test('an old card cannot finish work under a different title', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Review memo', session: { day: day(1), start: '09:00', minutes: 30 } })
+  await remindAtStart(planner, work.id)
+  await deliver(page, at(1, '09:00'))
+  await page.route('**/api/alarms?*', (r) => r.abort())
+  await planner.op('update_task', {
+    id: work.id,
+    expected_revision: (await work.read()).revision,
+    title: 'Send tax return',
+  })
+  await expect(page.locator('.plannerFault')).toContainText('Could not refresh reminders')
+  await expect(cards(page)).toContainText('Review memo')
+  await page.unroute('**/api/alarms?*')
+  await cards(page).getByRole('button', { name: 'Finish session' }).click()
+  await expect(page.locator('.plannerFault')).toContainText('This reminder changed')
+  await expect(cards(page)).toContainText('Send tax return')
+  expect((await work.read()).plans[0].finished).toBeFalsy()
+})
+
+for (const action of ['Dismiss', 'Snooze 10 min', '10 minutes']) {
+  test('a pending ' + action + ' prevents another action on the same reminder', async ({ page, planner }) => {
+    const work = await task(planner, { title: 'Call', session: { day: day(1), start: '09:00', minutes: 30 } })
+    await remindAtStart(planner, work.id)
+    await deliver(page, at(1, '09:00'))
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const path = '**/api/ops/' + (action === 'Dismiss' ? 'dismiss_reminder' : 'snooze_reminder')
+    let sent = 0
+    await page.route(path, async (r) => {
+      sent++
+      await gate
+      await r.continue()
+    })
+    const panel = action === '10 minutes'
+    if (panel) await cards(page).getByRole('button', { name: 'More…' }).click()
+    const container = panel ? options(page) : cards(page)
+    const button = container.getByRole('button', { name: new RegExp('^' + action) })
+    try {
+      await button.dblclick()
+      await expect.poll(() => sent).toBe(1)
+      await expect(button).toBeDisabled()
+      if (panel) await expect(container.getByRole('button', { name: 'Open', exact: true })).toBeDisabled()
+      else await expect(container.locator('button:enabled')).toHaveCount(0)
+    } finally {
+      release()
+    }
+    await expect(container).toHaveCount(0)
+    expect(sent).toBe(1)
+    await expect(page.locator('.plannerFault')).toHaveCount(0)
+  })
+}
+
+test('a merged lead does not ring again when its representative changes', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Call', session: { day: day(1), start: '09:00', minutes: 30 } })
+  await remindAtStart(planner, work.id, [10, 0])
+  const [lead, start] = await overrides(page, planner)
+  await planner.op('snooze_reminder', {
+    id: lead.id,
+    expected_revision: (await work.read()).revision,
+    until: start.at,
+  })
+  expect(await overrides(page, planner)).toHaveLength(1)
+  await deliver(page, start.at)
+  const refreshed = schedule(page)
+  await cards(page).getByRole('button', { name: 'Dismiss' }).click()
+  await refreshed
+  expect((await overrides(page, planner))[0].id).toEqual(lead.id)
+  await expect(cards(page)).toHaveCount(0)
+  await page.clock.fastForward(1000)
+  await expect(cards(page)).toHaveCount(0)
+})
+
+test('a start outside the available schedule is not offered as a silent snooze', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Call', session: { day: day(1), start: '09:00', minutes: 30 } })
+  await remindAtStart(planner, work.id, [10, 0])
+  const [lead] = await overrides(page, planner)
+  await page.route('**/api/alarms?*', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        through: lead.at + 300000,
+        alarms: body.alarms.filter((a: { at: number }) => a.at <= lead.at),
+      },
+    })
+  })
+  await deliver(page, lead.at)
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  await expect(options(page).getByRole('button', { name: /^10 minutes/ })).toBeVisible()
+  await expect(options(page).getByRole('button', { name: /^When it starts/ })).toHaveCount(0)
+})
+
+for (const action of ['Finish session', 'Android Reschedule']) {
+  test('a delayed ' + action + ' lookup leaves a new draft open', async ({ page, planner }) => {
+    const work = await task(planner, { title: 'Call', session: { day: day(1), start: '09:00', minutes: 30 } })
+    await remindAtStart(planner, work.id)
+    await deliver(page, at(1, '09:00'))
+    const [alarm] = await overrides(page, planner)
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/alarms?*', async (route) => {
+      await gate
+      await route.continue()
+    })
+    const lookup = page.waitForRequest('**/api/alarms?*')
+    const refreshed = schedule(page)
+    const draft = page.getByRole('dialog', { name: 'New item', exact: true }).getByLabel('Title', { exact: true })
+    try {
+      await task(planner, { title: 'Other work', session: { day: day(2), start: '10:00', minutes: 20 } })
+      await lookup
+      if (action === 'Finish session') await cards(page).getByRole('button', { name: action }).click()
+      else
+        await page.evaluate(
+          ({ id, at }) =>
+            window.dispatchEvent(new CustomEvent('planner:alert', { detail: { id, at, view: 'reschedule' } })),
+          alarm,
+        )
+      // The reminder card can cover the header button. Enter still activates it.
+      await button(page, 'New task').press('Enter')
+      await draft.fill('Keep these edits')
+    } finally {
+      release()
+    }
+    await refreshed
+    if (action === 'Finish session') await expect(cards(page).locator('button:disabled')).toHaveCount(0)
+    else await expect(toast(page)).toContainText('Finish the current edit')
+    await expect(draft).toHaveValue('Keep these edits')
+    expect((await work.read()).plans[0].finished).toBeFalsy()
+  })
+}

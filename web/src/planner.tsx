@@ -35,6 +35,7 @@ import {
   alertChanged,
   dismissRetry,
   findAlarm,
+  refreshNotificationPlan,
   stillSaved,
   type Alarm,
   type FormDraft,
@@ -62,7 +63,7 @@ import { DuplicateTask } from './duplicate'
 import { useSelection } from './selection'
 import { counted } from './taskReview'
 import { Attention, Reschedule, destination, type DaySelection, type Shortcuts } from './reschedule'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
   Bell,
@@ -153,6 +154,7 @@ type Popup =
   | 'shortcuts'
   | null
 type Editing = {
+  alert?: SaveOptions['alert']
   shared?: boolean
   newSession?: Plan
   suggestTime?: boolean
@@ -329,7 +331,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const staleList =
     !!original && !catalog.lists.some((l) => l.id === original.id && l.revision === original.revision)
   const [commandTarget, selectCommand] = useState<Parameters<typeof Finder>[0]['selection']>(null)
-  const [menu, options] = useState<({ i: Item } & MenuContext) | null>(null)
+  const [menu, options] = useState<({ i: Item; alert?: SaveOptions['alert'] } & MenuContext) | null>(null)
   // The active saved view is independent of the Lists destination. Resolve
   // stable IDs every render so remote renames keep the same selection.
   const [viewId, setViewId] = useState(start.route.viewId)
@@ -388,7 +390,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [edit, setEdit] = useState<Editing | null>(null)
   const [checklistId, showChecklist] = useState<string>()
   const listed = checklistId ? items.find((i) => i.id === checklistId) : undefined
-  const [rescheduling, setRescheduling] = useState<(Entry & { day: number }) | null>(null)
+  const [rescheduling, setRescheduling] = useState<(Entry & { day: number; alert?: SaveOptions['alert'] }) | null>(
+    null,
+  )
+  // Reschedule can lead to a shortcut, the editor, or a session menu.
+  // Keep its original trigger until the batch checks it at commit time.
+  function sourceAlert(i: Item) {
+    if (rescheduling?.i.id === i.id) return rescheduling.alert
+    if (edit?.item.id === i.id) return edit.alert
+    if (menu?.i.id === i.id) return menu.alert
+  }
   const [reminder, remind] = useState<{ alarm: Alarm; pick: boolean } | null>(null)
   const [duplicating, setDuplicating] = useState<string | null>(null)
   const [several, setSeveral] = useState<{ text: string; draft?: string; list?: string } | null>(null)
@@ -694,13 +705,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       showPlan = !!p,
       field,
       showHistory,
-    }: { newSession?: Plan; suggestTime?: boolean; showPlan?: boolean; field?: Field; showHistory?: boolean } = {},
+      alert = sourceAlert(i),
+    }: Pick<Editing, 'newSession' | 'suggestTime' | 'showPlan' | 'field' | 'showHistory' | 'alert'> = {},
   ) {
     close()
     const source = p?.repeat && !p.series ? upcoming(p, i) : p
     const current = editorItem(i, source)
     setEdit({
       item: current,
+      alert,
       selected: newSession?.id ?? (source ? seriesKey(source) : undefined),
       source,
       fresh: false,
@@ -751,7 +764,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       next = { ...library, items: ordered }
       value = ordered.find((x) => x.id === i.id)!
     }
-    const options = { item: { id: i.id, value }, allowLate: !!why, series, addToTop, alert }
+    const options = {
+      item: { id: i.id, value },
+      allowLate: !!why,
+      series,
+      addToTop,
+      alert: alert ?? sourceAlert(i),
+    }
     saveForm(next, message, options, moveDraft ?? editor.current, () => {
       if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
       warning(null)
@@ -1023,6 +1042,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       message,
       {
         dayList: { day, tasks },
+        alert: tasks.length === 1 ? sourceAlert(tasks[0].i) : undefined,
         addToTop: settings.addToTop ? 'day_entry' : undefined,
       },
       draft ?? editor.current,
@@ -1062,7 +1082,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     more(entry) {
       options(null)
-      setRescheduling({ ...entry, day: today })
+      setRescheduling({ ...entry, day: today, alert: sourceAlert(entry.i) })
     },
   }
   function finish(i: Item, p: Plan, alert?: SaveOptions['alert']) {
@@ -1092,6 +1112,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const trigger = document.activeElement
     options({
       i,
+      alert: sourceAlert(i),
       canSelect: selectable(i, context.placement),
       anchor: trigger instanceof HTMLElement && trigger.closest('main') ? trigger : undefined,
       ...context,
@@ -1414,25 +1435,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       scrollTo(null)
     },
   )
-  useEffect(() => {
-    const showItem = (event: Event) => {
-      const i = items.find((x) => x.id === (event as CustomEvent<string>).detail)
-      if (!i) return notify('This task or appointment is no longer available.')
-      if (document.querySelector('dialog[open]'))
-        return notify('Finish the current edit before opening another item.')
-      const entry = i.plans.find((p) => !p.finished)
-      open(i, entry)
-    }
-    window.addEventListener('planner:open', showItem)
-    return () => window.removeEventListener('planner:open', showItem)
-  }, [items])
-  // This effect follows the listener above. A cold start then opens its item.
-  useEffect(() => {
-    const id = new URL(location.href).searchParams.get('item')
-    if (!id) return
-    window.history.replaceState(window.history.state, '', location.pathname + location.hash)
-    window.dispatchEvent(new CustomEvent('planner:open', { detail: id }))
-  }, [])
   // An alert can go stale at any time. Confirm it, then edit the latest records.
   const alertEdits = {
     finish({ i, p, primary }: AlertWork, alarm: Alarm, whole?: boolean) {
@@ -1441,17 +1443,55 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (!whole && alarm.kind === 'session' && p) finish(i, p, alert)
       else if (whole || primary) complete(i, undefined, alert)
     },
-    reschedule({ i, p }: AlertWork) {
-      close()
-      if (i.event) open(i, p)
-      else shortcutsForWork.more({ i, p })
+    reschedule({ i, p }: AlertWork, { id, at }: Alarm) {
+      const alert = { id, at }
+      if (i.event) open(i, p, { alert })
+      else {
+        close()
+        setRescheduling({ i, p, day: today, alert })
+      }
     },
     items,
+    open,
+    reminder,
   }
   const latest = useRef(alertEdits)
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = alertEdits
   })
+  // A lookup may finish after a new editor, share draft, or nested dialog
+  // opens. Only navigate or save from the same visit and dialog.
+  function alertVisit() {
+    const top = () => Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    const dialog = top()
+    const current = visit.current
+    return () => current === visit.current && dialog === top()
+  }
+  const finishEdit = () => notify('Finish the current edit before opening another item.')
+  useEffect(() => {
+    const showItem = async (event: Event) => {
+      if (document.querySelector('dialog[open]')) return finishEdit()
+      const current = alertVisit()
+      const id = (event as CustomEvent<string>).detail
+      if (!(await refreshNotificationPlan())) return
+      if (!current()) return finishEdit()
+      const i = latest.current.items.find((x) => x.id === id)
+      if (!i) return notify('This task or appointment is no longer available.')
+      latest.current.open(
+        i,
+        i.plans.find((p) => !p.finished),
+      )
+    }
+    window.addEventListener('planner:open', showItem)
+    return () => window.removeEventListener('planner:open', showItem)
+  }, [])
+  // This effect follows the listener above. A cold start then opens its item.
+  useEffect(() => {
+    const id = new URL(location.href).searchParams.get('item')
+    if (!id) return
+    window.history.replaceState(window.history.state, '', location.pathname + location.hash)
+    window.dispatchEvent(new CustomEvent('planner:open', { detail: id }))
+  }, [])
   const alertActions: AlertActions = {
     items,
     busy,
@@ -1461,19 +1501,23 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       else notify('This task or appointment is no longer available.')
     },
     async finish(alarm, { whole, described } = {}) {
+      const active = alertVisit()
       const before = described ?? alertWork(items, alarm)
       const current = await findAlarm(alarm.id, alarm.at)
-      if (!current) return
+      if (!current || !active()) return
       const work = alertWork(latest.current.items, current)
       // A card describes its work with the alarm's text alone.
-      const same = described || current.body === alarm.body
+      const same = current.title === alarm.title && (described || current.body === alarm.body)
       if (!before || !work || !same || !sameWork(before, work)) return alertChanged()
       latest.current.finish(work, current, whole)
     },
     async reschedule(alarm) {
+      const active = alertVisit()
       const current = await findAlarm(alarm.id, alarm.at)
-      const work = current && alertWork(latest.current.items, current)
-      if (work) latest.current.reschedule(work)
+      if (!current || !active()) return
+      const work = alertWork(latest.current.items, current)
+      if (work) latest.current.reschedule(work, current)
+      else alertChanged()
     },
     more(alarm) {
       close()
@@ -1481,11 +1525,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
   }
   useAlertRequests(async ({ id, at, view }) => {
-    if (document.querySelector('dialog[open]'))
-      return notify('Finish the current edit before opening another item.')
-    const alarm = await findAlarm(id, at)
+    if (document.querySelector('dialog[open]')) return finishEdit()
+    const active = alertVisit()
+    const alarm = await findAlarm(id, at, true)
     if (!alarm) return
-    if (view === 'reschedule') return alertActions.reschedule(alarm)
+    if (!active()) return finishEdit()
+    if (view === 'reschedule') {
+      const work = alertWork(latest.current.items, alarm)
+      return work ? latest.current.reschedule(work, alarm) : alertChanged()
+    }
     close()
     remind({ alarm, pick: view === 'snooze' })
   })
@@ -2138,11 +2186,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           zone={zone}
           close={() => remind(null)}
           snoozed={(when) => {
-            close()
+            if (latest.current.reminder !== reminder) return
+            remind(null)
             notify('Snoozed until ' + when)
           }}
           dismissed={() => {
-            close()
+            if (latest.current.reminder !== reminder) return
+            remind(null)
             notify('Reminder dismissed')
           }}
         />

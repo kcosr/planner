@@ -205,7 +205,7 @@ final class Phone {
     void rearm() {
         if (!db.needsAlarms() || db.status() == null || !readable(mode(app))) return;
         String plan = key();
-        long generation = db.status().optLong("seq");
+        long generation = db.status().optLong("alarm_seq");
         Reminders.recheck(app, () -> writer.execute(() -> {
             try { db.armed(plan, generation); }
             catch (SQLiteException interrupted) { /* Recheck on the next wake. */ }
@@ -224,7 +224,7 @@ final class Phone {
         db.save(b, result);
         storageProblem = "";
         var after = result.status();
-        if (before == null || before.optLong("seq") != after.optLong("seq")) rearm();
+        if (before == null || before.optLong("alarm_seq") != after.optLong("alarm_seq")) rearm();
         if (before != null && !sync.foreground && count(before) < count(after)) SyncNotice.show(app, false);
         if (count(after) == 0 && before != null && count(before) > 0) SyncNotice.clear(app);
         changed();
@@ -237,13 +237,10 @@ final class Phone {
     }
 
     /** The schedule, with any of the {@code open} notifications that still stand. */
-    static void alarms(Context context, long from, JSONArray open, Done done) {
-        var p = get(context);
-        String plan = p.key();
-        work(p.writer, done, () -> {
-            p.require(plan);
-            return (JSONObject) p.apply("alarms", new JSONObject().put("from", from).put("active", open));
-        });
+    static void alarms(Context context, String plan, long from, JSONArray open, Done done) {
+        try {
+            alert(context, plan, "alarms", new JSONObject().put("from", from).put("active", open), done);
+        } catch (JSONException impossible) { throw new AssertionError(impossible); }
     }
 
     /** Read the choices for one alert, or act on it exactly as it was shown. */

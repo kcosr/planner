@@ -15,6 +15,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.ZoneId;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -34,7 +35,7 @@ public final class AlertActivity extends Activity {
     private UUID item;
     private LinearLayout choices;
     private String displayed;
-    private boolean saving;
+    private boolean saving, visible;
     private int loading, placed;
 
     static Intent intent(Context context, String plan, String tag, AlarmQueue.Alert alert, long now) throws JSONException {
@@ -58,19 +59,37 @@ public final class AlertActivity extends Activity {
     }
 
     private void read(Intent intent) {
+        clear();
         try {
             plan = intent.getStringExtra(PLAN);
             alert = new JSONObject(intent.getStringExtra(ALERT));
             item = UUID.fromString(alert.getString("item_id"));
-            heading(alert);
+            if (plan == null || plan.isEmpty()) throw new JSONException("Missing plan");
         } catch (JSONException | RuntimeException malformed) {
             finishAndRemoveTask();
             return;
         }
-        displayed = null;
         saving = false;
+        choices.setAlpha(1);
+    }
+
+    private void clear() {
+        ++loading;
+        displayed = null;
+        ((TextView) findViewById(R.id.alert_title)).setText(null);
+        ((TextView) findViewById(R.id.alert_body)).setText(null);
         choices.removeAllViews();
         note(null);
+    }
+
+    // An intent and an outstanding lookup can both outlive their plan.
+    private boolean current() {
+        if (isFinishing() || isDestroyed() || !visible) return false;
+        var status = Phone.status(getApplicationContext());
+        if (Phone.readable(status.optString("mode")) && plan.equals(status.optString("planKey"))) return true;
+        clear();
+        finishAndRemoveTask();
+        return false;
     }
 
     private void heading(JSONObject alarm) throws JSONException {
@@ -78,9 +97,21 @@ public final class AlertActivity extends Activity {
         ((TextView) findViewById(R.id.alert_body)).setText(alarm.getString("body"));
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        visible = true;
+        Phone.addListener(listener);
+    }
+
+    @Override protected void onStop() {
+        visible = false;
+        Phone.removeListener(listener);
+        clear();
+        super.onStop();
+    }
+
     @Override protected void onResume() {
         super.onResume();
-        Phone.addListener(listener);
         var ticks = new IntentFilter(Intent.ACTION_TIME_TICK);
         ticks.addAction(Intent.ACTION_TIME_CHANGED);
         ticks.addAction(Intent.ACTION_TIMEZONE_CHANGED);
@@ -90,30 +121,33 @@ public final class AlertActivity extends Activity {
 
     @Override protected void onPause() {
         unregisterReceiver(clock);
-        Phone.removeListener(listener);
         super.onPause();
     }
 
     private void load() {
-        if (saving || isFinishing()) return;
+        if (!current() || saving) return;
         int request = ++loading;
         JSONObject shown;
         try {
             shown = new JSONObject().put("id", alert.getString("id")).put("at", alert.getLong("at"));
         } catch (JSONException impossible) { throw new AssertionError(impossible); }
         Phone.alert(getApplicationContext(), plan, "alert", shown, (details, error) -> {
-            if (request != loading || saving || isFinishing() || isDestroyed()) return;
+            if (request != loading || !current() || saving) return;
             if (error == null) try {
                 // Sync signals are frequent. Keep focus and scroll while nothing changed.
-                if (details.toString().equals(displayed)) return;
+                String key = AlertText.displayKey(details, ZoneId.systemDefault().getId(),
+                        android.text.format.DateFormat.is24HourFormat(this), Locale.getDefault(Locale.Category.FORMAT));
+                if (key.equals(displayed)) return;
                 show(details);
-                displayed = details.toString();
+                displayed = key;
                 return;
             } catch (JSONException unexpected) {
                 error = getString(R.string.format_error);
             }
             displayed = null;
             placed = 0;
+            try { heading(alert); }
+            catch (JSONException malformed) { finishAndRemoveTask(); return; }
             note(error);
             row(R.string.alert_open, null, null, this::open);
             trim();
@@ -207,7 +241,7 @@ public final class AlertActivity extends Activity {
         text(row.findViewById(R.id.choice_hint), hint);
         text(row.findViewById(R.id.choice_time), time);
         row.setOnClickListener(view -> {
-            if (saving) return;
+            if (!current() || saving) return;
             try {
                 choice.pick();
             } catch (JSONException impossible) { throw new AssertionError(impossible); }
@@ -227,9 +261,9 @@ public final class AlertActivity extends Activity {
     private void save(JSONObject request) {
         saving = true;
         choices.setAlpha(0.5f);
-        String opened = plan + alert;
+        var opened = alert;
         AlertAction.save(getApplicationContext(), plan, request, saved -> {
-            if (isFinishing() || isDestroyed() || !opened.equals(plan + alert)) return;
+            if (isFinishing() || isDestroyed() || opened != alert) return;
             saving = false;
             choices.setAlpha(1);
             if (saved) finishAndRemoveTask();

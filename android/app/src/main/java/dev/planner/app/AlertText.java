@@ -2,6 +2,9 @@ package dev.planner.app;
 
 import android.content.Context;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
@@ -26,6 +29,18 @@ record AlertText(DateFormat clock, DateFormat date, String tomorrow) {
         String day = android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd");
         return new AlertText(android.text.format.DateFormat.getTimeFormat(context),
                 new SimpleDateFormat(day, locale), context.getString(R.string.alert_tomorrow));
+    }
+
+    // Elapsed snoozes count from the tap. Their exact instant changes on
+    // every read, even when the displayed local minute and action are identical.
+    static String displayKey(JSONObject details, String zone, boolean hour24, Locale locale) throws JSONException {
+        var visible = new JSONObject(details.toString());
+        var times = visible.getJSONArray("snooze");
+        for (int i = 0; i < times.length(); i++) {
+            var time = times.getJSONObject(i);
+            if (!time.isNull("minutes")) time.remove("at");
+        }
+        return zone + "|" + hour24 + "|" + locale + "|" + visible;
     }
 
     private static Date utc(LocalDateTime at) {

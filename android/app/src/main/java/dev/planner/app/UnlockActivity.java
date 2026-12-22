@@ -5,6 +5,7 @@ import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.PowerManager;
 
 import org.json.JSONObject;
 
@@ -17,6 +18,7 @@ import org.json.JSONObject;
 public final class UnlockActivity extends Activity {
     /** Set once this screen has asked for the unlock, or saves without one. */
     boolean asked;
+    private boolean saving;
 
     static Intent intent(Context context, String plan, JSONObject request) {
         // Two taps are separate requests, each with its own screen.
@@ -26,6 +28,10 @@ public final class UnlockActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) {
+            finishAndRemoveTask();
+            return;
+        }
         // The system only asks for a screen that is visible.
         setShowWhenLocked(true);
     }
@@ -33,6 +39,15 @@ public final class UnlockActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         proceed(false);
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        // Abandon a tap interrupted before focus or by sleep. The system PIN
+        // prompt itself may cover us while the display is still interactive.
+        if (!saving && !isFinishing() && (!asked || !getSystemService(PowerManager.class).isInteractive())) {
+            finishAndRemoveTask();
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -49,7 +64,7 @@ public final class UnlockActivity extends Activity {
     private void proceed(boolean focused) {
         var keyguard = getSystemService(KeyguardManager.class);
         boolean locked = locked(keyguard);
-        if (asked || locked && !focused) return;
+        if (isFinishing() || isDestroyed() || asked || locked && !focused) return;
         asked = true;
         if (!locked) save();
         else keyguard.requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
@@ -70,6 +85,8 @@ public final class UnlockActivity extends Activity {
     }
 
     private void save() {
+        if (isFinishing() || isDestroyed() || saving) return;
+        saving = true;
         AlertReceiver.act(getApplicationContext(), getIntent(), this::finishAndRemoveTask);
     }
 }

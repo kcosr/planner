@@ -215,24 +215,23 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        receive(intent);
-        if (!working && browser != null && (pendingLink != null || Intent.ACTION_SEND.equals(intent.getAction()))) {
-            showBrowser();
-        }
+        if (receive(intent) && !working) showBrowser();
     }
 
-    private void receive(Intent intent) {
+    private boolean receive(Intent intent) {
         // Never replay a share or notification tap when returning from Recents.
         setIntent(new Intent(Intent.ACTION_MAIN));
-        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
             int message = active() ? shares.accept(intent) : R.string.share_pair;
             if (message != 0) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-            return;
+            return message == 0;
         }
         // An external intent is never a source of authority over the plan.
         var link = AlertLink.read(intent.getData());
-        if (active() && link != null) pendingLink = link;
+        if (!active() || link == null) return false;
+        pendingLink = link;
+        return true;
     }
 
     @Override public String takeShare() {
@@ -709,6 +708,8 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
 
     private void showBrowser() {
         if (browser == null) return;
+        dialogs.close();
+        code.setText("");
         back.setEnabled(true);
         panel.setVisibility(View.GONE);
         holder.setVisibility(View.VISIBLE);

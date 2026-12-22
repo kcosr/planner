@@ -29,7 +29,7 @@ export type AlertActions = {
    * Finish this occurrence of a session, or complete the whole task. Pass the
    * work as described on screen unless the alarm's own text described it.
    */
-  finish: (alarm: Alarm, choice?: { whole?: boolean; described?: AlertWork }) => void
+  finish: (alarm: Alarm, choice?: { whole?: boolean; described?: AlertWork }) => Promise<void>
   reschedule: (alarm: Alarm) => void
   more: (alarm: Alarm) => void
 }
@@ -71,7 +71,9 @@ export const sameWork = (a: AlertWork, b: AlertWork) =>
 const lateWindow = 30 * 60 * 1000
 const seen = new Map<string, number>()
 function firstDelivery(a: Alarm, now: number) {
-  const key = a.id + '@' + a.at
+  // Multiple leads can snooze to the same instant. Their representative
+  // trigger ID can change when another device handles one of those leads.
+  const key = [a.item_id, a.plan_id, a.day, a.at].join('|')
   if (seen.has(key)) return false
   for (const [k, t] of seen) if (t < now - lateWindow) seen.delete(k)
   seen.set(key, a.at)
@@ -95,12 +97,23 @@ export function Alerts({ items, busy, open, finish, more }: AlertActions) {
   // not replay reminders that expired while notifications were paused.
   const earliest = useRef(Date.now())
   const [visible, show] = useState<Alarm[]>([])
+  const [pending, setPending] = useState<string[]>([])
+  async function perform(key: string, action: () => Promise<void>) {
+    setPending((keys) => [...keys, key])
+    try {
+      await action()
+    } finally {
+      setPending((keys) => keys.filter((k) => k !== key))
+    }
+  }
   const hide = (a: Alarm) => show((active) => active.filter((v) => v.id !== a.id || v.at !== a.at))
   useLayoutEffect(() => trackAlerts(visible), [visible])
   useEffect(() => {
     if (bundled)
       return onAlarm((a) => {
-        if (document.hidden || settings.enabled === false || !firstDelivery(a, Date.now())) return
+        // Native delivery has already consumed this alarm, even if the phone
+        // went to sleep in the interval before this message arrived.
+        if (settings.enabled === false || !firstDelivery(a, Date.now())) return
         show((active) => [...active.filter((v) => v.id !== a.id), a])
       })
   }, [settings.enabled])
@@ -156,11 +169,18 @@ export function Alerts({ items, busy, open, finish, more }: AlertActions) {
     <aside className="plannerAlerts" aria-label="Reminders due" aria-live="polite">
       {visible.map((a) => {
         const primary = alertWork(items, a)?.primary
+        const key = a.id + '@' + a.at
+        const locked = pending.includes(key)
+        const respond = (until?: number) =>
+          perform(key, async () => {
+            if (await actOnAlarm(a, until)) hide(a)
+          })
         return (
-          <article key={a.id} aria-label={a.title}>
+          <article key={key} aria-label={a.title}>
             <AlarmClock size={18} />
             <button
               className="alertTitle"
+              disabled={locked}
               onClick={() => {
                 open(a)
                 hide(a)
@@ -169,29 +189,19 @@ export function Alerts({ items, busy, open, finish, more }: AlertActions) {
               <strong>{a.title}</strong>
               <small>{a.body}</small>
             </button>
-            <IconButton
-              label="Dismiss"
-              onClick={async () => {
-                if (await actOnAlarm(a)) hide(a)
-              }}
-            >
+            <IconButton label="Dismiss" disabled={locked} onClick={() => respond()}>
               <X />
             </IconButton>
             <div className="actions">
               {primary && (
-                <button className="border" disabled={busy} onClick={() => finish(a)}>
+                <button className="border" disabled={busy || locked} onClick={() => perform(key, () => finish(a))}>
                   {primary}
                 </button>
               )}
-              <button
-                className="border"
-                onClick={async () => {
-                  if (await actOnAlarm(a, Date.now() + 10 * 60000)) hide(a)
-                }}
-              >
+              <button className="border" disabled={locked} onClick={() => respond(Date.now() + 10 * 60000)}>
                 Snooze 10 min
               </button>
-              <button className="border" aria-haspopup="dialog" onClick={() => more(a)}>
+              <button className="border" aria-haspopup="dialog" disabled={locked} onClick={() => more(a)}>
                 More…
               </button>
             </div>
@@ -277,7 +287,11 @@ export function AlertOptions({
     if (saved) snoozed(label(until))
   }
   const { i, p, nextDue = null } = work ?? {}
-  const start = p?.start != null ? { day: p.day, minute: p.start } : undefined
+  // Beyond this schedule we cannot rule out an existing start alert.
+  const start =
+    p?.start != null && alarms && resolve(zone, p.day, p.start) <= alarms.through
+      ? { day: p.day, minute: p.start }
+      : undefined
   const rings = alarms?.alarms.filter((a) => a.plan_id === alarm.plan_id && a.day === alarm.day).map((a) => a.at)
   const picked = fromISO(draft.date)
   const [hours, minutes] = draft.time.split(':').map(Number)
@@ -294,12 +308,12 @@ export function AlertOptions({
             <b>{alarm.title}</b>
             <small>
               {p
-                ? dateLabel(p.day) + ' · ' + (p.start === null ? 'Day list' : range(p.start, p.minutes))
+                ? dateLabel(p.day) + ' · ' + (p.start === null ? 'Day list' : range(p.start, p.minutes, p.day))
                 : 'Due ' + dateLabel(fromISO(alarm.day))}
               {alarm.at > now && ' · Reminds ' + label(alarm.at)}
             </small>
           </div>
-          <button type="button" disabled={!work || busy} onClick={() => open(alarm)}>
+          <button type="button" disabled={!work || busy || saving} onClick={() => open(alarm)}>
             <Pencil /> Open
           </button>
         </div>
@@ -331,7 +345,7 @@ export function AlertOptions({
               className="snoozeUntil"
               onSubmit={(e) => {
                 e.preventDefault()
-                if (target !== undefined && target > Math.max(Date.now(), alarm.at)) void snooze(target)
+                if (!locked && target !== undefined && target > Math.max(Date.now(), alarm.at)) void snooze(target)
               }}
             >
               <label>

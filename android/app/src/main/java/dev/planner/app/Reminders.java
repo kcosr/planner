@@ -239,7 +239,7 @@ final class Reminders {
             if (ticket != generation || !mode.equals(Phone.mode(app))) return false;
             if (mode.equals("setup")) return key.equals(plan(app, mode));
             var status = Phone.status(app);
-            return key.equals(status.optString("planKey")) && (sequence < 0 || sequence == status.optLong("seq"));
+            return key.equals(status.optString("planKey")) && (sequence < 0 || sequence == status.optLong("alarm_seq"));
         }
 
         void restart() {
@@ -307,7 +307,7 @@ final class Reminders {
             if (stale()) return;
             // Before the first download there is only the ledger.
             if (mode.equals("setup")) prepare(ledger, null);
-            else Phone.alarms(app, started - AlarmQueue.LATE_WINDOW_MS, confirm, (result, error) -> {
+            else Phone.alarms(app, key, started - AlarmQueue.LATE_WINDOW_MS, confirm, (result, error) -> {
                 if (stale()) return;
                 if (error != null || result == null) retry();
                 else prepare(ledger, result);

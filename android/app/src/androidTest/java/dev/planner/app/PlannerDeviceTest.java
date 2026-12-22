@@ -286,7 +286,13 @@ public class PlannerDeviceTest {
         awaitUi("phone settings", () -> activity.findViewById(R.id.device).isShown());
         assertEquals("local", Phone.mode(app));
         assertNull(Device.current(app));
-        runner.runOnMainSync(() -> activity.findViewById(R.id.background).performClick());
+        runner.runOnMainSync(() -> {
+            activity.onNewIntent(share("  "));
+            assertTrue(activity.findViewById(R.id.device).isShown());
+            activity.onNewIntent(share("Already opened").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY));
+            assertTrue(activity.findViewById(R.id.device).isShown());
+            activity.findViewById(R.id.background).performClick();
+        });
         awaitUi("background disabled", () -> !((CompoundButton) activity.findViewById(R.id.background)).isChecked());
         assertFalse(Reminders.background(app));
         back();
@@ -643,7 +649,23 @@ public class PlannerDeviceTest {
             });
             awaitUi("next minute", () -> !((TextView) row.get().findViewById(R.id.choice_time)).getText().toString()
                     .equals(time.get()));
-            runner.runOnMainSync(() -> assertSame(row.get(), choice(screen, R.string.alert_10m)));
+            runner.runOnMainSync(() -> {
+                assertSame(row.get(), choice(screen, R.string.alert_10m));
+                // Simulate a second tap replacing a picker with a save in flight.
+                var choices = screen.findViewById(R.id.alert_choices);
+                choices.setAlpha(0.5f);
+                screen.onNewIntent(screen.getIntent());
+                assertEquals(1f, choices.getAlpha(), 0f);
+                Phone.changed();
+            });
+            awaitUi("reopened choices", () -> choice(screen, R.string.alert_10m) != null);
+            complete(done -> Phone.unpair(app, true, done));
+            awaitUi("picker closed after plan removal", screen::isFinishing);
+            runner.runOnMainSync(() -> {
+                assertEquals("", ((TextView) screen.findViewById(R.id.alert_title)).getText().toString());
+                assertEquals("", ((TextView) screen.findViewById(R.id.alert_body)).getText().toString());
+                assertNull(choice(screen, R.string.alert_10m));
+            });
         } finally {
             runner.removeMonitor(monitor);
             if (picker != null) runner.runOnMainSync(picker::finish);

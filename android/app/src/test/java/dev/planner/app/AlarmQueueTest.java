@@ -21,17 +21,22 @@ public final class AlarmQueueTest {
         return AlarmQueue.read(json.toString(), 1);
     }
 
+    private static AlarmQueue.Delivery refresh(AlarmQueue queue, AlarmQueue snapshot, long now) {
+        return AlarmQueue.Ledger.start("plan", queue).evaluate(snapshot, now, now, 0);
+    }
+
     @Test public void simultaneousOccurrencesTriggerExactlyOnceAndRestoreAfterReboot() throws Exception {
         var snapshot = schedule(true, alert("due", 310), alert("early", 150), alert("start", 200),
                 alert("start", 200), alert("meeting", 200));
-        var queue = AlarmQueue.EMPTY.replace(snapshot, 10).next();
-        assertEquals(150, queue.nextTime());
-        var first = queue.advance(155);
-        assertEquals("early", first.due().get(0).id());
-        var updated = first.next().replace(snapshot, 160);
-        assertTrue(updated.due().isEmpty());
-        var restored = AlarmQueue.read(updated.next().encode(), updated.next().refreshed());
-        assertEquals(updated.next(), restored);
+        var queue = refresh(AlarmQueue.EMPTY, snapshot, 10).complete();
+        assertEquals(150, queue.queue().nextTime());
+        var first = queue.evaluate(snapshot, 155, 155, 0);
+        assertEquals("early", first.change().due().get(0).id());
+        var updated = first.complete().evaluate(snapshot, 160, 160, 0);
+        assertTrue(updated.change().due().isEmpty());
+        var ledger = AlarmQueue.Ledger.read(updated.complete().encode());
+        assertEquals(updated.complete(), ledger);
+        var restored = ledger.queue();
         assertEquals(200, restored.nextTime());
         var atStart = restored.advance(200);
         assertEquals(List.of("start", "meeting"), atStart.due().stream().map(AlarmQueue.Alert::id).toList());
@@ -43,24 +48,24 @@ public final class AlarmQueueTest {
     @Test public void aMovedSessionReplacesOnlyThatTrigger() throws Exception {
         var before = schedule(true, alert("start", 300), alert("due", 500), alert("cancelled", 450));
         var after = schedule(true, alert("start", 350), alert("due", 500));
-        var change = before.replace(after, 200);
+        var change = refresh(before, after, 200).change();
         assertTrue(change.next().advance(300).due().isEmpty());
         assertEquals(350, change.next().nextTime());
         var fired = change.next().advance(360);
         assertEquals(1, fired.due().size());
         assertEquals("start", fired.due().get(0).id());
         assertEquals(500, fired.next().nextTime());
-        assertEquals(0, fired.next().replace(schedule(true), 370).next().nextTime());
+        assertEquals(0, refresh(fired.next(), schedule(true), 370).change().next().nextTime());
     }
 
     @Test public void pauseSurvivesRebootAndResumeSkipsPastTriggers() throws Exception {
         var enabled = schedule(true, alert("early", 150), alert("start", 200));
-        var paused = enabled.replace(schedule(false, alert("early", 150), alert("start", 200)), 145);
-        assertTrue(paused.due().isEmpty());
-        assertEquals(0, paused.next().nextTime());
-        var restored = AlarmQueue.read(paused.next().encode(), 1);
-        assertTrue(restored.advance(160).due().isEmpty());
-        var resumed = restored.replace(enabled, 180);
+        var paused = refresh(enabled, schedule(false, alert("early", 150), alert("start", 200)), 145);
+        assertTrue(paused.change().due().isEmpty());
+        assertEquals(0, paused.change().next().nextTime());
+        var restored = AlarmQueue.Ledger.read(paused.complete().encode());
+        assertTrue(restored.queue().advance(160).due().isEmpty());
+        var resumed = restored.evaluate(enabled, 180, 180, 0).change();
         assertTrue(resumed.due().isEmpty());
         assertEquals(200, resumed.next().nextTime());
         assertEquals(1, resumed.next().advance(201).due().size());
@@ -68,20 +73,22 @@ public final class AlarmQueueTest {
 
     @Test public void refreshDuringDelayedBroadcastPreservesPendingAlarmUnlessMovedOrMuted() throws Exception {
         var queue = schedule(true, alert("start", 10));
-        assertEquals(1, queue.replace(schedule(true), 11).due().size());
-        assertTrue(queue.replace(schedule(true, alert("start", 100)), 11).due().isEmpty());
-        assertTrue(queue.replace(schedule(false), 11).due().isEmpty());
-        var next = queue.replace(schedule(true), 11).next();
+        assertEquals(1, refresh(queue, queue, 11).change().due().size());
+        assertTrue(refresh(queue, schedule(true), 11).change().due().isEmpty());
+        assertTrue(refresh(queue, schedule(true, alert("start", 100)), 11).change().due().isEmpty());
+        assertTrue(refresh(queue, schedule(false), 11).change().due().isEmpty());
+        var next = refresh(queue, queue, 11).complete().queue();
         assertTrue(next.advance(12).due().isEmpty());
     }
 
     @Test public void revisedAlertAtFiringTimeKeepsItsIdentityAndLatestDescription() throws Exception {
         var queue = schedule(true, alert("start", 10));
         var snapshot = schedule(true, alert("start", 10).put("revision", 2).put("title", "Updated"));
-        var change = queue.replace(snapshot, 11);
+        var delivery = refresh(queue, snapshot, 11);
+        var change = delivery.change();
         assertEquals(List.of("Updated"), change.due().stream().map(AlarmQueue.Alert::title).toList());
         assertEquals(2, change.due().get(0).revision());
-        assertTrue(change.next().replace(snapshot, 11).due().isEmpty());
+        assertTrue(delivery.complete().evaluate(snapshot, 11, 11, 0).change().due().isEmpty());
     }
 
     @Test public void wakeAndRefreshConsumeStaleNotificationsWithoutBurstingOrRearmingThem() throws Exception {
@@ -91,9 +98,7 @@ public final class AlarmQueueTest {
                 .put("alarms", new JSONArray().put(alert("stale", 1)).put(alert("late", boundary - 1))
                         .put(alert("meeting", boundary)).put(alert("due", now)).put(alert("next", now + 1000)));
         var queue = AlarmQueue.read(json.toString(), 1);
-        var incoming = new JSONObject().put("through", now + 10000).put("enabled", true)
-                .put("alarms", new JSONArray().put(alert("next", now + 1000)));
-        for (var change : List.of(queue.advance(now), queue.replace(AlarmQueue.read(incoming.toString(), now), now))) {
+        for (var change : List.of(queue.advance(now), refresh(queue, queue, now).change())) {
             assertEquals(List.of("meeting", "due"), change.due().stream().map(AlarmQueue.Alert::id).toList());
             assertEquals(now + 1000, change.next().nextTime());
             assertTrue(change.next().advance(now).due().isEmpty());

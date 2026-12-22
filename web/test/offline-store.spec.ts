@@ -148,13 +148,41 @@ test('phone-only capture, Undo after restart, preferences and foreground alerts 
   })
   await page.goto(planner.origin)
   const titles = page.locator('.listTitle')
-  await expect(titles).toHaveText(['Local reminder'])
+  await expect(titles).toHaveText([first.title])
   await expect(page.locator('.withBell i')).toHaveCount(0)
   const alerts = page.locator('.plannerAlerts article')
   await expect(alerts).toHaveCount(0)
+  // Native delivery consumed the alert just before the WebView became hidden.
   await page.evaluate((alarm) => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
     const bridge = window.PlannerAndroid as unknown as { onmessage: (r: { data: string }) => void }
     for (let n = 0; n < 2; n++) bridge.onmessage({ data: JSON.stringify({ event: 'alarm', alarm }) })
+  }, alarm)
+  await expect(alerts).toHaveCount(1)
+  // A different alert time arrived by background sync. Android may deliver
+  // the tap before onResume, when the WebView still ignores changed events.
+  local.seq++
+  alarm.at += 3600000
+  await page.evaluate(({ id, at }) => {
+    window.dispatchEvent(new CustomEvent('planner:alert', { detail: { id, at, view: 'snooze' } }))
+  }, alarm)
+  const choices = page.getByRole('dialog', { name: 'Reminder', exact: true })
+  await expect(choices.getByLabel('Date')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(choices).toHaveCount(0)
+  await expect(alerts).toHaveCount(0)
+  local.seq++
+  first.title = alarm.title = 'Fresh on phone'
+  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent('planner:open', { detail })), first.id)
+  await expect(page.getByRole('dialog').getByLabel('Title', { exact: true })).toHaveValue(first.title)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.evaluate((alarm) => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    const bridge = window.PlannerAndroid as unknown as { onmessage: (r: { data: string }) => void }
+    bridge.onmessage({ data: JSON.stringify({ event: 'alarm', alarm }) })
   }, alarm)
   await expect(alerts).toHaveCount(1)
   await alerts.getByRole('button', { name: 'Dismiss' }).click()
@@ -163,10 +191,10 @@ test('phone-only capture, Undo after restart, preferences and foreground alerts 
   const input = page.getByRole('textbox', { name: 'New task', exact: true })
   await input.fill('Saved on phone')
   await input.press('Enter')
-  await expect(titles).toHaveText(['Local reminder', 'Saved on phone'])
+  await expect(titles).toHaveText([first.title, 'Saved on phone'])
   await page.reload()
   await page.getByRole('button', { name: 'Undo last change' }).click()
-  await expect(titles).toHaveText(['Local reminder'])
+  await expect(titles).toHaveText([first.title])
   await page.getByRole('button', { name: 'Appearance', exact: true }).click()
   await page.getByRole('button', { name: 'Paper', exact: true }).click()
   await expect.poll(() => local.settings.themes).toEqual({ selected: 'paper', custom: [] })

@@ -192,7 +192,7 @@ export function trackAlerts(alerts: Shown[]) {
     tracked.delete(shown)
   }
 }
-function checkAlarms() {
+function checkAlarms(): Promise<void> | undefined {
   const current = epoch,
     version = feed.raw.alarm_seq
   if (loadingAlarms?.version === version) return loadingAlarms.task
@@ -208,12 +208,17 @@ function checkAlarms() {
             '/api/alarms?from=' + from,
             active.length ? { active: [...new Set(active.map((a) => a.id))] } : undefined,
           )
-      if (current !== epoch || feed.raw.alarm_seq !== version) return
-      if (alarms.alarm_seq === version) {
-        extendAt = Date.now() + 86400000
-        emit({ alarms, alarmPending: false, alarmFault: undefined })
-      } else if (alarms.alarm_seq > version) void catchUp(alarms.alarm_seq)
-      else throw Error('Stale reminder schedule')
+      if (current !== epoch) return
+      if (feed.raw.alarm_seq === version && alarms.alarm_seq > version) {
+        if (!(await catchUp(alarms.alarm_seq))) throw Error('Could not refresh the plan')
+        if (current !== epoch) return
+      }
+      // An explicit notification lookup must follow the newer feed even while
+      // its WebView is hidden and automatic schedule refresh is suspended.
+      if (feed.raw.alarm_seq !== version) return await checkAlarms()
+      if (alarms.alarm_seq !== version) throw Error('Stale reminder schedule')
+      extendAt = Date.now() + 86400000
+      emit({ alarms, alarmPending: false, alarmFault: undefined })
     } catch {
       if (current === epoch && feed.raw.alarm_seq === version)
         emit({
@@ -634,27 +639,40 @@ function savePreference(key: string, next: unknown, retry?: { previous: unknown 
   })
   return saves
 }
+// Android may deliver a tap before the WebView becomes visible again.
+export async function refreshNotificationPlan() {
+  if (state.updated || state.status !== 'ready') return false
+  if (!bundled) return true
+  const current = epoch
+  if (await catchUp()) return current === epoch
+  if (current === epoch) fail(Error('Could not open this notification. Check the plan and try again.'))
+  return false
+}
 // Confirm that an alert still exists as it was shown. One that arrived through
 // a notification can be missing from the loaded schedule, so ask for it by ID.
-export async function findAlarm(id: string, at: number) {
+export async function findAlarm(id: string, at: number, notification = false) {
   if (state.updated || state.status !== 'ready') return
   const current = epoch
   const find = () =>
     current === epoch && !state.alarmPending
       ? state.alarms?.alarms.find((a) => a.id === id && a.at === at)
       : undefined
-  await loadingAlarms?.task
-  let alarm = find()
-  if (alarm || current !== epoch) return alarm
-  const before = state.alarms
   const release = trackAlerts([{ id, at }])
-  extendAt = 0
-  await checkAlarms()
-  release()
-  alarm = find()
-  // A failed refresh reports itself and proves nothing about this alert.
-  if (!alarm && current === epoch && !state.alarmPending && state.alarms !== before) alertChanged()
-  return alarm
+  try {
+    if (notification && !(await refreshNotificationPlan())) return
+    await loadingAlarms?.task
+    let alarm = find()
+    if (alarm || current !== epoch) return alarm
+    const before = state.alarms
+    extendAt = 0
+    await checkAlarms()
+    alarm = find()
+    // A failed refresh reports itself and proves nothing about this alert.
+    if (!alarm && current === epoch && !state.alarmPending && state.alarms !== before) alertChanged()
+    return alarm
+  } finally {
+    release()
+  }
 }
 export const alertChanged = () => fail(Error('This reminder changed. Check the current schedule.'))
 /** Snooze to a time in UTC milliseconds, or dismiss without one. */
