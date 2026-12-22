@@ -1692,3 +1692,145 @@ fn a_later_server_completion_limits_review_before_history_ids_are_adopted() {
         assert_eq!(live(&mut s)["completions"], desktop["completions"]);
     }
 }
+
+fn correction_on_closed_task(closed: bool, overlap: bool) {
+    let corrected = "2026-01-06";
+    let rule = json!({"every":"after_completion","days":7});
+    let mut source = repeating("2026-01-15", rule, 40);
+    source["done"] = json!(closed);
+    source["completions"] = json!([completed("2026-01-08", "2026-01-08", "2026-01-15")]);
+    if overlap {
+        // Two entries for this occurrence are possible when the deadline
+        // moved back. A same-day retry must not swallow the latest one.
+        source["completions"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, entry(PLAN, "2026-01-08", corrected, "2026-01-08"));
+        source["completions"]
+            .as_array_mut()
+            .unwrap()
+            .insert(1, entry(LIST, "2026-01-01", "2026-01-01", "2026-01-08"));
+    }
+    let mut s = paired(json!([source]));
+    let args = json!({"id":TASK,"expected_revision":40});
+    let mut steps = vec![step(
+        "update_completion",
+        json!({"id":TASK,"expected_revision":40,
+        "completion_id":OTHER,"completed_on":corrected}),
+    )];
+    if !closed {
+        steps.push(step("delete_recurrence", args.clone()));
+        steps.push(step("complete_task", args.clone()));
+    }
+    call(&mut s, "edit", batch(json!(steps))).unwrap();
+    let phone = live(&mut s);
+    assert_eq!(phone["done"], true);
+    assert_eq!(
+        phone["completions"].as_array().unwrap().last().unwrap()["completed_on"],
+        corrected
+    );
+    let mut desktop = source.clone();
+    desktop["done"] = json!(true);
+    desktop["due_repeat"] = Value::Null;
+    desktop["revision"] = json!(41);
+    pull(&mut s, 41, json!([desktop]));
+    assert_eq!(
+        get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+        1
+    );
+    keep(&mut s, "phone");
+    let actual = live(&mut s);
+    assert_eq!(phone["due"], "2026-01-13");
+    let last = phone["completions"].as_array().unwrap().last().unwrap();
+    assert_eq!(last, &completed("2026-01-08", corrected, "2026-01-13"));
+    let check = |row: &Value| {
+        for field in ["completions", "done", "due", "due_repeat"] {
+            assert_eq!(row[field], phone[field], "{closed}, {overlap}, {field}");
+        }
+    };
+    check(&actual);
+    let outgoing = attempt(&mut s);
+    assert_eq!(outgoing, attempt(&mut s));
+    let commands = outgoing["body"]["steps"].as_array().unwrap();
+    assert!(commands.iter().all(|s| s["name"] != "delete_completion"));
+    assert!(
+        commands.iter().any(
+            |s| s["name"] == "update_completion" && s["arguments"]["completed_on"] == corrected
+        )
+    );
+    if closed {
+        assert!(
+            commands
+                .iter()
+                .all(|s| s["name"] != "reopen_task" && s["name"] != "complete_task")
+        );
+    }
+    let result = rules::apply(
+        &parse(s["base"].clone()).unwrap(),
+        DEVICE.parse().unwrap(),
+        42,
+        DateTime::from_timestamp_millis(NOW).unwrap(),
+        "batch",
+        outgoing["body"].clone(),
+    )
+    .unwrap();
+    let confirmed = json!(result.items[0]);
+    check(&confirmed);
+    ack(&mut s, &outgoing, 42, true);
+    pull(&mut s, 42, json!([confirmed]));
+    check(&live(&mut s));
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+}
+
+#[test]
+fn correcting_then_closing_preserves_history_even_if_the_server_already_closed() {
+    correction_on_closed_task(false, false);
+}
+
+#[test]
+fn correcting_an_already_closed_repeat_preserves_the_entry_and_closed_state() {
+    correction_on_closed_task(true, false);
+}
+
+#[test]
+fn correcting_an_entry_with_a_prior_match_does_not_merge_their_ids() {
+    correction_on_closed_task(true, true);
+}
+
+#[test]
+fn an_impossible_history_recount_keeps_the_original_review_and_both_versions() {
+    let mut base = repeating(
+        "2026-01-15",
+        json!({"every":"after_completion","days":7}),
+        40,
+    );
+    base["done"] = json!(true);
+    base["completions"] = json!([completed("2026-01-08", "2026-01-08", "2026-01-15")]);
+    let mut s = paired(json!([base]));
+    edit(
+        &mut s,
+        "update_completion",
+        json!({"id":TASK,"expected_revision":40,
+        "completion_id":OTHER,"completed_on":"2026-01-06"}),
+    );
+    base["revision"] = json!(41);
+    base["due_repeat"] = Value::Null;
+    // No valid completion date precedes the day in this history record.
+    base["completions"][0]["next_due"] = json!("0001-01-01");
+    pull(&mut s, 41, json!([base]));
+    let original = s.clone();
+    let error = resolve(&mut s, json!({"choice":"phone"})).unwrap_err();
+    assert_eq!(error.code, "conflict");
+    assert_eq!(s, original);
+    keep(&mut s, "copy");
+    let rows = get(&mut s, "snapshot")["items"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        let expected = if row["id"] == TASK {
+            "0001-01-01"
+        } else {
+            "2026-01-13"
+        };
+        assert_eq!(row["completions"][0]["next_due"], expected);
+    }
+}

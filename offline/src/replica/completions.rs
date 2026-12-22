@@ -279,7 +279,7 @@ impl Action {
             if force && name == "complete_task" {
                 for c in &proposed.completions {
                     if entry(old, c.id).is_some_and(|old| old != c) {
-                        out.recount(c);
+                        out.recount(c)?;
                     }
                 }
             }
@@ -604,7 +604,7 @@ impl Outgoing<'_> {
                 continue;
             }
             if force {
-                self.recount(c);
+                self.recount(c)?;
             } else {
                 return Err(changed());
             }
@@ -613,34 +613,48 @@ impl Outgoing<'_> {
     }
     /// Count the deadline from the latest entry as the phone did, then put the
     /// deadline back.
-    fn recount(&mut self, c: &Completion) {
-        let saved = self.theirs.item().clone();
-        let last = saved.completions.last();
-        if !last.is_some_and(|last| last.id == c.id && last.next_due != c.next_due) {
-            return;
+    fn recount(&mut self, c: &Completion) -> Result<()> {
+        let mut expected = self.theirs.item().clone();
+        let Some(last) = expected
+            .completions
+            .last_mut()
+            .filter(|last| last.id == c.id && last.next_due != c.next_due)
+        else {
+            return Ok(());
+        };
+        // Correct this exact entry in place. Another complete_task would
+        // do nothing on a closed task or adopt an earlier matching entry.
+        // Use one interval that puts both temporary dates at or before today.
+        let today = self.theirs.data.today(self.theirs.context.now);
+        let days = (last.next_due.max(c.next_due) - today).num_days().max(1);
+        let interval = Duration::days(days);
+        if days > 36_500
+            || last.next_due.min(c.next_due) - interval < NaiveDate::from_ymd_opt(1, 1, 1).unwrap()
+        {
+            return Err(limited());
         }
-        let on = c.completed_on.min(c.next_due - Duration::days(1));
-        let days = c.next_due - on;
-        // A date correction must not recalculate an unrelated deadline.
-        // Recreate only the latest entry under its own ID, in this batch.
-        self.edit("delete_completion", json!({"completion_id":c.id}));
+        let fix = |date| json!({"completion_id":c.id,"completed_on":date});
+        if last.completed_on != last.next_due - interval {
+            if expected.due_repeat.is_some() {
+                self.edit("delete_recurrence", json!({}));
+            }
+            self.edit("update_completion", fix(last.next_due - interval));
+        }
         self.edit(
             "set_due_date",
-            json!({"due":c.due,
-                "due_repeat":{"every":"after_completion","days":days.num_days()}}),
+            json!({"due":last.next_due,"due_repeat":{"every":"after_completion","days":days}}),
         );
-        self.edit(
-            "complete_task",
-            json!({"completion_id":c.id,"occurrence":c.due,"completed_on":on}),
-        );
-        if on != c.completed_on {
+        self.edit("update_completion", fix(c.next_due - interval));
+        if c.completed_on != c.next_due - interval {
             self.edit("delete_recurrence", json!({}));
-            self.edit(
-                "update_completion",
-                json!({"completion_id":c.id,"completed_on":c.completed_on}),
-            );
+            self.edit("update_completion", fix(c.completed_on));
         }
-        self.put_deadline(saved.due, saved.due_repeat);
+        self.put_deadline(expected.due, expected.due_repeat);
+        *last = c.clone();
+        if self.theirs.item() != &expected {
+            return Err(limited());
+        }
+        Ok(())
     }
     fn put_deadline(&mut self, due: Option<NaiveDate>, rule: Option<DueRepeat>) {
         if due.is_none() && !self.theirs.item().due_alert.is_empty() {
