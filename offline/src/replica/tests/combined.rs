@@ -465,6 +465,155 @@ fn a_previous_plan_converts_its_repeat_and_layout_in_one_upgrade() {
     assert!(!s.to_string().contains("\"monthly\":"));
 }
 
+/// 0.2.6 saved an old layout, a monthly deadline and new items that were still
+/// waiting to be sent, one of them behind an attempt already on its way.
+#[test]
+fn a_previous_phone_keeps_its_layout_repeat_and_undated_captures_together() {
+    const EVENT: &str = "00000000-0000-4000-8000-00000000001d";
+    const BYTES: &str = "{\"protocol\":2,\"exact\":true}";
+    let old_layout = |pinned: Value| {
+        json!({"order":["list","deadline","notes","tags","schedule","timing","url","addToTop"],
+            "pinned":pinned})
+    };
+    let new_layout = |pinned: Value| {
+        let mut value = old_layout(pinned);
+        let order = value["order"].as_array_mut().unwrap();
+        order.push(json!("checklist"));
+        value
+    };
+    let mut s = previous();
+    for side in ["base", "working"] {
+        s[side]["settings"]["phone"] = old_layout(json!(["url"]));
+    }
+    let part = |items: Value| json!({"lists":[],"tags":[],"views":[],"items":items,"settings":{"zone":"UTC"}});
+    let bare = |id: &str, title: &str, event: bool| {
+        json!({"id":id,"revision":43,"title":title,"list":LIST,"order":1024,"tags":[],
+            "plans":[],"event":event,"done":false,"focus":false,"due":null,"due_alert":"",
+            "monthly":false,"month_anchor":null,"notes":"","url":"","timing":""})
+    };
+    let mut meeting = bare(EVENT, "Meeting", true);
+    meeting["plans"] = json!([{"id":SUMMARIZE,"revision":43,"day":"2027-01-05","start":600,
+        "minutes":30,"order":1024,"finished":false,"alert":"","carry":null,"repeat":null,
+        "month_anchor":null,"until":null,"skip":[]}]);
+    let captured = [
+        (
+            110,
+            "create_task",
+            json!({"id":SKIM,"title":"Captured","list_id":LIST}),
+            bare(SKIM, "Captured", false),
+        ),
+        (
+            111,
+            "create_event",
+            json!({"id":EVENT,"title":"Meeting","list_id":LIST,"plan_id":SUMMARIZE,
+                "day":"2027-01-05","start":"10:00","minutes":30}),
+            meeting,
+        ),
+    ];
+    for (id, name, args, row) in captured {
+        s["queue"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":Uuid::from_u128(id),"action":"batch",
+            "body":{"guard":[],"steps":[step(name, args)]},"before":part(json!([])),
+            "proposed":part(json!([row.clone()])),"conflict":null,"blocked_by":null}));
+        s["working"]["items"].as_array_mut().unwrap().push(row);
+    }
+    let old = s.clone();
+    let check = |s: &mut Value| {
+        let snapshot = get(s, "snapshot");
+        assert_eq!(snapshot["settings"]["phone"], new_layout(json!(["url"])));
+        let rent = find(s, TASK);
+        assert_eq!(rent["due"], "2027-02-28");
+        assert_eq!(rent["due_repeat"], json!({"every":"monthly","day":31}));
+        assert_eq!(rent["completions"], json!([]));
+        for (id, title) in [(SKIM, "Captured"), (EVENT, "Meeting")] {
+            let row = find(s, id);
+            assert_eq!(row["title"], title);
+            assert_eq!(row["created_at"], Value::Null, "{title}");
+        }
+        assert_eq!(find(s, EVENT)["plans"][0]["start"], 600);
+        let status = get(s, "status");
+        assert_eq!(status["conflicts"], json!([]));
+        status["pending"].clone()
+    };
+
+    // Reading converts in memory. The saved plan and the attempt stay as sent.
+    assert_eq!(check(&mut s), 4);
+    assert_eq!(s, old);
+    assert_eq!(get(&mut s, "attempt"), json!(BYTES));
+    // A new edit saves the converted plan without touching the attempt.
+    let later = batch(json!([step(
+        "create_task",
+        json!({"id":COPY,"title":"After","list_id":LIST})
+    )]));
+    call(&mut s, "edit", later).unwrap();
+    assert_eq!(s["version"], 2);
+    assert_eq!(s["flight"]["bytes"], BYTES);
+    assert_eq!(
+        s["receipts"][Uuid::from_u128(101).to_string()],
+        old["receipts"][Uuid::from_u128(101).to_string()]
+    );
+    assert_eq!(check(&mut s), 5);
+    assert_eq!(find(&mut s, COPY)["created_at"], "2027-01-01T00:00:00Z");
+
+    // The upgraded server settles the attempt as an old format, then sends all
+    // of its records in the new one.
+    let refused = json!({"operation_id":OTHER,"error":Error::new("wrong_format","Update")});
+    call(&mut s, "receipt", refused).unwrap();
+    let mut rent = item("Rent", "", 40);
+    rent["due"] = json!("2027-01-31");
+    rent["plans"] = old["base"]["items"][0]["plans"].clone();
+    let download = |s: &mut Value, after: Option<i64>, seq: i64, items: Value| {
+        let mut full = feed(after, seq, items);
+        full["format"] = json!(9);
+        full["settings"]["phone"] = new_layout(json!(["url"]));
+        call(s, "pull", full).unwrap();
+    };
+    download(&mut s, None, 43, json!([rent]));
+    assert_eq!(check(&mut s), 5);
+
+    // Everything still goes out, in order and with the unknown times stated.
+    let mut sent = vec![];
+    for seq in 44..49 {
+        let message = attempt(&mut s);
+        assert_eq!(
+            (&message["protocol"], &message["format"]),
+            (&json!(SYNC_PROTOCOL), &json!(9))
+        );
+        let step = message["body"]["steps"][0].clone();
+        ack(&mut s, &message, seq, true);
+        if step["arguments"]["id"] == TASK {
+            rent["revision"] = json!(seq);
+            rent["due"] = step["arguments"]["due"].clone();
+            rent["due_repeat"] = json!({"every":"monthly","day":31});
+            download(&mut s, Some(seq - 1), seq, json!([rent]));
+        } else {
+            let row = find(&mut s, step["arguments"]["id"].as_str().unwrap());
+            download(&mut s, Some(seq - 1), seq, json!([row]));
+        }
+        sent.push(step);
+        assert_eq!(check(&mut s), 48 - seq);
+    }
+    let names: Vec<_> = sent.iter().map(|s| s["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "set_due_date",
+            "set_due_date",
+            "create_task",
+            "create_event",
+            "create_task"
+        ]
+    );
+    for step in &sent[2..4] {
+        let args = step["arguments"].as_object().unwrap();
+        assert_eq!(args.get("created_at"), Some(&Value::Null), "{step}");
+    }
+    assert_eq!(sent[4]["arguments"]["created_at"], "2027-01-01T00:00:00Z");
+    assert!(!s.to_string().contains("\"monthly\":"));
+}
+
 fn find(s: &mut Value, id: &str) -> Value {
     get(s, "snapshot")["items"]
         .as_array()

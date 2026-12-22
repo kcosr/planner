@@ -28,7 +28,7 @@ struct Query<'a> {
     open_first: bool,
 }
 
-impl Catalog<'_> {
+impl<'a> Catalog<'a> {
     fn prepare(&self, name: &str, mut f: Filter) -> Result<Query<'_>> {
         let mut range = Range::of(
             f.date.as_deref(),
@@ -145,6 +145,12 @@ impl Catalog<'_> {
             Some(Placement::Session) => self.ctx.require("list_sessions")?,
             Some(Placement::Upcoming | Placement::NoUpcoming)
                 if kinds.iter().all(|k| *k == Kind::Event) => {}
+            Some(Placement::Upcoming | Placement::NoUpcoming) => {
+                // Completing a task retires its plans, so this tells whether
+                // the parent is done.
+                self.ctx.require("list_tasks")?;
+                self.need_placement_grants()?
+            }
             Some(_) => self.need_placement_grants()?,
             None => (),
         }
@@ -448,6 +454,10 @@ impl Catalog<'_> {
             if let Some(rule) = i.due_repeat {
                 fields.push(format!("repeats {}", rule.name()))
             }
+            // A list-wide setting is a fact about the list.
+            if i.keep_on_list || self.ctx.can("list_lists") && self.kept(i) {
+                fields.push("kept on list".into())
+            }
             if self.ctx.can("list_sessions") && self.ctx.can("get_day_list") {
                 fields.push(
                     if i.plans.is_empty() {
@@ -637,12 +647,12 @@ impl Catalog<'_> {
                 Hit::Item(i) => self.item(i),
                 Hit::Plan(i, p, d) => self.placement(i, p, d),
                 Hit::Completion(i, c) => self.completion(i, c),
-                Hit::Other(r) => *r,
+                Hit::Alarm(_, r) | Hit::Other(r) => *r,
             },
         ))
     }
 
-    fn add_alarms(&self, q: &Query<'_>, hits: &mut Vec<Hit<'_>>) -> Result<()> {
+    fn add_alarms(&self, q: &Query<'_>, hits: &mut Vec<Hit<'a>>) -> Result<()> {
         let zone = self.data.zone();
         let r = q.range.unwrap_or(Range {
             from: self.today,
@@ -689,7 +699,7 @@ impl Catalog<'_> {
             if !self.matches_text(q, i, plan, Some(a.day), &a.body) {
                 continue;
             }
-            hits.push(Hit::Other(Box::new(self.trigger(a)?)));
+            hits.push(Hit::Alarm(i, Box::new(self.trigger(a)?)));
         }
         Ok(())
     }
@@ -765,6 +775,8 @@ enum Hit<'a> {
     Item(&'a Item),
     Plan(&'a Item, &'a Plan, Option<NaiveDate>),
     Completion(&'a Item, &'a Completion),
+    /// A reminder with the task or appointment it belongs to.
+    Alarm(&'a Item, Box<Row>),
     Other(Box<Row>),
 }
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -801,6 +813,7 @@ impl Hit<'_> {
                 None,
                 None,
             ),
+            Self::Alarm(i, r) => (r.kind, r.title.as_str(), r.id.clone(), Some(*i), None, None),
             Self::Other(r) => (r.kind, r.title.as_str(), r.id.clone(), None, None, None),
         };
         let sort = if q.sort == Sort::Kind {
@@ -812,11 +825,20 @@ impl Hit<'_> {
         } else {
             q.sort
         };
+        let alert = |r: &Row| {
+            r.reminder
+                .as_ref()
+                .map_or(i64::MAX, |a| a.at.timestamp_millis())
+        };
         let manual = || {
             let order = match self {
                 Self::Item(i) => i.order,
                 Self::Plan(_, p, _) => p.order,
-                Self::Completion(i, _) => i.order,
+                // A task's position belongs to the task. Without that grant a
+                // time this reader can see settles ties instead.
+                Self::Completion(i, _) | Self::Alarm(i, _) if c.ctx.can("list_tasks") => i.order,
+                Self::Completion(_, entry) => entry.completed_on.to_epoch_days().into(),
+                Self::Alarm(_, r) => alert(r),
                 Self::Other(r) => r.order.unwrap_or_default(),
             };
             let list = if c.ctx.can("list_lists") {
@@ -851,6 +873,7 @@ impl Hit<'_> {
                 item.and_then(|i| i.created_at)
                     .map(|at| at.timestamp_millis()),
             ),
+            _ if let Self::Alarm(_, r) = self => SortValue::Time(alert(r), false, 0),
             _ => {
                 let plan = p.or_else(|| {
                     item.filter(|i| {
@@ -876,12 +899,7 @@ impl Hit<'_> {
                         p.order,
                     )
                 } else {
-                    let alarm = if let Self::Other(r) = self {
-                        r.reminder.as_ref().map(|a| a.at.timestamp_millis())
-                    } else {
-                        None
-                    };
-                    SortValue::Time(alarm.unwrap_or(i64::MAX), false, 0)
+                    SortValue::Time(i64::MAX, false, 0)
                 }
             }
         };

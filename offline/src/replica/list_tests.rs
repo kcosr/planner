@@ -147,3 +147,115 @@ fn view_conditions_conflict_as_one_filter_and_stay_reviewable() {
     assert_eq!(args["due_within_days"], 14);
     assert_eq!(args["expected_revision"], 41);
 }
+
+/// A saved plan as the previous version wrote it, before creation times.
+fn previous(s: &mut Value) {
+    s["version"] = json!(1);
+    strip(s, "created_at");
+}
+fn strip(v: &mut Value, key: &str) {
+    match v {
+        Value::Object(fields) => {
+            fields.remove(key);
+            fields.values_mut().for_each(|v| strip(v, key));
+        }
+        Value::Array(rows) => rows.iter_mut().for_each(|v| strip(v, key)),
+        _ => {}
+    }
+}
+fn upgraded_feed(seq: i64, items: Value) -> Value {
+    let mut full = feed(None, seq, items);
+    full["format"] = json!(8);
+    full
+}
+
+#[test]
+fn a_capture_from_the_previous_version_stays_undated_through_every_replay() {
+    let mut s = paired(json!([]));
+    capture(&mut s);
+    edit(
+        &mut s,
+        "create_event",
+        json!({"id":OTHER,"title":"Fitting","list_id":LIST,"day":"2027-01-14","start":"09:00"}),
+    );
+    previous(&mut s);
+    let undated = |s: &Value| {
+        let items = s["working"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|i| i["created_at"].is_null()), "{items:?}");
+    };
+    for minutes in 1..=3 {
+        let arg = upgraded_feed(40 + minutes, json!([]));
+        let now = NOW + minutes * 60_000;
+        let next = run(json!({"state":s,"op":"pull","arg":arg,"now":now})).unwrap();
+        s = next["state"].clone();
+        assert_eq!(s["version"], VERSION);
+        undated(&s);
+    }
+    let sent = attempt(&mut s);
+    let args = sent["body"]["steps"][0]["arguments"].as_object().unwrap();
+    assert_eq!(
+        args.get("created_at"),
+        Some(&Value::Null),
+        "the server must not date it to the moment it arrived"
+    );
+    // A new capture beside it is dated as usual.
+    edit(
+        &mut s,
+        "create_task",
+        json!({"id":PLAN,"title":"New","list_id":LIST}),
+    );
+    assert_eq!(
+        s["working"]["items"][2]["created_at"],
+        "2027-01-01T00:00:00Z"
+    );
+}
+
+#[test]
+fn undo_keeps_a_creation_time_learned_after_the_edit() {
+    let learned = "2026-11-02T09:00:00Z";
+    let dated = |notes: &str, revision| {
+        let mut row = item("Paint", notes, revision);
+        row["created_at"] = json!(learned);
+        row
+    };
+    let mut s = paired(json!([item("Paint", "", 40)]));
+    let id = update(&mut s, "Paint", "Blue");
+    let sent = attempt(&mut s);
+    ack(&mut s, &sent, 41, true);
+    previous(&mut s);
+    call(
+        &mut s,
+        "pull",
+        upgraded_feed(41, json!([dated("Blue", 41)])),
+    )
+    .unwrap();
+    undo(&mut s, id).unwrap();
+    let check = |s: &mut Value| {
+        let snapshot = get(s, "snapshot");
+        assert_eq!(snapshot["items"][0]["notes"], "");
+        assert_eq!(snapshot["items"][0]["created_at"], learned);
+        assert_eq!(get(s, "status")["conflicts"], json!([]));
+    };
+    check(&mut s);
+    // Replaying the queued Undo over another download keeps it too.
+    call(
+        &mut s,
+        "pull",
+        upgraded_feed(42, json!([dated("Blue", 41)])),
+    )
+    .unwrap();
+    check(&mut s);
+}
+
+#[test]
+fn only_the_previous_version_is_converted() {
+    let mut s = paired(json!([]));
+    for version in [0, 3] {
+        s["version"] = json!(version);
+        assert_eq!(
+            call(&mut s, "snapshot", json!({})).unwrap_err().code,
+            "wrong_format"
+        );
+    }
+}

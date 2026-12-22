@@ -84,26 +84,29 @@ impl Catalog<'_> {
     }
 
     /// Deadline choices widen each other because a single deadline can never be
-    /// both past and upcoming. Deadlines and plans to make belong to tasks.
+    /// both past and upcoming.
     fn deadline(&self, v: &View, i: &Item) -> bool {
-        !i.event
-            && (v.overdue && self.overdue(i)
-                || v.due_within_days.is_some_and(|days| {
-                    let last = self.today + Days::new(days.into());
-                    time::next_due(i, self.today).is_some_and(|due| due <= last)
-                }))
+        v.overdue && self.overdue(i)
+            || v.due_within_days.is_some_and(|days| {
+                let last = self.today + Days::new(days.into());
+                time::next_due(i, self.today).is_some_and(|due| due <= last)
+            })
     }
 
     pub fn in_view(&self, v: &ContextView, i: &Item) -> bool {
         let view = &v.view;
+        // Deadlines to meet and plans to make belong to open tasks.
+        let open_task = !i.event && !i.done;
         v.includes(i)
-            && (!view.has_deadline() || self.deadline(view, i))
-            && (!view.no_upcoming || !i.event && self.no_upcoming(i))
+            && (!view.has_deadline() || open_task && self.deadline(view, i))
+            && (!view.no_upcoming || open_task && self.no_upcoming(i))
             && (!view.untagged || i.tags.is_empty())
             && (!view.recurring || i.recurring())
     }
 
-    /// A condition reveals the same facts as the matching direct filter.
+    /// A condition reveals the same facts as the matching direct filter. An
+    /// upcoming plan of a completed task doesn't count, so `no_upcoming` also
+    /// tells completed tasks from open ones.
     pub fn view_grants(&self, v: &ContextView, kinds: &[Kind]) -> Result<()> {
         let view = &v.view;
         let events = kinds.iter().all(|k| *k == Kind::Event);
@@ -113,7 +116,7 @@ impl Catalog<'_> {
         if view.untagged || view.tag_ids().next().is_some() {
             self.ctx.require("list_tags")?
         }
-        if view.has_deadline() || view.recurring && !events {
+        if view.has_deadline() || view.no_upcoming || view.recurring && !events {
             self.ctx.require("list_tasks")?
         }
         if v.unscheduled || view.no_upcoming || view.recurring && !events {

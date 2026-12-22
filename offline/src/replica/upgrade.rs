@@ -106,6 +106,12 @@ fn action(action: &mut Value) {
                         }
                     }
                     Some("delete_recurrence") => *repeats = false,
+                    // Leaving the time out would let each replay, and finally
+                    // the server, date the item to when it ran the command.
+                    Some("create_task" | "create_event") => {
+                        let args = step["arguments"].as_object_mut()?;
+                        args.entry("created_at").or_insert(Value::Null);
+                    }
                     // The day of this completion was never saved. Keep its
                     // effect on the deadline without inventing history.
                     Some("complete_task") if *repeats => {

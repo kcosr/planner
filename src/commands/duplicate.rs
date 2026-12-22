@@ -260,7 +260,7 @@ fn insert(mut copy: Item, at_top: bool, data: &mut Data, ctx: &Context) -> Resul
         plan.order = schedule::day_order(data, plan.day, at_top)?;
     }
     // A copy is captured when it is made, not when its source was.
-    copy.created_at = tasks::capture_time(copy.created_at, ctx);
+    copy.created_at = tasks::capture_time(copy.created_at.map(Some), ctx);
     time::validate_item(&copy)?;
     let mut change = Change::item(&copy, ctx.seq + 1);
     // A copied session starts at the same time as its source.

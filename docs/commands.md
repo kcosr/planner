@@ -121,7 +121,7 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 ## Choose the target carefully
 
 - Catalog version 7 adds `set_keep_on_list` and `set_list_keep_on_list` as separate write permissions. Use `"keep_on_list": true` on a task, or on a list for all of its current and future tasks, to leave them out of Calendar's **Unscheduled** sidebar and its count. They remain in their lists, search and saved views, and scheduling works as usual. The task setting survives a change to the list. Appointments have no such setting.
-- Catalog version 7 also adds conditions to saved views, the `starred` and `created` sorts, the `keep_on_list` filter and `created_at` on tasks and appointments. `create_task` and `create_event` accept an optional `created_at` for work captured earlier. Omit it to use the current time. A later time becomes the current time. No command changes it afterwards.
+- Catalog version 7 also adds conditions to saved views, the `starred` and `created` sorts, the `keep_on_list` filter and `created_at` on tasks and appointments. `create_task` and `create_event` accept an optional `created_at` for work captured earlier. Omit it to use the current time, or send `null` when nobody knows when the work was captured. A later time becomes the current time. No command changes it afterwards.
 - Catalog version 7 adds `append_note` and the `url` filter. Restart pagination with the new catalog.
 - Catalog version 7 adds `create_tasks`, `update_tasks` and `duplicate_task`. An agent with the read/write preset receives them automatically. For a Custom agent, grant them along with the permission for each effect.
 - Catalog version 7 lets `snooze_reminder` take a local `day` and `clock` in place of `until`.

@@ -2,6 +2,7 @@ use super::*;
 use chrono::{DateTime, SubsecRound, Utc};
 use recurrence::Repeat;
 use schedule::{Deadline, Frequency, Slot};
+use serde::Deserializer;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -35,8 +36,13 @@ pub(super) struct CreateTask {
     pub(super) session: Option<Slot>,
     /// Echo only after deciding to plan beyond the deadline.
     pub(super) confirm_past_due: Option<Deadline>,
-    /// When the task was first captured, if that was earlier than this request. Defaults to now. A future time is recorded as now.
-    pub(super) created_at: Option<DateTime<Utc>>,
+    /// When the task was first captured, if that was earlier than this request. Leave it out for now. Null records that the time is unknown. A future time is recorded as now.
+    #[serde(
+        default,
+        deserialize_with = "stated",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) created_at: Option<Option<DateTime<Utc>>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -67,8 +73,13 @@ pub(super) struct CreateEvent {
     repeat: Option<Frequency>,
     /// Last possible date, inclusive.
     until: Option<NaiveDate>,
-    /// When the appointment was first captured, if earlier than this request. Defaults to now. A future time is recorded as now.
-    created_at: Option<DateTime<Utc>>,
+    /// When the appointment was first captured, if earlier than this request. Leave it out for now. Null records that the time is unknown. A future time is recorded as now.
+    #[serde(
+        default,
+        deserialize_with = "stated",
+        skip_serializing_if = "Option::is_none"
+    )]
+    created_at: Option<Option<DateTime<Utc>>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -129,14 +140,23 @@ pub(super) fn checked_title(title: String) -> Result<String> {
     Ok(title)
 }
 
-/// Milliseconds are enough to sort by, and match the phone's clock. A phone
-/// running ahead must not date its captures after everyone else's.
-pub(super) fn capture_time(claimed: Option<DateTime<Utc>>, ctx: &Context) -> Option<DateTime<Utc>> {
-    Some(
-        claimed
-            .map_or(ctx.now, |at| at.min(ctx.now))
-            .trunc_subsecs(3),
-    )
+/// Leaving the time out means now. An explicit null says that nobody recorded
+/// it, and stays unknown. Milliseconds are enough to sort by, and match the
+/// phone's clock. A phone running ahead must not date its captures after
+/// everyone else's.
+pub(super) fn capture_time(
+    claimed: Option<Option<DateTime<Utc>>>,
+    ctx: &Context,
+) -> Option<DateTime<Utc>> {
+    let at = claimed.unwrap_or(Some(ctx.now))?;
+    Some(at.min(ctx.now).trunc_subsecs(3))
+}
+
+/// Tell an explicit null apart from a field that was left out.
+fn stated<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    value: D,
+) -> std::result::Result<Option<T>, D::Error> {
+    T::deserialize(value).map(Some)
 }
 
 fn add(

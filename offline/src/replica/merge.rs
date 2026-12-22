@@ -313,7 +313,9 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
         {
             args["id"] = json!(Uuid::new_v4());
         }
-        if matches!(name.as_str(), "create_task" | "create_event") && args["created_at"].is_null() {
+        if matches!(name.as_str(), "create_task" | "create_event")
+            && args.get("created_at").is_none()
+        {
             args["created_at"] = json!(now);
         }
         if name == "create_event" && args["plan_id"].is_null() {
@@ -1055,6 +1057,16 @@ impl Action {
             }};
         }
         restore!(items);
+        // The saved copy can predate the first download that knew when an
+        // item was created. Undo reverses the edit, not what was learned.
+        for id in self.proposed.items.iter().map(|i| i.id) {
+            let live = current.items.iter().find(|i| i.id == id);
+            if let Some(at) = live.and_then(|i| i.created_at)
+                && let Some(item) = next.items.iter_mut().find(|i| i.id == id)
+            {
+                item.created_at = Some(at);
+            }
+        }
         restore!(lists);
         restore!(tags);
         restore!(views);

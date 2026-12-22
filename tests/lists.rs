@@ -7,6 +7,7 @@ use planner::{
     model::{Data, DueRepeat, Item, List, Plan, Result, Tag, View},
     queries,
     registry::{Context, tool},
+    time::Completion,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -265,6 +266,19 @@ fn capture_time_defaults_to_now_and_never_exceeds_it() {
     )
     .unwrap();
     assert!(data.items.last().unwrap().created_at.is_some());
+
+    // An explicit null is an answer, not an omission.
+    for (name, extra) in [
+        ("create_task", json!({})),
+        ("create_event", json!({"day":"2027-01-14","start":"11:00"})),
+    ] {
+        let mut args = json!({"list_id":id(1),"title":"Undated","created_at":null});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        write(&mut data, &ctx, name, args).unwrap();
+        assert_eq!(data.items.last().unwrap().created_at, None, "{name}");
+    }
 }
 
 fn view(n: u128, name: &str, set: impl FnOnce(&mut View)) -> View {
@@ -461,6 +475,20 @@ fn no_upcoming_plan_tracks_the_clock_and_agrees_with_the_placement_filter() {
         tasks(&data, &ctx, json!({"placement":"no_upcoming"})),
         expected
     );
+    // Completing a task retires its plans. A view still asks for open work,
+    // while the plain filter leaves the task's status to the caller.
+    let mut done = data.clone();
+    for item in done.items.iter_mut().filter(|i| !i.event) {
+        item.done = true;
+    }
+    assert!(tasks(&done, &ctx, json!({"view":"To plan"})).is_empty());
+    assert_eq!(
+        tasks(&done, &ctx, json!({"placement":"no_upcoming"})).len(),
+        7
+    );
+    let open = json!({"placement":"no_upcoming","status":"open"});
+    assert!(tasks(&done, &ctx, open).is_empty());
+
     // The running session ends at noon.
     let mut noon = ctx.clone();
     noon.now = at("2027-01-13T17:00:00Z");
@@ -485,6 +513,217 @@ fn no_upcoming_plan_tracks_the_clock_and_agrees_with_the_placement_filter() {
     assert_eq!(
         agenda("Repeats", "2027-01-13", "2027-01-20"),
         ["Weekly", "Weekly ended", "Weekly"]
+    );
+}
+
+#[test]
+fn a_calendar_reader_cannot_learn_that_a_task_is_complete() {
+    let mut item = task(11, "Write");
+    item.plans = vec![plan(31, "2027-01-14", Some(540))];
+    let (mut data, ctx) = fixture(vec![item]);
+    data.views = vec![
+        view(40, "To plan", |v| v.no_upcoming = true),
+        view(41, "Everything here", |_| {}),
+    ];
+    let mut done = data.clone();
+    done.items[0].done = true;
+    let calendar = allow(
+        &ctx,
+        &[
+            "query_view",
+            "list_views",
+            "get_day_list",
+            "list_sessions",
+            "list_events",
+        ],
+    );
+    let ask = |data: &Data, filter: Value| {
+        let mut args = json!({"layout":"calendar","date":"2027-01-14"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(filter.as_object().unwrap().clone());
+        read(data, &calendar, "query_view", args)
+    };
+    for filter in [
+        json!({"view":"To plan"}),
+        json!({"placement":"upcoming"}),
+        json!({"placement":"no_upcoming"}),
+    ] {
+        for data in [&data, &done] {
+            let error = ask(data, filter.clone()).unwrap_err();
+            assert_eq!(error.code, "forbidden", "{filter}");
+        }
+    }
+    // Anything the reader may ask looks the same before and after completion.
+    let plain = |data: &Data| ask(data, json!({"view":"Everything here"})).unwrap()["rows"].clone();
+    assert_eq!(plain(&data), plain(&done));
+    assert_eq!(plain(&data)[0]["title"], "Write");
+    // Appointments have no completion state to protect.
+    let events = json!({"placement":"upcoming","kinds":["event"]});
+    assert!(ask(&data, events).is_ok());
+}
+
+#[test]
+fn a_due_condition_leaves_out_completed_tasks() {
+    let mut rows = vec![task(11, "Open"), task(12, "Closed"), task(13, "Late")];
+    rows[0].due = Some(day("2027-01-13"));
+    rows[1].due = Some(day("2027-01-13"));
+    rows[1].done = true;
+    rows[2].due = Some(day("2027-01-12"));
+    let (mut data, ctx) = fixture(rows);
+    data.views = vec![view(40, "Soon", |v| {
+        v.due_within_days = Some(7);
+        v.overdue = true;
+    })];
+    assert_eq!(tasks(&data, &ctx, json!({"view":"Soon"})), ["Open", "Late"]);
+}
+
+#[test]
+fn reminders_sort_by_the_item_they_belong_to() {
+    let mut rows = vec![
+        task(11, "First alert"),
+        task(12, "Second alert"),
+        task(13, "Third alert"),
+    ];
+    for (n, row) in rows.iter_mut().enumerate() {
+        let hour = 600 + 60 * n as i32;
+        row.plans = vec![plan(31 + n as u128, "2027-01-14", Some(hour))];
+    }
+    rows[0].created_at = Some(at("2027-01-03T10:00:00Z"));
+    rows[1].created_at = Some(at("2027-01-01T10:00:00Z"));
+    rows[1].focus = true;
+    rows[0].due = Some(day("2027-01-20"));
+    rows[2].due = Some(day("2027-01-18"));
+    // Manual order differs from both the alert times and the IDs.
+    rows[2].order = 1;
+    let (data, ctx) = fixture(rows);
+    let sorted = |sort: Value| {
+        let mut args = json!({"date":"2027-01-14"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(sort.as_object().unwrap().clone());
+        titles(read(&data, &ctx, "list_reminders", args).unwrap())
+    };
+    let (first, second, third) = ("First alert", "Second alert", "Third alert");
+    for (sort, expected) in [
+        (json!({}), [first, second, third]),
+        (
+            json!({"sort":"time","descending":true}),
+            [third, second, first],
+        ),
+        (json!({"sort":"created"}), [second, first, third]),
+        (
+            json!({"sort":"created","descending":true}),
+            [first, second, third],
+        ),
+        (json!({"sort":"starred"}), [second, third, first]),
+        (
+            json!({"sort":"starred","descending":true}),
+            [third, first, second],
+        ),
+        (json!({"sort":"due"}), [third, first, second]),
+        (json!({"sort":"manual"}), [third, first, second]),
+    ] {
+        assert_eq!(sorted(sort.clone()), expected, "{sort}");
+    }
+    let alerts = allow(&ctx, &["list_reminders", "list_sessions"]);
+    let created = json!({"date":"2027-01-14","sort":"created"});
+    assert_eq!(
+        read(&data, &alerts, "list_reminders", created)
+            .unwrap_err()
+            .code,
+        "forbidden",
+        "creation times belong to the task"
+    );
+}
+
+#[test]
+fn a_reminder_reader_cannot_learn_the_order_of_tasks() {
+    // The later alert has the lower plan ID, so neither ID nor manual order can
+    // pass for the alert time.
+    let mut rows = vec![task(11, "Later"), task(12, "Earlier")];
+    rows[0].plans = vec![plan(31, "2027-01-14", Some(660))];
+    rows[1].plans = vec![plan(32, "2027-01-14", Some(600))];
+    (rows[0].order, rows[1].order) = (1, 2);
+    let (data, ctx) = fixture(rows);
+    let mut swapped = data.clone();
+    (swapped.items[0].order, swapped.items[1].order) = (2, 1);
+    let alerts = allow(&ctx, &["list_reminders", "list_sessions", "list_lists"]);
+    for sort in ["manual", "starred"] {
+        for descending in [false, true] {
+            let args = json!({"date":"2027-01-14","sort":sort,"descending":descending});
+            let order = |data: &Data, ctx: &Context| {
+                titles(read(data, ctx, "list_reminders", args.clone()).unwrap())
+            };
+            let restricted = order(&data, &alerts);
+            assert_eq!(restricted, order(&swapped, &alerts), "{args}");
+            let expected = if sort == "manual" && descending {
+                ["Later", "Earlier"]
+            } else {
+                ["Earlier", "Later"]
+            };
+            assert_eq!(restricted, expected, "{args}");
+            // A reader of tasks still gets their manual order.
+            assert_ne!(order(&data, &ctx), order(&swapped, &ctx), "{args}");
+        }
+    }
+}
+
+#[test]
+fn a_history_reader_cannot_learn_the_order_of_tasks() {
+    let entry = |n: u128, completed: &str| Completion {
+        id: id(n),
+        due: day("2027-01-08"),
+        completed_on: day(completed),
+        next_due: day("2027-01-15"),
+    };
+    let mut rows = vec![task(11, "Later"), task(12, "Earlier")];
+    for row in &mut rows {
+        row.due = Some(day("2027-01-15"));
+        row.due_repeat = Some(DueRepeat::Weekly {});
+    }
+    rows[0].completions = vec![entry(31, "2027-01-10")];
+    rows[1].completions = vec![entry(32, "2027-01-09")];
+    (rows[0].order, rows[1].order) = (1, 2);
+    let (data, ctx) = fixture(rows);
+    let mut swapped = data.clone();
+    (swapped.items[0].order, swapped.items[1].order) = (2, 1);
+    let history = allow(&ctx, &["list_completions", "list_lists"]);
+    for sort in ["manual", "starred"] {
+        let args = json!({"sort":sort});
+        let order = |data: &Data, ctx: &Context| {
+            titles(read(data, ctx, "list_completions", args.clone()).unwrap())
+        };
+        let restricted = order(&data, &history);
+        assert_eq!(restricted, order(&swapped, &history), "{args}");
+        assert_eq!(restricted, ["Earlier", "Later"], "{args}");
+        // A reader of tasks still gets their manual order.
+        assert_ne!(order(&data, &ctx), order(&swapped, &ctx), "{args}");
+    }
+}
+
+#[test]
+fn the_overdue_layout_publishes_the_order_it_uses() {
+    let mut rows = vec![task(11, "Later in list"), task(12, "Earlier in list")];
+    for row in &mut rows {
+        row.due = Some(day("2027-01-10"));
+    }
+    rows[1].order = 1;
+    let mut other = task(10, "Other list");
+    (other.list, other.due) = (id(2), rows[0].due);
+    rows.push(other);
+    let (data, ctx) = fixture(rows);
+    let page = read(&data, &ctx, "query_view", json!({"layout":"overdue"})).unwrap();
+    assert_eq!(
+        titles(page),
+        ["Earlier in list", "Later in list", "Other list"]
+    );
+    let view = read(&data, &ctx, "get_view", json!({"id":"Everything"})).unwrap();
+    let layouts = view["view"]["layouts"].as_array().unwrap();
+    let overdue = layouts.iter().find(|l| l["layout"] == "overdue").unwrap();
+    assert_eq!(
+        overdue["order"],
+        json!(["due", "list_order", "task_order", "id"])
     );
 }
 
@@ -535,18 +774,20 @@ fn agents_save_replace_and_read_conditions_with_matching_grants() {
     assert!(saved.recurring && !saved.untagged && !saved.overdue && !saved.no_upcoming);
     assert_eq!(saved.due_within_days, None);
 
-    let base = ["query_view", "list_views", "list_tasks"];
+    // Sessions are readable on their own, so asking for them shows which
+    // grant the condition itself needs.
+    let base = ["query_view", "list_views", "list_events"];
     for (set, missing) in [
         (json!({"untagged":true}), vec!["list_tags"]),
         (
             json!({"no_upcoming":true}),
-            vec!["get_day_list", "list_sessions"],
+            vec!["list_tasks", "get_day_list", "list_sessions"],
         ),
         (
             json!({"recurring":true}),
-            vec!["get_day_list", "list_sessions"],
+            vec!["list_tasks", "get_day_list", "list_sessions"],
         ),
-        (json!({"overdue":true}), vec![]),
+        (json!({"overdue":true}), vec!["list_tasks"]),
     ] {
         let mut args =
             json!({"id":id(40),"expected_revision":data.views[0].revision,"all_lists":true});
@@ -554,7 +795,11 @@ fn agents_save_replace_and_read_conditions_with_matching_grants() {
             .unwrap()
             .extend(set.as_object().unwrap().clone());
         write(&mut data, &ctx, "update_view", args).unwrap();
-        let query = json!({"view":"Plan me","kinds":["task"]});
+        let mut kinds = vec!["event"];
+        if missing.contains(&"list_sessions") {
+            kinds.push("session");
+        }
+        let query = json!({"view":"Plan me","kinds":kinds,"date":"today"});
         for hole in &missing {
             let grants: Vec<_> = base
                 .iter()
