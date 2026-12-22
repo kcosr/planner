@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
@@ -64,7 +64,12 @@ class Phone {
     return this.run<{ alarms: Alarm[] }>('alarms').alarms
   }
 
-  private async notify() {
+  edit(name: string, args: Record<string, unknown>) {
+    const steps = [{ name, arguments: args }]
+    this.run('edit', { operation_id: randomUUID(), action: 'batch', body: { steps } })
+  }
+
+  async notify() {
     await this.page.evaluate(() => {
       const port = window.PlannerAndroid as unknown as { onmessage: (e: { data: string }) => void }
       port.onmessage({ data: JSON.stringify({ event: 'changed' }) })
@@ -405,5 +410,63 @@ test('both shared filters fit beside offline controls and survive a phone restar
   await button(p, 'Toggle sidebar').click()
   await expect(button(p, 'All lists')).toHaveAttribute('aria-current', 'page')
   await expect(button(p, 'Everything')).toHaveAttribute('aria-pressed', 'true')
+  expect(phone.network).toEqual([])
+})
+
+test('a notification left open for hours still opens its choices and finishes work on the phone', async ({
+  phone,
+}) => {
+  await phone.open()
+  const p = phone.page
+  const task = randomUUID()
+  phone.edit('create_task', {
+    id: task,
+    list_id: phone.snapshot.lists[0].id,
+    title: 'Practice',
+    due: '2030-02-20',
+    session: {
+      id: randomUUID(),
+      day: '2030-02-01',
+      start: '05:00',
+      minutes: 30,
+      repeat: 'daily',
+      until: '2030-02-10',
+    },
+  })
+  await phone.notify()
+  await expect(p.locator('.listTitle')).toHaveText('Practice')
+  // Three hours old, so the ordinary schedule no longer lists it.
+  const rang = Date.parse('2030-02-01T05:00:00Z')
+  const next = phone.alarms[0]
+  expect(next.at).toBe(rang + 86400000)
+  const id = next.id.replace('2030-02-02', '2030-02-01').replace(String(next.at), String(rang))
+  const send = (view?: string) =>
+    p.evaluate((detail) => window.dispatchEvent(new CustomEvent('planner:alert', { detail })), {
+      id,
+      at: rang,
+      view,
+    })
+  const options = p.getByRole('dialog', { name: 'Reminder', exact: true })
+  await send('snooze')
+  await expect(options).toContainText('5 – 5:30 AM')
+  await expect(options.getByLabel('Date')).toBeFocused()
+  await options.getByRole('button', { name: /^Tomorrow morning/ }).click()
+  await expect(p.locator('.toast').last()).toContainText('Snoozed until Tomorrow, 9 AM')
+  expect(phone.alarms.find((a) => a.id === id)?.at).toBe(Date.parse('2030-02-02T09:00:00Z'))
+  // The notification has the earlier time. It cannot act on the moved alert.
+  await send()
+  await expect(p.locator('.plannerFault')).toContainText('This reminder changed')
+  await expect(options).toHaveCount(0)
+
+  await p.evaluate((detail) => window.dispatchEvent(new CustomEvent('planner:alert', { detail })), {
+    id,
+    at: Date.parse('2030-02-02T09:00:00Z'),
+  })
+  await options.getByRole('button', { name: /^Finish session/ }).click()
+  await expect(p.locator('.toast').last()).toContainText('Session finished')
+  const saved = phone.snapshot.items.find((i) => i.id === task)!
+  expect(saved.due).toBe('2030-02-20')
+  expect(saved.plans.find((x) => x.repeat)).toMatchObject({ skip: ['2030-02-01'] })
+  expect(phone.alarms[0].at).toBe(rang + 86400000)
   expect(phone.network).toEqual([])
 })
