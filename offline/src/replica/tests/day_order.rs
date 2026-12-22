@@ -59,6 +59,126 @@ fn another_entry(order: i64) -> Value {
     )
 }
 
+fn reorder_a_after_z() -> Value {
+    let mut s = paired(json!([
+        on_source(TASK, PLAN, 1024, 40),
+        on_source(OTHER, NEIGHBOR, 2048, 40)
+    ]));
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":40,"after":NEIGHBOR}),
+    );
+    s
+}
+
+#[test]
+fn a_rebalance_cannot_hide_a_server_move_of_another_entry() {
+    let b = Uuid::new_v4();
+    let mut s = paired(json!([
+        on_source(TASK, PLAN, 1024, 40),
+        on_source(&Uuid::new_v4().to_string(), &b.to_string(), 2048, 40),
+        on_source(OTHER, NEIGHBOR, 3072, 40),
+        on_source(
+            &Uuid::new_v4().to_string(),
+            &Uuid::new_v4().to_string(),
+            3073,
+            40
+        ),
+        on_source(
+            &Uuid::new_v4().to_string(),
+            &Uuid::new_v4().to_string(),
+            4096,
+            40
+        ),
+    ]));
+    // B must fit in a one-unit gap, so its reorder renumbers the date.
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":b,"expected_revision":40,"after":NEIGHBOR}),
+    );
+    let moved = edit(
+        &mut s,
+        "move_day_entry",
+        json!({"id":PLAN,"expected_revision":40,"day":DESTINATION}),
+    );
+    let mut appended = s.clone();
+    call(
+        &mut appended,
+        "pull",
+        feed(Some(40), 41, json!([another_entry(5120)])),
+    )
+    .unwrap();
+    assert_eq!(get(&mut appended, "status")["conflicts"], json!([]));
+    let placed = accept_rows(&mut appended, 42, "reorder_day_entry");
+    call(
+        &mut appended,
+        "pull",
+        feed(Some(41), 42, json!(placed.items)),
+    )
+    .unwrap();
+    let delivered = accept(&mut appended, 43, "move_day_entry");
+    assert_eq!(delivered["plans"][0]["day"], DESTINATION);
+
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([on_source(TASK, PLAN, 5120, 41)])),
+    )
+    .unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["id"], moved);
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"][0]["arguments"]["id"],
+        json!(b)
+    );
+    let placed = accept_rows(&mut s, 42, "reorder_day_entry");
+    call(&mut s, "pull", feed(Some(41), 42, json!(placed.items))).unwrap();
+    assert!(get(&mut s, "attempt").is_null());
+    assert_eq!(get(&mut s, "status")["conflicts"][0]["id"], moved);
+}
+
+#[test]
+fn equal_numeric_positions_must_still_match_the_requested_neighbor() {
+    for neighbor in ["gone", "separated", "matching"] {
+        let mut s = reorder_a_after_z();
+        let mut rows = vec![on_source(TASK, PLAN, 3072, 42)];
+        if neighbor != "matching" {
+            rows.push(another_entry(2560));
+        }
+        let mut delta = feed(Some(40), 42, json!(rows));
+        if neighbor == "gone" {
+            delta["removed"]["items"] = json!([OTHER]);
+        }
+        call(&mut s, "pull", delta).unwrap();
+        assert!(get(&mut s, "attempt").is_null());
+        let count = get(&mut s, "status")["conflicts"].as_array().unwrap().len();
+        assert_eq!(count, usize::from(neighbor != "matching"), "{neighbor}");
+    }
+}
+
+#[test]
+fn a_satisfied_reorder_passes_its_unchanged_position_to_the_next_move() {
+    let mut s = reorder_a_after_z();
+    call(&mut s, "edit", batch(json!([moving()]))).unwrap();
+    // Moving Z before A satisfies the phone's order without moving A itself.
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([on_source(OTHER, NEIGHBOR, 0, 41)])),
+    )
+    .unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let sent = attempt(&mut s);
+    if sent["body"]["steps"][0]["name"] == "reorder_day_entry" {
+        ack(&mut s, &sent, 41, false);
+        call(&mut s, "pull", feed(Some(41), 41, json!([]))).unwrap();
+    }
+    let moved = accept(&mut s, 42, "move_day_entry");
+    assert_eq!(moved["plans"][0]["day"], DESTINATION);
+}
+
 #[test]
 fn a_reminder_on_a_phone_added_entry_survives_a_concurrent_addition() {
     let mut s = with_addition();
@@ -123,15 +243,7 @@ fn a_reorder_after_adding_keeps_the_neighbor_even_when_positions_coincide() {
 
 #[test]
 fn moving_an_existing_entry_follows_its_earlier_replayed_reorder() {
-    let mut s = paired(json!([
-        on_source(TASK, PLAN, 1024, 40),
-        on_source(OTHER, NEIGHBOR, 2048, 40)
-    ]));
-    edit(
-        &mut s,
-        "reorder_day_entry",
-        json!({"id":PLAN,"expected_revision":40,"after":NEIGHBOR}),
-    );
+    let mut s = reorder_a_after_z();
     call(&mut s, "edit", batch(json!([moving()]))).unwrap();
     // If the server moved A itself, the first decision still holds the move.
     let mut competing = s.clone();
@@ -206,7 +318,7 @@ fn queued(at_top: bool, steps: Value) -> Value {
     s
 }
 
-fn accept(s: &mut Value, seq: i64, command: &str) -> Value {
+fn accept_rows(s: &mut Value, seq: i64, command: &str) -> Data {
     let msg = attempt(s);
     assert_eq!(msg["after"], seq - 1);
     assert_eq!(msg["body"]["steps"][0]["name"], command);
@@ -220,6 +332,11 @@ fn accept(s: &mut Value, seq: i64, command: &str) -> Value {
     )
     .unwrap();
     ack(s, &msg, seq, true);
+    data
+}
+
+fn accept(s: &mut Value, seq: i64, command: &str) -> Value {
+    let data = accept_rows(s, seq, command);
     let task = Uuid::parse_str(TASK).unwrap();
     json!(data.items.iter().find(|i| i.id == task).unwrap())
 }

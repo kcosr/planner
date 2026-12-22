@@ -509,10 +509,26 @@ impl Action {
         self.body["key"].as_str().unwrap_or("Reminder").to_owned()
     }
 
+    pub(super) fn day_reorders(&self) -> impl Iterator<Item = (Uuid, &Value)> {
+        steps(&self.body)
+            .iter()
+            .filter(|s| s["name"] == "reorder_day_entry")
+            .filter_map(|s| {
+                let args = &s["arguments"];
+                Some((uuid(&args["id"]).ok()?, args))
+            })
+    }
+
     // A prior phone save can place an entry at a different numeric position
     // on each replay. Remember that position for later edits, even after the
     // prior save is acknowledged. Leave the requested neighbors intact.
-    pub(super) fn rebase_day_orders(&mut self, base: &Data, replayed: &Data, aliases: &Aliases) {
+    pub(super) fn rebase_day_orders(
+        &mut self,
+        base: &Data,
+        replayed: &Data,
+        aliases: &Aliases,
+        positioned: &BTreeSet<Uuid>,
+    ) {
         if self.action != "batch" {
             return;
         }
@@ -538,12 +554,13 @@ impl Action {
                 *confirmed = Some(p.order);
             }
         }
-        // Only successful earlier saves have changed the replayed data.
-        // Conflicting and blocked proposals stay out of it.
+        // A successful reorder establishes its target's position even if
+        // the neighbor had moved first and no numeric change was needed.
+        // A bystander's renumbering must never hide a competing server move.
         for p in replayed.items.iter().flat_map(|i| &i.plans) {
             if p.start.is_none()
                 && let Some((order, confirmed)) = sources.remove(&(p.id, p.day))
-                && confirmed != Some(p.order)
+                && (confirmed.is_none_or(|old| old == *order) || positioned.contains(&p.id))
             {
                 *order = p.order;
             }
@@ -681,6 +698,46 @@ impl Action {
         &ids(true) - &ids(false)
     }
 
+    // Equal order numbers on different replicas can refer to different
+    // neighbors. Only accept a matching number if the command's requested
+    // position is already satisfied on the destination date.
+    fn check_day_positions(&self, current: &Data, remote: &Fields) -> Result<()> {
+        for (id, args) in self.day_reorders() {
+            let Some((item, plan)) = self.proposed.items.iter().find_map(|i| {
+                i.plans
+                    .iter()
+                    .find(|p| p.id == id && p.start.is_none())
+                    .map(|p| (i.id, p))
+            }) else {
+                continue;
+            };
+            if remote.get(&format!("{item}/plan/{id}/order")) != Some(&json!(plan.order)) {
+                continue;
+            }
+            let mut rows: Vec<_> = current
+                .items
+                .iter()
+                .flat_map(|i| &i.plans)
+                .filter(|p| p.start.is_none() && p.day == plan.day)
+                .map(|p| (p.order, p.id))
+                .collect();
+            rows.sort_unstable();
+            let satisfied = rows.binary_search(&(plan.order, id)).is_ok_and(|at| {
+                if let Ok(after) = uuid(&args["after"]) {
+                    at > 0 && rows[at - 1].1 == after
+                } else {
+                    rows.get(at + 1).map(|row| row.1) == uuid(&args["before"]).ok()
+                }
+            });
+            if !satisfied {
+                return Err(conflict(
+                    "The Day list changed. Check where this entry belongs.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     // Compare the fields this action changes, including changes made to a
     // record since deleted. Unrelated placements can pass independently.
     pub(super) fn compare(&self, current: &Data) -> Result<bool> {
@@ -714,6 +771,7 @@ impl Action {
         let mut local = self.writes();
         self.drop_settled(current, &mut local);
         let remote = delta(&self.before, &self.project(current));
+        self.check_day_positions(current, &remote)?;
         if local.iter().all(|(k, v)| remote.get(k) == Some(v)) {
             return Ok(true);
         }

@@ -237,11 +237,12 @@ impl State {
             .ok_or_else(|| Error::invalid("Not paired."))?;
         let mut data = base.clone();
         let mut aliases = Aliases::new();
+        let mut positioned = BTreeSet::new();
         let mut blocked = Vec::<usize>::new();
         let mut rest = VecDeque::from(std::mem::take(&mut self.queue));
         while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
-            a.rebase_day_orders(base, &data, &aliases);
+            a.rebase_day_orders(base, &data, &aliases, &positioned);
             if a.expired(now) {
                 if self.flight.as_ref().is_some_and(|f| f.action_id == a.id) {
                     // Its receipt decides. Show the time it was sent with.
@@ -274,6 +275,9 @@ impl State {
                     let next = a.apply_to(&data, self.device_id, self.generation, now, body)?;
                     Ok(Some(next))
                 })();
+                if result.is_ok() {
+                    positioned.extend(a.day_reorders().map(|(id, _)| id));
+                }
                 match result {
                     Ok(None) => {
                         if self.undo.as_ref().is_some_and(|u| u.action.id == a.id) {
