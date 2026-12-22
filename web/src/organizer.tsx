@@ -608,8 +608,7 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     await capture.add(text.trim(), list, choice, unconfirmed, (outcome, entry) => {
       own(outcome === 'unknown' ? entry : undefined)
       // The default can change with a rename or a new order. This draft was for one list.
-      if (outcome === 'unknown' && lists.length > 1)
-        assign((current) => (current === preferred ? destination(list) : current))
+      if (outcome === 'unknown') assign((current) => (current === preferred ? destination(list) : current))
       // Another list or view has its own entry and filters by now.
       if (outcome !== 'saved' || !shown.current) return
       set((current) => (current === text ? '' : current))

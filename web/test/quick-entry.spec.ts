@@ -671,6 +671,38 @@ test('an unconfirmed title is added once after its list or tag is renamed elsewh
   expect((await addAgain('Ring Sam')).tags.sort()).toEqual([call.id, work.id].sort())
 })
 
+for (const view of ['Lists', 'Day'])
+  test(`an unconfirmed title in ${view} stays in the only list when an Inbox is added elsewhere`, async ({
+    page,
+    planner,
+  }) => {
+    const only = (await planner.state()).lists[0]
+    await planner.op('rename_list', { id: only.id, expected_revision: only.revision, name: 'Home' })
+    await tab(page, view).click()
+    await expect(field(page)).toHaveAttribute('placeholder', 'Add a task to Home')
+    await expect(destination(page)).toHaveCount(0)
+    const { sent, lose } = await losses(page)
+    await lose('Buy soap')
+    // A new draft would now default to Inbox.
+    await planner.op('create_list', { name: 'Inbox' })
+    await expect(destination(page).locator('option')).toHaveText(['Home', 'Inbox'])
+    await expect(destination(page)).toHaveValue('Home')
+    await field(page).press('Enter')
+    await settled(page)
+    await expect(field(page)).toHaveValue('')
+    expect(new Set(sent).size).toBe(1)
+    expect((await planner.state()).items).toMatchObject([{ title: 'Buy soap', list: only.id }])
+
+    // Another list is still one choice away.
+    await destination(page).selectOption('Inbox')
+    await field(page).fill('Buy soap')
+    await field(page).press('Enter')
+    await settled(page)
+    const { items, lists } = await planner.state()
+    const inbox = lists.find((l) => l.name === 'Inbox')!
+    expect(items.map((i) => i.list).sort()).toEqual([only.id, inbox.id].sort())
+  })
+
 test('Retry leaves with the draft or the task it belongs to', async ({ page, planner }) => {
   await planner.op('create_list', { name: 'Errands' })
   await planner.op('create_task', { title: 'Read', list_id: (await planner.state()).lists[0].id })
