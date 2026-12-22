@@ -366,3 +366,27 @@ test('Retry of a missed work shortcut preserves newer edits in the task editor',
     plans: [{ day: day(1) }],
   })
 })
+
+test('Retry preserves an overlapping schedule draft without applying it to the moved entry', async ({
+  page,
+  planner,
+}) => {
+  const id = await task(planner, 'Expenses')
+  await planner.op('add_to_day_list', { task_id: id, day: day(-2) })
+  await open(page)
+  await button(row(page, 'Expenses'), 'Expenses').click()
+  let attempts = 0
+  await page.route('**/api/batch', (route) => (++attempts <= 2 ? route.abort() : route.continue()))
+  await button(dialog(page), 'Tomorrow').click()
+  const retry = button(dialog(page), 'Retry')
+  await expect(retry).toBeVisible()
+  const date = dialog(page).getByLabel('Move to date')
+  await date.fill(day(3))
+  await retry.click()
+  await expect(page.getByText(/Copy your new edits/)).toBeVisible()
+  await expect(date).toHaveValue(day(3))
+  await button(dialog(page), 'Save').click()
+  await expect(page.getByText(/changed elsewhere/)).toBeVisible()
+  expect(attempts).toBe(3)
+  expect(await plan(planner, id)).toMatchObject([{ day: day(1) }])
+})

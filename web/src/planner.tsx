@@ -285,17 +285,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     } else if (edit && !edit.fresh && draft.item) {
       const saved = library.items.find((i) => i.id === edit.item.id && i.revision === seq)
       if (!saved) return false
-      // Keep unchanged repeating plans projected onto the dates being edited.
-      const item = {
-        ...saved,
-        plans: saved.plans.map((p) => {
-          if (!p.repeat) return p
-          const previous = edit.item.plans.find((q) => q.id === p.id && q.revision === p.revision)
-          return previous ?? p
-        }),
-      }
+      // Reload the confirmed occurrence just as opening the editor does.
+      // The old day can now be a skipped or detached occurrence.
+      const root = saved.plans.find((p) => p.id === edit.selected)
+      const date = draft.item.plans.find((p) => p.id === edit.selected)?.day
+      const source = root && date != null ? (occurrences(root, date, date)[0] ?? upcoming(root, saved)) : undefined
+      const item = editorItem(saved, source)
       if (!editor.current?.resume?.(draft.item, item)) return false
-      setEdit({ ...edit, item })
+      setEdit({ ...edit, item, source })
     }
     return true
   }
@@ -661,6 +658,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function movePage(direction: number) {
     show(day + (layout === 'Day' ? 1 : 7) * direction)
   }
+  function editorItem(i: Item, source?: Plan) {
+    // A detached first occurrence can make the original start date an exception.
+    // Anchor each field to a real remaining occurrence, including secondary schedules.
+    return {
+      ...i,
+      plans: i.plans.map((x) =>
+        x.repeat ? { ...x, day: source?.series === x.id ? source.day : upcoming(x, i).day } : x,
+      ),
+    }
+  }
   function open(
     i: Item,
     p?: Plan,
@@ -674,14 +681,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   ) {
     close()
     const source = p?.repeat && !p.series ? upcoming(p, i) : p
-    // A detached first occurrence can make the original start date an exception.
-    // Anchor each field to a real remaining occurrence, including secondary schedules.
-    const current = {
-      ...i,
-      plans: i.plans.map((x) =>
-        x.repeat ? { ...x, day: source?.series === x.id ? source.day : upcoming(x, i).day } : x,
-      ),
-    }
+    const current = editorItem(i, source)
     setEdit({
       item: current,
       selected: newSession?.id ?? (source ? seriesKey(source) : undefined),
@@ -2149,7 +2149,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             <p>The due date and its reminder will stay the same.</p>
             <div className="actions">
               <button onClick={() => warning(null)}>Cancel</button>
-              <button className="primary" onClick={() => commit(warn)}>
+              <button
+                className="primary"
+                onClick={() => {
+                  if (!editor.current?.retryUnchanged()) commit(warn)
+                }}
+              >
                 Keep deadline and continue
               </button>
             </div>

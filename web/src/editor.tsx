@@ -391,6 +391,7 @@ export function Details({
     correction,
     existingMode,
     JSON.stringify(selection),
+    fresh && settings.addToTop,
     anotherDay,
     duplicateLinks.note,
     customize,
