@@ -437,6 +437,93 @@ async fn no_implicit_writes_or_bypassing_deletion_grants() {
 }
 
 #[tokio::test]
+async fn append_note_keeps_newer_edits_and_every_other_field() {
+    let mut h = Harness::new().await;
+    let tag = id(&h.call("create_tag", json!({"name":"Reading"})).await);
+    let url = "https://example.test/article";
+    let original = "# Plan\n\n- [ ] 漢字 📎\n";
+    let task = id(&h
+        .call(
+            "create_task",
+            json!({"list_id":h.inbox,"title":"Read","url":url,"notes":original,"tags":[tag],"due":"2027-01-20"}),
+        )
+        .await);
+    h.call("add_to_day_list", json!({"task_id":task})).await;
+    let read = h.item(task).revision;
+    h.call(
+        "complete_task",
+        json!({"id":task,"expected_revision":h.item(task).revision}),
+    )
+    .await;
+    let before = h.item(task).clone();
+    // Guard against the copy that was read earlier only on request.
+    h.reject(
+        "append_note",
+        json!({"id":task,"expected_revision":read,"text":"Late"}),
+        "conflict",
+    );
+    let text = "  Second link\n<b>& more</b>  ";
+    let receipt = h.call("append_note", json!({"id":task,"text":text})).await;
+    assert_eq!(receipt["kind"], "task");
+    let after = h.item(task).clone();
+    assert_eq!(after.notes, format!("{original}\n{text}"));
+    assert_eq!(
+        Item {
+            notes: before.notes.clone(),
+            revision: before.revision,
+            ..after.clone()
+        },
+        before
+    );
+    h.call(
+        "append_note",
+        json!({"id":task,"expected_revision":after.revision,"text":"Third"}),
+    )
+    .await;
+    assert_eq!(h.item(task).notes, format!("{original}\n{text}\n\nThird"));
+
+    let event = id(&h
+        .call(
+            "create_event",
+            json!({"list_id":h.inbox,"title":"Meet","day":"2027-01-14","start":"09:00"}),
+        )
+        .await);
+    let receipt = h
+        .call("append_note", json!({"id":event,"text":"Agenda"}))
+        .await;
+    assert_eq!(receipt["kind"], "event");
+    assert_eq!(h.item(event).notes, "Agenda");
+
+    for blank in ["", " \n\t"] {
+        h.reject(
+            "append_note",
+            json!({"id":task,"text":blank}),
+            "invalid_input",
+        );
+    }
+    h.reject(
+        "append_note",
+        json!({"id":Uuid::from_u128(99),"text":"Gone"}),
+        "not_found",
+    );
+    h.reject(
+        "append_note",
+        json!({"id":task,"text":"Rename","title":"Changed"}),
+        "invalid_input",
+    );
+    // Appending and rewriting are independent permissions.
+    h.allow(&["update_task", "update_event"]);
+    h.reject("append_note", json!({"id":task,"text":"No"}), "forbidden");
+    h.allow(&["append_note"]);
+    h.call("append_note", json!({"id":task,"text":"Yes"})).await;
+    h.reject(
+        "update_task",
+        json!({"id":task,"expected_revision":h.item(task).revision,"notes":""}),
+        "forbidden",
+    );
+}
+
+#[tokio::test]
 async fn add_to_top_is_scoped_to_the_destination_and_does_not_move_existing_entries() {
     let mut h = Harness::new().await;
     let first = h.task("First").await;

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod catalog;
+mod notes;
 mod reminders;
 mod schedule;
 mod tasks;
@@ -275,6 +276,7 @@ commands! {
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
     write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.";
     write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
+    write notes::append_note(notes::Append) => "Add a paragraph to the end of a task or event’s notes. Keeps the existing notes and every other field, including changes made since you last read it. Use update_task or update_event to rewrite the notes.";
     write tasks::move_task_to_list(tasks::MoveList) => "Change one task’s home list, preserving its tags, deadline and all placements.";
     write catalog::reorder_task(catalog::Position) => "Move a task immediately before or after a task in its own list, or to the end.";
     write tasks::set_starred(tasks::Star) => "Add a task or event to Focus or remove the star. Its home list stays the same.";

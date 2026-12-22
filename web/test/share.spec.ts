@@ -1,5 +1,6 @@
 import type { Page, Locator } from '@playwright/test'
-import { expect, test, chooseView, chooseScheduleList, type Planner } from './fixture'
+import { android, share } from './androidShare'
+import { expect, test, chooseView, chooseScheduleList } from './fixture'
 import { iso } from '../src/calendar'
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 384, height: 730 } })
@@ -7,38 +8,6 @@ test.use({ hasTouch: true, isMobile: true, viewport: { width: 384, height: 730 }
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
 const editor = (page: Page) => page.getByRole('dialog', { name: 'Add shared task' })
 const url = 'https://reading.example.test/story?q=one%20two&part=2#top'
-
-type Share = { text: string; subject?: string }
-async function android(page: Page, planner: Planner, first?: Share) {
-  await page.addInitScript((first) => {
-    const queue = first ? [first] : []
-    let requested = false
-    function deliver() {
-      if (!requested || !queue.length) return
-      requested = false
-      const data = JSON.stringify({ type: 'planner.share', subject: '', ...queue.shift() })
-      window.dispatchEvent(new MessageEvent('message', { data }))
-    }
-    window.addEventListener('test:share', (e) => {
-      queue.push((e as CustomEvent<Share>).detail)
-      deliver()
-    })
-    window.PlannerAndroid = {
-      refresh() {},
-      requestShare() {
-        requested = true
-        deliver()
-      },
-    }
-  }, first)
-  await page.goto(planner.origin)
-  await expect(page.locator('main')).toBeVisible()
-}
-
-const share = (page: Page, content: Share) =>
-  page.evaluate((detail) => {
-    window.dispatchEvent(new CustomEvent('test:share', { detail }))
-  }, content)
 
 test('cold share opens an editable Inbox draft, then creates exactly one linked task with Undo', async ({
   page,

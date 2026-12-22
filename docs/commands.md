@@ -27,6 +27,22 @@ For example, a scheduled session takes these arguments.
 
 Use real IDs from your plan. A new task can also include a `session` object with the date, start and minutes for its first block. The task and block commit together. Additional actions need their own permissions, including `schedule_session`, `attach_tag`, `set_due_date` and `set_recurrence` when used.
 
+## Add to an existing note
+
+Use `append_note` to add text to a task or appointment without resending its notes. Planner puts the text after the current notes, separated by a blank line. The title, link, list, dates and completion stay the same.
+
+```json
+{
+  "operation_id": "5f0e4f6c-52a1-4d3b-9d7c-0b0b5d3a7e11",
+  "id": "367665a9-b611-4ab0-8bfd-372401f9d036",
+  "text": "Also covers the pricing change."
+}
+```
+
+This works even if someone edited the item after you read it. Both the edit and your text are kept. To add only if nothing changed, supply `expected_revision`. A retry with the same operation ID adds the text once.
+
+`append_note` has its own permission. An agent with that grant alone cannot rewrite notes or read them. To check for an existing task by its link first, see [Check for a saved link](queries.md#check-for-a-saved-link).
+
 ## Manage lists and saved views
 
 A list owns tasks and events. A saved view selects items from one or more lists. Both have durable IDs. Use these tools with an explicit grant for each deletion.
@@ -71,10 +87,11 @@ Rename that view with `rename_view`. Take the ID and revision from the create re
 
 ## Choose the target carefully
 
+- Catalog version 7 adds `append_note` and the `url` filter. Restart pagination with the new catalog.
 - Catalog version 6 separates lists from views. Discover home lists with `list_lists` and use the `list` filter for them. Use `list_views` and the `view` filter for built-in and saved views. Restart pagination with the new catalog.
 - Catalog version 5 adds the optional boolean `at_top` to `create_task` and `add_to_day_list`. Set it to `true` to insert first in the home list or first on the requested date, respectively. Omit it to append. Adding an existing Day entry again keeps its position. The editor preference applies only to its paired device.
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.
-- `update_task` changes the title, full notes or URL. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task` and `set_starred` for separate actions.
+- `update_task` changes the title, full notes or URL. `append_note` adds to the notes. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task` and `set_starred` for separate actions.
 - Use `reorder_task` with task IDs to change the order in a source list. Use `reorder_day_entry` with untimed placement IDs for one date. Day and Calendar share that date’s order. Day groups open tasks first. Each tool has its own grant. Supply the moved record’s `id` and `expected_revision`, and a neighbor’s ID as `before` or `after`. Omit both to move to the end. `reorder_list` uses the same convention for the lists themselves.
 - A Day list entry is unique per task and date. Adding the same task again returns the existing entry. Moving an entry onto an existing one returns `day_entry_exists` and preserves both.
 - To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.

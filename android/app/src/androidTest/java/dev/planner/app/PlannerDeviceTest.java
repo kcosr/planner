@@ -302,7 +302,7 @@ public class PlannerDeviceTest {
     @Test public void nativeCredentialNeverEntersWebViewAndRevocationLocksCopy() throws Exception {
         String token = "native_" + UUID.randomUUID();
         String baseline = "{\"device_id\":\"" + registration + "\",\"epoch\":\"" + UUID.randomUUID()
-                + "\",\"seq\":1,\"alarm_seq\":1,\"format\":6,\"protocol\":2,\"complete\":true,"
+                + "\",\"seq\":1,\"alarm_seq\":1,\"format\":6,\"protocol\":3,\"complete\":true,"
                 + "\"after\":null,\"settings\":{\"zone\":\"UTC\"},\"items\":[],\"views\":[],\"tags\":[],"
                 + "\"lists\":[{\"id\":\"" + UUID.randomUUID() + "\",\"name\":\"Inbox\",\"revision\":1,\"order\":0}],"
                 + "\"removed\":{\"items\":[],\"lists\":[],\"tags\":[],\"views\":[],\"settings\":[]}}";

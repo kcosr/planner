@@ -78,3 +78,45 @@ export function sharedFields(subject: string, text: string) {
   if (heading && heading !== url && heading !== title && !body.includes(heading)) lines.unshift(heading)
   return { title, url, notes: trimUrl(lines.join('\n')) }
 }
+
+// Mirrors src/queries/links.rs. Parsing ignores spelling differences such as
+// letter case in the host. A different path, query or fragment is another page.
+export function sameLink(a?: string, b?: string) {
+  const left = webLink(a)
+  return !!left && (a === b || left.href === webLink(b)?.href)
+}
+
+type Saved = {
+  id: string
+  revision?: number
+  title: string
+  url?: string
+  notes?: string
+  event: boolean
+  done: boolean
+}
+
+/** Tasks already holding this link. Open tasks come first, then the latest changes. */
+export function linkMatches<T extends Saved>(items: T[], url?: string): T[] {
+  if (!webLink(url)) return []
+  return items
+    .filter((i) => !i.event && !!i.url && sameLink(url, i.url))
+    .sort(
+      (a, b) => Number(a.done) - Number(b.done) || (b.revision ?? 0) - (a.revision ?? 0) || (a.id < b.id ? -1 : 1),
+    )
+}
+
+// Offer only what the saved task lacks. A title taken from the website name
+// says nothing new, and a repeated share should not repeat the same text.
+export function noteFromShare(
+  draft: { title: string; url?: string; notes?: string },
+  task: { title: string; notes?: string },
+) {
+  const saved = task.notes ?? ''
+  const notes = trimUrl(draft.notes ?? '')
+  const title = trimUrl(draft.title)
+  const start = title.replace(/…$/, '')
+  const known =
+    !start || title === webLink(draft.url)?.hostname || title === trimUrl(task.title) || notes.includes(start)
+  return [known ? '' : title, notes].filter((text) => text && !saved.includes(text)).join('\n\n')
+}

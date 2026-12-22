@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 6)
+assert.equal(catalog.version, 7)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')
@@ -527,6 +527,36 @@ async function checkManualOrders({ write, call, grants, unavailable }) {
   await grants('custom', all)
 }
 
+// Recognize a saved link, then add to it from a copy that is already stale.
+async function checkLinks(planner, reader, { home }) {
+  const { write, call, grants, unavailable } = planner
+  const url = 'https://reading.example.org/story?part=2#top'
+  const saved = await write('create_task', { list_id: home.id, title: 'Story', url, notes: 'Original' })
+  await write('create_task', { list_id: home.id, title: 'Other part', url: url + '-b' })
+  await write('complete_task', edit(saved))
+  assert.deepEqual(ids(await compare(reader, 'list_tasks', { url })), [saved.id])
+  assert.deepEqual(ids(await compare(reader, 'search', { url: url.replace('reading', 'READING') })), [saved.id])
+  assert.deepEqual((await call('list_tasks', { url, status: 'open' })).rows, [])
+  await call('list_tasks', { url: 'reading.example.org' }, 'invalid_input')
+  const args = { id: saved.id, text: '- Found it again', operation_id: randomUUID() }
+  await reader.unavailable('append_note', args)
+  await grants('custom', ['list_tasks', 'append_note'])
+  await unavailable('update_task', { ...edit(saved), notes: 'Replace', operation_id: randomUUID() })
+  await write(
+    'append_note',
+    { ...args, expected_revision: saved.revision, operation_id: randomUUID() },
+    'conflict',
+  )
+  const added = await write('append_note', args)
+  assert.deepEqual(await write('append_note', args), added)
+  const [row] = (await call('list_tasks', { url })).rows
+  assert.equal(row.revision, added.revision)
+  assert.equal(row.notes, 'Original\n\n- Found it again')
+  assert.equal(row.done, true)
+  assert.equal(row.title, 'Story')
+  await grants('custom', all)
+}
+
 async function run() {
   const { code } = await request('codes', {})
   const phone = await request('pair', { native: true, code, name: 'Phone' })
@@ -557,6 +587,7 @@ async function run() {
   await planner.grants('custom', all)
   await checkSavedFilters(planner, week)
   await checkManualOrders(planner)
+  await checkLinks(planner, reader, week)
   // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
   const replacement = await agent('Replacement', { preset: 'write' }, writes)
   const detail = { id: week.brief.id }

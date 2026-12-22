@@ -452,6 +452,17 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     notify,
   )
+  // Neither action moves the screen behind the draft, even when the saved task
+  // is outside the active view. The next queued share opens once this closes.
+  async function appendNote(i: Item, text: string, operation: string) {
+    let message = 'Note added to ' + i.title
+    if (!(await persist(library, message, { appendNote: { id: i.id, text, operation } }))) return
+    close()
+    if (i.done) message += ' · Still completed'
+    if (!matches(i, scope)) message += ' · Hidden by ' + scope.name
+    else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
+    notify(message)
+  }
   function draftTask(title: string, list: string, choice?: string) {
     return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
       tags: initialTags(taskView, choice),
@@ -1298,6 +1309,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       <Details
         key={edit.item.id + (edit.suggestTime ? ':schedule' : '')}
         {...edit}
+        duplicates={edit.shared ? { open, append: (...args) => void appendNote(...args) } : undefined}
         items={items}
         candidates={tasks}
         chooseTags={edit.fresh && !edit.shared ? taskView.tagsAny : undefined}

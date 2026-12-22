@@ -145,7 +145,7 @@ No database write lock is held during network I/O. Apply a completed network res
 
 ## Sync protocol
 
-Protocol 2 allows a list and a saved view to share a name. Earlier replicas reject that plan. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. The record format and on-device schema stay unchanged.
+Protocol 3 adds `append_note` to the commands a phone can send. Earlier servers reject it. Protocol 2 allows a list and a saved view to share a name. Earlier replicas reject that plan. Check the protocol even when the cursor is current, keep incompatible edits queued and settle any outstanding send before rebuilding it. The record format and on-device schema stay unchanged.
 
 Keep the [existing server](../src/server.rs) authoritative for accepted shared state. Today the snapshot and change stream require a browser cookie, [ordinary edits](../src/operations.rs) reject native tokens, and the change stream announces only a sequence number. Use indexed SQLite lookups for the changed IDs and their child plans in a single transaction. Use one projection and change-log reader for both clients. The shared read endpoints below replace the browser’s current state and event reads. Keep the browser’s existing write paths, origin rules, CLI and MCP grants intact.
 
@@ -188,6 +188,7 @@ The current web command builder sends title, notes and URL together and guards a
 | Situation | Behavior |
 | --- | --- |
 | Phone changes the title, desktop edits notes | Keep both. Concurrent edits of the same notes field open a full-text comparison. Independent tag memberships merge by ID. |
+| Phone adds a note through **Add note**, desktop edits the notes | Send only the added text. Put it below the desktop version without review, and leave the rest of the task alone. Rewriting the notes on the phone still needs the comparison above, as does an addition to a deleted task. |
 | Phone moves Thursday's block, desktop edits Monday's block on the same task | Match by placement UUID. Reapply Thursday with fresh guards, preserving Monday. If both move Thursday differently, show both times and which reminders move. |
 | Both add the same task to Thursday | There can be one untimed entry per task and date. Bind the phone's proposed ID to the canonical entry only when intent is equivalent. Rewrite dependent references and recalculate alerts. If reminder, order or other choices disagree, review them. |
 | Competing edits to a repeat or a monthly completion | Store original series, occurrence date, scope and detached IDs. Treat overlapping edits to the same series conservatively. Identical completion of the same due occurrence advances it once. Changed anchors, deadlines, scope or completion meaning require review. |

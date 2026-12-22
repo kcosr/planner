@@ -4,6 +4,7 @@ use crate::{
     time,
 };
 use chrono::{Days, Duration, Timelike};
+use links::Link;
 use records::ContextView;
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -19,6 +20,7 @@ struct Query<'a> {
     any: Vec<Uuid>,
     none: Vec<Uuid>,
     text: Vec<String>,
+    url: Option<Link>,
     due_from: Option<NaiveDate>,
     due_to: Option<NaiveDate>,
     interval: Option<(i32, i32)>,
@@ -147,6 +149,16 @@ impl Catalog<'_> {
         {
             self.need_placement_grants()?
         }
+        // A link is part of its task or event. Reading only the placements
+        // must not reveal which address the parent has.
+        if f.url.is_some()
+            && (!self.ctx.can("list_events")
+                || kinds
+                    .iter()
+                    .all(|k| matches!(k, Kind::Task | Kind::DayEntry | Kind::Session)))
+        {
+            self.ctx.require("list_tasks")?
+        }
         if f.list.is_some() {
             self.ctx.require("list_lists")?
         }
@@ -231,6 +243,7 @@ impl Catalog<'_> {
                 .split_whitespace()
                 .map(str::to_owned)
                 .collect(),
+            url: f.url.as_deref().map(Link::parse).transpose()?,
             due_from,
             due_to,
             interval,
@@ -265,6 +278,11 @@ impl Catalog<'_> {
         }
     }
 
+    fn matches_link(&self, link: &Link, i: &Item) -> bool {
+        let source = if i.event { Kind::Event } else { Kind::Task };
+        self.ctx.can(source.grant()) && link.matches(&i.url)
+    }
+
     fn matches_item(&self, q: &Query<'_>, i: &Item) -> bool {
         let f = &q.f;
         if q.list.is_some_and(|l| l != i.list)
@@ -273,6 +291,9 @@ impl Catalog<'_> {
             || f.starred.is_some_and(|b| b != i.focus)
             || f.untagged.is_some_and(|b| b != i.tags.is_empty())
             || !crate::model::matches_tags(&i.tags, &q.all, &q.any, &q.none)
+            || q.url
+                .as_ref()
+                .is_some_and(|link| !self.matches_link(link, i))
         {
             return false;
         }
@@ -672,6 +693,7 @@ impl Query<'_> {
             || f.has_due.is_some()
             || f.overdue.is_some()
             || f.untagged.is_some()
+            || self.url.is_some()
             || self.due_from.is_some()
             || self.due_to.is_some()
             || !self.any.is_empty()

@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
+import { useDuplicateLinks, type DuplicateActions } from './duplicateLink'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { trimUrl, webLink } from './links'
 import { useStore } from './store'
@@ -220,6 +221,7 @@ function Note({ value, change, editing }: { value: string; change: (text: string
 }
 type Props = {
   shared?: boolean
+  duplicates?: DuplicateActions
   newSession?: Plan
   suggestTime?: boolean
   shortcuts: Shortcuts
@@ -249,6 +251,7 @@ function focusTitleOnOpen(input: HTMLInputElement | null) {
 export function Details({
   item,
   shared,
+  duplicates,
   newSession,
   suggestTime,
   shortcuts,
@@ -283,7 +286,7 @@ export function Details({
     }
   })
   const [draft, setDraft] = useState(proposal)
-  const [discard, promptDiscard] = useState(false)
+  const [discard, promptDiscard] = useState<{ leave: () => void } | null>(null)
   const { busy } = useStore()
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
   const [anotherDay, chooseDay] = useState<string | null>(null)
@@ -323,6 +326,7 @@ export function Details({
   const picked = available.find((task) => task.id === selection?.taskId)
   const hasTarget = !existingMode || !!picked
   const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : draft
+  const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates)
   const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
@@ -353,7 +357,8 @@ export function Details({
     JSON.stringify(initial) !== JSON.stringify(draft)
   // A suggested time is an unsaved change to the plan, but closing its
   // editor should only warn after the user actually changes the proposal.
-  const dirty = touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft))
+  const dirty =
+    duplicateLinks.dirty || (touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft)))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -363,10 +368,11 @@ export function Details({
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
-  const dismiss = () => {
-    if (!dirty) close()
-    else promptDiscard(true)
+  const leave = (next: () => void) => {
+    if (!dirty) next()
+    else promptDiscard({ leave: next })
   }
+  const dismiss = () => leave(close)
   function changeType(event: boolean) {
     choose(false)
     if (event === draft.event) return
@@ -958,6 +964,7 @@ export function Details({
               )
           }}
         >
+          {duplicates && duplicateLinks.panel((task) => leave(() => duplicates.open(task)))}
           {fresh && !shared && (
             <div className="segment kind">
               <button type="button" aria-pressed={!i.event && !existingMode} onClick={() => changeType(false)}>
@@ -1032,7 +1039,7 @@ export function Details({
                   aria-label="Title"
                   placeholder={i.event ? 'Appointment title' : 'Task title'}
                   required
-                  ref={fresh ? focusTitleOnOpen : undefined}
+                  ref={fresh && !duplicateLinks.matched ? focusTitleOnOpen : undefined}
                   value={i.title}
                   onChange={(e) => patch({ title: e.target.value })}
                 />
@@ -1128,11 +1135,12 @@ export function Details({
               Cancel
             </button>
             <button type="submit" className="primary" disabled={!canSave}>
-              {quick ? 'Add to Calendar' : fresh ? 'Add' : 'Save'}
+              {quick ? 'Add to Calendar' : duplicateLinks.matched ? 'Add separate task' : fresh ? 'Add' : 'Save'}
             </button>
           </div>
         </form>
       </Dialog>
+      {duplicates && duplicateLinks.dialog(duplicates.append, busy)}
       {anotherDay !== null && (
         <Dialog title="Add to another Day list" close={() => chooseDay(null)}>
           <form
@@ -1175,8 +1183,8 @@ export function Details({
               : 'The changes to this item have not been saved.'
           }
           action={busy ? 'Leave editor' : 'Discard changes'}
-          onAccept={close}
-          close={() => promptDiscard(false)}
+          onAccept={discard.leave}
+          close={() => promptDiscard(null)}
         />
       )}
       {customize && (

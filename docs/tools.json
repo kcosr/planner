@@ -4375,7 +4375,7 @@
       }
     },
     {
-      "description": "Return one row per task with all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
+      "description": "Return one row per task with all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none. Use url to check for an existing task before saving a link.",
       "input_schema": {
         "$defs": {
           "Kind": {
@@ -4665,6 +4665,13 @@
             "description": "True for items without tags, false for items with at least one.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -6398,6 +6405,13 @@
               "null"
             ]
           },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "view": {
             "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
@@ -8125,6 +8139,13 @@
             "description": "True for items without tags, false for items with at least one.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -9858,6 +9879,13 @@
               "null"
             ]
           },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "view": {
             "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
@@ -11585,6 +11613,13 @@
             "description": "True for items without tags, false for items with at least one.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -13318,6 +13353,13 @@
               "null"
             ]
           },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "view": {
             "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
@@ -14353,6 +14395,13 @@
               "null"
             ]
           },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "view": {
             "description": "Saved or built-in view by UUID or exact name. Use list to filter by home list.",
             "type": [
@@ -15385,6 +15434,13 @@
             "description": "True for items without tags, false for items with at least one.",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -20474,6 +20530,265 @@
       },
       "kind": "write",
       "name": "update_task",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Add a paragraph to the end of a task or event’s notes. Keeps the existing notes and every other field, including changes made since you last read it. Use update_task or update_event to rewrite the notes.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "Omit to add to the latest notes, including edits since your last read. Supply a revision to refuse if anything on the item changed.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Task or event ID.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "text": {
+            "description": "Plain text or Markdown to add as a new paragraph after the current notes.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "operation_id"
+        ],
+        "title": "Append",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "append_note",
       "output_schema": {
         "$defs": {
           "Error": {
@@ -29775,5 +30090,5 @@
       }
     }
   ],
-  "version": 6
+  "version": 7
 }

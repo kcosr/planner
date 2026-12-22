@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 // Earlier replicas reject plans with a list and a saved view of the same name.
-pub(crate) const SYNC_PROTOCOL: i64 = 2;
+pub(crate) const SYNC_PROTOCOL: i64 = 3;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.

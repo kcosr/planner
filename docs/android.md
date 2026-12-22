@@ -70,7 +70,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-Android 0.2.6 uses sync protocol 2, introduced in 0.2.1, so a list and a saved view can share a name. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+The Android app and server must use the same sync protocol, currently 3. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
@@ -83,8 +83,24 @@ In another app, share a web link or selected text and pick **Planner**. A privat
 
 - Planner uses the supplied title, first useful line or website name. It puts the first HTTP or HTTPS link in **URL** and any extra text in **Notes**. You can edit the draft. Planner never fetches the page to prepare it.
 - **List** defaults to Inbox, or the first list in your list order if Inbox was renamed or removed. The draft starts outside the current view with no date, star or tags. Use **More options** for tags, dates and reminders.
+- If you already saved the link, the draft lists those tasks. See [Share a link you already saved](#share-a-link-you-already-saved).
 - If another dialog is open, finish or cancel it to see the next draft. Until you tap **Add**, drafts and queued shares live in memory and can be lost when Android restarts the screen or closes the app.
 - Share one plain-text selection or link at a time, up to 131,072 UTF-16 code units including the title. Planner can hold up to eight waiting shares. Photos and file attachments are unsupported.
+
+### Share a link you already saved
+
+Planner checks the shared link against every task on the phone, including completed tasks and tasks outside the current view. This works offline. If a task has the same link, choose what to do.
+
+| Choice | Result |
+| --- | --- |
+| **Open** | Closes the draft and opens the saved task. A completed task has **Reopen task**. |
+| **Add note** | Shows the shared text for you to edit, then adds it below the task’s current notes. Everything else stays the same, and a completed task stays completed. |
+| **Add separate task** | Saves the draft as a new task with the same link. |
+
+- Open tasks come first, then the most recently changed. If more than three match, tap **Show more**.
+- The whole address must match, including anything after `?` or `#`. Capital letters in the site name make no difference. Planner never opens the page or combines tasks for you.
+- **Back** in **Add note** returns to the draft and keeps your text. **Undo** removes a note you just added.
+- If the notes also changed on another device before the phone syncs, Planner keeps both. If the task was deleted there, the note waits in **Sync details** for you to decide.
 
 ## Back and notifications
 

@@ -401,7 +401,11 @@ export function useLibrary() {
         if (current !== epoch) return false
         const batch = commandsFor(base, next, options, byId)
         if (!batch.steps.length) return true
-        return change('batch', { operation_id: uid(), ...batch }, options.allowLate)
+        return change(
+          'batch',
+          { operation_id: options.appendNote?.operation ?? uid(), ...batch },
+          options.allowLate,
+        )
       } catch (e) {
         fail(e)
         return false
