@@ -3,20 +3,22 @@ package dev.planner.app;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.Set;
-import java.util.function.LongConsumer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.LongConsumer;
+import java.util.regex.Pattern;
 
 /** Native calls always go to the paired origin, without following redirects. */
 final class PlannerApi {
@@ -170,6 +172,22 @@ final class PlannerApi {
         return new JSONObject(request(origin, path, owner.token, body == null ? null : body.toString()).body);
     }
 
+    private static final Pattern DISPLAY_ID = Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
+    private static final Set<String> DISPLAY_ACTIONS = Set.of("offer", "open", "opened", "dismiss", "unavailable");
+
+    static JSONObject display(URI origin, Identity device, JSONObject body) throws IOException, JSONException {
+        if (body.length() != 2 || !(body.opt("request_id") instanceof String id) || !DISPLAY_ID.matcher(id).matches()
+                || !(body.opt("action") instanceof String action) || !DISPLAY_ACTIONS.contains(action)) {
+            throw new JSONException("Invalid display request");
+        }
+        var result = new JSONObject(request(origin, "/api/display", device.token, body.toString()).body);
+        if (result.length() != 0 && (result.length() != 1 || !result.has("target")
+                || !result.isNull("target") && result.optJSONObject("target") == null)) {
+            throw new JSONException("Invalid display response");
+        }
+        return result;
+    }
+
     static JSONObject pull(URI origin, Identity device, JSONObject cursor) throws IOException, JSONException {
         String path = "/api/sync/pull";
         if (cursor != null && !cursor.isNull("after")) {
@@ -193,9 +211,15 @@ final class PlannerApi {
     static final class Events implements AutoCloseable {
         private volatile HttpURLConnection stream;
         private volatile boolean stopped;
+        private volatile String latestDisplay;
 
-        void listen(URI origin, Identity device, LongConsumer signal) throws IOException {
-            var call = (HttpURLConnection) origin.resolve("/api/sync/events").toURL().openConnection();
+        boolean currentDisplay(String id) {
+            return !stopped && id != null && id.equals(latestDisplay);
+        }
+
+        void listen(URI origin, Identity device, LongConsumer signal, Consumer<String> display) throws IOException {
+            String path = "/api/sync/events" + (display == null ? "" : "?display=1");
+            var call = (HttpURLConnection) origin.resolve(path).toURL().openConnection();
             stream = call;
             try {
                 if (stopped) return;
@@ -208,24 +232,43 @@ final class PlannerApi {
                 int status = call.getResponseCode();
                 if (status != 200) throw rejected(call, status);
                 try (var in = new BufferedReader(new InputStreamReader(call.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while (!stopped && (line = in.readLine()) != null) {
-                        if (!line.startsWith("data:")) continue;
-                        String value = line.substring(5).trim();
-                        if (value.equals("revoked")) {
+                    read(in, signal, display);
+                }
+            } finally {
+                latestDisplay = null;
+                stream = null;
+                call.disconnect();
+            }
+        }
+
+        // Dispatch only complete events. A named event cannot signal a sync or revoke the device.
+        private void read(BufferedReader in, LongConsumer signal, Consumer<String> display) throws IOException {
+            String event = "", data = null, line;
+            while (!stopped && (line = in.readLine()) != null) {
+                if (line.startsWith("event:")) {
+                    event = line.substring(line.startsWith("event: ") ? 7 : 6);
+                } else if (line.startsWith("data:")) {
+                    // Planner's hints are all single-line values. Reject split or duplicate payloads.
+                    data = data == null ? line.substring(line.startsWith("data: ") ? 6 : 5) : "";
+                } else if (line.isEmpty() && !stopped) {
+                    if (event.equals("display") && display != null && data != null && DISPLAY_ID.matcher(data).matches()) {
+                        latestDisplay = data;
+                        display.accept(data);
+                    } else if (event.isEmpty() && data != null) {
+                        if (data.equals("revoked")) {
+                            latestDisplay = null;
                             signal.accept(-1);
-                            break;
+                            return;
                         }
                         try {
-                            signal.accept(Long.parseLong(value));
+                            signal.accept(Long.parseLong(data));
                         } catch (NumberFormatException badEvent) {
                             throw new IOException("Invalid Planner event");
                         }
                     }
+                    event = "";
+                    data = null;
                 }
-            } finally {
-                stream = null;
-                call.disconnect();
             }
         }
 

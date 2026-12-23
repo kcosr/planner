@@ -143,7 +143,7 @@ fn content<T: Serialize>(record: &T) -> Value {
 }
 
 // A Day-list decision reviews the named task, its deadlines and its schedule.
-// An unrelated note, URL, checklist, star, tag, list order or keep choice need
+// An unrelated note, URL, estimate, checklist, star, tag, list order or keep choice need
 // not interrupt delivery of the entire selection. Keep other command checks strict.
 fn decision_content(name: &str, item: &Item) -> Value {
     let mut value = content(item);
@@ -153,7 +153,15 @@ fn decision_content(name: &str, item: &Item) -> Value {
         "add_to_day_list" | "move_day_entry" | "move_session_to_day_list"
     ) && let Some(fields) = value.as_object_mut()
     {
-        for key in ["notes", "url", "checklist", "focus", "tags", "keep_on_list"] {
+        for key in [
+            "notes",
+            "url",
+            "estimate_minutes",
+            "checklist",
+            "focus",
+            "tags",
+            "keep_on_list",
+        ] {
             fields.remove(key);
         }
     }
@@ -167,6 +175,7 @@ fn item_fields(old: &Item, i: &Item) -> Fields {
         ("title".into(), json!(i.title)),
         ("notes".into(), json!(i.notes)),
         ("url".into(), json!(i.url)),
+        ("estimate_minutes".into(), json!(i.estimate_minutes)),
         ("focus".into(), json!(i.focus)),
         ("timing".into(), json!(i.timing)),
         ("keep_on_list".into(), json!(i.keep_on_list)),
@@ -1250,6 +1259,7 @@ impl Action {
                     ("title", json!(old.title)),
                     ("notes", json!(old.notes)),
                     ("url", json!(old.url)),
+                    ("estimate_minutes", json!(old.estimate_minutes)),
                     ("list_id", json!(old.list)),
                 ] {
                     if fields.get(key) == Some(&val) && !written.contains(&(id, key)) {

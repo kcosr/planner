@@ -1,0 +1,297 @@
+import { randomUUID } from 'node:crypto'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
+import { test as phoneTest } from './phone'
+import { fromISO } from '../src/calendar'
+import { expect, test as base, type Planner } from './fixture'
+
+const button = (root: Page | Locator, name: string) => root.getByRole('button', { name, exact: true })
+const tab = (page: Page, name: string) => button(page.getByRole('navigation', { name: 'Main' }), name)
+const filter = (page: Page) => page.getByRole('searchbox', { name: 'Filter tasks' })
+const offer = (page: Page) => page.getByRole('region', { name: 'Show on my device' })
+const quickEntry = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
+
+async function stream(page: Page, visible = true) {
+  const path = visible ? '/api/sync/events?display=1' : '/api/sync/events'
+  const response = await page.waitForResponse((r) => r.url().endsWith(path))
+  expect(response.ok()).toBeTruthy()
+}
+
+async function action(page: Page, name: string) {
+  const response = await page.waitForResponse(
+    (r) => r.url().endsWith('/api/display') && r.request().postDataJSON().action === name,
+  )
+  expect(response.ok()).toBeTruthy()
+  return response.json()
+}
+
+async function owner(page: Page, planner: Planner, path: string, data: object) {
+  const response = await page.request.post(planner.origin + '/api/' + path, {
+    data,
+    headers: { 'X-Planner': '1' },
+    failOnStatusCode: true,
+  })
+  return response.json()
+}
+
+async function register(page: Page, planner: Planner, request: APIRequestContext) {
+  const access = await page.request.get(planner.origin + '/api/access')
+  const { tools }: { tools: { name: string; kind: string }[] } = await access.json()
+  const reads = tools.filter((t) => t.kind === 'read').map((t) => t.name)
+  const { id, token } = await owner(page, planner, 'agents', {
+    name: 'Planning assistant',
+    preset: 'custom',
+    tools: [...reads, 'show_view'],
+  })
+  // Keep the agent token separate from the paired browser's cookie.
+  async function send(target: Record<string, string>) {
+    const response = await request.post(planner.origin + '/api/ops/show_view', {
+      data: { operation_id: randomUUID(), ...target },
+      headers: { Authorization: 'Bearer ' + token },
+      failOnStatusCode: true,
+    })
+    return response.json()
+  }
+  async function show(target: Record<string, string>, expected: 'opened' | 'offered' = 'opened', receiver = page) {
+    // A slow browser can acknowledge after the agent has received "sent".
+    await Promise.all([
+      action(receiver, expected === 'opened' ? 'opened' : 'offer'),
+      send(target).then((reply) => expect([expected, 'sent']).toContain(reply.status)),
+    ])
+  }
+  return { send, show, revoke: () => owner(page, planner, 'revoke', { id }) }
+}
+
+const test = base.extend<{ agent: Awaited<ReturnType<typeof register>> }>({
+  agent: async ({ page, planner, request }, use) => {
+    // The shared fixture already loaded the app. Observe a fresh foreground connection.
+    await Promise.all([stream(page), page.reload()])
+    await page.getByRole('main').waitFor()
+    await use(await register(page, planner, request))
+  },
+})
+
+test('two foreground devices require a choice and only the named device switches', async ({
+  page,
+  planner,
+  browser,
+  agent,
+}) => {
+  const tablet = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  try {
+    const name = 'Kitchen tablet'
+    const { id } = await owner(tablet, planner, 'pair', { name, code: await planner.code() })
+    await Promise.all([stream(tablet), tablet.goto(planner.origin)])
+    await expect(tab(tablet, 'Lists')).toHaveAttribute('aria-current', 'page')
+    const reply = await agent.send({ screen: 'calendar' })
+    expect(reply.status).toBe('choose_device')
+    expect(reply.choices).toHaveLength(2)
+    expect(reply.choices).toContainEqual({ id, name })
+    await agent.show({ screen: 'day', date: 'tomorrow', device: name }, 'opened', tablet)
+    await expect(tab(tablet, 'Day')).toHaveAttribute('aria-current', 'page')
+    await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+    await tablet.goBack()
+    await expect(tab(tablet, 'Lists')).toHaveAttribute('aria-current', 'page')
+  } finally {
+    await tablet.close()
+  }
+})
+
+test('Back restores a filter-only change, then the previous saved view, list and search', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  const inbox = (await planner.state()).lists[0].id
+  const { id: list_id } = await planner.op('create_list', { name: 'Atlas' })
+  const tags = [(await planner.op('create_tag', { name: 'design' })).id]
+  await planner.op('create_view', { name: 'Work', lists: [inbox, list_id] })
+  await planner.op('create_view', { name: 'Personal', lists: [inbox] })
+  await planner.op('create_task', { list_id: inbox, title: 'Draft message', tags })
+  await planner.op('create_task', { list_id, title: 'Draft FAQ', tags })
+  await planner.op('create_task', { list_id, title: 'Draft report' })
+  await planner.op('create_task', { list_id, title: 'Send mockups', tags })
+  const done = await planner.op('create_task', { list_id, title: 'Draft brief', tags })
+  await planner.op('complete_task', { id: done.id, expected_revision: done.revision })
+  const seq = (await planner.state()).seq
+  await button(page, 'Personal').press('Enter')
+  await button(page, 'Inbox').press('Enter')
+  await filter(page).fill('message')
+  await filter(page).blur()
+  const rows = page.locator('.entries .listTitle')
+  await expect(rows).toHaveText(['Draft message'])
+  const target = { screen: 'lists', view: 'Work', list: 'Atlas', tag: 'design' }
+  await agent.show({ ...target, status: 'open', query: 'Draft' })
+  await expect(page.locator('.activeView')).toHaveText('Work')
+  await expect(page.locator('.activeList')).toHaveText('Atlas')
+  await expect(button(page, 'Clear tag')).toBeVisible()
+  await expect(rows).toHaveText(['Draft FAQ'])
+  await agent.show({ ...target, status: 'completed', query: 'brief' })
+  await expect(button(page, 'Done')).toHaveAttribute('aria-pressed', 'true')
+  await expect(filter(page)).toHaveValue('brief')
+  await expect(rows).toHaveText(['Draft brief'])
+  await page.goBack()
+  await expect(button(page, 'Open')).toHaveAttribute('aria-pressed', 'true')
+  await expect(filter(page)).toHaveValue('Draft')
+  await expect(rows).toHaveText(['Draft FAQ'])
+  await page.goBack()
+  await expect(page.locator('.activeView')).toHaveText('Personal')
+  await expect(page.locator('.activeList')).toHaveText('Inbox')
+  await expect(filter(page)).toHaveValue('message')
+  await expect(rows).toHaveText(['Draft message'])
+  expect((await planner.state()).seq).toBe(seq)
+})
+
+test('Day and Calendar keep their dates, filters and range on Back and can reveal Overdue today', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Return form', due: '2020-01-01' })
+  const date = '2032-02-03'
+  const target = { screen: 'day', date, status: 'all', query: 'Train' }
+  await agent.show(target)
+  const day = page.locator('.dayEntries')
+  await expect(day).toHaveAttribute('data-day', String(fromISO(date)))
+  const range = page.getByRole('group', { name: 'Calendar range' })
+  const singleDay = page.locator('.dayTasks')
+  await agent.show({ screen: 'calendar', date: '2032-03-04', mode: 'day' })
+  await expect(button(range, 'Day')).toHaveAttribute('aria-pressed', 'true')
+  await expect(singleDay).toHaveAttribute('data-day', String(fromISO('2032-03-04')))
+  await agent.show({ screen: 'calendar', date: '2032-04-05', mode: 'week' })
+  await expect(button(range, 'Week')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.dayHead.selected')).toHaveAttribute('data-day', String(fromISO('2032-04-05')))
+  await page.goBack()
+  await expect(button(range, 'Day')).toHaveAttribute('aria-pressed', 'true')
+  await expect(singleDay).toHaveAttribute('data-day', String(fromISO('2032-03-04')))
+  await page.goBack()
+  await expect(day).toHaveAttribute('data-day', String(fromISO(date)))
+  await expect(filter(page)).toHaveValue('Train')
+  await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await agent.show({ screen: 'day', section: 'overdue' })
+  await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
+  await expect(button(page, 'Overdue (1)')).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.locator('.planningSection.overdue .listTitle')).toHaveText('Return form')
+})
+
+test('a task opens by ID outside the selected list and a later offer protects its draft', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  const { id: list_id } = await planner.op('create_list', { name: 'Atlas' })
+  const { id: task_id } = await planner.op('create_task', { list_id, title: 'Review layout' })
+  await button(page, 'Inbox').press('Enter')
+  await agent.show({ screen: 'task', task_id })
+  const editor = page.getByRole('dialog')
+  const title = editor.getByLabel('Title', { exact: true })
+  await expect(title).toHaveValue('Review layout')
+  await title.fill('Review new layout')
+  await agent.show({ screen: 'day' }, 'offered')
+  await Promise.all([action(page, 'dismiss'), button(offer(page), 'Dismiss').press('Enter')])
+  await expect(offer(page)).toHaveCount(0)
+  await expect(title).toHaveValue('Review new layout')
+  await agent.show({ screen: 'day' }, 'offered')
+  await agent.show({ screen: 'calendar' }, 'offered')
+  await expect(offer(page)).toContainText('Calendar')
+  const open = button(offer(page), 'Open')
+  await open.press('Enter')
+  await expect(offer(page)).toContainText('Finish the current dialog first.')
+  await expect(title).toHaveValue('Review new layout')
+  expect((await planner.state()).items[0].title).toBe('Review layout')
+  await button(editor, 'Save').press('Enter')
+  await expect(editor).toHaveCount(0)
+  await Promise.all([action(page, 'opened'), open.press('Enter')])
+  await expect(tab(page, 'Calendar')).toHaveAttribute('aria-current', 'page')
+  expect((await planner.state()).items[0].title).toBe('Review new layout')
+})
+
+test('quick entry blocks a switch and a revoked agent cannot open a pending offer', async ({ page, agent }) => {
+  const draft = quickEntry(page)
+  await draft.fill('Print tickets')
+  await draft.blur()
+  await agent.show({ screen: 'day' }, 'offered')
+  await expect(draft).toHaveValue('Print tickets')
+  await agent.revoke()
+  await draft.clear()
+  const [answer] = await Promise.all([action(page, 'open'), button(offer(page), 'Open').click()])
+  expect(answer.target).toBeNull()
+  await expect(offer(page)).toHaveCount(0)
+  await expect(page.getByText('This display request is no longer available.')).toBeVisible()
+  await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+})
+
+test('a hidden browser drops its offer and reconnects without replaying requests', async ({ page, agent }) => {
+  const visibility = async (hidden: boolean) => {
+    await Promise.all([
+      stream(page, !hidden),
+      page.evaluate((hidden) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          value: hidden ? 'hidden' : 'visible',
+        })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, hidden),
+    ])
+  }
+  await quickEntry(page).fill('Buy coffee')
+  await agent.show({ screen: 'day' }, 'offered')
+  await expect(offer(page)).toBeVisible()
+  await visibility(true)
+  expect((await agent.send({ screen: 'calendar' })).status).toBe('unavailable')
+  await visibility(false)
+  await expect(quickEntry(page)).toHaveValue('Buy coffee')
+  await expect(offer(page)).toHaveCount(0)
+  await quickEntry(page).clear()
+  await quickEntry(page).blur()
+  await agent.show({ screen: 'day' })
+  await expect(tab(page, 'Day')).toHaveAttribute('aria-current', 'page')
+  await page.goBack()
+  await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+})
+
+for (const during of ['idle', 'editing', 'revoked'] as const) {
+  phoneTest(
+    'phone waits for a just-created task and rechecks before opening while ' + during,
+    async ({ page, phone, planner, request }) => {
+      const agent = await register(page, planner, request)
+      const screen = phone.page
+      await screen.setViewportSize({ width: 380, height: 800 })
+      await phone.open(true)
+      const deliver = await phone.watchDisplay()
+      const list_id = (await planner.state()).lists[0].id
+      const { id: task_id } = await planner.op('create_task', { list_id, title: 'Water plants' })
+      const reply = agent.send({ device: 'Phone', screen: 'task', task_id })
+      await deliver()
+      await expect.poll(() => phone.refreshes).toBe(1)
+      expect(phone.displayActions).toEqual(['open'])
+      expect(phone.snapshot.items).toHaveLength(0)
+      const editor = screen.getByRole('dialog')
+      if (during === 'editing') await quickEntry(screen).fill('Keep typing')
+      if (during === 'revoked') await agent.revoke()
+      await phone.pull()
+      await expect.poll(() => phone.displayActions.length).toBeGreaterThanOrEqual(3)
+      if (during === 'idle') {
+        await expect(editor.getByLabel('Title', { exact: true })).toHaveValue('Water plants')
+        expect(phone.displayActions.at(-1)).toBe('opened')
+        expect(await screen.evaluate(() => window.plannerBack?.())).toBe(true)
+        await expect(editor).toHaveCount(0)
+        expect(await screen.evaluate(() => window.plannerBack?.())).toBe(true)
+        await expect(button(screen, 'Dismiss sidebar')).toBeVisible()
+      } else if (during === 'editing') {
+        await expect(offer(screen)).toBeVisible()
+        await expect(quickEntry(screen)).toHaveValue('Keep typing')
+        await expect(editor).toHaveCount(0)
+      } else {
+        expect(phone.displayActions.at(-1)).toBe('unavailable')
+        await expect(editor).toHaveCount(0)
+        await expect(offer(screen)).toHaveCount(0)
+      }
+      expect(['sent', { idle: 'opened', editing: 'offered', revoked: 'unavailable' }[during]]).toContain(
+        (await reply).status,
+      )
+      expect(phone.network).toEqual([])
+    },
+  )
+}

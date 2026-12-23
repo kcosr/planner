@@ -14,6 +14,8 @@ use uuid::Uuid;
 #[path = "sync/combined.rs"]
 mod combined;
 
+const PROTOCOL: i64 = 5;
+
 struct Plan {
     db: Database,
     phone: Key,
@@ -89,7 +91,7 @@ impl Plan {
         }
     }
     fn attempt(&self, after: i64, action: &str, body: Value) -> Value {
-        json!({"epoch":self.epoch,"protocol":4,"format":self.format,"operation_id":Uuid::new_v4(),
+        json!({"epoch":self.epoch,"protocol":PROTOCOL,"format":self.format,"operation_id":Uuid::new_v4(),
             "after":after,"action":action,"body":body})
     }
     fn batch(&self, after: i64, name: &str, arguments: Value) -> Value {
@@ -225,8 +227,8 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
     }
     for (field, value, code) in [
         ("format", p.format + 1, "wrong_format"),
-        ("protocol", 3, "wrong_format"),
-        ("protocol", 5, "wrong_format"),
+        ("protocol", PROTOCOL - 1, "wrong_format"),
+        ("protocol", PROTOCOL + 1, "wrong_format"),
         ("after", 2, "rollback"),
     ] {
         let mut bad = p.task(1, Uuid::new_v4());
@@ -238,7 +240,7 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
             assert!(
                 rejection
                     .message
-                    .contains(if value == 3 { "phone" } else { "server" })
+                    .contains(if value < PROTOCOL { "phone" } else { "server" })
             );
         }
         if code == "wrong_format" {

@@ -8,9 +8,8 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Protocol 4 adds untimed series, their dated exceptions and commands.
-// Older clients must not mistake these for one-off Day list entries.
-pub(crate) const SYNC_PROTOCOL: i64 = 4;
+// Protocol 5 adds task estimates to stored items and queued edits.
+pub(crate) const SYNC_PROTOCOL: i64 = 5;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -103,6 +102,8 @@ record!(#[serde(remote = "Self")] Item {
     #[serde(default)]pub completions:Vec<Completion>,
     #[serde(default)]pub notes:String,#[serde(default)]pub url:String,
     #[serde(default)]pub timing:String,#[serde(default)]pub checklist:Vec<Step>,
+    /// Optional task effort in minutes. Booked sessions keep their own duration.
+    #[serde(skip_serializing_if="Option::is_none")]pub estimate_minutes:Option<i32>,
     /// Leave this task out of Calendar's Unscheduled section.
     #[serde(default)]pub keep_on_list:bool,
     /// Null when the original capture time was never recorded.

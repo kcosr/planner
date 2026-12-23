@@ -485,6 +485,14 @@ export function Source({ o, i }: { o: Organize; i: Item }) {
     </button>
   )
 }
+export function Estimate({ i }: { i: Item }) {
+  if (i.estimateMinutes === undefined) return null
+  return (
+    <span className="estimate" title="Estimated effort">
+      Est. {i.estimateMinutes} min
+    </span>
+  )
+}
 export function TaskTags({ o, i }: { o: Organize; i: Item }) {
   const { device } = usePreferences()
   const [expanded, expand] = useState(false)
@@ -624,6 +632,7 @@ function ListItem({ i, o, rows, sort, kept }: { i: Item; o: Organize; rows: Item
             <ChecklistLink i={i} open={() => o.checklist(i)} />
             {settings.showListNames && o.selected !== i.list && <Source o={o} i={i} />}
             {settings.showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
+            {settings.showEstimates && <Estimate i={i} />}
             <DueDate i={i} />
             {sort?.by === 'created' && <span className="dueText">{createdLabel(i.createdAt, settings.zone)}</span>}
           </div>
@@ -981,6 +990,7 @@ export function TaskLists({ o }: { o: Organize }) {
     selecting,
     settings.showListNames,
     settings.showTags,
+    settings.showEstimates,
     today,
   ])
   const region = entries.ref
@@ -1262,7 +1272,7 @@ export function DayAgenda({
   const entries = useRows('.agendaTask', '.listTitle')
   const agenda = useRows('.agendaRow', '.agendaTitle')
   const {
-    settings: { singleKeys, showTags },
+    settings: { singleKeys, showTags, showEstimates },
   } = usePreferences()
   const all = plansFor(o.items, date, date)
   const matchesTask = taskPredicate(taskFilter)
@@ -1393,6 +1403,7 @@ export function DayAgenda({
                       </LinkedTitle>
                       {(showSource ||
                         (showTags && i.tags.length > 0) ||
+                        (showEstimates && i.estimateMinutes !== undefined) ||
                         isRoutine(p) ||
                         p.alert ||
                         i.due !== null ||
@@ -1401,6 +1412,7 @@ export function DayAgenda({
                           <ChecklistLink i={i} open={() => o.checklist(i)} />
                           {showSource && <Source o={o} i={i} />}
                           {showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
+                          {showEstimates && <Estimate i={i} />}
                           <DayDetails date={date} i={i} entry={p} />
                         </div>
                       )}
@@ -1467,6 +1479,7 @@ export function DayAgenda({
                       {showSource && (i.event ? <Origin list={i.list} /> : <Source o={o} i={i} />)}
                       {!i.event && <ChecklistLink i={i} open={() => o.checklist(i)} />}
                       {!i.event && showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
+                      {showEstimates && <Estimate i={i} />}
                       {!i.event && firstSession.get(i.id) === p && (
                         <DayDetails date={date} i={i} entry={dayEntries.get(i.id)} />
                       )}

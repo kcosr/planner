@@ -28,6 +28,9 @@ pub(super) struct CreateTask {
     /// Checklist steps in order, all unchecked. Requires create_step.
     #[serde(default)]
     pub(super) checklist: Vec<checklist::NewStep>,
+    /// Estimated effort in whole minutes. Used as the default duration for new sessions.
+    #[schemars(range(min = 1, max = 1440))]
+    pub(super) estimate_minutes: Option<i32>,
     /// Optional deadline. Requires set_due_date.
     pub(super) due: Option<NaiveDate>,
     /// Repeat that deadline. Requires set_recurrence.
@@ -92,6 +95,14 @@ pub(super) struct TextEdit {
     notes: Option<String>,
     /// Replace the HTTP or HTTPS link. Pass an empty string to clear.
     url: Option<String>,
+    /// Set the estimate in whole minutes. Pass null to clear it. Existing sessions keep their duration.
+    #[serde(
+        default,
+        deserialize_with = "stated",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(range(min = 1, max = 1440))]
+    estimate_minutes: Option<Option<i32>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -176,7 +187,8 @@ fn add(
         at_top,
     )?;
     let mut change = Change::item(&item, ctx.seq + 1);
-    if let Some(slot) = slot {
+    if let Some(mut slot) = slot {
+        slot.minutes = slot.minutes.or(item.estimate_minutes);
         let p = slot.build(data, ctx)?;
         if p.id == item.id {
             return Err(Error::invalid("The item and plan need separate IDs."));
@@ -223,6 +235,7 @@ pub(super) fn create_task(a: CreateTask, data: &mut Data, ctx: &Context) -> Resu
         due: a.due,
         due_repeat,
         checklist: checklist::build(data, a.checklist)?,
+        estimate_minutes: a.estimate_minutes,
         created_at: capture_time(a.created_at, ctx),
         ..Default::default()
     };
@@ -299,10 +312,13 @@ fn text(
 }
 
 pub(super) fn update_task(a: TextEdit, data: &mut Data, ctx: &Context) -> Result<Change> {
-    if a.title.is_none() && a.notes.is_none() && a.url.is_none() {
-        return Err(Error::invalid("Supply a title, notes or URL."));
+    if a.title.is_none() && a.notes.is_none() && a.url.is_none() && a.estimate_minutes.is_none() {
+        return Err(Error::invalid("Supply a title, notes, URL or estimate."));
     }
     edit(data, ctx, a.id, a.expected_revision, Some(false), |i| {
+        if let Some(estimate) = a.estimate_minutes {
+            i.estimate_minutes = estimate;
+        }
         text(i, a.title, a.notes, a.url)
     })
 }

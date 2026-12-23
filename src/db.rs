@@ -40,6 +40,7 @@ pub fn decode<T: DeserializeOwned>(s: &str) -> Result<T> {
 pub struct Database {
     pub pool: SqlitePool,
     pub changed: watch::Sender<i64>,
+    pub(crate) displays: crate::display::Displays,
     cache: Arc<Mutex<Option<Snapshot>>>,
 }
 #[derive(Clone)]
@@ -157,6 +158,7 @@ impl Database {
         Ok(Self {
             pool,
             changed: watch::channel(0).0,
+            displays: Default::default(),
             cache: Arc::default(),
         })
     }
@@ -200,6 +202,7 @@ impl Database {
         Ok(Self {
             pool,
             changed: watch::channel(0).0,
+            displays: Default::default(),
             cache: Arc::default(),
         })
     }

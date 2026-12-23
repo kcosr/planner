@@ -56,6 +56,7 @@ import { Access } from './access'
 import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
+import { DisplayRequests, displayPlace, type DisplayTarget } from './display'
 import { Finder } from './finder'
 import { copyOf, createTasks, duplicateTask } from './bulk'
 import { BulkEntry } from './bulkEntry'
@@ -126,6 +127,7 @@ import {
   dateLabel,
   datedLabel,
   freeTime,
+  sessionMinutes,
   suggestSession,
   missedBetween,
   item,
@@ -811,7 +813,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     // Add session action on a regular calendar row still creates a new block.
     if (planningDay !== undefined && p) return open(i, p, { suggestTime: planningDay })
     const date = planningDay ?? p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
-    open(i, p, { newSession: suggestSession(items, date, p) })
+    open(i, p, { newSession: suggestSession(items, date, p, i.estimateMinutes) })
   }
   function add(d: number, start: number | null, unplanned = false, target?: string) {
     const list = target ?? defaultList
@@ -1208,6 +1210,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       ...slot,
       day: d,
       start: t,
+      minutes: t === null ? slot.minutes : sessionMinutes(i, p),
       alert,
       order: t == null && (slot.start !== null || slot.day !== d) ? order : slot.order,
       ...(conversion ? { routine: undefined } : {}),
@@ -1405,9 +1408,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       const descriptions: string[] = []
       if (t !== null) {
         const block = {
-          ...(p ?? { id: '', alert: '', order: 0, minutes: 60, finished: false }),
+          ...(p ?? { id: '', alert: '', order: 0, finished: false }),
           day: d,
           start: t,
+          minutes: sessionMinutes(i, p),
           repeat: undefined,
         }
         const overlap = overlaps(items, i, block)[0]
@@ -1745,7 +1749,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     phoneMode,
   }
   const endSelection = selection.active && screen !== 'sidebar' ? selection.clear : undefined
-  const rememberScroll = useNavigation(
+  const [requestedSection, requestSection] = useState<DisplayTarget['section']>()
+  const { rememberScroll, display, group } = useNavigation(
     catalog,
     start,
     pinned,
@@ -1757,9 +1762,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       popup(screen === 'sidebar' ? null : 'sidebar')
     },
     endSelection,
-    (r) => {
+    (r, restoreView) => {
       close()
       selectMain(r.main)
+      if (restoreView) setViewId(r.viewId)
       selectList(r.listFilter)
       setTag(r.tag)
       reveal(undefined)
@@ -1773,6 +1779,27 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       scrollTo(null)
     },
   )
+  function showRequest(target: DisplayTarget) {
+    if (target.screen === 'task') {
+      const task = items.find((i) => i.id === target.task_id && !i.event)
+      if (!task) return false
+      open(task)
+    } else {
+      const place = displayPlace(target, route, catalog, views, mobile)
+      if (!place) return false
+      display(place.route, place.filter)
+      requestSection(target.section)
+    }
+    return true
+  }
+  useLayoutEffect(() => {
+    if (!requestedSection) return
+    requestSection(undefined)
+    if (!planning.get(agendaDay)?.sections.some((section) => section.kind === requestedSection)) {
+      const label = { overdue: 'Overdue', missed: 'Missed', due: 'Due' }[requestedSection]
+      notify('No tasks to plan in ' + label + '.')
+    }
+  }, [requestedSection])
   // An alert can go stale at any time. Confirm it, then edit the latest records.
   const alertEdits = {
     finish({ i, p, primary }: AlertWork, alarm: Alarm, whole?: boolean) {
@@ -2175,6 +2202,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       device={catalog.device_id}
       date={date}
       week={week}
+      reveal={requestedSection}
       showSource={settings.showListNames && !activeList}
       sections={planning.get(date)?.sections ?? []}
       shortcuts={shortcutsForWork}
@@ -2351,7 +2379,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           </aside>
         )}
         {sidebar.separator}
-        <main className="planner">
+        <main className="planner" key={group}>
           {main === 'Lists' ? (
             <TaskLists key={listKey} o={organizer} />
           ) : main === 'Day' ? (
@@ -2483,6 +2511,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           )}
         </main>
       </div>
+      <DisplayRequests
+        busy={busy || !!screen || sidebar.dragging || selection.active || quickSaves.drafts.length > 0}
+        visit={visit}
+        open={showRequest}
+        notify={notify}
+      />
       <DialogNotice>{notice}</DialogNotice>
       {mobile && !selection.active && destinations}
       {modal}
@@ -2501,7 +2535,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               p,
               p
                 ? { suggestTime: p.start === null ? (rescheduling.planningDay ?? today) : undefined }
-                : { newSession: suggestSession(items, rescheduling.planningDay ?? today) },
+                : { newSession: suggestSession(items, rescheduling.planningDay ?? today, p, i.estimateMinutes) },
             )
           }}
           move={(d, t, reminder) => {

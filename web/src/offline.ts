@@ -11,6 +11,13 @@ export const bundled = typeof bridge?.postMessage === 'function'
 const chunkSize = 32 * 1024
 const streams = /^\/read\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const pending = new Map<string, (message: Record<string, unknown>) => void>()
+const displays = new Set<(id: string) => void>()
+export function onPhoneDisplay(callback: (id: string) => void) {
+  displays.add(callback)
+  return () => {
+    displays.delete(callback)
+  }
+}
 const changes = new Set<() => void>()
 const alarms = new Set<(alarm: Alarm) => void>()
 let origin = ''
@@ -44,6 +51,34 @@ export function onChange(callback: () => void) {
     changes.delete(callback)
   }
 }
+// The display stream is independent of pulls. Wait for the server cursor
+// (after), then give the page the corresponding local snapshot generation.
+export function phoneGeneration(serverSeq: number) {
+  return new Promise<{ seq: number; refreshed: boolean } | undefined>((resolve) => {
+    let requested = false
+    let done = false
+    const stop = onChange(check)
+    const timeout = window.setTimeout(finish, 10000)
+    function finish(seq?: number) {
+      done = true
+      clearTimeout(timeout)
+      stop()
+      resolve(seq == null ? undefined : { seq, refreshed: requested })
+    }
+    async function check() {
+      const status = await request<{ after: number; seq: number; mode: string }>('status').catch(() => null)
+      if (done) return
+      if (document.hidden || status?.mode !== 'paired') return finish()
+      if (status.after >= serverSeq) return finish(status.seq)
+      if (!requested) {
+        requested = true
+        refresh()
+      }
+    }
+    void check()
+  })
+}
+
 export function onAlarm(callback: (alarm: Alarm) => void) {
   alarms.add(callback)
   return () => {
@@ -76,7 +111,9 @@ if (bundled && bridge) {
     }
     if (!object(message)) return
     if (typeof message.id === 'string') pending.get(message.id)?.(message)
-    else if (message.event === 'changed') {
+    else if (typeof message.display === 'string') {
+      for (const listener of displays) listener(message.display)
+    } else if (message.event === 'changed') {
       for (const listener of changes) listener()
     } else if (message.event === 'alarm' && isAlarm(message.alarm)) {
       for (const listener of alarms) listener(message.alarm)

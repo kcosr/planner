@@ -154,7 +154,7 @@ final class PlannerBrowser extends WebViewClient {
                     }
                     case "settings" -> host.settings();
                     case "refresh" -> Phone.sync(app);
-                    case "status", "snapshot", "alarms", "edit", "resolve", "admin" -> {
+                    case "status", "snapshot", "alarms", "edit", "resolve", "admin", "display" -> {
                         Phone.request(app, planKey, request.method(), request.body(),
                                 response -> reply(current, sender, request.id(), response));
                         return;
@@ -204,6 +204,10 @@ final class PlannerBrowser extends WebViewClient {
 
     void alert(JSONObject alarm) {
         if (belongsToPlan(page)) send(port, "{\"event\":\"alarm\",\"alarm\":" + alarm + "}");
+    }
+
+    void display(String id) {
+        if (interactive() && belongsToPlan(page)) send(port, "{\"display\":" + JSONObject.quote(id) + "}");
     }
 
     // The React workspace and WebView can finish loading in either order.

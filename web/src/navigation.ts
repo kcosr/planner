@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { firstDate, lastDate, uid } from './calendar'
 import { shortcuts } from './catalogNames'
 import { openTasks, type Destination, type Organize, type TaskFilter } from './organizer'
 import type { Snapshot } from './records'
 
 export type Mode = 'Day' | '5 days' | 'Week'
-type Route = {
+export type Route = {
   main: Destination
   listFilter: string
   tag: string
@@ -24,7 +24,9 @@ const emptyList = (): ListState => ({ key: '', query: '', status: 'Open', top: 0
 type Saved = Omit<Route, 'dayFilter'> & { device: string; pinned: boolean }
 type WindowFilters = { list: ListState; dayFilter: TaskFilter }
 type Scroll = Record<string, [number, number]>
-type Entry = WindowFilters & { id: string; saved: Saved; depth: number }
+// An explicit display starts a new group of ordinary visits. Only crossing
+// that boundary restores the saved view as well as the list and filters.
+type Entry = WindowFilters & { id: string; saved: Saved; depth: number; group?: string; scroll?: Scroll }
 type TabScroll = Partial<Record<Destination, Scroll>>
 type Details = WindowFilters & { id: string; scroll: Scroll; tabs?: TabScroll }
 const key = 'planner-place'
@@ -86,8 +88,9 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
     route,
     list,
     depth: entry?.depth ?? 0,
+    group: entry?.group,
     pinned: saved?.pinned !== false,
-    scroll: details?.scroll,
+    scroll: details?.scroll ?? entry?.scroll,
     tabs: details?.tabs,
   }
 }
@@ -134,10 +137,12 @@ export function useNavigation(
   sidebar: boolean,
   toggleSidebar: () => void,
   endSelection: (() => void) | undefined,
-  restore: (r: Route) => void,
+  restore: (r: Route, restoreView: boolean) => void,
 ) {
   const previous = useRef<Entry | null>(null)
   const returning = useRef(false)
+  const [group, setGroup] = useState(start.group)
+  const departing = useRef<{ list: ListState; scroll: Scroll }>(undefined)
   const android = !!window.PlannerAndroid
   const tabs = useRef<TabScroll>(start.tabs ?? {})
   const pendingScroll = useRef(start.scroll)
@@ -145,6 +150,8 @@ export function useNavigation(
   const departingList = { ...list.current }
   useLayoutEffect(() => {
     const prior = previous.current
+    const outgoing = departing.current
+    departing.current = undefined
     const saved = savedPlace(catalog, route, pinned)
     // A list switch from Day or Calendar happens while TaskLists is unmounted.
     // Don't attach the previous list's text or scroll to the new list on reload.
@@ -165,8 +172,9 @@ export function useNavigation(
         !shortcuts.includes(prior.saved.listFilter) &&
         !eligible.includes(prior.saved.listFilter)) ||
         (saved.viewId !== prior.saved.viewId && saved.listFilter === prior.saved.listFilter && !saved.tag))
-    const change = prior && !returning.current && !fallback && place(prior.saved) !== place(saved)
-    const changed = !prior || JSON.stringify(saved) !== JSON.stringify(prior.saved)
+    const newGroup = prior?.group !== group
+    const change = prior && !returning.current && (newGroup || (!fallback && place(prior.saved) !== place(saved)))
+    const changed = newGroup || !prior || JSON.stringify(saved) !== JSON.stringify(prior.saved)
     const depth = android
       ? 0
       : returning.current
@@ -178,9 +186,10 @@ export function useNavigation(
       list: { ...list.current },
       dayFilter: route.dayFilter,
       depth,
+      group,
     }
     if (change && !android) {
-      history.replaceState({ ...prior, list: departingList }, '')
+      history.replaceState({ ...prior, list: departingList, ...outgoing }, '')
       history.pushState(current, '')
     } else if (changed || returning.current || depth !== prior?.depth) history.replaceState(current, '')
     if (changed) {
@@ -245,7 +254,9 @@ export function useNavigation(
       returning.current = true
       const restored = resume(catalog, snapshot.saved, snapshot)
       list.current = restored.list
-      restore(restored.route)
+      setGroup(restored.group)
+      pendingScroll.current = restored.scroll
+      restore(restored.route, restored.group !== group)
     }
     window.plannerBack = back
     if (!android) window.addEventListener('popstate', pop)
@@ -261,9 +272,23 @@ export function useNavigation(
 
   // Android tabs are peers. Capture the outgoing panes before they unmount,
   // and only restore them on a tab switch, never over an explicit jump.
-  return (dest: Destination, tab: boolean) => {
+  function rememberScroll(dest: Destination, tab: boolean) {
     if (!android || dest === route.main) return
     tabs.current[route.main] = scrollPositions()
     pendingScroll.current = tab ? tabs.current[dest] : undefined
   }
+
+  function display(next: Route, filter: TaskFilter) {
+    // Preserve the outgoing list before seeding a fresh visit, even when
+    // the request only changes the filters of the already visible list.
+    if (!android) departing.current = { list: { ...list.current }, scroll: scrollPositions() }
+    rememberScroll(next.main, false)
+    if (next.main === 'Lists') {
+      const tag = catalog.tags.find((t) => t.name === next.tag)?.id ?? ''
+      list.current = { ...emptyList(), ...filter, key: JSON.stringify([next.listFilter, tag]) }
+    }
+    setGroup(uid())
+    restore(next, true)
+  }
+  return { rememberScroll, display, group }
 }

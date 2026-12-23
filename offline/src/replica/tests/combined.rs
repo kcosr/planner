@@ -166,7 +166,7 @@ fn a_phone_only_checklist_joins_a_server_list_without_leaving_its_keep_choice() 
     edit(
         &mut s,
         "create_task",
-        json!({"id":TASK,"title":"Read","list_id":inbox,"created_at":CAPTURED,
+        json!({"id":TASK,"title":"Read","list_id":inbox,"created_at":CAPTURED,"estimate_minutes":25,
             "checklist":[{"title":"Skim"},{"title":"Summarize"}]}),
     );
     let first = s["working"]["items"][0]["checklist"][0].clone();
@@ -189,6 +189,7 @@ fn a_phone_only_checklist_joins_a_server_list_without_leaving_its_keep_choice() 
     let row = &sent["body"]["items"][0];
     assert_eq!(row["list"], LIST);
     assert_eq!(row["keep_on_list"], true, "the server list is not kept");
+    assert_eq!(row["estimate_minutes"], 25);
     assert_eq!(row["created_at"], CAPTURED);
     let done: Vec<_> = row["checklist"]
         .as_array()

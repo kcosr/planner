@@ -5,6 +5,7 @@ mod checklist;
 mod combined;
 mod copies;
 mod day_order;
+mod estimates;
 mod recurrence;
 mod routines;
 

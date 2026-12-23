@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const CATALOG_VERSION: u32 = 8;
+pub const CATALOG_VERSION: u32 = 9;
 
 mod context;
 pub use context::{Context, forbidden, input, output};
@@ -176,6 +176,11 @@ pub fn tools() -> &'static [Tool] {
     TOOLS.get_or_init(|| {
         let mut all = crate::queries::tools();
         all.extend(crate::commands::tools());
+        all.push(Tool::new::<crate::queries::display::Show, crate::display::Reply>(
+            "show_view",
+            "Ask one visible Planner screen to open Lists, Day, Calendar or a task. The owner can defer or dismiss a request while editing. Does not change planning data.",
+            "display",
+        ));
         all
     })
 }

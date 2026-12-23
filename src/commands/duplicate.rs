@@ -167,6 +167,7 @@ fn copy_task(
         url,
         timing,
         checklist,
+        estimate_minutes,
         keep_on_list,
         created_at: _,
     } = source;
@@ -193,6 +194,7 @@ fn copy_task(
         url: url.clone(),
         timing: String::new(),
         checklist: checklist.iter().cloned().map(copy_step).collect(),
+        estimate_minutes: *estimate_minutes,
         keep_on_list: *keep_on_list,
         created_at: None,
     };

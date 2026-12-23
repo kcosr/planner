@@ -139,6 +139,10 @@ final class Phone {
         if (open(context)) get(context).sync.pause();
     }
 
+    static void watchDisplay(Context context, Consumer<String> listener) {
+        if (open(context)) get(context).sync.watchDisplay(listener);
+    }
+
     private static boolean open(Context context) {
         try { get(context); return true; }
         catch (SQLiteException unreadable) { return false; }
@@ -271,13 +275,14 @@ final class Phone {
 
     static void request(Context context, String plan, String method, JSONObject body, Consumer<JSONObject> callback) {
         var p = get(context);
-        boolean admin = method.equals("admin");
-        (admin ? p.sync.network : p.writer).execute(() -> {
+        boolean remote = method.equals("admin") || method.equals("display");
+        (remote ? p.sync.network : p.writer).execute(() -> {
             JSONObject response;
             try {
                 p.require(plan);
                 Object result = switch (method) {
                     case "admin" -> p.sync.admin(body);
+                    case "display" -> p.sync.display(body);
                     case "refresh" -> { p.sync.start(null); yield true; }
                     case "status" -> { p.db.read(); yield status(context); }
                     case "snapshot" -> p.snapshot(body);

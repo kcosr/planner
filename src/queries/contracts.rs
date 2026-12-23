@@ -51,6 +51,23 @@ choices!(Placement {
     NoUpcoming
 });
 choices!(Status { Open, Completed });
+choices!(Screen {
+    Lists,
+    Day,
+    Calendar,
+    Task
+});
+choices!(RowStatus {
+    Open,
+    Completed,
+    All
+});
+choices!(CalendarMode { Day, Week });
+choices!(Section {
+    Overdue,
+    Due,
+    Missed
+});
 choices!(ChecklistState {
     None,
     Any,
@@ -140,6 +157,12 @@ pub(super) struct Filter {
     pub status: Option<Status>,
     /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
     pub checklist: Option<ChecklistState>,
+    /// Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.
+    #[schemars(range(min = 1, max = 1440))]
+    pub min_estimate_minutes: Option<i32>,
+    /// Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.
+    #[schemars(range(min = 1, max = 1440))]
+    pub max_estimate_minutes: Option<i32>,
     /// Only tasks or sessions with a matching timed session on the selected dates.
     pub session_status: Option<SessionStatus>,
     /// Whether a task is incomplete with a deadline before today's local date.
@@ -376,7 +399,7 @@ macro_rules! row {
 row!(
     order:i64, color:String, keep_on_list:bool, created_at:DateTime<Utc>, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
-    checklist:Vec<ChecklistStep>, checklist_progress:Progress,
+    checklist:Vec<ChecklistStep>, checklist_progress:Progress, estimate_minutes:i32,
     starred:bool, done:bool, due:NaiveDate, due_repeat:DueRepeat, overdue:bool,
     last_completed:NaiveDate, completion_count:usize, completions:Vec<Completion>, completion:Completion,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,

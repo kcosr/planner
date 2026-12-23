@@ -223,6 +223,7 @@ export function copyOf(i: Item, { title, schedule }: { title: string; schedule: 
     tags: i.tags,
     focus: i.focus,
     keepOnList: i.keepOnList,
+    estimateMinutes: i.estimateMinutes,
     notes: i.notes,
     url: i.url,
     checklist: i.checklist.map((s) => ({ ...s, done: false })),

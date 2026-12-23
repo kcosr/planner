@@ -2,6 +2,10 @@
 
 Use `planner tools` to inspect an agent’s current permissions and `planner schema` to read every tool’s input and output JSON Schemas. The CLI, `POST /api/ops/{tool}` and MCP take the same JSON arguments. Reading a view keeps each device on its own screen.
 
+## Find tasks by estimated effort
+
+`get_task` and `list_tasks` include `estimate_minutes` when set. Filter tasks with `min_estimate_minutes` or `max_estimate_minutes`, or both. Bounds are inclusive and require `list_tasks`. Either bound excludes tasks without an estimate. To find an open task that might fit a short break, try `planner call list_tasks '{"status":"open","max_estimate_minutes":15}'`. [Estimates](commands.md#estimate-task-effort) and scheduled block lengths are independent.
+
 ## Start with a question
 
 These examples assume a saved **Work** view and a **design** tag. Use `planner call list_views` and `planner call list_tags` to discover the names on your server.

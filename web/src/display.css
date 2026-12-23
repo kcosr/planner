@@ -1,0 +1,37 @@
+.displayRequest {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  background: var(--sel);
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.displayRequest > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#root .app:has(> .displayRequest) > .toast-region {
+  top: 6px;
+  bottom: auto;
+}
+/* A modal makes controls outside it inert. Use its header so the offer
+   stays reachable without covering fields or the editor's save controls. */
+dialog > header:has(> .displayRequest) {
+  flex-wrap: wrap;
+}
+dialog > header > .displayRequest {
+  flex-basis: 100%;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 6px;
+}
+dialog.actionMenu .displayRequest {
+  flex-wrap: wrap;
+}
+dialog.actionMenu .displayRequest > span {
+  flex-basis: 100%;
+}

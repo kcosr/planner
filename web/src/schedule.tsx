@@ -50,6 +50,7 @@ import {
   planOrder,
   range,
   sequence,
+  sessionMinutes,
   time,
   today,
   weekday,
@@ -198,6 +199,7 @@ function drag(
     x = e.clientX,
     y = e.clientY,
     activeDay = p?.day,
+    minutes = sessionMinutes(i, p),
     catalog = el.closest<HTMLElement>('.scroll.catalog')
   let target: HTMLElement | null = null,
     insert: HTMLElement | undefined,
@@ -303,11 +305,11 @@ function drag(
       const rect = target.getBoundingClientRect()
       const minute = Math.max(
         0,
-        Math.min(1440 - (p?.minutes ?? 60), Math.floor(((ev.clientY - rect.top) * 1440) / rect.height / 15) * 15),
+        Math.min(1440 - minutes, Math.floor(((ev.clientY - rect.top) * 1440) / rect.height / 15) * 15),
       )
       start = minute
       target.style.setProperty('--dest-y', (minute / 1440) * 100 + '%')
-      target.style.setProperty('--dest-h', ((p?.minutes ?? 60) / 1440) * 100 + '%')
+      target.style.setProperty('--dest-h', (minutes / 1440) * 100 + '%')
       target.dataset.caption = time(minute)
     } else start = !planning && kind === 'date' ? (p?.start ?? null) : null
     const key = day + '/' + start

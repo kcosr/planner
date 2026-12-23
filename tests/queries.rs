@@ -1320,6 +1320,7 @@ mod stored_reads {
             ("addToTop", json!("true")),
             ("showListNames", json!(0)),
             ("showTags", json!("false")),
+            ("showEstimates", json!(1)),
         ] {
             let patch =
                 json!({"operation_id":Uuid::new_v4(),"key":key,"previous":null,"value":invalid});
@@ -1340,6 +1341,7 @@ mod stored_reads {
             ("addToTop", json!(true)),
             ("showListNames", json!(false)),
             ("showTags", json!(false)),
+            ("showEstimates", json!(true)),
             ("calendarPane", json!("Day list")),
             ("compact", json!(true)),
         ] {
@@ -1366,6 +1368,7 @@ mod stored_reads {
                     | "addToTop"
                     | "showListNames"
                     | "showTags"
+                    | "showEstimates"
             ) {
                 assert!(!changes::settings_for(&snapshot.data, Uuid::new_v4()).contains_key(name));
             }

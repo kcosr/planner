@@ -4,7 +4,7 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 ## Scheduling rules
 
-**Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back keeps the active saved view.
+**Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back keeps the active saved view during ordinary navigation. Going back across an [agent display request](commands.md#show-on-my-device) in the browser also restores the prior view.
 
 Below quick entry in **Day** and **Lists**, choose **Open**, **Done** or **All**. Type in **Filter tasks** to narrow the results by title, notes, URL, checklist step, list or tag. In Day, the status applies to tasks in both sections. Appointments stay visible across status changes and the text filter searches them too. Quick entry returns to **Open** and clears the text filter so you can see the new task.
 
@@ -13,6 +13,8 @@ Planner remembers the last tab, list, tag, active saved view and dates in this b
 In **Day**, choose **New task** in the desktop toolbar or tap the floating **+** on a phone. Choose **Existing task** to add an open task from the current view. The picker skips tasks already on that date’s Day list. Choose **Everything** under **Saved views** and **All lists** under **My lists** to pick from anywhere. **Task** and **Existing task** each start on the date you’re viewing and keep their own changes while you switch between them. **Add** saves only the choice on screen.
 
 Selecting a saved view in the sidebar filters tasks, appointments and the schedule across all three tabs. Use **Everything** to clear it. Tap a name under **My lists** to narrow all three tabs to that list. Clear the colored-dot badge to see every list in the saved view. Clear the layers badge to keep the list and remove the saved view’s rules. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
+
+In the task editor, open **Planned work** under **More options** to set **Estimated effort**. Choose a preset or **Custom…** for 1 to 1,440 whole minutes. A 30-minute estimate gives a new session a 30-minute duration. You can change that duration for the session. Later estimate edits leave saved times alone. Choose **None** to clear the estimate. To see it on rows in Lists and Day, enable **Settings → This device → Show estimates**. It starts off.
 
 Under **Settings → This device**, **Show list names** and **Show tags** start on. Each switch applies to Lists and Day on this device. Filtering to one list hides its name on every row. Day shows a task’s tags on its untimed row or on each work session. On a phone, tap **+N** to see tags beyond the first two. Tap a tag to open Lists filtered by that tag. You can still search by tag or list name when the labels are hidden.
 

@@ -30,6 +30,7 @@ fn local_toggle(key: &str) -> bool {
             | "addToTop"
             | "showListNames"
             | "showTags"
+            | "showEstimates"
     )
 }
 pub(crate) fn local(key: &str) -> bool {

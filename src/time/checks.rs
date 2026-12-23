@@ -131,6 +131,14 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
 }
 
 pub fn validate_item(item: &Item) -> Result<()> {
+    if let Some(minutes) = item.estimate_minutes {
+        if item.event {
+            return Err(Error::invalid("Only a task can have an estimate."));
+        }
+        if !(1..=1440).contains(&minutes) {
+            return Err(Error::invalid("Use an estimate from 1 to 1440 minutes."));
+        }
+    }
     if !item.url.is_empty() && !crate::links::web_link(&item.url) {
         return Err(Error::invalid(
             "Enter a web address starting with https:// or http://.",

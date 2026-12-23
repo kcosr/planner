@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 22 December 2026.** Planner exposes 83 tools in catalog version 8 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 23 December 2026.** Planner exposes 84 tools in catalog version 9 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -50,27 +50,12 @@
 
 ## Show a view on connected devices
 
-**Later option, under discussion.** “Show me open #design tasks in Work, grouped by list” should show the same selection on a phone and desktop, each in its own layout. “Show Thursday in Calendar” switches to a specific date. Reading with `query_view` or refreshing data always leaves the screen alone.
+Use `show_view` only when the owner asks to see something on a screen. It has a separate **Show on my device** permission in **Custom**, excluded from both presets. `query_view`, ordinary navigation and sync leave other screens alone. See the [command examples](../docs/commands.md#show-on-my-device).
 
-### Where the current view lives
-
-| Kind | Recommended behavior |
-| --- | --- |
-| Saved view | Store its definition and revision in SQLite. The same named Work view is available everywhere. Temporarily selecting a tag leaves the saved definition intact. |
-| Current place | The browser or Android app remembers the last selection locally for its pairing. A reload restores the current window’s history entry, filters and scroll position. Ordinary navigation leaves other clients alone and creates no server writes. |
-| Show now | Keep only the latest explicit display request, with a short lifetime, request ID and increasing sequence. Deliver it to currently connected Planner windows. Ignore expired or superseded requests. A device that was offline should not jump to an old screen on reconnect. |
-
-A possible **Follow shared view** setting would let the owner deliberately mirror ordinary navigation too. If adopted, store one latest shared selection on the server. A following client can resume from that selection. It must not publish an incoming change back as a new user gesture. Mirroring remains open.
-
-### Proposed tool and delivery
-
-- Offer `show_view` as a separate per-agent permission outside both presets. Start with **all connected clients** as the explicit audience. Tell the owner this includes any visible paired display. Individual device targeting can come later.
-- Reuse the same typed selection as the UI and `query_view`. Cover Lists, Day, Calendar, saved views, list and tag combinations, search text, status, date ranges, Day or Week, sorting, grouping and a selected task or block. Resolve names, relative dates and permissions on the server. Selecting a tag as a filter never edits the task’s tags. Keep arbitrary URLs, scripts, clicks and device administration outside this tool.
-- Use the [live update connection](review.md#live-updates-and-android) to announce a request. A paired window fetches the authorized selection, rechecks that it is current and applies it through normal navigation. Recheck the agent’s permission before honoring a delayed offer. Deduplicate retries. Keep display requests out of the durable planning change history.
-- A foreground screen with no work in progress can switch immediately. During an edit, dialog or drag, offer **Open** or **Dismiss**. Respect the unsaved-edit guard. Background windows can offer the request when visible if still current. Never wake a closed app. **Back** restores each window’s own previous view.
-- Report the difference between sending a request and a client confirming it opened. Use acknowledgements for aggregate counts of opened, offered, dismissed or unanswered requests. Report when no client is connected. Keep current screen contents and device identities private.
-
-**Check.** With Atlas open on desktop and a task edit in progress on the phone, ask the agent for Work filtered by #design. Desktop switches and can go Back to Atlas. The phone can dismiss without losing text. Reconnect a third device and verify no stale jump. Repeat with two requests in quick succession and revoke the agent while an offer is pending.
+- Resolve the requested pairing by name or UUID. Without a device, select the only connected pairing or return `choose_device` with the eligible names and IDs. Multiple visible windows of a pairing count once. Use its most recently connected visible window. Never broadcast or queue for reconnect.
+- Resolve task, saved view, list and tag identities under the agent's current read grants. Compute dates in Planner's calendar zone. Send only a random request ID over the selected live stream. The paired client requests the selection over the authenticated device API. The agent gets a delivery status, never the screen contents or a device credential.
+- An idle window can open the selection immediately. While a dialog, draft or other action is in progress, show **Open** and **Dismiss**. Keep unfinished work intact. Before opening, recheck both credentials, the relevant grants, the connection and the latest request. A newer request on the same device supersedes an earlier offer. Each offer expires after one minute.
+- Use ordinary browser history for the visit. Android Back closes a dialog or opens the sidebar. No shared navigation history is stored. A display request creates no planning edit, Undo or activity entry.
 
 ## Published tool contracts
 
@@ -94,13 +79,13 @@ Follow the [same record identities, revisions and retry rules as the UI](../DESI
 
 ## Tool matrix
 
-The read/write preset includes the read column. **Custom** can select a subset of either column. Ship operations for optional features only when their corresponding product behavior is agreed.
+The read/write preset includes the read column. **Custom** can select tools from either column and grant `show_view` independently.
 
 | Area | Read-only tools | Additional read/write tools |
 | --- | --- | --- |
 | Discovery and planning suggestions | `search`, `list_tasks` with deadline filters, `query_view` using `agenda`, `overdue` or `missed` | Use the specific action for the result below. |
 | Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `set_list_color`, `set_list_keep_on_list`, `reorder_list`, `move_task_to_list`, `reorder_task`, `set_keep_on_list` |
-| Tasks and deadlines | `get_task` with its home list, optional due date and permitted placements, `list_completions` | `create_task`, `update_task`, `append_note`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date`, `update_completion`, `duplicate_task`. Use `create_tasks` and `update_tasks` for a group. |
+| Tasks and deadlines | `get_task` with its home list, optional estimate, due date and permitted placements, `list_completions` | `create_task`, `update_task`, `append_note`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date`, `update_completion`, `duplicate_task`. Use `create_tasks` and `update_tasks` for a group. |
 | Checklists | `get_task` and `list_tasks` with every step. `checklist_progress` on tasks and their placements | `create_step`, `rename_step`, `complete_step`, `reopen_step`, `reorder_step`. `create_task` with a nonempty `checklist` also needs `create_step`. |
 | Untimed Day lists | `get_day_list` for a date or range, `get_day_entry` for a plan or occurrence | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list`, `finish_day_entry`, `reopen_day_entry`, `defer_plan` |
 | Calendar and work sessions | `get_calendar` for a day, week or range, `find_free_time`, `list_sessions`, `get_session` | `schedule_session`, `reschedule_session`, `schedule_day_entry`, `move_session_to_day_list`, `finish_session`, `reopen_session`, `unschedule_session` |
@@ -136,7 +121,7 @@ The following rules apply to the client and server.
 
 ## Decisions still open
 
-Read and write presets include new tools in their category automatically. A custom grant stores individual names. Agent credentials remain valid until revoked. To rotate a credential create and test a replacement, then revoke the old one. The current implementation uses per-tool grants. List-specific restrictions and an optional [remote navigation tool](#show-a-view-on-connected-devices) remain deferred.
+Read and write presets include new tools in their category automatically. A custom grant stores individual names. Agent credentials remain valid until revoked. To rotate a credential create and test a replacement, then revoke the old one. The current implementation uses per-tool grants. List-specific restrictions remain deferred. [Display requests](#show-a-view-on-connected-devices) always require a separate custom grant.
 
 For a deadline conflict the server returns `deadline_warning`. A caller choosing to proceed supplies the returned `confirm_past_due` with the same task revision and proposed schedule. Changed proposals need a new acknowledgement. A stale write returns a conflict. Read current details before trying again. Removing a repeat rule while keeping a placement requires `delete_recurrence`. Removing a Day entry or series uses `remove_from_day_list`.
 

@@ -140,7 +140,7 @@ pub(super) struct Slot {
     pub(super) day: NaiveDate,
     /// Local time as HH:MM.
     pub(super) start: String,
-    /// Default 60 minutes. End by local midnight.
+    /// Defaults to the task's estimate, otherwise 60 minutes. End by local midnight.
     #[schemars(range(min = 1, max = 1440))]
     pub(super) minutes: Option<i32>,
     /// Requires set_recurrence.
@@ -212,7 +212,7 @@ pub(super) struct Schedule {
     day: NaiveDate,
     /// Local start as HH:MM.
     start: String,
-    /// Default 60 minutes. End by midnight.
+    /// Defaults to the task's estimate with get_task or list_tasks, otherwise 60 minutes. End by midnight.
     #[schemars(range(min = 1, max = 1440))]
     minutes: Option<i32>,
     /// Requires set_recurrence.
@@ -241,7 +241,7 @@ pub(super) struct ConvertDay {
     day: Option<NaiveDate>,
     /// Local start (HH:MM).
     start: String,
-    /// Defaults to 60 minutes.
+    /// Defaults to the task's estimate with get_task or list_tasks, otherwise 60 minutes. End by midnight.
     #[schemars(range(min = 1, max = 1440))]
     minutes: Option<i32>,
     confirm_past_due: Option<Deadline>,
@@ -462,6 +462,17 @@ pub(super) fn add_to_day_list(a: AddDay, data: &mut Data, ctx: &Context) -> Resu
     add_plan(data, ctx, idx, p, a.confirm_past_due)
 }
 
+// The duration is visible in the receipt, so write-only grants must never
+// infer a task's private estimate from it or from a midnight validation error.
+fn session_minutes(minutes: Option<i32>, item: &Item, ctx: &Context) -> i32 {
+    minutes
+        .or_else(|| {
+            item.estimate_minutes
+                .filter(|_| ctx.can("get_task") || ctx.can("list_tasks"))
+        })
+        .unwrap_or(60)
+}
+
 pub(super) fn schedule_session(a: Schedule, data: &mut Data, ctx: &Context) -> Result<Change> {
     if a.repeat.is_some() {
         ctx.require("set_recurrence")?;
@@ -471,7 +482,7 @@ pub(super) fn schedule_session(a: Schedule, data: &mut Data, ctx: &Context) -> R
         id: a.id,
         day: a.day,
         start: a.start,
-        minutes: a.minutes,
+        minutes: Some(session_minutes(a.minutes, &data.items[idx], ctx)),
         repeat: a.repeat,
         until: a.until,
     };
@@ -715,7 +726,7 @@ pub(super) fn schedule_day_entry(a: ConvertDay, data: &mut Data, ctx: &Context) 
     RuleEdit::apply(a.rule, &mut p, t.scope)?;
     p.day = a.day.unwrap_or(p.day);
     p.start = Some(parse_clock(&a.start)?);
-    p.minutes = a.minutes.unwrap_or(60);
+    p.minutes = session_minutes(a.minutes, &data.items[t.i], ctx);
     if !p.alert.is_empty() {
         p.carry = Some(std::mem::take(&mut p.alert));
     }

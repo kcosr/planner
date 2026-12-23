@@ -57,4 +57,4 @@ Try a 30-day server-calculated reminder window. Show **Last updated** and **Sche
 3. Finish recurrence, reminders and Android navigation. Verify settings recovery, revocation, migrations and backup restoration.
 4. Finish with the [theme builder](../DESIGN.md#theme-builder). Test presets, named custom themes, live editing and autosave, Undo and Reset, and persistence after restart. On desktop and Android, check both palettes, keyboard focus, touch targets and drag timing at different calendar densities.
 
-See [deferred work](../DESIGN.md#deferred-work) for full offline editing, Electron, agent-controlled navigation and the conditional activity history.
+See [deferred work](../DESIGN.md#deferred-work) for Electron, following navigation across devices and the conditional activity history.

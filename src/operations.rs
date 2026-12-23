@@ -22,6 +22,9 @@ pub async fn run(db: &Database, key: &Key, name: &str, args: Value) -> Result<Va
     if key.channel == Channel::Native {
         return Err(auth::forbidden());
     }
+    if t.kind == "display" {
+        return crate::display::show(db, key, t, args).await;
+    }
     if t.kind != "read" {
         return mutate(db, key, Route::Tool(t), args).await;
     }

@@ -8,6 +8,7 @@ const TAG: &str = "00000000-0000-4000-8000-000000000008";
 fn source() -> Value {
     let mut task = item("Pack", "Passport", 40);
     task["due"] = json!("2027-01-20");
+    task["estimate_minutes"] = json!(20);
     task["done"] = json!(true);
     task["plans"] = json!([
         {"id":PLAN,"day":"2027-01-14","start":null,"minutes":60,"alert":"08:00","revision":40},
@@ -67,6 +68,7 @@ fn the_shown_copy_is_delivered_after_its_source_changed_or_disappeared() {
             let mut changed = source();
             changed["revision"] = json!(41);
             changed["notes"] = json!("Desktop");
+            changed["estimate_minutes"] = json!(45);
             changed["due"] = json!("2027-01-02");
             incoming["items"] = json!([changed]);
         }
@@ -84,6 +86,7 @@ fn the_shown_copy_is_delivered_after_its_source_changed_or_disappeared() {
         assert_eq!(args["id"], COPY);
         assert_eq!(args["list_id"], LIST);
         assert_eq!(args["due"], "2027-01-20");
+        assert_eq!(args["estimate_minutes"], 20);
         assert_eq!(args["plans"][0]["id"], entry);
         ack(&mut s, &sent, 42, true);
         let mut accepted = shown.clone();

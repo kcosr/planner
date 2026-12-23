@@ -138,6 +138,7 @@ export function DuplicateTask({
     i.url && 'link',
     i.tags.length > 0 && 'tags',
     i.focus && 'star',
+    i.estimateMinutes && 'estimated effort',
     i.checklist.length > 0 && 'checklist',
     i.keepOnList && 'Keep on list setting',
   ].filter(Boolean)

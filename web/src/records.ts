@@ -64,6 +64,7 @@ export type RawItem = Entity & {
   timing: string
   checklist: RawStep[]
   keep_on_list: boolean
+  estimate_minutes?: number
   created_at: string | null
 }
 export type Snapshot = {
@@ -233,6 +234,7 @@ export function library(state: Snapshot, reuse?: ReadonlyMap<string, Item>): Lib
           timing: i.timing,
           checklist: readSteps(i.checklist),
           keepOnList: i.keep_on_list,
+          estimateMinutes: i.estimate_minutes,
           createdAt: captureTime(i.created_at),
         },
     )
@@ -337,6 +339,7 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       timing: i.timing ?? '',
       checklist: writeSteps(i.checklist, was?.checklist),
       keep_on_list: i.keepOnList,
+      ...(i.estimateMinutes !== undefined && { estimate_minutes: i.estimateMinutes }),
       // The service records the capture time. No edit changes it.
       created_at: was?.created_at ?? null,
     })
@@ -630,16 +633,19 @@ export function commandsFor(
       else {
         add('create_task', {
           ...create,
+          ...(i.estimate_minutes !== undefined && { estimate_minutes: i.estimate_minutes }),
           checklist: i.checklist.map(({ id, title }) => ({ id, title })),
           at_top: options.addToTop === 'task',
         })
         for (const s of i.checklist) if (s.done) add('complete_step', { id: s.id, expected_revision: 0 })
       }
     } else {
+      const estimateChanged = old.estimate_minutes !== i.estimate_minutes
       if (
         old.title !== i.title ||
         old.notes !== i.notes ||
         old.url !== i.url ||
+        estimateChanged ||
         (i.event && old.list !== i.list)
       ) {
         add(i.event ? 'update_event' : 'update_task', {
@@ -647,6 +653,7 @@ export function commandsFor(
           title: i.title,
           notes: i.notes,
           url: i.url,
+          ...(estimateChanged && { estimate_minutes: i.estimate_minutes ?? null }),
           ...(i.event ? { list_id: i.list } : {}),
         })
       }

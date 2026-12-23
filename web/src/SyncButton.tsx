@@ -75,6 +75,7 @@ function validData(data: Data) {
         item &&
         strings([item.id, item.title, item.list, item.notes, item.url, item.due_alert, item.timing]) &&
         (item.due === null || typeof item.due === 'string') &&
+        (item.estimate_minutes === undefined || count(item.estimate_minutes)) &&
         strings(item.tags) &&
         Array.isArray(item.checklist) &&
         item.checklist.every((s) => s && strings([s.id, s.title]) && typeof s.done === 'boolean') &&
@@ -415,6 +416,7 @@ function fieldName(field: string) {
     return path[3] === 'order' ? 'Checklist order' : path[3] === 'done' ? 'Checked steps' : 'Checklist steps'
   if (path[1] === 'tag') return 'Tags'
   if (path[1] === 'focus') return 'Star'
+  if (path[1] === 'estimate_minutes') return 'Estimated effort'
   if (path[1] === 'deadline') return 'Deadline or completion'
   if (path[1] === 'completion') return 'Completion history'
   if (path.length === 1 && field.length === 36) return 'Whole record'
@@ -519,6 +521,11 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
             {item.url && <p>{item.url}</p>}
             {item.notes && <Notes notes={item.notes} label={label} />}
             {!!item.checklist.length && <ChecklistSteps steps={item.checklist} />}
+            {item.estimate_minutes !== undefined ? (
+              <p>Estimated effort · {item.estimate_minutes} min</p>
+            ) : (
+              conflict.fields.includes(item.id + '/estimate_minutes') && <p>No estimate</p>
+            )}
             {item.due && (
               <p>
                 Due {item.due}

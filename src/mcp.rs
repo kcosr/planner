@@ -64,7 +64,9 @@ fn definition(t: &registry::Tool) -> Tool {
 fn tool_result(result: Result<Value>) -> CallToolResult {
     let (mut reply, value) = match result {
         Ok(v) => {
-            let msg = if let Some(rows) = v["rows"].as_array() {
+            let msg = if let Some(message) = v["message"].as_str() {
+                message.to_owned()
+            } else if let Some(rows) = v["rows"].as_array() {
                 format!(
                     "Returned {} rows.{}",
                     rows.len(),

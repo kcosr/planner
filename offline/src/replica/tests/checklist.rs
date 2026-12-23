@@ -984,7 +984,7 @@ fn an_attempt_saved_by_the_previous_app_keeps_its_bytes_and_then_uses_the_new_la
     let retry = attempt(&mut s);
     assert_eq!(
         (&retry["protocol"], &retry["format"]),
-        (&json!(4), &json!(11))
+        (&json!(SYNC_PROTOCOL), &json!(11))
     );
     assert_ne!(retry["operation_id"], sent["operation_id"]);
     assert_eq!(retry["body"]["previous"], layout(json!(["notes"])));
