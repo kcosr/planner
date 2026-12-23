@@ -70,6 +70,7 @@ import {
   clockLabel,
   dateLabel,
   dayCollision,
+  replacementClash,
   dayEntry,
   freeTime,
   firstDate,
@@ -611,10 +612,9 @@ export function Details({
       if (at === undefined || (series.repeat === root.repeat && series.until === root.until)) return
       // Rule edits can start at the displayed occurrence or at the stored
       // start. Preserve skips and allow Save if either scope is still valid.
-      const whole = reviseSeries(root, at, series, 'all').at(-1)!
-      if (dayCollision(whole, schedule.plans) === undefined) return
-      const future = reviseSeries(root, at, series, 'future').at(-1)!
-      return dayCollision({ ...future, id: root.id }, schedule.plans)
+      const whole = reviseSeries(root, at, series, 'all')
+      if (replacementClash(root, whole, schedule.plans) === undefined) return
+      return replacementClash(root, reviseSeries(root, at, series, 'future'), schedule.plans)
     })
     .find((date) => date !== undefined)
   const invalid =

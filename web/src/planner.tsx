@@ -106,6 +106,7 @@ import {
   readClock,
   isRoutine,
   canEditEntireSeries,
+  replacementClash,
   dayEntry,
   alertTimes,
   plansFor,
@@ -223,12 +224,15 @@ function scheduleChanged(before: Item, after: Item) {
 
 // The series prompt is kept in state. Read the current save status here
 // so a choice unlocks as soon as the preceding write finishes.
-function SeriesChoice({ choose, children }: { choose: () => void; children: ReactNode }) {
+function SeriesChoice({ choose, reason, children }: { choose: () => void; reason?: string; children: ReactNode }) {
   const { busy } = useLibrary()
   return (
-    <button className="border" disabled={busy} onClick={choose}>
-      {children}
-    </button>
+    <>
+      <button className="border" disabled={busy || !!reason} onClick={choose}>
+        {children}
+      </button>
+      {reason && <small>{reason}</small>}
+    </>
   )
 }
 
@@ -954,12 +958,26 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       const goingToDay = root.start !== null && change?.start === null
       const isRule = change && (change.repeat !== root.repeat || change.until !== root.until)
       const entire = canEditEntireSeries(root, at, change)
-      const covered =
-        change &&
-        root.start === null &&
-        change.start === null &&
-        change.day !== at &&
-        !!dayEntry(before!, change.day)
+      const otherDates = next.plans.map((p) => {
+        // Other untouched series still show their editor projection here.
+        const prior = roots.find((x) => x.id === p.id)
+        const projected = editing?.item.plans.find((x) => x.id === p.id)
+        return prior &&
+          projected &&
+          projected.day === p.day &&
+          projected.repeat === p.repeat &&
+          projected.until === p.until
+          ? prior
+          : p
+      })
+      const reason = (scope: Scope) => {
+        if (change?.start !== null) return
+        const revised = reviseSeries(root, at, change, scope)
+        if (!nextOccurrence(revised.at(-1)!))
+          return 'No dates remain for this repeat and end date. Choose a different repeat or a later end date.'
+        const day = replacementClash(root, revised, otherDates)
+        if (day !== undefined) return 'Already on the Day list for ' + name(day) + '.'
+      }
       const all = entire && change?.repeat && isRule ? reviseSeries(root, at, change, 'all').at(-1) : undefined
       const first = all && nextOccurrence(all)?.day
       ask(
@@ -995,31 +1013,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                 Entire series starts {name(first)}. Choose This and future occurrences to start {name(change.day)}.
               </small>
             )}
-            {(!isRule || goingToDay || (root.start === null && change?.start != null)) &&
-              (covered ? (
-                <>
-                  <button className="border" disabled>
-                    This occurrence
-                  </button>
-                  <small>Already on the Day list for {name(change.day)}.</small>
-                </>
-              ) : (
-                <SeriesChoice choose={() => accept('once')}>This occurrence</SeriesChoice>
-              ))}
+            {(!isRule || goingToDay || (root.start === null && change?.start != null)) && (
+              <SeriesChoice reason={reason('once')} choose={() => accept('once')}>
+                This occurrence
+              </SeriesChoice>
+            )}
             {!goingToDay && (
               <>
-                <SeriesChoice choose={() => accept('future')}>This and future occurrences</SeriesChoice>
-                {all && first === undefined ? (
-                  <>
-                    <button className="border" disabled>
-                      Entire series
-                    </button>
-                    <small>
-                      No dates remain for this repeat and end date. Choose a different repeat or a later end date.
-                    </small>
-                  </>
-                ) : entire ? (
-                  <SeriesChoice choose={() => accept('all')}>Entire series</SeriesChoice>
+                <SeriesChoice reason={reason('future')} choose={() => accept('future')}>
+                  This and future occurrences
+                </SeriesChoice>
+                {entire ? (
+                  <SeriesChoice reason={reason('all')} choose={() => accept('all')}>
+                    Entire series
+                  </SeriesChoice>
                 ) : (
                   <small>Earlier dates stay on the Day list without a time.</small>
                 )}

@@ -19,7 +19,7 @@ import { CheckTask, RowTitle, Source, TaskTags, type Organize } from './organize
 import { dueLabel, type Group, type Section } from './planning'
 import { usePreferences } from './preferences'
 import { DueDate } from './recurrence'
-import { dayBlockReason, OlderPlans, type Shortcuts } from './reschedule'
+import { OlderPlans, type Shortcuts } from './reschedule'
 import { useRows } from './rows'
 import { dragPlanning } from './schedule'
 import { readStorage, writeStorage } from './workbench'
@@ -63,12 +63,33 @@ export function PlanningShelf({ sections, ...props }: PlanningProps & { sections
       const next = shelf.children[Math.min(position, shelf.children.length - 1)]
       const toggle = next?.querySelector<HTMLElement>('.planningToggle')
       const fallback = titles[Math.min(index, titles.length - 1)] ?? toggle
-      ;(fallback?.isConnected ? fallback : date)?.focus()
+      const destination = fallback?.isConnected ? fallback : date
+      destination?.focus({ preventScroll: true })
     }
   }
   if (!sections.length) return null
   return (
-    <div className="planningShelf" onFocusCapture={(e) => remember(e.target, e.currentTarget)}>
+    <div
+      className="planningShelf"
+      onClickCapture={(e) => {
+        const action = (e.target as Element).closest<HTMLElement>(
+          '.doTask, .planningFooter button, .rowTools button',
+        )
+        if (action) remember(action, e.currentTarget)
+      }}
+      onKeyDownCapture={(e) => {
+        const target = e.target as HTMLElement
+        if (
+          !e.repeat &&
+          target.matches('.listTitle') &&
+          [' ', 't', '.', 'contextmenu', 'f10'].includes(e.key.toLowerCase())
+        )
+          remember(target, e.currentTarget)
+      }}
+      onFocusCapture={() => {
+        recover.current = null
+      }}
+    >
       {sections.map((section) => (
         <PlanningSection {...props} {...section} single={sections.length === 1} key={section.kind} />
       ))}
@@ -220,9 +241,8 @@ function PlanningRow({
               e.preventDefault()
               if (e.repeat || shortcuts.busy) return
               if (key === ' ') complete()
-              else if (key === 't') {
-                if (!dayBlockReason(entry, today)) o.offer([entry], today)
-              } else if (key === 's') o.schedule(i, p, Math.max(date, today))
+              else if (key === 't') o.offer([entry], today)
+              else if (key === 's') o.schedule(i, p, Math.max(date, today))
               else menu(e.currentTarget)
             }}
           />

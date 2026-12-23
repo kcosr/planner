@@ -167,6 +167,8 @@ test('edited Day rules check changed dates but keep skipped and past occurrences
   // Yesterday conflicts only with Entire series. Editing from today is valid.
   await end.fill(iso(day + 1))
   await save.click()
+  await expect(button(page, 'Entire series')).toBeDisabled()
+  await expect(page.getByText(/Already on the Day list for/)).toBeVisible()
   await button(page, 'This and future occurrences').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const [saved] = (await planner.state()).items
@@ -489,4 +491,25 @@ test('an edited cadence cannot leave the entire series without a single date', a
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const [task] = (await planner.state()).items
   expect(task.plans.find((p) => p.repeat)).toMatchObject({ day: iso(day), repeat: 'weekly' })
+})
+
+test('shifting weekly work warns about a later clash for each scope before saving', async ({ page, planner }) => {
+  const day = today()
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { title: 'Pick up groceries', list_id })
+  await planner.op('add_to_day_list', { task_id, day: iso(day - 7), repeat: 'weekly' })
+  await planner.op('add_to_day_list', { task_id, day: iso(day + 8) })
+  await openDay(page)
+  await button(page.locator('.agendaTask'), 'Pick up groceries').click()
+  await button(page, 'Show Planned work').click()
+  await page.getByLabel('Move to date', { exact: true }).fill(iso(day + 1))
+  await button(page, 'Save').click()
+  await expect(button(page, 'This and future occurrences')).toBeDisabled()
+  await expect(button(page, 'Entire series')).toBeDisabled()
+  await expect(button(page, 'This occurrence')).toBeEnabled()
+  await button(page, 'This occurrence').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const [task] = (await planner.state()).items
+  expect(task.plans).toHaveLength(3)
+  expect(task.plans.find((p) => p.repeat)).toMatchObject({ skip: [iso(day)] })
 })

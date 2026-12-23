@@ -226,3 +226,31 @@ test('historical deadlines can be inspected without planning work in the past', 
   await expect(page.locator('.planningRow')).toHaveCount(1)
   await expect(page.locator('.planningGrip,.planningFooter')).toHaveCount(0)
 })
+
+test('a remote change to a previously focused suggestion leaves the reader in place', async ({
+  page,
+  planner,
+}) => {
+  const id = await create(planner, 'Apply for permit', 0)
+  await create(planner, 'Fill out form', 0)
+  await dayTab(page)
+  await button(page, 'Due today (2)').click()
+  const title = button(page.locator('.planningSection'), 'Apply for permit')
+  await title.focus()
+  await title.blur()
+  const item = (await planner.state()).items.find((i) => i.id === id)!
+  await planner.op('complete_task', { id, expected_revision: item.revision })
+  await expect(button(page, 'Due today (1)')).toBeVisible()
+  await expect(page.locator('body')).toBeFocused()
+})
+
+test('T explains when a future deadline is already planned for today', async ({ page, planner }) => {
+  const task_id = await create(planner, 'Apply for permit', 1)
+  await planner.op('add_to_day_list', { task_id, day: day() })
+  await dayTab(page)
+  await button(page, 'Next day').click()
+  await button(page, 'Due tomorrow (1)').click()
+  await page.locator('.planningRow .listTitle').press('t')
+  await expect(page.getByText('Already planned', { exact: true })).toBeVisible()
+  expect((await planner.state()).items[0].plans).toHaveLength(1)
+})

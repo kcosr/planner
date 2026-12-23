@@ -369,6 +369,16 @@ function firstSharedDay(a: Plan, b: Plan, start: number) {
   }
   return null
 }
+// Check the replacement against both other Day entries and any dates
+// retained before the split. A detached occurrence is a single date.
+export function replacementClash(root: Plan, replacements: Plan[], entries: Plan[]) {
+  const replacement = replacements.at(-1)
+  if (replacement?.start !== null) return
+  const others = entries.filter((x) => x.id !== root.id).concat(replacements.slice(0, -1))
+  if (replacement.repeat) return dayCollision(replacement, others)
+  return dayEntry({ plans: others }, replacement.day)?.day
+}
+
 /** The first clash between a new Day series and any other Day entry.
  * Check singles without building one skip set per historical exception. */
 export function dayCollision(series: Plan, entries: Plan[]) {
