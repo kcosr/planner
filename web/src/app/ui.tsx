@@ -29,6 +29,14 @@ export function IconButton({
 
 const DialogStatus = createContext<RefCallback<HTMLDivElement> | null>(null)
 
+const ActiveDialog = createContext<HTMLDialogElement | null>(null)
+
+/** Keep an existing error reachable as dialogs open and close, even offline. */
+export function DialogNotice({ children }: { children: ReactNode }) {
+  const dialog = useContext(ActiveDialog)
+  return dialog && children ? createPortal(children, dialog) : children
+}
+
 export function ShellLayout({
   ref,
   children,
@@ -57,7 +65,7 @@ export function ShellLayout({
   return (
     <DialogStatus.Provider value={register}>
       <div className="app" ref={ref}>
-        {children}
+        <ActiveDialog.Provider value={active?.closest('dialog') ?? null}>{children}</ActiveDialog.Provider>
         <div role="status" className="toast-region">
           {active ? createPortal(notice, active) : notice}
         </div>
@@ -147,7 +155,7 @@ export function Dialog({
   useEffect(() => {
     if (!isMenu) return
     const dialog = ref.current!
-    dialog.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
+    dialog.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus({ preventScroll: true })
     if (!anchor?.isConnected) return
     const place = () => {
       const rect = anchor.getBoundingClientRect()
@@ -186,15 +194,16 @@ export function Dialog({
       }}
       onKeyDown={(e) => {
         const target = e.target
-        if (
-          !(target instanceof HTMLButtonElement) ||
-          e.defaultPrevented ||
-          e.altKey ||
-          e.ctrlKey ||
-          e.metaKey ||
-          e.nativeEvent.isComposing
-        )
+        if (e.defaultPrevented || e.nativeEvent.isComposing) return
+        if (e.key === 'Escape') {
+          // Let a search field clear itself first. Otherwise handle Escape here,
+          // before the browser can force a close on a later press.
+          if (target instanceof HTMLInputElement && target.type === 'search' && target.value) return
+          e.preventDefault()
+          if (!locked && !e.repeat) onBack()
           return
+        }
+        if (!(target instanceof HTMLButtonElement) || e.altKey || e.ctrlKey || e.metaKey) return
         if (
           !e.currentTarget.querySelector('.options, [role="menu"], .seriesPrompt') ||
           !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
@@ -202,9 +211,9 @@ export function Dialog({
           return
         const buttons = Array.from(
           e.currentTarget.querySelectorAll<HTMLButtonElement>(
-            menu ? '[role="menuitem"]:not(:disabled)' : 'button:not(:disabled)',
+            menu ? '[role^="menuitem"]:not(:disabled)' : 'button:not(:disabled)',
           ),
-        ).filter((b) => !b.closest('.toast-region') && b.getClientRects().length)
+        ).filter((b) => !b.closest('.toast-region, .plannerFault') && b.getClientRects().length)
         const index = buttons.indexOf(target)
         if (index < 0) return
         e.preventDefault()
@@ -217,7 +226,17 @@ export function Dialog({
         buttons[to].focus()
       }}
       onCancel={(e) => {
+        // React also passes on the cancel of a menu or dialog opened from here.
+        if (e.target !== e.currentTarget || !e.cancelable) return
         e.preventDefault()
+        if (!locked) onBack()
+      }}
+      onClose={(e) => {
+        // A native close request can be noncancelable. Restore the still-mounted
+        // dialog before asking to go back, so a confirmation opens above it.
+        const dialog = e.currentTarget
+        if (e.target !== dialog || !dialog.isConnected || dialog.open) return
+        dialog.showModal()
         if (!locked) onBack()
       }}
     >

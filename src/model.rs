@@ -6,8 +6,12 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-// Earlier replicas reject plans with a list and a saved view of the same name.
-pub(crate) const SYNC_PROTOCOL: i64 = 2;
+pub use crate::time::{Completion, DueRepeat};
+
+// Earlier replicas and servers reject the repeating deadlines, completion
+// history, view conditions, creation times, keep-on-list flags, checklists,
+// added notes and copied tasks carried by protocol 3 records and commands.
+pub(crate) const SYNC_PROTOCOL: i64 = 3;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -24,9 +28,10 @@ pub(crate) fn check_sync_protocol(server: i64, phone: i64) -> Result<()> {
 }
 
 macro_rules! record{
-    ($name:ident {$($body:tt)*})=>{
+    ($(#[$attr:meta])* $name:ident {$($body:tt)*})=>{
         #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq,JsonSchema,Default)]
         #[serde(deny_unknown_fields)]
+        $(#[$attr])*
         pub struct $name { $($body)* }
     }
 }
@@ -34,6 +39,8 @@ record!(List {
     pub id:Uuid, #[serde(default)]pub revision:i64, pub name:String, #[serde(default)]pub order:i64,
     /// An empty marker follows the current theme. A custom marker uses #RRGGBB.
     #[serde(default)]pub color:String,
+    /// Leave every task here out of Calendar's Unscheduled section.
+    #[serde(default)]pub keep_on_list:bool,
 });
 impl List {
     pub(crate) fn validate_color(color: &str) -> Result<()> {
@@ -57,8 +64,17 @@ record!(View {
     pub lists:Vec<Uuid>, pub exclude_lists:Vec<Uuid>,
     pub tags_all:Vec<Uuid>, pub tags_any:Vec<Uuid>, pub tags_none:Vec<Uuid>,
     pub focus:bool,
+    // Deadline choices widen each other. Everything else narrows the view.
+    #[serde(default)]pub overdue:bool, pub due_within_days:Option<u32>,
+    #[serde(default)]pub no_upcoming:bool, #[serde(default)]pub untagged:bool,
+    #[serde(default)]pub recurring:bool,
 });
 impl View {
+    /// A view can look at most a year ahead, counting today as day 0.
+    pub const MAX_DUE_WITHIN: u32 = 366;
+    pub fn has_deadline(&self) -> bool {
+        self.overdue || self.due_within_days.is_some()
+    }
     pub fn list_ids(&self) -> impl Iterator<Item = &Uuid> {
         self.lists.iter().chain(&self.exclude_lists)
     }
@@ -75,13 +91,54 @@ pub fn matches_tags(tags: &[Uuid], all: &[Uuid], any: &[Uuid], none: &[Uuid]) ->
         && (any.is_empty() || any.iter().any(|id| tags.contains(id)))
         && !none.iter().any(|id| tags.contains(id))
 }
-record!(Item {
+// Derive the field codec on Item itself so every read (SQLite, Undo,
+// sync and the phone's working copies) can canonicalize the same rule.
+record!(#[serde(remote = "Self")] Item {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub title:String,pub list:Uuid,
     #[serde(default)]pub order:i64,#[serde(default)]pub tags:Vec<Uuid>,#[serde(default)]pub plans:Vec<Plan>,
     #[serde(default)]pub event:bool,#[serde(default)]pub done:bool,#[serde(default)]pub focus:bool,
-    pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,#[serde(default)]pub monthly:bool,
-    pub month_anchor:Option<u32>,#[serde(default)]pub notes:String,#[serde(default)]pub url:String,
-    #[serde(default)]pub timing:String,
+    pub due:Option<NaiveDate>,#[serde(default)]pub due_alert:String,
+    /// Repeat rule for the deadline. Sessions and appointments repeat separately.
+    pub due_repeat:Option<DueRepeat>,
+    /// Settled occurrences in the order they were completed. Kept if the rule is removed.
+    #[serde(default)]pub completions:Vec<Completion>,
+    #[serde(default)]pub notes:String,#[serde(default)]pub url:String,
+    #[serde(default)]pub timing:String,#[serde(default)]pub checklist:Vec<Step>,
+    /// Leave this task out of Calendar's Unscheduled section.
+    #[serde(default)]pub keep_on_list:bool,
+    /// Null when the original capture time was never recorded.
+    pub created_at:Option<DateTime<Utc>>,
+});
+impl Serialize for Item {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Item {
+    fn deserialize<D: serde::Deserializer<'de>>(reader: D) -> std::result::Result<Self, D::Error> {
+        let mut item = Self::deserialize(reader)?;
+        if let (Some(rule), Some(due)) = (item.due_repeat, item.due) {
+            item.due_repeat = Some(rule.canonical(due));
+        }
+        Ok(item)
+    }
+}
+
+impl Item {
+    /// A repeating deadline or any repeating session or appointment.
+    pub fn recurring(&self) -> bool {
+        self.due_repeat.is_some() || self.plans.iter().any(|p| p.repeat.is_some())
+    }
+}
+// A step keeps its identity and revision when it is renamed or moved, so two
+// devices can change different steps of one task independently.
+record!(Step {
+    pub id:Uuid,#[serde(default)]pub revision:i64,pub title:String,
+    #[serde(default)]pub done:bool,#[serde(default)]pub order:i64,
 });
 record!(Plan {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,
@@ -155,5 +212,6 @@ pub fn normalize(data: &mut Data) {
     data.items.sort_by_key(|i| (i.list, i.order, i.id));
     for i in &mut data.items {
         i.plans.sort_by_key(|p| (p.day, p.start, p.order, p.id));
+        i.checklist.sort_by_key(|s| (s.order, s.id));
     }
 }

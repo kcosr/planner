@@ -98,7 +98,11 @@ public final class PlannerLiveTest {
             web(origin, cookie, "/api/ops/dismiss_reminder", cancel, 200);
             var dismissed = AlarmQueue.read(PlannerApi.alarms(origin, paired.token()), System.currentTimeMillis());
             assertEquals(2, dismissed.pending().size());
-            var replaced = snoozed.replace(dismissed, System.currentTimeMillis()).next();
+            var ledger = AlarmQueue.Ledger.start("plan", snoozed);
+            var refresh = ledger.evaluate(dismissed, dismissed.refreshed(), dismissed.refreshed(), 0);
+            assertTrue(refresh.change().due().isEmpty());
+            var replaced = refresh.complete().queue();
+            assertEquals(dismissed.pending(), replaced.pending());
             assertTrue(replaced.advance(snoozed.nextTime()).due().isEmpty());
             assertEquals(deadline, replaced.pending().get(1));
             var settings = state.getJSONObject("settings");

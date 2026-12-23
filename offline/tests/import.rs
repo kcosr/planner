@@ -1,7 +1,7 @@
 use chrono::{TimeZone, Utc};
 use planner_offline::{
     import::{build, merge, preview},
-    model::{Data, Item, List, Plan, Tag, View},
+    model::{Completion, Data, Item, List, Plan, Tag, View},
     time,
 };
 use serde_json::{Value, json};
@@ -106,6 +106,39 @@ fn collision_review_guards_the_preview_and_preserves_phone_controls() {
         build(&phone, &remote, &args, None).unwrap_err().code,
         "conflict"
     );
+}
+
+#[test]
+fn recovered_completions_get_independent_ids_without_redirecting_tags() {
+    let mut remote = plan("UTC", "Errand");
+    let tag = remote.tags[0].id;
+    let history = Completion {
+        id: tag,
+        due: "2026-12-01".parse().unwrap(),
+        completed_on: "2026-12-01".parse().unwrap(),
+        next_due: "2026-12-02".parse().unwrap(),
+    };
+    for _ in 0..2 {
+        let mut item = task(&remote);
+        item.completions.push(history.clone());
+        remote.items.push(item);
+    }
+    let mut phone = remote.clone();
+    for item in &mut phone.items {
+        item.title = "Edited offline".into();
+    }
+    let summary = preview(&phone, &remote, &json!({}), Some(&remote)).unwrap();
+    let copy = build(&phone, &remote, &summary, Some(&remote)).unwrap();
+    assert_eq!(copy.items.len(), 2);
+    let mut ids = std::collections::HashSet::from([tag]);
+    for item in &copy.items {
+        assert_eq!(item.tags, vec![tag]);
+        let mut entry = item.completions[0].clone();
+        assert!(ids.insert(entry.id));
+        entry.id = tag;
+        assert_eq!(entry, history);
+    }
+    merge(&remote, &copy, Uuid::new_v4(), 11).unwrap();
 }
 
 #[test]
@@ -594,5 +627,155 @@ fn catalog_review_ignores_revisions_reordering_and_already_synced_edits() {
     assert_eq!(
         preview(&phone, &phone, &json!({}), Some(&confirmed)).unwrap()["differing"],
         json!([])
+    );
+}
+
+#[test]
+fn import_carries_keep_choices_capture_times_and_view_conditions() {
+    let captured = Utc.with_ymd_and_hms(2026, 11, 2, 9, 0, 0).unwrap();
+    let mut phone = plan("UTC", "Trips");
+    phone.lists[0].keep_on_list = true;
+    phone.items.push(Item {
+        created_at: Some(captured),
+        ..task(&phone)
+    });
+    phone.views.push(View {
+        id: Uuid::new_v4(),
+        name: "This week".into(),
+        due_within_days: Some(7),
+        overdue: true,
+        ..View::default()
+    });
+    let remote = plan("UTC", "Work");
+    let mut args = preview(&phone, &remote, &json!({}), None).unwrap();
+    let choose = |choice: Value| json!({phone.lists[0].id.to_string():choice});
+
+    // A renamed copy keeps the list setting and leaves the task alone.
+    args["choices"] = choose(json!({"rename":"Phone inbox"}));
+    let copy = build(&phone, &remote, &args, None).unwrap();
+    assert!(copy.lists[0].keep_on_list && !copy.items[0].keep_on_list);
+    assert_eq!(copy.items[0].created_at, Some(captured));
+    assert_eq!(copy.views[0].due_within_days, Some(7));
+    assert!(copy.views[0].overdue);
+    merge(&remote, &copy, Uuid::new_v4(), 9).unwrap();
+
+    // The existing server list keeps its own setting. The task keeps its place.
+    args["choices"] = choose(json!({"target":remote.lists[0].id}));
+    let joined = build(&phone, &remote, &args, None).unwrap();
+    assert!(joined.lists.is_empty());
+    assert!(joined.items[0].keep_on_list);
+}
+
+#[test]
+fn recovery_reviews_keep_and_condition_edits_but_not_a_learned_capture_time() {
+    let confirmed = with_catalog();
+    let mut remote = confirmed.clone();
+    remote.items[0].created_at = Some(Utc.with_ymd_and_hms(2026, 11, 2, 9, 0, 0).unwrap());
+    let mut phone = confirmed.clone();
+    let same = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(same["differing"], json!([]));
+    phone.lists[0].keep_on_list = true;
+    phone.views[0].no_upcoming = true;
+    let summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(summary["differing"][0]["changes"], json!(["keep_on_list"]));
+    assert_eq!(summary["differing"][1]["changes"], json!(["filters"]));
+}
+
+#[test]
+fn joining_the_same_list_after_detach_keeps_the_tasks_effective_setting() {
+    let confirmed = plan("UTC", "Trips");
+    let mut phone = confirmed.clone();
+    phone.lists[0].keep_on_list = true;
+    phone.items.push(task(&phone));
+    let mut args = preview(&phone, &confirmed, &json!({}), Some(&confirmed)).unwrap();
+    args["ignore"] = json!([phone.lists[0].id]);
+    let added = build(&phone, &confirmed, &args, Some(&confirmed)).unwrap();
+    assert!(added.lists.is_empty());
+    assert_eq!(added.items[0].list, confirmed.lists[0].id);
+    assert!(added.items[0].keep_on_list);
+}
+
+#[test]
+fn a_renamed_server_tag_cannot_merge_opposing_view_groups() {
+    let confirmed = plan("UTC", "Travel");
+    let mut remote = confirmed.clone();
+    remote.tags[0].name = "Trips".into();
+    let mut phone = confirmed.clone();
+    let id = Uuid::new_v4();
+    phone.tags.push(Tag {
+        id,
+        name: "Trips".into(),
+        revision: 2,
+    });
+    phone.views.push(View {
+        id: Uuid::new_v4(),
+        name: "Keep separate".into(),
+        tags_all: vec![phone.tags[0].id],
+        tags_none: vec![id],
+        ..Default::default()
+    });
+    phone.items.push(task(&phone));
+    let mut args = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(args["collisions"][0]["id"], json!(id));
+    args["choices"] = json!({id.to_string():{"rename":"New trips"}});
+    let added = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
+    assert_ne!(added.views[0].tags_all, added.views[0].tags_none);
+    assert_eq!(added.tags[0].name, "New trips");
+    merge(&remote, &added, Uuid::new_v4(), 4).unwrap();
+}
+
+#[test]
+fn importing_a_dismissed_long_snooze_retains_its_effective_time() {
+    let mut phone = plan("UTC", "Work");
+    let remote = phone.clone();
+    let jan = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
+    let snooze = Utc.with_ymd_and_hms(2027, 2, 5, 9, 0, 0).unwrap();
+    let mut item = task(&phone);
+    item.plans[0] = Plan {
+        id: Uuid::new_v4(),
+        day: jan.date_naive(),
+        start: Some(540),
+        minutes: 30,
+        alert: "0".into(),
+        revision: 3,
+        ..Plan::default()
+    };
+    phone.items.push(item);
+    let original = time::alarms(&phone, jan, jan + chrono::Duration::days(1))
+        .pop()
+        .unwrap();
+    time::set_override(&mut phone, &original.id, Some(snooze), 5).unwrap();
+    time::set_override(&mut phone, &original.id, None, 6).unwrap();
+
+    let summary = preview(&phone, &remote, &json!({}), None).unwrap();
+    assert_eq!(summary["untransferred"], 0);
+    let additions = build(&phone, &remote, &json!({"stamp":summary["stamp"]}), None).unwrap();
+    // Import must not bypass the normal check for a later snooze or
+    // apply a dismissal marker to an alert that is still scheduled.
+    for (at, prior) in [
+        (Value::Null, original.at),
+        (json!(snooze.timestamp_millis()), snooze.timestamp_millis()),
+    ] {
+        let mut bad = additions.clone();
+        let record = &mut bad.settings.get_mut("reminder_overrides").unwrap()[&original.id];
+        record["at"] = at;
+        record["dismissed_snooze"] = json!(prior);
+        assert!(merge(&remote, &bad, Uuid::new_v4(), 7).is_err());
+    }
+    let mut merged = merge(&remote, &additions, Uuid::new_v4(), 7).unwrap();
+    time::prune_overrides(&mut merged, snooze + chrono::Duration::days(1));
+    assert_eq!(
+        merged
+            .settings
+            .get("reminder_overrides")
+            .and_then(|v| v.get(&original.id)),
+        Some(&json!({"at":null, "revision":7, "dismissed_snooze":snooze.timestamp_millis()}))
+    );
+    time::prune_overrides(&mut merged, snooze + chrono::Duration::days(31));
+    assert!(
+        merged
+            .settings
+            .get("reminder_overrides")
+            .is_none_or(|v| v.get(&original.id).is_none())
     );
 }

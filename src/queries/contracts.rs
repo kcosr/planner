@@ -1,5 +1,6 @@
 //! Public JSON contracts. Collection rows keep stable source IDs, with occurrence
 //! IDs on schedules so callers can edit a series or one selected date.
+use crate::time::{Completion, DueRepeat};
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,8 @@ choices!(Kind {
     DayEntry,
     Session,
     Event,
-    Reminder
+    Reminder,
+    Completion
 });
 choices!(Layout {
     Tasks,
@@ -35,6 +37,8 @@ choices!(Sort {
     Manual,
     Title,
     Due,
+    Starred,
+    Created,
     Time,
     Kind
 });
@@ -47,6 +51,12 @@ choices!(Placement {
     NoUpcoming
 });
 choices!(Status { Open, Completed });
+choices!(ChecklistState {
+    None,
+    Any,
+    Incomplete,
+    Complete
+});
 choices!(SessionStatus { Planned, Finished });
 choices!(ViewSource { BuiltIn, Saved });
 choices!(Group {
@@ -110,8 +120,10 @@ pub(super) struct Filter {
     pub tags_none: Vec<String>,
     /// True for items without tags, false for items with at least one.
     pub untagged: Option<bool>,
-    /// All words must occur in the title, notes, URL, labels or other visible fields.
+    /// All words must occur in the title, notes, checklist, URL, labels or other visible fields.
     pub text: Option<String>,
+    /// Same HTTP or HTTPS address as the item's link. Letter case in the host and a missing slash after it are ignored. The path, query and fragment must match exactly. Finds open and completed tasks unless status is set. Use text to search part of an address.
+    pub url: Option<String>,
     /// Limit a mixed collection to these result kinds.
     #[serde(default)]
     pub kinds: Vec<Kind>,
@@ -122,25 +134,29 @@ pub(super) struct Filter {
     /// Restrict matches to one Day list entry, series or session UUID.
     pub plan_id: Option<Uuid>,
     pub starred: Option<bool>,
-    /// Completion of the task, independently of its sessions.
+    /// Whether a task is kept on its list, individually or through the whole list. Calendar's Unscheduled section shows open tasks with placement none and keep_on_list false.
+    pub keep_on_list: Option<bool>,
+    /// Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date.
     pub status: Option<Status>,
+    /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
+    pub checklist: Option<ChecklistState>,
     /// Only tasks or sessions with a matching timed session on the selected dates.
     pub session_status: Option<SessionStatus>,
     /// Whether a task is incomplete with a deadline before today's local date.
     pub overdue: Option<bool>,
-    /// Whether the selected session ended unfinished or the Day list entry is unfinished on a past day.
+    /// Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.
     pub missed: Option<bool>,
     /// None means no placements. Upcoming includes in-progress work. Both requires timed and untimed placements in the selected range.
     pub placement: Option<Placement>,
     /// Restrict to tasks with or without a due date.
     pub has_due: Option<bool>,
-    /// Inclusive first due date. A monthly deadline can match a future occurrence.
+    /// Inclusive first due date. A repeating deadline can match a future occurrence. One that repeats after completion only has its current date.
     pub due_from: Option<String>,
     /// Inclusive last due date. Independent of the schedule range.
     pub due_to: Option<String>,
-    /// Restrict to recurring schedules, including monthly deadlines on tasks.
+    /// Restrict to recurring schedules, including repeating deadlines on tasks. On completion rows this tests the current parent task and requires list_tasks, list_sessions and get_day_list.
     pub recurring: Option<bool>,
-    /// YYYY-MM-DD, today, yesterday, tomorrow, this_week, last_week or next_week (Monday start). Resolves in Planner's zone.
+    /// YYYY-MM-DD, today, yesterday, tomorrow, this_week, last_week or next_week (Monday start). Resolves in Planner's zone. Applies to the actual completion date in list_completions.
     pub date: Option<String>,
     /// Inclusive start date instead of date. Supply to as well. Up to 366 days per expansion.
     pub from: Option<String>,
@@ -150,8 +166,9 @@ pub(super) struct Filter {
     pub start: Option<String>,
     /// End of daily interval (HH:MM, exclusive, allows 24:00).
     pub end: Option<String>,
-    /// Default is view order or kind grouping for search.
+    /// Default is view order or kind grouping for search. Starred puts stars first. Created starts with the oldest. Changing the sort never changes the saved manual order.
     pub sort: Option<Sort>,
+    /// Reverse the sort. Rows without a due or creation date always come last.
     #[serde(default)]
     pub descending: bool,
     /// Rows per page, 1 to 500. Defaults to 50.
@@ -227,6 +244,16 @@ pub(super) struct ViewInfo {
     /// Any of these tags excludes the item.
     pub tags_none: Option<Vec<Label>>,
     pub focus: bool,
+    /// Matches open tasks due before today. Either deadline condition is enough.
+    pub overdue: bool,
+    /// Matches tasks due from today through this many days ahead. Null does not look ahead.
+    pub due_within_days: Option<u32>,
+    /// Matches tasks without an unfinished plan today or later.
+    pub no_upcoming: bool,
+    /// Matches items without tags.
+    pub untagged: bool,
+    /// Matches items with a repeating placement or deadline.
+    pub recurring: bool,
     pub unscheduled: bool,
     pub default_layout: Layout,
     pub default_dated_layout: Layout,
@@ -279,7 +306,9 @@ pub(super) struct Schedule {
     pub minutes: Option<i32>,
     pub order: i64,
     pub finished: bool,
-    pub missed: bool,
+    /// Whether this unfinished placement was missed. Omitted on task placements without list_tasks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missed: Option<bool>,
     pub repeat: Option<String>,
     pub until: Option<NaiveDate>,
     pub skip: Vec<NaiveDate>,
@@ -287,6 +316,22 @@ pub(super) struct Schedule {
     pub timing: Option<Timing>,
     /// Preserved Day list clock after conversion into a timed session.
     pub carry: Option<String>,
+}
+
+/// One checklist step. Use its own ID and revision with the step commands.
+#[derive(Serialize, JsonSchema)]
+pub(super) struct ChecklistStep {
+    pub id: Uuid,
+    pub revision: i64,
+    pub title: String,
+    pub done: bool,
+}
+
+/// Checked steps out of all steps in the task's checklist.
+#[derive(Serialize, JsonSchema)]
+pub(super) struct Progress {
+    pub completed: usize,
+    pub total: usize,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -301,7 +346,9 @@ pub(super) struct Trigger {
 }
 
 // Optional fields are omitted unless they apply to this kind of row and are
-// authorized. A detail response includes the entire original notes field.
+// authorized. History appears on tasks that have completed an occurrence. A
+// detail response includes the entire original notes field, every checklist step
+// in order and the most recent completions first.
 macro_rules! row {
     ($($name:ident : $value:ty),+ $(,)?)=>{
         #[derive(Serialize,JsonSchema)]
@@ -324,8 +371,10 @@ macro_rules! row {
     }
 }
 row!(
-    order:i64, color:String, view:ViewInfo, excluded:Vec<Kind>, zone:String,
+    order:i64, color:String, keep_on_list:bool, created_at:DateTime<Utc>, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
-    starred:bool, done:bool, due:NaiveDate, monthly:bool, month_anchor:u32, overdue:bool,
+    checklist:Vec<ChecklistStep>, checklist_progress:Progress,
+    starred:bool, done:bool, due:NaiveDate, due_repeat:DueRepeat, overdue:bool,
+    last_completed:NaiveDate, completion_count:usize, completions:Vec<Completion>, completion:Completion,
     due_alert:Timing, timing:String, schedules:Vec<Schedule>, schedule:Schedule, reminder:Trigger,
 );

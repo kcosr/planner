@@ -1,16 +1,23 @@
 use super::*;
 
-const NOW: i64 = 1_798_761_600_000;
-const LIST: &str = "00000000-0000-4000-8000-000000000001";
-const DEVICE: &str = "00000000-0000-4000-8000-000000000002";
-const EPOCH: &str = "00000000-0000-4000-8000-000000000003";
-const TASK: &str = "00000000-0000-4000-8000-000000000004";
-const PLAN: &str = "00000000-0000-4000-8000-000000000005";
-const OTHER: &str = "00000000-0000-4000-8000-000000000006";
+mod alerts;
+mod checklist;
+mod combined;
+mod copies;
+mod day_order;
+mod recurrence;
 
-fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
+pub(super) const NOW: i64 = 1_798_761_600_000;
+pub(super) const LIST: &str = "00000000-0000-4000-8000-000000000001";
+pub(super) const DEVICE: &str = "00000000-0000-4000-8000-000000000002";
+pub(super) const EPOCH: &str = "00000000-0000-4000-8000-000000000003";
+pub(super) const TASK: &str = "00000000-0000-4000-8000-000000000004";
+pub(super) const PLAN: &str = "00000000-0000-4000-8000-000000000005";
+pub(super) const OTHER: &str = "00000000-0000-4000-8000-000000000006";
+
+pub(super) fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     let mut v = json!({
-        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":6,"protocol":SYNC_PROTOCOL,"complete":true,
+        "device_id":DEVICE,"epoch":EPOCH,"seq":seq,"alarm_seq":seq,"format":9,"protocol":SYNC_PROTOCOL,"complete":true,
         "after":after,"items":items,"lists":[],"views":[],"tags":[],"settings":{},
         "removed":{"items":[],"lists":[],"views":[],"tags":[],"settings":[]}
     });
@@ -21,11 +28,11 @@ fn feed(after: Option<i64>, seq: i64, items: Value) -> Value {
     v
 }
 
-fn item(name: &str, notes: &str, revision: i64) -> Value {
+pub(super) fn item(name: &str, notes: &str, revision: i64) -> Value {
     json!({"id":TASK,"revision":revision,"title":name,"notes":notes,"list":LIST})
 }
 
-fn call(state: &mut Value, op: &str, arg: Value) -> Result<Value> {
+pub(super) fn call(state: &mut Value, op: &str, arg: Value) -> Result<Value> {
     // Every call crosses the persistence boundary like a process restart.
     let response = run(json!({"state":state,"op":op,"arg":arg,"now":NOW}))?;
     if let Some(next) = response.get("state") {
@@ -35,31 +42,31 @@ fn call(state: &mut Value, op: &str, arg: Value) -> Result<Value> {
     Ok(response["result"].clone())
 }
 
-fn get(s: &mut Value, op: &str) -> Value {
+pub(super) fn get(s: &mut Value, op: &str) -> Value {
     call(s, op, json!({})).unwrap()
 }
 
-fn paired(items: Value) -> Value {
+pub(super) fn paired(items: Value) -> Value {
     let mut s = Value::Null;
     call(&mut s, "pull", feed(None, 40, items)).unwrap();
     s
 }
 
-fn step(name: &str, args: Value) -> Value {
+pub(super) fn step(name: &str, args: Value) -> Value {
     json!({"name":name,"arguments":args})
 }
 
-fn batch(steps: Value) -> Value {
+pub(super) fn batch(steps: Value) -> Value {
     json!({"operation_id":Uuid::new_v4(),"action":"batch","body":{"guard":[],"steps":steps}})
 }
 
-fn edit(s: &mut Value, name: &str, args: Value) -> Value {
+pub(super) fn edit(s: &mut Value, name: &str, args: Value) -> Value {
     let action = batch(json!([step(name, args)]));
     call(s, "edit", action.clone()).unwrap();
     action["operation_id"].clone()
 }
 
-fn update(s: &mut Value, title: &str, notes: &str) -> Value {
+pub(super) fn update(s: &mut Value, title: &str, notes: &str) -> Value {
     edit(
         s,
         "update_task",
@@ -67,11 +74,11 @@ fn update(s: &mut Value, title: &str, notes: &str) -> Value {
     )
 }
 
-fn attempt(s: &mut Value) -> Value {
+pub(super) fn attempt(s: &mut Value) -> Value {
     serde_json::from_str(get(s, "attempt").as_str().unwrap()).unwrap()
 }
 
-fn ack(s: &mut Value, msg: &Value, seq: i64, undoable: bool) {
+pub(super) fn ack(s: &mut Value, msg: &Value, seq: i64, undoable: bool) {
     call(
         s,
         "receipt",
@@ -80,12 +87,43 @@ fn ack(s: &mut Value, msg: &Value, seq: i64, undoable: bool) {
     .unwrap();
 }
 
-fn undo(s: &mut Value, id: Value) -> Result<Value> {
+pub(super) fn undo(s: &mut Value, id: Value) -> Result<Value> {
     call(
         s,
         "edit",
         json!({"operation_id":Uuid::new_v4(),"action":"undo","body":{"undo_id":id}}),
     )
+}
+
+#[test]
+fn a_filtered_group_is_checked_at_local_capture_only() {
+    let mut s = paired(json!([item("Pack", "", 40)]));
+    let mut action = batch(json!([step(
+        "complete_task",
+        json!({"id":TASK,"expected_revision":40})
+    )]));
+    action["body"]["guard"] = json!([{"id":TASK,"revision":40}]);
+    action["body"]["group"] = json!({"labels":[{"id":LIST,"revision":1}]});
+
+    // After a local save, a later list rename must not invalidate the task.
+    let mut rename = feed(Some(40), 41, json!([]));
+    rename["lists"] = json!([{"id":LIST,"name":"Home","revision":41,"order":0}]);
+    let mut late = s.clone();
+    call(&mut s, "edit", action.clone()).unwrap();
+    call(&mut s, "pull", rename.clone()).unwrap();
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["done"], true);
+    let sent = attempt(&mut s);
+    assert!(sent["body"].get("group").is_none());
+    assert_eq!(sent["body"]["steps"][0]["name"], "complete_task");
+
+    // A rename that arrived first must prevent capture of the stale group.
+    call(&mut late, "pull", rename).unwrap();
+    assert_eq!(
+        call(&mut late, "edit", action).unwrap_err().code,
+        "conflict"
+    );
+    assert_eq!(get(&mut late, "snapshot")["items"][0]["done"], false);
+    assert_eq!(get(&mut late, "status")["pending"], 0);
 }
 
 #[test]
@@ -192,6 +230,7 @@ fn conflicting_note_blocks_dependent_edit_but_allows_a_star() {
     server["focus"] = json!(true);
     call(&mut s, "pull", feed(Some(41), 42, json!([server]))).unwrap();
     let seq = get(&mut s, "status")["generation"].clone();
+    assert!(get(&mut s, "status")["undo_id"].is_string());
     call(
         &mut s,
         "resolve",
@@ -199,12 +238,302 @@ fn conflicting_note_blocks_dependent_edit_but_allows_a_star() {
     )
     .unwrap();
     let snapshot = get(&mut s, "snapshot");
+    assert!(get(&mut s, "status")["undo_id"].is_null());
     assert_eq!(snapshot["items"][0]["notes"], "Phone version two");
     assert_eq!(snapshot["items"][0]["focus"], true);
     assert_eq!(
         attempt(&mut s)["body"]["steps"][0]["arguments"]["notes"],
         "Phone"
     );
+}
+
+#[test]
+fn appended_note_joins_a_desktop_edit_without_review_and_sends_only_the_addition() {
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"First"}));
+    let id = edit(&mut s, "append_note", json!({"id":TASK,"text":"Second"}));
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Original\n\nFirst\n\nSecond"
+    );
+    // A desktop client renamed and completed the task and rewrote its notes.
+    let mut remote = item("Renamed", "Desktop", 41);
+    remote["done"] = json!(true);
+    call(&mut s, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"], json!([]));
+    assert_eq!(status["pending"], 2);
+    let row = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(row["notes"], "Desktop\n\nFirst\n\nSecond");
+    assert_eq!(row["title"], "Renamed");
+    assert_eq!(row["done"], true);
+    let msg = attempt(&mut s);
+    assert_eq!(
+        msg["body"]["steps"],
+        json!([step("append_note", json!({"id":TASK,"text":"First"}))])
+    );
+    // A lost reply keeps the identical attempt. The confirmed text is then
+    // part of the server copy and must not be added again.
+    assert_eq!(attempt(&mut s), msg);
+    ack(&mut s, &msg, 42, true);
+    let mut remote = item("Renamed", "Desktop\n\nFirst", 42);
+    remote["done"] = json!(true);
+    call(&mut s, "pull", feed(Some(41), 42, json!([remote.clone()]))).unwrap();
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nFirst\n\nSecond"
+    );
+    undo(&mut s, id).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nFirst"
+    );
+}
+
+#[test]
+fn appended_note_waits_for_review_if_the_task_was_deleted_or_also_rewritten() {
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"Phone"}));
+    let mut removed = feed(Some(40), 41, json!([]));
+    removed["removed"]["items"] = json!([TASK]);
+    call(&mut s, "pull", removed).unwrap();
+    let status = get(&mut s, "status");
+    let conflict = &status["conflicts"][0];
+    assert_eq!(conflict["phone"]["items"][0]["notes"], "Original\n\nPhone");
+    call(
+        &mut s,
+        "resolve",
+        json!({"id":conflict["id"],"review_seq":status["generation"],"choice":"copy"}),
+    )
+    .unwrap();
+    let copy = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(copy["notes"], "Original\n\nPhone");
+    assert_ne!(copy["id"], TASK);
+
+    // Replacing the text is still a decision for the owner.
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    let rev = s["working"]["items"][0]["revision"].clone();
+    call(
+        &mut s,
+        "edit",
+        batch(json!([
+            step(
+                "update_task",
+                json!({"id":TASK,"expected_revision":rev,"notes":"Rewritten"})
+            ),
+            step("append_note", json!({"id":TASK,"text":"Phone"}))
+        ])),
+    )
+    .unwrap();
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([item("A", "Desktop", 41)])),
+    )
+    .unwrap();
+    assert_eq!(
+        get(&mut s, "status")["conflicts"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+}
+
+const LINK: &str = "https://example.test/read?a=1#top";
+
+fn linked(url: &str, notes: &str, revision: i64) -> Value {
+    let mut row = item("A", notes, revision);
+    row["url"] = json!(url);
+    row
+}
+
+/// Add a note chosen by its link, then receive the desktop copy of the task.
+fn append_by_link(remote: Value) -> Value {
+    let mut s = paired(json!([linked(LINK, "Original", 40)]));
+    edit(
+        &mut s,
+        "append_note",
+        json!({"id":TASK,"text":"Phone","expected_url":LINK}),
+    );
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Original\n\nPhone"
+    );
+    call(&mut s, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    s
+}
+
+fn resolve(s: &mut Value, mut choice: Value) -> Result<Value> {
+    let status = get(s, "status");
+    choice["id"] = status["conflicts"][0]["id"].clone();
+    choice["review_seq"] = status["generation"].clone();
+    call(s, "resolve", choice)
+}
+
+#[test]
+fn note_chosen_by_link_joins_desktop_notes_while_the_address_is_the_same() {
+    let mut s = append_by_link(linked("https://EXAMPLE.test/read?a=1#top", "Desktop", 41));
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nPhone"
+    );
+    assert_eq!(
+        attempt(&mut s)["body"]["steps"][0]["arguments"],
+        json!({"id":TASK,"text":"Phone","expected_url":LINK})
+    );
+}
+
+#[test]
+fn note_chosen_by_link_waits_for_review_when_the_address_changes() {
+    let other = "https://example.test/other";
+    for (url, notes) in [(other, "Original"), (other, "Desktop"), ("", "Original")] {
+        let mut s = append_by_link(linked(url, notes, 41));
+        let status = get(&mut s, "status");
+        let conflict = &status["conflicts"][0];
+        assert!(conflict["reason"].as_str().unwrap().contains("link"));
+        assert_eq!(conflict["fields"], json!([format!("{TASK}/notes")]));
+        assert_eq!(conflict["phone"]["items"][0]["notes"], "Original\n\nPhone");
+        let row = get(&mut s, "snapshot")["items"][0].clone();
+        assert_eq!((&row["url"], &row["notes"]), (&json!(url), &json!(notes)));
+        assert_eq!(get(&mut s, "attempt"), Value::Null);
+
+        // Applying it anyway accepts the reviewed link, and only that one.
+        resolve(&mut s, json!({"choice":"phone"})).unwrap();
+        assert_eq!(
+            get(&mut s, "snapshot")["items"][0]["notes"],
+            format!("{notes}\n\nPhone")
+        );
+        assert_eq!(
+            attempt(&mut s)["body"]["steps"][0]["arguments"],
+            json!({"id":TASK,"text":"Phone","expected_url":url})
+        );
+    }
+
+    let mut s = append_by_link(linked(other, "Desktop", 41));
+    resolve(&mut s, json!({"choice":"edit","notes":"Combined"})).unwrap();
+    let row = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(row["notes"], "Combined");
+    assert_eq!(row["url"], other);
+
+    let mut s = append_by_link(linked(other, "Desktop", 41));
+    resolve(&mut s, json!({"choice":"server"})).unwrap();
+    assert_eq!(get(&mut s, "status")["pending"], 0);
+    assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Desktop");
+}
+
+#[test]
+fn a_reviewed_link_or_missing_link_still_guards_the_note_until_it_is_sent() {
+    let other = "https://example.test/other";
+    for (reviewed, next) in [
+        ("", other),
+        ("", LINK),
+        (other, "https://example.test/third"),
+        (other, ""),
+    ] {
+        for sent in [false, true] {
+            let mut s = append_by_link(linked(reviewed, "Desktop", 41));
+            resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            if sent {
+                // The next change reached the server before this attempt did.
+                let msg = attempt(&mut s);
+                call(
+                    &mut s,
+                    "receipt",
+                    json!({"operation_id":msg["operation_id"],"error":Error::new("stale_head","Retry")}),
+                )
+                .unwrap();
+            }
+            let remote = linked(next, "Another page", 42);
+            call(&mut s, "pull", feed(Some(41), 42, json!([remote]))).unwrap();
+            let context = format!("{reviewed:?} to {next:?}, sent: {sent}");
+            let status = get(&mut s, "status");
+            assert_eq!(
+                status["conflicts"].as_array().unwrap().len(),
+                1,
+                "{context}"
+            );
+            assert_eq!(status["conflicts"][0]["server"]["items"][0]["url"], next);
+            assert_eq!(
+                get(&mut s, "snapshot")["items"][0]["notes"],
+                "Another page",
+                "{context}"
+            );
+            assert_eq!(get(&mut s, "attempt"), Value::Null, "{context}");
+            // A second review accepts the new state in the same way.
+            resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            assert_eq!(
+                attempt(&mut s)["body"]["steps"][0]["arguments"],
+                json!({"id":TASK,"text":"Phone","expected_url":next}),
+                "{context}"
+            );
+        }
+
+        // Notes edited after the review still merge while the link holds.
+        let mut s = append_by_link(linked(reviewed, "Desktop", 41));
+        resolve(&mut s, json!({"choice":"phone"})).unwrap();
+        let remote = linked(reviewed, "Desktop again", 42);
+        call(&mut s, "pull", feed(Some(41), 42, json!([remote]))).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        assert_eq!(
+            get(&mut s, "snapshot")["items"][0]["notes"],
+            "Desktop again\n\nPhone"
+        );
+    }
+}
+
+#[test]
+fn plain_append_ignores_a_link_change_and_a_later_phone_link_edit_keeps_the_note() {
+    let mut s = paired(json!([linked(LINK, "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"Phone"}));
+    let other = linked("https://example.test/other", "Desktop", 41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([other]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nPhone"
+    );
+
+    // Changing the link on this phone after adding the note is not a conflict.
+    let mut s = paired(json!([linked(LINK, "Original", 40)]));
+    let append = json!({"id":TASK,"text":"Phone","expected_url":LINK});
+    edit(&mut s, "append_note", append);
+    let rev = s["working"]["items"][0]["revision"].clone();
+    edit(
+        &mut s,
+        "update_task",
+        json!({"id":TASK,"expected_revision":rev,"url":"https://example.test/new"}),
+    );
+    let remote = linked(LINK, "Desktop", 41);
+    call(&mut s, "pull", feed(Some(40), 41, json!([remote]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let row = get(&mut s, "snapshot")["items"][0].clone();
+    assert_eq!(row["notes"], "Desktop\n\nPhone");
+    assert_eq!(row["url"], "https://example.test/new");
+    assert_eq!(attempt(&mut s)["body"]["steps"][0]["name"], "append_note");
+}
+
+#[test]
+fn later_rewrite_of_an_appended_note_is_reviewed_after_a_desktop_edit() {
+    let mut s = paired(json!([item("A", "Original", 40)]));
+    edit(&mut s, "append_note", json!({"id":TASK,"text":"Phone"}));
+    update(&mut s, "A", "Original\n\nPhone, corrected");
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([item("A", "Desktop", 41)])),
+    )
+    .unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(
+        status["conflicts"][0]["phone"]["items"][0]["notes"],
+        "Original\n\nPhone, corrected"
+    );
+    assert_eq!(
+        get(&mut s, "snapshot")["items"][0]["notes"],
+        "Desktop\n\nPhone"
+    );
+    assert_eq!(attempt(&mut s)["body"]["steps"][0]["name"], "append_note");
 }
 
 #[test]
@@ -332,38 +661,33 @@ fn simultaneous_day_capture_relinks_later_schedule_to_the_existing_id() {
         "schedule_day_entry",
         json!({"id":PLAN,"expected_revision":41,"day":"2027-01-14","start":"11:00","minutes":45}),
     );
-    base["revision"] = json!(41);
-    base["plans"] = json!([{"id":OTHER,"revision":41,"day":"2027-01-14","start":null,"order":1024,"minutes":60}]);
-    call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
+    // A is last as requested, but another task reached the date first.
+    let mut first = item("First", "", 41);
+    first["id"] = json!(Uuid::new_v4());
+    first["plans"] =
+        json!([{"id":Uuid::new_v4(),"revision":41,"day":"2027-01-14","order":1024,"minutes":60}]);
+    base["revision"] = json!(42);
+    base["plans"] = json!([{"id":OTHER,"revision":42,"day":"2027-01-14","start":null,"order":2048,"minutes":60}]);
+    call(&mut s, "pull", feed(Some(40), 42, json!([first, base]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
     assert_eq!(get(&mut s, "status")["pending"], 1);
+    let mut reordered = s.clone();
+    base["revision"] = json!(43);
+    base["plans"][0]["revision"] = json!(43);
+    base["plans"][0]["order"] = json!(0);
+    call(&mut reordered, "pull", feed(Some(42), 43, json!([base]))).unwrap();
+    assert!(get(&mut reordered, "attempt").is_null());
+    assert_eq!(
+        get(&mut reordered, "status")["conflicts"][0]["code"],
+        "conflict"
+    );
     let action = attempt(&mut s);
     assert_eq!(action["body"]["steps"][0]["arguments"]["id"], OTHER);
-    assert_eq!(action["body"]["steps"][0]["name"], "schedule_day_entry");
-}
-
-#[test]
-fn monthly_completion_converges_once_even_when_mixed_with_a_title_edit() {
-    let mut base = item("Pay", "", 40);
-    base["due"] = json!("2027-01-31");
-    base["monthly"] = json!(true);
-    let mut s = paired(json!([base]));
-    let save = batch(json!([
-        step(
-            "update_task",
-            json!({"id":TASK,"title":"Pay now","expected_revision":40})
-        ),
-        step("complete_task", json!({"id":TASK,"expected_revision":40}))
-    ]));
-    call(&mut s, "edit", save).unwrap();
-    base["revision"] = json!(41);
-    base["due"] = json!("2027-02-28");
-    base["month_anchor"] = json!(31);
-    call(&mut s, "pull", feed(Some(40), 41, json!([base]))).unwrap();
-    assert_eq!(get(&mut s, "snapshot")["items"][0]["due"], "2027-02-28");
     assert_eq!(
-        attempt(&mut s)["body"]["steps"].as_array().unwrap().len(),
-        1
+        action["body"]["steps"][0]["arguments"]["expected_revision"],
+        42
     );
+    assert_eq!(action["body"]["steps"][0]["name"], "schedule_day_entry");
 }
 
 #[test]
@@ -459,7 +783,7 @@ fn invalid_feeds_and_late_receipts_cannot_replace_the_last_complete_generation()
         ("epoch", json!(OTHER)),
         ("after", json!(39)),
         ("complete", json!(false)),
-        ("format", json!(7)),
+        ("format", json!(8)),
         ("seq", json!(39)),
     ] {
         let mut feed = feed(Some(40), 41, json!([]));
@@ -880,9 +1204,9 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
     let mut s = paired(json!([item("A", "", 40)]));
     update(&mut s, "A", "Phone");
     let mut new = feed(None, 41, json!([item("Desktop", "", 41)]));
-    new["format"] = json!(7);
+    new["format"] = json!(10);
     let mut delta = feed(Some(40), 41, json!([]));
-    delta["format"] = json!(7);
+    delta["format"] = json!(10);
     assert!(call(&mut s, "pull", delta).is_err());
     for (version, target) in [(1, "server"), (SYNC_PROTOCOL + 1, "phone")] {
         let mut bad = new.clone();
@@ -907,16 +1231,16 @@ fn format_upgrade_requires_a_complete_compatible_refresh_and_keeps_pending_work(
             "wrong_format",
             "{path}"
         );
-        assert_eq!(get(&mut s, "status")["format"], 6);
+        assert_eq!(get(&mut s, "status")["format"], 9);
         assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "Phone");
     }
     call(&mut s, "pull", new).unwrap();
-    assert_eq!(get(&mut s, "status")["format"], 7);
+    assert_eq!(get(&mut s, "status")["format"], 10);
     let mut delta = feed(Some(41), 42, json!([]));
-    delta["format"] = json!(7);
+    delta["format"] = json!(10);
     call(&mut s, "pull", delta).unwrap();
     let sent = attempt(&mut s);
-    assert_eq!(sent["format"], 7);
+    assert_eq!(sent["format"], 10);
     assert_eq!(sent["after"], 42);
     assert_eq!(sent["body"]["steps"][0]["arguments"]["notes"], "Phone");
     assert_eq!(get(&mut s, "snapshot")["items"][0]["title"], "Desktop");
@@ -931,7 +1255,7 @@ fn recovery_preview_distinguishes_server_only_edits_from_missing_records() {
     get(&mut s, "detach");
     let mut remote = feed(None, 41, json!([item("Server update", "", 41)]));
     remote["device_id"] = json!(Uuid::new_v4());
-    remote["epoch"] = json!(Uuid::new_v4());
+    // No rollback: the server edit wins over an unchanged phone copy.
     let mut request = json!({"remote":remote});
     let preview = call(&mut s, "preview", request.clone()).unwrap();
     assert_eq!(preview["unchanged"], 1);
@@ -1137,3 +1461,4 @@ fn overdue_batch_rechecks_all_deadline_confirmations_in_order_and_commits_once()
         );
     }
 }
+mod review;

@@ -9,6 +9,119 @@ const nav = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true }).click()
 const heading = (page: Page) => page.getByRole('button', { name: /^Choose date ·/ })
 
+test('Lists and Day share device controls for source names and task tags', async ({ page, planner, browser }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const day = iso(today())
+  const tags = [(await planner.op('create_tag', { name: 'errand' })).id]
+  const task = await planner.op('create_task', { list_id, title: 'Post letter', tags })
+  const work = await planner.op('create_task', { list_id, title: 'Visit shop', tags })
+  await planner.op('add_to_day_list', { task_id: task.id, day })
+  for (const start of ['09:00', '14:00']) {
+    await planner.op('schedule_session', { task_id: work.id, day, start, minutes: 30 })
+  }
+  await planner.op('create_event', { list_id, title: 'Meeting', day, start: '11:00', tags })
+  const names = page.locator('.itemMeta .source')
+  const links = page.locator('.itemMeta .tagLink')
+  const listNames = page.getByRole('checkbox', { name: 'Show list names' })
+  const showTags = page.getByRole('checkbox', { name: 'Show tags' })
+  await expect(names).toHaveCount(2)
+  await expect(links).toHaveText(['#errand', '#errand'])
+  await nav(page, 'Day')
+  await expect(names).toHaveCount(4)
+  await expect(page.locator('.agendaTask .tagLink')).toHaveText('#errand')
+  await expect(page.locator('.agendaRow .tagLink')).toHaveText(['#errand', '#errand'])
+  await expect(page.locator('.appt .tagLink')).toHaveCount(0)
+
+  await button(page, 'Settings').click()
+  await expect(listNames).toBeChecked()
+  await expect(showTags).toBeChecked()
+  await listNames.uncheck()
+  await page.keyboard.press('Escape')
+  await expect(names).toHaveCount(0)
+  await expect(links).toHaveCount(3)
+  await nav(page, 'Lists')
+  await expect(names).toHaveCount(0)
+  await expect(links).toHaveCount(2)
+  await button(page, 'Settings').click()
+  await showTags.uncheck()
+  await expect
+    .poll(async () => (await planner.state()).settings)
+    .toMatchObject({ showListNames: false, showTags: false })
+  await page.reload()
+  await expect(page.locator('.listTask')).toHaveCount(2)
+  await expect(links).toHaveCount(0)
+  await expect(names).toHaveCount(0)
+  await nav(page, 'Day')
+  await planner.op('create_event', { list_id, title: 'Untagged', day, start: '15:00' })
+  await expect(page.locator('.agendaRow')).toHaveCount(4)
+  await page.getByRole('searchbox', { name: 'Filter tasks' }).fill('#errand')
+  await expect(page.locator('.agendaTitle')).toHaveText(['Visit shop', 'Meeting', 'Visit shop'])
+  await expect(page.locator('.agendaTask')).toHaveCount(1)
+  await expect(links).toHaveCount(0)
+  await expect(names).toHaveCount(0)
+
+  const other = await browser.newPage()
+  try {
+    await planner.pair(other)
+    await expect(other.locator('.listTask .source')).toHaveCount(2)
+    await expect(other.locator('.listTask .tagLink')).toHaveCount(2)
+  } finally {
+    await other.close()
+  }
+  await button(page, 'Settings').click()
+  await button(page, 'Reset Show list names').click()
+  await expect(listNames).toBeChecked()
+  await expect(showTags).not.toBeChecked()
+  await button(page, 'Reset controls').click()
+  await page.keyboard.press('Escape')
+  await expect(links).toHaveCount(3)
+  await expect(names).toHaveCount(4)
+})
+
+test('narrow Lists and Day rows expand tag links even when filtered to one list', async ({
+  page,
+  planner,
+}, info) => {
+  const list_id = (await planner.state()).lists[0].id
+  const day = iso(today())
+  const tags = []
+  for (const name of ['errand', 'groceries', 'weekend', 'z'.repeat(48)]) {
+    tags.push((await planner.op('create_tag', { name })).id)
+  }
+  const task = await planner.op('create_task', { list_id, title: 'Collect prints', tags })
+  await planner.op('add_to_day_list', { task_id: task.id, day })
+  const work = await planner.op('create_task', { list_id, title: 'Shop', tags })
+  await planner.op('schedule_session', { task_id: work.id, day, start: '11:00', minutes: 30 })
+  await planner.op('create_task', { list_id, title: 'Other' })
+  await expect(page.locator('.listTask .tagLink')).toHaveCount(8)
+  await page.setViewportSize({ width: 320, height: 850 })
+  await chooseScheduleList(page, 'Inbox')
+  await expect(page.locator('.listTask .source')).toHaveCount(0)
+  await expect(page.locator('.listTask .tagLink')).toHaveCount(4)
+  await nav(page, 'Day')
+  await expect(page.locator('.dayLayout .source')).toHaveCount(0)
+  for (const selector of ['.agendaTask', '.agendaRow']) {
+    const row = page.locator(selector)
+    await expect(row.locator('.tagLink')).toHaveCount(2)
+    const more = button(row, 'Show 2 more tags')
+    await expect(more).toHaveText('+2')
+    await expect(more).toHaveCSS('min-height', '32px')
+    await more.click()
+    await expect(row.locator('.tagLink')).toHaveCount(4)
+    expect(await page.locator('.catalog').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    expect(
+      await row.locator('.tagLink').evaluateAll((tags) => tags.every((tag) => tag.scrollWidth <= tag.clientWidth)),
+    ).toBe(true)
+    await page.screenshot({ path: info.outputPath(selector.slice(1) + '-expanded.png'), animations: 'disabled' })
+    await button(row, 'Show fewer tags').click()
+    await expect(row.locator('.tagLink')).toHaveCount(2)
+  }
+  await page.screenshot({ path: info.outputPath('day-tags.png'), animations: 'disabled' })
+  await button(page.locator('.agendaRow'), 'Show 2 more tags').click()
+  await button(page.locator('.agendaRow'), '#weekend').click()
+  await expect(page.locator('.listTask .listTitle')).toHaveText(['Collect prints', 'Shop'])
+})
+
 test('Day shows the same star on untimed tasks, every session and appointments', async ({
   page,
   planner,
@@ -577,4 +690,39 @@ test('Day follows the calendar zone until a specific date is chosen', async ({ p
   await button(page, 'Jump to today').click()
   await changeZone(zone)
   await expect(heading(page)).toContainText(name(changed))
+})
+
+test('Day orders sessions by resolved start and shows Day details on the first real session', async ({
+  page,
+  planner,
+}) => {
+  const day = '2027-03-14'
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { list_id, title: 'Early shift' })
+  const entry = await planner.op('add_to_day_list', { task_id: id, day })
+  await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: entry.revision,
+    source: 'plan',
+    clock: '08:15',
+  })
+  const session = (start: string) => planner.op('schedule_session', { task_id: id, day, start, minutes: 10 })
+  const skipped = await session('02:20')
+  const earlier = await session('03:05')
+  const changed = await page.request.post(planner.origin + '/api/preference', {
+    headers: { 'X-Planner': '1' },
+    data: { operation_id: randomUUID(), key: 'zone', previous: 'UTC', value: 'America/New_York' },
+  })
+  expect(changed.ok()).toBeTruthy()
+  await page.clock.setFixedTime(new Date(day + 'T06:00:00Z'))
+  await page.reload()
+  await nav(page, 'Day')
+  const rows = page.locator('.agendaRow')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toHaveAttribute('data-placement', earlier.id)
+  await expect(rows.first()).toContainText('3:05 – 3:15 AM')
+  await expect(rows.first().getByTitle('Day list reminder')).toHaveText('8:15 AM')
+  await expect(rows.last()).toHaveAttribute('data-placement', skipped.id)
+  await expect(rows.last()).toContainText('3:20 – 3:30 AM')
+  await expect(rows.last().getByTitle('Day list reminder')).toHaveCount(0)
 })

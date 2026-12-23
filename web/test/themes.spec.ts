@@ -322,3 +322,20 @@ test('a slider previews continuously, writes only at release and supports keyboa
   await button(page, 'Reset Calendar hour height').press('Enter')
   await expect.poll(async () => (await shelf(planner))?.custom[0]?.layout['hour-height']).toBe(72)
 })
+
+test('a newer theme selection in another browser withdraws an older Retry', async ({ page, planner, browser }) => {
+  const other = await browser.newPage()
+  try {
+    await planner.pair(other)
+    await button(other, 'Appearance').click()
+    await button(page, 'Appearance').click()
+    await page.route('**/api/preference', (route) => route.abort())
+    await button(page, 'Paper').click()
+    await expect(button(page, 'Retry')).toBeVisible()
+    await button(other, 'Twilight').click()
+    await expect(button(page, 'Twilight')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button(page, 'Retry')).toHaveCount(0)
+  } finally {
+    await other.close()
+  }
+})

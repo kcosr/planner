@@ -3,7 +3,7 @@ import { test, expect, type Planner } from './fixture'
 import { dateLabel, iso } from '../src/calendar'
 
 const task = 'Draft FAQ'
-const order = ['list', 'deadline', 'notes', 'tags', 'schedule', 'timing', 'url', 'addToTop']
+const order = ['list', 'deadline', 'notes', 'checklist', 'tags', 'schedule', 'timing', 'url', 'addToTop']
 const editing = ['list', 'deadline', 'notes']
 const defaults = { order, pinned: [...editing, 'addToTop'] }
 const dialog = (page: Page) => page.getByRole('dialog').last()
@@ -151,10 +151,11 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
   await expect(control(page, 'Move Add to top down')).toBeDisabled()
   await control(page, 'Pin Tags').click()
   await control(page, 'Move Tags up').click()
+  await control(page, 'Move Tags up').click()
   await control(page, 'Move Deadline down').click()
   await control(page, 'Unpin Notes').click()
   const custom = {
-    order: ['list', 'tags', 'deadline', 'notes', 'schedule', 'timing', 'url', 'addToTop'],
+    order: ['list', 'tags', 'deadline', 'notes', 'checklist', 'schedule', 'timing', 'url', 'addToTop'],
     pinned: ['list', 'deadline', 'addToTop', 'tags'],
   }
   const saved = async () => (await planner.state()).settings.shared
@@ -164,6 +165,7 @@ test('Customize reorders pinned fields, resets and undoes independently of unsav
     'Tags',
     'Deadline',
     'Notes',
+    'Checklist',
     'Planned work',
     'Task reminders',
     'URL',

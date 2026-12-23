@@ -497,6 +497,7 @@ test('a list reload keeps the status, query and scroll in this window only', asy
   await button(page, 'Office').click()
   await button(page, 'All').click()
   await filter(page).fill('Meet')
+  await expect(page.locator('.listTitle')).toHaveCount(18)
   const scroll = page.locator('.catalog')
   await scroll.evaluate((el) => (el.scrollTop = 232))
   await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBe(232)

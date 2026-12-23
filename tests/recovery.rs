@@ -256,7 +256,15 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         assert_eq!(
             settings[key]["order"],
             json!([
-                "notes", "deadline", "list", "tags", "timing", "schedule", "url", "addToTop"
+                "notes",
+                "deadline",
+                "list",
+                "tags",
+                "timing",
+                "schedule",
+                "url",
+                "addToTop",
+                "checklist"
             ])
         );
     }
@@ -278,8 +286,12 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         .await
         .unwrap();
     let migrated: serde_json::Value = serde_json::from_str(&prior).unwrap();
-    assert_eq!(migrated[0][0]["value"], json!(v));
-    assert_eq!(migrated[0][1]["value"], json!(p));
+    // Undo decodes the stored record, so compare what it would restore.
+    for (n, expected) in [v, p].into_iter().enumerate() {
+        let restored: planner::model::View =
+            serde_json::from_value(migrated[0][n]["value"].clone()).unwrap();
+        assert_eq!(restored, *expected);
+    }
     assert_eq!(migrated[0][2], undo[0][2]);
     assert_eq!(migrated[0][3], undo[0][3]);
     assert_eq!(migrated[1], undo[1]);
@@ -331,4 +343,44 @@ async fn cancelled_writer_does_not_block_an_independent_pairing_connection() {
     auth::issue(&mut tx).await.unwrap();
     tx.commit().await.unwrap();
     db.pool.close().await;
+}
+
+#[tokio::test]
+async fn maintenance_commands_never_migrate_the_running_server_or_its_backup() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("old.sqlite");
+    let copy = root.path().join("backup.sqlite");
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options.clone())
+        .await
+        .unwrap();
+    let mut old = sqlx::migrate!("./migrations");
+    old.migrations.to_mut().retain(|m| m.version < 7);
+    old.run(&pool).await.unwrap();
+    sqlx::query("INSERT INTO meta VALUES(1,?,1)")
+        .bind(Uuid::new_v4().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    cli(&path, "backup", &copy, true);
+    let pair = Command::new(env!("CARGO_BIN_EXE_planner"))
+        .arg("--database")
+        .arg(&path)
+        .arg("pair")
+        .output()
+        .unwrap();
+    assert!(!pair.status.success());
+    assert!(String::from_utf8_lossy(&pair.stderr).contains("running Planner version"));
+    let backup = sqlx::SqlitePool::connect_with(options.filename(&copy))
+        .await
+        .unwrap();
+    for db in [&pool, &backup] {
+        let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations")
+            .fetch_one(db)
+            .await
+            .unwrap();
+        assert_eq!(version, 6);
+    }
 }

@@ -124,8 +124,8 @@ async fn run(o: Options) -> Result<(), Failure> {
             origin,
             zone,
         } => {
-            let db = Database::open(&o.database, zone).await?;
             let socket = TcpListener::bind(listen).await?;
+            let db = Database::open(&o.database, zone).await?;
             let addr = socket.local_addr()?;
             let app = Service::new(db.clone(), addr, origin.as_deref())?.router();
             let mut tx = db.write().await?;
@@ -152,7 +152,9 @@ async fn run(o: Options) -> Result<(), Failure> {
             if !o.database.is_file() {
                 return Err("No Planner database. Run planner serve first.".into());
             }
-            let db = Database::open(&o.database, chrono_tz::UTC).await?;
+            let db =
+                Database::maintenance(&o.database, matches!(o.command, Command::Backup { .. }))
+                    .await?;
             if let Command::Backup { destination } = o.command {
                 db.backup(&destination).await?;
                 println!("Backed up to {}", destination.display());

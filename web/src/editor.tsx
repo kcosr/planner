@@ -1,4 +1,16 @@
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import {
+  Component,
+  lazy,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react'
+import { flushSync } from 'react-dom'
 import {
   Bell,
   Ellipsis,
@@ -17,12 +29,29 @@ import {
   Users,
 } from 'lucide-react'
 import { Confirm, Dialog, IconButton } from './app/ui'
+import { missingText, progress, tidy, written } from './checklist'
+import { ChecklistField } from './checklistField'
+import { useDuplicateLinks, type DuplicateActions } from './duplicateLink'
 import { ItemLink, LinkedTitle } from './itemLink'
-import { trimUrl, webLink } from './links'
-import { useStore } from './store'
+import { joinNote, trimUrl, webLink } from './links'
+import { useFormDraft, useLibrary, type FormDraft } from './store'
+import { nameKey } from './catalogNames'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
+import { useKeptLists } from './keepOnList'
 import { TagChoices } from './views'
+import { DeadlineField } from './recurrence'
+import {
+  complete,
+  completedMessage,
+  corrected,
+  historyChanged,
+  recorded,
+  repeatSummary,
+  settled,
+  validRepeat,
+  type Correction,
+} from './deadlines'
 import {
   usePreferences,
   type Field,
@@ -40,11 +69,12 @@ import {
   clockLabel,
   dateLabel,
   freeTime,
+  firstDate,
   fromISO,
+  lastDate,
   iso,
   isMissed,
   name,
-  nextMonth,
   now,
   occurrences,
   overdue,
@@ -53,6 +83,7 @@ import {
   suggestSession,
   time,
   today,
+  uid,
   type Item,
   type Plan,
 } from './calendar'
@@ -64,6 +95,12 @@ export function State({ i, p }: { i: Item; p?: Plan }) {
         <span className="state red">
           <Flag />
           Overdue · {dateLabel(i.due!)}
+        </span>
+      )}
+      {p && !i.event && !i.done && settled(i, p.day) && (
+        <span className="state green">
+          <Check />
+          Completed for {dateLabel(p.day)}
         </span>
       )}
       {p && isMissed(i, p) && (
@@ -124,6 +161,11 @@ class Preview extends Component<{ value: string }> {
   }
 }
 
+function inputDay(value: string) {
+  const day = fromISO(value)
+  return day >= firstDate && day <= lastDate ? day : undefined
+}
+
 export function RepeatRule({ p, change }: { p: Plan; change: (fields: Partial<Plan>) => void }) {
   return (
     <div className="fields recurring">
@@ -154,8 +196,13 @@ export function RepeatRule({ p, change }: { p: Plan; change: (fields: Partial<Pl
             aria-label="Repeat until"
             type="date"
             min={iso(p.day)}
+            max={iso(lastDate)}
             value={p.until == null ? '' : iso(p.until)}
-            onChange={(e) => change({ until: e.target.value ? fromISO(e.target.value) : undefined })}
+            onChange={(e) => {
+              if (e.target.validity.badInput) return
+              const until = inputDay(e.target.value)
+              if (!e.target.value || until !== undefined) change({ until })
+            }}
           />
         </label>
       ) : (
@@ -178,7 +225,7 @@ export function Overlap({ items, i, p }: { items: Item[]; i: Item; p: Plan }) {
               x.i.title +
               ' (' +
               (x.p.day === p.day ? '' : dateLabel(x.p.day) + ' · ') +
-              range(x.p.start!, x.p.minutes) +
+              range(x.p.start!, x.p.minutes, x.p.day) +
               ')',
           )
           .join(', ')}
@@ -218,17 +265,56 @@ function Note({ value, change, editing }: { value: string; change: (text: string
     </div>
   )
 }
+// Keep post-submit corrections and removals keyed by the occurrence they
+// edit. A newly confirmed completion was never in the original draft.
+function resumeChanges(sent: Item, draft: Item, saved: Item) {
+  const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+  const later: Partial<Item> = Object.fromEntries(
+    Object.entries(draft).filter(([key, value]) => !same(value, sent[key as keyof Item])),
+  )
+  for (const key of ['plans', 'checklist'] as const) if (later[key] && !same(saved[key], sent[key])) return
+  const deadline = (i: Item) => [i.due, i.dueRepeat, i.done]
+  if (!same(deadline(draft), deadline(sent)) && !same(deadline(saved), deadline(sent))) return
+  if (later.completions && historyChanged(saved, sent)) {
+    const before = new Map(sent.completions.map((c) => [c.id, c]))
+    const wanted = new Map(draft.completions.map((c) => [c.id, c]))
+    const confirmed = new Map(saved.completions.map((c) => [c.id, c]))
+    for (const [id, c] of before) {
+      if (same(wanted.get(id), c)) continue
+      if (!same(confirmed.get(id), c)) return
+      const edit = wanted.get(id)
+      if (edit) confirmed.set(id, edit)
+      else confirmed.delete(id)
+    }
+    later.completions = [...confirmed.values()]
+  }
+  return { ...saved, ...later }
+}
+
+const tagKey = (tag: string) => nameKey(tag.trim().replace(/^#/, ''))
+
+export type EditorDraft = FormDraft & {
+  item?: Item
+  resume?: (sent: Item, saved: Item) => boolean
+}
 type Props = {
+  ref: Ref<EditorDraft>
   shared?: boolean
+  duplicates?: DuplicateActions
   newSession?: Plan
   suggestTime?: boolean
   shortcuts: Shortcuts
   showPlan?: boolean
+  /** Start in this field, whether or not it is pinned. */
+  field?: Field
+  showHistory?: boolean
   addAt: (day: number, time: number) => void
   item: Item
   items: Item[]
   candidates: Item[]
   chooseTags?: string[]
+  /** Why the active view would hide this new item. */
+  hiddenHere?: (i: Item) => string | undefined
   lists: string[]
   unschedule: (i: Item, p: Plan) => void
   sessionActions?: () => void
@@ -242,20 +328,25 @@ type Props = {
 
 // React's autoFocus runs while the dialog is still closed. Let showModal()
 // focus the title natively when the new item editor becomes interactive.
-function focusTitleOnOpen(input: HTMLInputElement | null) {
+export function focusTitleOnOpen(input: HTMLInputElement | null) {
   if (input) input.autofocus = true
 }
 
 export function Details({
+  ref,
   item,
   shared,
+  duplicates,
   newSession,
   suggestTime,
   shortcuts,
   showPlan,
+  field: opened,
+  showHistory,
   items,
   candidates,
   chooseTags,
+  hiddenHere,
   addAt,
   selected,
   fresh,
@@ -270,9 +361,11 @@ export function Details({
   const { layout, schedulePins, settings, patch: setPreference } = usePreferences()
   // Schedule starts the same editor on a proposed block. Expanding keeps
   // the draft, including its reminder and repeat rule, in this one form.
-  const [initial] = useState(() => (newSession ? { ...item, plans: [...item.plans, newSession] } : item))
+  const [initial, resetInitial] = useState(() =>
+    newSession ? { ...item, plans: [...item.plans, newSession] } : item,
+  )
   const [quick, setQuick] = useState(!!newSession)
-  const [proposal] = useState(() => {
+  const [proposal, resetProposal] = useState(() => {
     if (!suggestTime) return initial
     const { start } = suggestSession(items, today)
     return {
@@ -283,8 +376,18 @@ export function Details({
     }
   })
   const [draft, setDraft] = useState(proposal)
-  const [discard, promptDiscard] = useState(false)
-  const { busy } = useStore()
+  const form = useRef<HTMLFormElement>(null)
+  const [question, ask] = useState<{ about: 'close' | 'add' } | { about: 'open'; task: Item } | null>(null)
+  const [correction, typeCorrection] = useState<Correction>()
+  const { busy, catalog } = useLibrary()
+  // Keep the identity chosen in the form. An old name can be reused by
+  // another record before the user presses Save.
+  const [listId, selectList] = useState(() => catalog.lists.find((l) => l.name === draft.list)?.id)
+  const labels = new Map(catalog.tags.map((t) => [tagKey(t.name), t]))
+  const bind = (values: string[], previous?: Map<string, string | undefined>) =>
+    new Map(values.map(tagKey).map((key) => [key, previous?.has(key) ? previous.get(key) : labels.get(key)?.id]))
+  const [tagIds, bindTags] = useState(() => bind(draft.tags))
+  const keptLists = useKeptLists()
   const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
   const [anotherDay, chooseDay] = useState<string | null>(null)
   const [dateNotice, explainDate] = useState('')
@@ -294,7 +397,8 @@ export function Details({
   // Opening a calendar slot reveals it for this edit. A task can also have a
   // selected day just to keep the right placement ready under More options.
   const [extra, reveal] = useState<Field[]>(() => {
-    if (!shared) return showPlan ? ['schedule'] : []
+    if (showHistory) return ['deadline']
+    if (!shared) return [...(showPlan ? (['schedule'] as const) : []), ...(opened ? [opened] : [])]
     const fields: Field[] = []
     if (item.url) fields.push('url')
     if (item.notes) fields.push('notes')
@@ -322,8 +426,50 @@ export function Details({
   const available = matching.filter((task) => !alreadyPlanned(task))
   const picked = available.find((task) => task.id === selection?.taskId)
   const hasTarget = !existingMode || !!picked
-  const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : draft
-  const patch = (fields: Partial<Item>) => setDraft({ ...draft, ...fields })
+  const history = corrected(draft, correction)
+  const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
+  const draftKey = JSON.stringify(draft)
+  const edited = history.changed || JSON.stringify(initial) !== draftKey
+  // Shortcuts such as Unschedule can save from the editor or a nested dialog.
+  // Capture the same draft for every path that can close this editor.
+  // Undoing a typing change before pressing Add again is still the same
+  // request. Compare fresh drafts by value, including the chosen placement.
+  const guard = useFormDraft(
+    draftKey,
+    JSON.stringify(correction),
+    listId,
+    JSON.stringify([...tagIds]),
+    existingMode,
+    JSON.stringify(selection),
+    fresh && settings.addToTop,
+    anotherDay,
+    customize,
+  )
+  // The separate Add excludes an unfinished note. Saving just the note
+  // must neither finish nor invalidate a still-unconfirmed Add.
+  const duplicateLinks = useDuplicateLinks(draft, items, !!duplicates, edited || guard.unconfirmed)
+  useImperativeHandle(ref, () => ({
+    ...guard,
+    current: () => guard.current() && duplicateLinks.canClose(),
+    item: history.item,
+    resume(sent, saved) {
+      // Replay only edits made after the submission. In particular a shortcut
+      // can move the plan without ever changing the original editor draft.
+      if (sent.id !== draft.id || sent.revision !== draft.revision) return false
+      const merged = resumeChanges(sent, history.item, saved)
+      if (!merged) return false
+      resetInitial(saved)
+      resetProposal(saved)
+      setDraft(merged)
+      bindTags(bind(merged.tags, tagIds))
+      return true
+    },
+  }))
+  function patch(fields: Partial<Item>) {
+    if (fields.list) selectList(catalog.lists.find((l) => l.name === fields.list)?.id)
+    if (fields.tags) bindTags(bind(fields.tags, tagIds))
+    setDraft({ ...draft, ...fields })
+  }
   const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
   const saved = items.find((x) => x.id === i.id && x.revision === i.revision)
@@ -332,13 +478,18 @@ export function Details({
   const daily = p?.start === null
   const dayEntries = i.plans.filter((x) => x.start === null)
   const occupied = new Set(dayEntries.map((x) => x.day))
-  const taken = !!anotherDay && occupied.has(fromISO(anotherDay))
-  const tags = [...new Set(i.tags.map((x) => x.trim().replace(/^#/, '').toLowerCase()).filter(Boolean))]
+  const extraDay = anotherDay ? inputDay(anotherDay) : undefined
+  const taken = extraDay !== undefined && occupied.has(extraDay)
+  const typed = new Map(i.tags.map((tag) => [tagKey(tag), tag.trim().replace(/^#/, '').toLowerCase()]))
+  const tagKeys = [...typed.keys()].filter(Boolean)
+  const tags = tagKeys.map((key) => labels.get(key)?.name ?? typed.get(key)!)
+  const staleTag =
+    !existingMode && tagKeys.some((key) => tagIds.get(key) && tagIds.get(key) !== labels.get(key)?.id)
   const needsTag =
     !existingMode &&
     chooseTags &&
     chooseTags.length > 0 &&
-    !chooseTags.some((tag) => tags.includes(tag.toLowerCase()))
+    !chooseTags.some((tag) => tagKeys.includes(tagKey(tag)))
   useEffect(() => explainDate(''), [i.id, p?.id, p?.day, daily])
   const reopenFirst = !daily && (p?.finished || previous?.finished)
   const scheduled = !!p && !daily
@@ -348,12 +499,13 @@ export function Details({
   }
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
   const touched =
-    !!picked ||
-    (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) ||
-    JSON.stringify(initial) !== JSON.stringify(draft)
+    !!picked || (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) || edited
   // A suggested time is an unsaved change to the plan, but closing its
   // editor should only warn after the user actually changes the proposal.
-  const dirty = touched && (!suggestTime || JSON.stringify(proposal) !== JSON.stringify(draft))
+  const dirty =
+    guard.unconfirmed ||
+    !!duplicateLinks.warning ||
+    (touched && (!suggestTime || history.changed || JSON.stringify(proposal) !== JSON.stringify(draft)))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -363,16 +515,36 @@ export function Details({
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
-  const dismiss = () => {
-    if (!dirty) close()
-    else promptDiscard(true)
+  const dismiss = () => (dirty || busy ? ask({ about: 'close' }) : close())
+  // The plan can change while the question waits for an answer. Leave the draft
+  // only for a task that still has this link, and open its latest version.
+  function openSaved(task: Item) {
+    const current = duplicateLinks.find(task.id)
+    ask(null)
+    if (current) duplicates?.open(current)
+    else duplicateLinks.miss(task.title)
+  }
+  function keepNote(note: string) {
+    flushSync(() => {
+      patch({ notes: joinNote(draft.notes ?? '', note) })
+      reveal([...new Set<Field>([...extra, 'notes'])])
+    })
+    form.current?.querySelector<HTMLElement>('.note textarea, .renderNote')?.focus()
   }
   function changeType(event: boolean) {
     choose(false)
     if (event === draft.event) return
-    const first = item.plans[0]
+    const first = initialPlan
     const changed = event ? { ...(first ?? plan(day, 540)), start: first?.start ?? 540 } : first
-    setDraft({ ...draft, event, plans: changed ? [changed] : [], due: null, dueAlert: '', monthly: false })
+    setDraft({
+      ...draft,
+      event,
+      plans: changed ? [changed] : [],
+      due: null,
+      dueAlert: '',
+      dueRepeat: undefined,
+      keepOnList: false,
+    })
     pick(changed?.id)
   }
   function withDraft() {
@@ -386,7 +558,7 @@ export function Details({
   function addDay() {
     let date = p?.day ?? day
     if (!occupied.size) return add(plan(date))
-    while (occupied.has(date)) date++
+    while (date < lastDate && occupied.has(date)) date++
     chooseDay(iso(date))
   }
   function remove() {
@@ -400,7 +572,15 @@ export function Details({
     i.plans.some((x) => x.start !== null && (x.start + x.minutes > 1440 || (x.until != null && x.day > x.until)))
   const past = hasTarget && i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
   // Another client can change the active view or remove a list while a draft is open.
-  const needsList = fresh && !existingMode && !lists.includes(i.list)
+  const needsList =
+    !existingMode && (!lists.includes(i.list) || !catalog.lists.some((l) => l.id === listId && l.name === i.list))
+  useLayoutEffect(() => {
+    if (expanded) return
+    const missing = (['list', 'tags'] as const).filter(
+      (field) => !extra.includes(field) && (field === 'list' ? needsList : staleTag),
+    )
+    if (missing.length) reveal([...extra, ...missing])
+  }, [needsList, staleTag, expanded, extra])
   const link = webLink(i.url)
   const invalidUrl = !!i.url && !link
   // A shared layout can unpin this input mid-edit. Keep it open through
@@ -408,13 +588,67 @@ export function Details({
   useLayoutEffect(() => {
     if (invalidUrl && !expanded && !extra.includes('url')) reveal([...extra, 'url'])
   }, [invalidUrl, expanded, extra])
-  const canSave = hasTarget && !!i.title.trim() && !invalid && !invalidUrl && !needsTag && !needsList
+  const emptyStep = !i.event && missingText(i.checklist)
+  useLayoutEffect(() => {
+    if (emptyStep && !expanded && !extra.includes('checklist')) reveal([...extra, 'checklist'])
+  }, [emptyStep, expanded, extra])
+  const invalidDeadline = !i.event && (!validRepeat(i) || !history.valid)
+  useLayoutEffect(() => {
+    if (invalidDeadline && !expanded && !extra.includes('deadline')) reveal([...extra, 'deadline'])
+  }, [invalidDeadline, expanded, extra])
+  const hiddenNotice = hasTarget && !needsTag && !needsList && hiddenHere?.({ ...i, tags })
+  const canSave =
+    hasTarget &&
+    !!i.title.trim() &&
+    !invalid &&
+    !invalidUrl &&
+    !emptyStep &&
+    !invalidDeadline &&
+    !staleTag &&
+    !needsTag &&
+    !needsList
+  const canSubmit = canSave && !guard.matches('complete')
+  function submit() {
+    if (!canSubmit) return
+    if (guard.retryUnchanged()) return
+    let value =
+      quick || existingMode
+        ? i
+        : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist, item.checklist) }
+    let target = p
+    if (fresh) {
+      // IDs in the form are placeholders. Each distinct Add needs its own
+      // IDs even if an earlier request committed and both replies were lost.
+      // When planning an existing task only the new placement is ours.
+      const plans = value.plans.map((entry) => (existingMode && entry !== p ? entry : { ...entry, id: uid() }))
+      target = p && plans[value.plans.indexOf(p)]
+      value = existingMode
+        ? { ...value, plans }
+        : {
+            ...value,
+            id: uid(),
+            plans,
+            checklist: value.checklist.map((step) => ({ ...step, id: uid() })),
+          }
+    }
+    save(
+      value,
+      existingMode || quick ? 'Scheduled · Still in ' + i.list : fresh ? 'Added to ' + i.list : 'Changes saved',
+      target,
+      settings.addToTop ? topTarget : undefined,
+    )
+  }
+  // Completing a repeating task settles only the deadline shown in the form.
+  const repeating = !i.done && !!i.dueRepeat && i.due !== null
+  const already = repeating && recorded(i, today)
+  const canComplete = repeating && canSave && !already && !!complete(i, '', today)
   const effective = i.timing || settings.defaults
   const summaries: Record<Field, string> = {
     addToTop: '',
-    list: i.list,
-    deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.monthly ? ' · Monthly' : ''),
+    list: i.list + (i.keepOnList ? ' · Kept on list' : ''),
+    deadline: i.due === null ? '' : 'Due ' + dateLabel(i.due) + (i.dueRepeat ? ' · ' + repeatSummary(i) : ''),
     notes: i.notes ? 'Notes' : '',
+    checklist: written(i.checklist).length ? 'Checklist · ' + progress(i.checklist) : '',
     url: link?.host ?? '',
     tags: i.tags.map((t) => '#' + t).join(' '),
     timing: i.timing ? timingLabel(i.timing) : '',
@@ -494,7 +728,7 @@ export function Details({
   }
   const allowed = layout.order.filter((f) => {
     if (f === 'addToTop') return !!topTarget
-    return !existingMode && (!i.event || !['deadline', 'timing'].includes(f))
+    return !existingMode && (!i.event || !['deadline', 'timing', 'checklist'].includes(f))
   })
   const fieldsToRender = allowed.filter((f) => visible(f) && !(fixed && f === 'schedule'))
   const hidden = allowed.filter((f) => !visible(f))
@@ -543,7 +777,7 @@ export function Details({
               type="button"
               aria-pressed={x.id === p?.id}
               onClick={() => pick(x.id)}
-              title={name(x.day) + ' · ' + (x.start === null ? 'Day list' : range(x.start, x.minutes))}
+              title={name(x.day) + ' · ' + (x.start === null ? 'Day list' : range(x.start, x.minutes, x.day))}
             >
               {x.finished && <Check />}
               {x.repeat && <Repeat />}
@@ -564,10 +798,12 @@ export function Details({
               <input
                 type="date"
                 required
+                min={iso(firstDate)}
+                max={iso(lastDate)}
                 value={iso(p.day)}
                 onChange={(e) => {
-                  if (!e.target.value) return
-                  const date = fromISO(e.target.value)
+                  const date = inputDay(e.target.value)
+                  if (date === undefined) return
                   if (daily && date !== p.day && occupied.has(date)) {
                     explainDate('Already on the ' + dateLabel(date) + ' Day list. Kept ' + dateLabel(p.day) + '.')
                     return
@@ -660,7 +896,7 @@ export function Details({
                   >
                     <Clock3 /> Find free time
                   </button>
-                  <small>{range(p.start!, p.minutes)}</small>
+                  <small>{range(p.start!, p.minutes, p.day)}</small>
                 </div>
               )}
               {moreSchedule}
@@ -719,6 +955,7 @@ export function Details({
             !fresh &&
             !i.done &&
             !p.finished &&
+            !settled(i, p.day) &&
             !touched &&
             saved &&
             (missed ? (
@@ -755,7 +992,7 @@ export function Details({
                 type="button"
                 onClick={() => {
                   if (!i.event) return fresh || touched || newSession ? remove() : unschedule(i, p)
-                  const original = item.plans.find((x) => x.id === p.id)
+                  const original = fresh ? p : item.plans.find((x) => x.id === p.id)
                   if (original) unschedule(item, original)
                 }}
               >
@@ -797,30 +1034,50 @@ export function Details({
         </label>
       ),
       list: (
-        <label>
-          List
-          <select
-            aria-label="List"
-            value={needsList ? '' : i.list}
-            onChange={(e) => patch({ list: e.target.value })}
-          >
+        <div className="stack compact">
+          <label>
+            List
+            <select
+              aria-label="List"
+              value={needsList ? '' : i.list}
+              onChange={(e) => patch({ list: e.target.value })}
+            >
+              {needsList && (
+                <option disabled value="">
+                  {lists.length ? 'Choose a list' : 'No available lists'}
+                </option>
+              )}
+              {lists.map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
             {needsList && (
-              <option disabled value="">
-                {lists.length ? 'Choose a list' : 'No available lists'}
-              </option>
+              <small role="alert">
+                {lists.length
+                  ? 'The selected list is no longer available in this view. Choose another list.'
+                  : 'This view no longer includes any lists.'}
+              </small>
             )}
-            {lists.map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
-          {needsList && (
-            <small role="alert">
-              {lists.length
-                ? 'The selected list is no longer available in this view. Choose another list.'
-                : 'This view no longer includes any lists.'}
-            </small>
+          </label>
+          {/* Rarely needed, so it waits under More options until it is on. */}
+          {!i.event && (expanded || item.keepOnList || i.keepOnList) && (
+            <div>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={i.keepOnList}
+                  onChange={(e) => patch({ keepOnList: e.target.checked })}
+                />
+                Keep on list
+              </label>
+              <small>
+                {keptLists.has(i.list)
+                  ? i.list + ' keeps all of its tasks out of Unscheduled in Calendar.'
+                  : 'Leaves this task out of Unscheduled in Calendar.'}
+              </small>
+            </div>
           )}
-        </label>
+        </div>
       ),
       tags: (
         <label>
@@ -832,9 +1089,17 @@ export function Details({
             onChange={(e) => patch({ tags: e.target.value.split(',') })}
           />
           <small>Separate with commas. Stays in {i.list}.</small>
+          {staleTag && <small role="alert">A selected tag changed elsewhere. Remove it and enter it again.</small>}
         </label>
       ),
       notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} editing={shared} />,
+      checklist: (
+        <ChecklistField
+          steps={i.checklist}
+          change={(checklist) => patch({ checklist })}
+          opened={opened === 'checklist'}
+        />
+      ),
       url: (
         <label>
           URL
@@ -866,45 +1131,16 @@ export function Details({
       ),
       schedule: scheduleForm,
       deadline: (
-        <div className="stack compact">
-          <div className={i.due !== null ? 'fields' : ''}>
-            <label>
-              Due date
-              <input
-                type="date"
-                value={i.due === null ? '' : iso(i.due)}
-                onChange={(e) =>
-                  patch(
-                    e.target.value
-                      ? { due: fromISO(e.target.value), monthAnchor: undefined }
-                      : { due: null, dueAlert: '', monthly: false, monthAnchor: undefined },
-                  )
-                }
-              />
-            </label>
-            {i.due !== null && (
-              <label>
-                Due reminder
-                <select value={i.dueAlert} onChange={(e) => patch({ dueAlert: e.target.value })}>
-                  <option value="">None</option>
-                  <option value="on">Due day, {settings.due_time}</option>
-                  <option value="before">Day before, {settings.due_time}</option>
-                </select>
-              </label>
-            )}
-          </div>
-          {i.due !== null && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={i.monthly}
-                onChange={(e) => patch({ monthly: e.target.checked, monthAnchor: undefined })}
-              />
-              <Repeat /> Repeat monthly
-              {i.monthly ? ' · Next due ' + dateLabel(nextMonth(i.due, 1, i.monthAnchor)) : ''}
-            </label>
-          )}
-        </div>
+        <DeadlineField
+          i={i}
+          saved={item}
+          dueTime={settings.due_time}
+          change={patch}
+          showHistory={showHistory}
+          correction={correction}
+          validCorrection={history.valid}
+          type={typeCorrection}
+        />
       ),
     }
     return (
@@ -943,21 +1179,16 @@ export function Details({
           className="stack details"
           inert={busy}
           aria-busy={busy}
+          ref={form}
           onSubmit={(e) => {
             e.preventDefault()
-            if (canSave)
-              save(
-                quick || existingMode ? i : { ...i, title: i.title.trim(), tags },
-                existingMode || quick
-                  ? 'Scheduled · Still in ' + i.list
-                  : fresh
-                    ? 'Added to ' + i.list
-                    : 'Changes saved',
-                p,
-                settings.addToTop ? topTarget : undefined,
-              )
+            if (!canSubmit) return
+            if (duplicateLinks.warning) ask({ about: 'add' })
+            else submit()
           }}
         >
+          {duplicates &&
+            duplicateLinks.panel((task) => (dirty ? ask({ about: 'open', task }) : openSaved(task)), keepNote)}
           {fresh && !shared && (
             <div className="segment kind">
               <button type="button" aria-pressed={!i.event && !existingMode} onClick={() => changeType(false)}>
@@ -1032,7 +1263,7 @@ export function Details({
                   aria-label="Title"
                   placeholder={i.event ? 'Appointment title' : 'Task title'}
                   required
-                  ref={fresh ? focusTitleOnOpen : undefined}
+                  ref={fresh && !duplicateLinks.matched ? focusTitleOnOpen : undefined}
                   value={i.title}
                   onChange={(e) => patch({ title: e.target.value })}
                 />
@@ -1051,7 +1282,7 @@ export function Details({
                   <TagChoices choices={chooseTags} choose={(tag) => patch({ tags: [...i.tags, tag] })} />
                 </div>
               )}
-              {!i.event && (overdue(i) || i.done || (p && isMissed(i, p))) && (
+              {!i.event && (overdue(i) || i.done || (p && (isMissed(i, p) || settled(i, p.day)))) && (
                 <div className="row wrap statebar">
                   <State i={i} p={p} />
                   {i.done && (
@@ -1111,35 +1342,44 @@ export function Details({
               </>
             )
           )}
+          {hiddenNotice && <small role="status">{hiddenNotice}</small>}
           {past && <small className="danger">Planned work extends past the {dateLabel(i.due!)} deadline.</small>}
           <div className="actions">
             {!newSession && !i.event && !fresh && (
               <button
                 type="button"
                 className="doneButton"
-                disabled={!canSave}
-                onClick={() => save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')}
+                disabled={!canSave || guard.matches() || (repeating && !canComplete)}
+                title={already ? 'Already completed today' : undefined}
+                onClick={() => {
+                  if (guard.retryUnchanged('complete')) return
+                  const checklist = tidy(i.checklist, item.checklist)
+                  const finished = canComplete && complete(i, uid(), today)
+                  if (finished) save({ ...finished, checklist }, completedMessage(finished))
+                  else save({ ...i, checklist, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
+                }}
               >
                 <Check />
-                {i.done ? 'Reopen task' : 'Complete task'}
+                {i.done ? 'Reopen task' : repeating ? 'Complete · Due ' + dateLabel(i.due!) : 'Complete task'}
               </button>
             )}
             <button type="button" onClick={dismiss}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={!canSave}>
-              {quick ? 'Add to Calendar' : fresh ? 'Add' : 'Save'}
+            <button type="submit" className="primary" disabled={!canSubmit}>
+              {quick ? 'Add to Calendar' : duplicateLinks.matched ? 'Add separate task' : fresh ? 'Add' : 'Save'}
             </button>
           </div>
         </form>
       </Dialog>
+      {duplicates && duplicateLinks.dialog(duplicates.append, busy)}
       {anotherDay !== null && (
         <Dialog title="Add to another Day list" close={() => chooseDay(null)}>
           <form
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              if (anotherDay && !taken) add(plan(fromISO(anotherDay)))
+              if (extraDay !== undefined && !taken) add(plan(extraDay))
             }}
           >
             <p>Choose a date to add. This task will stay on its other Day lists.</p>
@@ -1148,8 +1388,8 @@ export function Details({
               <input
                 type="date"
                 required
-                min="0001-01-01"
-                max="9999-12-31"
+                min={iso(firstDate)}
+                max={iso(lastDate)}
                 value={anotherDay}
                 onChange={(e) => chooseDay(e.target.value)}
               />
@@ -1159,25 +1399,42 @@ export function Details({
               <button type="button" onClick={() => chooseDay(null)}>
                 Cancel
               </button>
-              <button className="primary" disabled={!anotherDay || taken}>
+              <button className="primary" disabled={extraDay === undefined || taken}>
                 Add day
               </button>
             </div>
           </form>
         </Dialog>
       )}
-      {discard && (
+      {question?.about === 'add' ? (
         <Confirm
-          title={busy ? 'Leave while saving?' : 'Discard changes?'}
-          body={
-            busy
-              ? 'The request has already been sent. Check the saved item after leaving.'
-              : 'The changes to this item have not been saved.'
-          }
-          action={busy ? 'Leave editor' : 'Discard changes'}
-          onAccept={close}
-          close={() => promptDiscard(false)}
+          title="Add without this note?"
+          body={duplicateLinks.warning + ' The new task will not include it.'}
+          action="Add without note"
+          onAccept={() => {
+            ask(null)
+            submit()
+          }}
+          close={() => ask(null)}
         />
+      ) : (
+        question && (
+          <Confirm
+            title={busy ? 'Leave while saving?' : 'Discard changes?'}
+            body={
+              busy
+                ? 'The request has already been sent. Check the saved item after leaving.'
+                : guard.unconfirmed
+                  ? 'The last save could not be confirmed. Discarding this draft does not cancel that request.'
+                  : duplicateLinks.warning
+                    ? duplicateLinks.warning + ' This shared task has not been saved either.'
+                    : 'The changes to this item have not been saved.'
+            }
+            action={busy ? 'Leave editor' : 'Discard changes'}
+            onAccept={() => (question.about === 'open' ? openSaved(question.task) : close())}
+            close={() => ask(null)}
+          />
+        )
       )}
       {customize && (
         <FieldSettings

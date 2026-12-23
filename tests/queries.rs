@@ -1,7 +1,7 @@
 //! Read every planning feature through the same contract checked by HTTP and MCP.
 use chrono::{Duration, NaiveDate};
 use planner::{
-    model::{Data, Item, List, Plan, Result, Tag, View},
+    model::{Data, DueRepeat, Item, List, Plan, Result, Tag, View},
     queries,
     registry::{Context, tool},
     time,
@@ -570,7 +570,7 @@ fn repeats_return_stable_occurrences_and_full_series_definitions() {
         "not_found"
     );
     let mut bill = task(20, "Bill", 2, vec![]);
-    bill.monthly = true;
+    bill.due_repeat = Some(DueRepeat::Monthly { day: 31 });
     bill.due = Some(day("2027-01-31"));
     d.items.push(bill);
     for target in ["2027-02-28", "2027-03-31"] {
@@ -654,6 +654,90 @@ fn url_search_respects_parent_task_permissions() {
             .to_string()
             .contains(url)
     );
+}
+
+#[test]
+fn exact_url_filter_finds_every_saved_copy_without_partial_matches_or_leaks() {
+    let (mut data, ctx) = fixture();
+    let url = "https://docs.example.org/brief?v=2#notes";
+    let mut set = |title: &str, value: &str| {
+        let item = data.items.iter_mut().find(|i| i.title == title).unwrap();
+        item.url = value.into();
+        item.id
+    };
+    let brief = set("Launch brief", url);
+    let done = set(
+        "Send mockups",
+        "HTTPS://DOCS.example.org:443/brief?v=2#notes",
+    );
+    set("Draft FAQ", "https://docs.example.org/brief?v=2");
+    let event = data
+        .items
+        .iter_mut()
+        .find(|i| i.event)
+        .map(|i| {
+            i.url = url.into();
+            i.title.clone()
+        })
+        .unwrap();
+    data.items.iter_mut().find(|i| i.id == done).unwrap().done = true;
+
+    let query = json!({"url":format!(" {url} ")});
+    let tasks = read(&data, &ctx, "list_tasks", query.clone());
+    assert_eq!(titles(&tasks), ["Launch brief", "Send mockups"]);
+    assert_eq!(tasks["rows"][0]["url"], url);
+    let mut open = query.clone();
+    open["status"] = json!("open");
+    assert_eq!(
+        titles(&read(&data, &ctx, "list_tasks", open)),
+        ["Launch brief"]
+    );
+    assert_eq!(
+        titles(&read(&data, &ctx, "list_events", query.clone())),
+        [event.as_str()]
+    );
+    // Search finds the source and its placements, never lists, tags or views.
+    let found = read(&data, &ctx, "search", query.clone());
+    let kinds: BTreeSet<_> = found["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["kind"].as_str().unwrap())
+        .collect();
+    assert!(kinds.is_superset(&BTreeSet::from(["task", "session", "event"])));
+    assert!(!["list", "tag", "view"].iter().any(|k| kinds.contains(k)));
+    assert_eq!(
+        titles(&read(
+            &data,
+            &ctx,
+            "list_tasks",
+            json!({"url":"https://docs.example.org/"})
+        )),
+        Vec::<&str>::new()
+    );
+    for invalid in ["", "docs.example.org/brief", "javascript:alert(1)"] {
+        let error = run(&data, &ctx, "list_tasks", json!({"url":invalid})).unwrap_err();
+        assert_eq!(error.code, "invalid_input", "{invalid}");
+    }
+
+    // A placement grant alone cannot test which address its parent has.
+    for (tool, grant) in [
+        ("list_sessions", "list_sessions"),
+        ("get_day_list", "get_day_list"),
+    ] {
+        let agent = restricted(&ctx, &[grant]);
+        let error = run(&data, &agent, tool, query.clone()).unwrap_err();
+        assert_eq!(error.code, "forbidden", "{tool}");
+    }
+    let events = restricted(&ctx, &["search", "list_events", "list_sessions"]);
+    assert_eq!(
+        titles(&read(&data, &events, "search", query.clone())),
+        [event.as_str()]
+    );
+    let tasks = restricted(&ctx, &["search", "list_tasks", "list_reminders"]);
+    let found = read(&data, &tasks, "search", query);
+    assert!(titles(&found).iter().all(|t| *t != event));
+    assert!(found.to_string().contains(&brief.to_string()));
 }
 
 #[test]
@@ -938,7 +1022,19 @@ fn missed_layout_includes_unfinished_work_before_the_current_month() {
     ));
     let result = read(&d, &c, "query_view", json!({"layout":"missed"}));
     assert_eq!(titles(&result), ["Old day task", "Old session"]);
-    let restricted = restricted(&c, &["query_view", "list_sessions"]);
+    let calendar = restricted(&c, &["query_view", "list_sessions"]);
+    assert_eq!(
+        run(
+            &d,
+            &calendar,
+            "query_view",
+            json!({"layout":"missed","kinds":["session"]})
+        )
+        .unwrap_err()
+        .code,
+        "forbidden"
+    );
+    let restricted = restricted(&c, &["query_view", "list_sessions", "list_tasks"]);
     let visible = read(
         &d,
         &restricted,
@@ -1033,6 +1129,103 @@ fn get_view_describes_actual_sources_grouping_order_and_date_defaults() {
     assert!(one["next_cursor"].is_string());
 }
 
+#[test]
+fn checklists_are_complete_filterable_and_follow_the_task_grant() {
+    use planner::model::Step;
+    let (mut data, c) = fixture();
+    let steps = |first: u128, done: [bool; 2]| {
+        vec![
+            Step {
+                id: id(first),
+                revision: 6,
+                title: "Export artboards".into(),
+                done: done[0],
+                order: 1024,
+            },
+            Step {
+                id: id(first + 1),
+                revision: 7,
+                title: "Email Priya".into(),
+                done: done[1],
+                order: 2048,
+            },
+        ]
+    };
+    let mut set = |task: u128, steps| {
+        data.items
+            .iter_mut()
+            .find(|i| i.id == id(task))
+            .unwrap()
+            .checklist = steps
+    };
+    set(12, steps(60, [true, false]));
+    set(15, steps(62, [true, true]));
+    let detail = read(&data, &c, "get_task", json!({"id":id(12)}));
+    assert_eq!(
+        detail["checklist"],
+        json!([
+            {"id":id(60),"revision":6,"title":"Export artboards","done":true},
+            {"id":id(61),"revision":7,"title":"Email Priya","done":false}
+        ])
+    );
+    assert_eq!(
+        detail["checklist_progress"],
+        json!({"completed":1,"total":2})
+    );
+    let plain = read(&data, &c, "get_task", json!({"id":id(17)}));
+    assert_eq!(plain["checklist"], json!([]));
+    assert!(plain.get("checklist_progress").is_none());
+    let event = read(&data, &c, "get_event", json!({"id":id(13)}));
+    assert!(event.get("checklist").is_none());
+
+    let list = |state: &str| {
+        let page = read(
+            &data,
+            &c,
+            "list_tasks",
+            json!({"checklist":state,"sort":"title"}),
+        );
+        titles(&page).join(", ")
+    };
+    assert_eq!(list("incomplete"), "Send mockups");
+    assert_eq!(list("complete"), "Draft FAQ");
+    assert_eq!(list("any"), "Draft FAQ, Send mockups");
+    assert_eq!(
+        list("none"),
+        "Home project, Launch brief, Review onboarding checklist"
+    );
+    let entry = read(&data, &c, "get_day_list", json!({"checklist":"incomplete"}));
+    assert_eq!(titles(&entry), ["Send mockups"]);
+    assert_eq!(
+        entry["rows"][0]["checklist_progress"],
+        json!({"completed":1,"total":2})
+    );
+    let found = |c: &Context, kinds: Value| {
+        let page = read(
+            &data,
+            c,
+            "search",
+            json!({"text":"priya artboards","kinds":kinds}),
+        );
+        page["rows"].as_array().unwrap().len()
+    };
+    assert_eq!(found(&c, json!(["task"])), 2);
+    assert_eq!(found(&c, json!(["day_entry"])), 1);
+
+    // A placement grant alone reveals neither step text nor progress.
+    let day_only = restricted(&c, &["search", "get_day_list"]);
+    assert_eq!(found(&day_only, json!(["day_entry"])), 0);
+    let entry = read(&data, &day_only, "get_day_list", json!({}));
+    assert!(entry["rows"][0].get("checklist_progress").is_none());
+    let denied = run(
+        &data,
+        &day_only,
+        "get_day_list",
+        json!({"checklist":"incomplete"}),
+    );
+    assert_eq!(denied.unwrap_err().code, "forbidden");
+}
+
 mod stored_reads {
     use axum::http::{HeaderMap, header};
     use planner::{
@@ -1102,7 +1295,7 @@ mod stored_reads {
             .await
             .unwrap();
         let layout = json!({
-            "order":["list","deadline","notes","tags","schedule","timing","url","addToTop"],
+            "order":["list","deadline","notes","checklist","tags","schedule","timing","url","addToTop"],
             "pinned":["tags"],
             "schedulePins":["placement","reminder","repeat"]
         });
@@ -1125,6 +1318,8 @@ mod stored_reads {
             ("confirmDayRemoval", json!("false")),
             ("confirmUnschedule", json!(1)),
             ("addToTop", json!("true")),
+            ("showListNames", json!(0)),
+            ("showTags", json!("false")),
         ] {
             let patch =
                 json!({"operation_id":Uuid::new_v4(),"key":key,"previous":null,"value":invalid});
@@ -1143,6 +1338,8 @@ mod stored_reads {
             ("confirmDayRemoval", json!(true)),
             ("confirmUnschedule", json!(false)),
             ("addToTop", json!(true)),
+            ("showListNames", json!(false)),
+            ("showTags", json!(false)),
             ("calendarPane", json!("Day list")),
             ("compact", json!(true)),
         ] {
@@ -1162,7 +1359,14 @@ mod stored_reads {
                 changes::settings_for(&snapshot.data, actor.id)[name],
                 &value
             );
-            if matches!(name, "confirmDayRemoval" | "confirmUnschedule" | "addToTop") {
+            if matches!(
+                name,
+                "confirmDayRemoval"
+                    | "confirmUnschedule"
+                    | "addToTop"
+                    | "showListNames"
+                    | "showTags"
+            ) {
                 assert!(!changes::settings_for(&snapshot.data, Uuid::new_v4()).contains_key(name));
             }
             let page = operations::run(&second, &owner, "list_views", args.clone())

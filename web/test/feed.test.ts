@@ -1,16 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPull, Coordinator, type Pull } from '../src/feed.ts'
+import { applyPull, phoneSnapshot, Coordinator, type Pull } from '../src/feed.ts'
 import { commandsFor, library } from '../src/records.ts'
 
 function data(after: number | null, seq: number): Pull {
   return {
     after,
     seq,
-    protocol: 2,
+    protocol: 3,
     device_id: 'abc',
     epoch: 'one',
-    format: 6,
+    format: 7,
     alarm_seq: 1,
     complete: true,
     removed: { items: [], lists: [], tags: [], views: [], settings: [] },
@@ -23,7 +23,7 @@ function data(after: number | null, seq: number): Pull {
 }
 function initial() {
   const full = data(null, 3)
-  full.lists = ['b', 'a'].map((id, i) => ({ id, name: id, revision: 1, color: '', order: i }))
+  full.lists = ['b', 'a'].map((id, i) => ({ id, name: id, revision: 1, color: '', order: i, keep_on_list: false }))
   full.tags = [{ id: 'tag', name: 'original', revision: 1 }]
   full.views = [
     {
@@ -36,6 +36,11 @@ function initial() {
       tags_any: [],
       tags_none: [],
       focus: false,
+      overdue: false,
+      due_within_days: null,
+      no_upcoming: false,
+      untagged: false,
+      recurring: false,
     },
   ]
   full.items = ['a', 'b'].map((list, order) => ({
@@ -51,11 +56,14 @@ function initial() {
     done: false,
     due: null,
     due_alert: '',
-    monthly: false,
-    month_anchor: null,
+    due_repeat: null,
+    completions: [],
     notes: '',
     url: '',
     timing: '',
+    checklist: [],
+    keep_on_list: false,
+    created_at: null,
   }))
   full.settings = { zone: 'UTC', appearance: 'dark' }
   return applyPull(undefined, full)
@@ -111,7 +119,7 @@ test('identity, format and completeness precede the equal-cursor fast path', () 
   for (const patch of [
     { device_id: 'other' },
     { epoch: 'other' },
-    { format: 7 },
+    { format: 8 },
     { complete: false },
     { protocol: 1 },
     { after: 2 },
@@ -121,7 +129,7 @@ test('identity, format and completeness precede the equal-cursor fast path', () 
   const full = {
     ...old.raw,
     ...data(null, 3),
-    format: 7,
+    format: 8,
     lists: old.raw.lists,
     settings: { zone: 'Europe/London' },
   }
@@ -195,4 +203,47 @@ test('a receipt above the server head does not spin or advance the applied curso
   assert.equal(calls, 2)
   await c.reach(9)
   assert.equal(calls, 3)
+})
+
+test('phone snapshots reuse unchanged completion histories without hiding same-revision changes', () => {
+  const raw = structuredClone(initial().raw)
+  raw.items[0].completions = Array.from({ length: 1000 }, (_, index) => ({
+    id: String(index),
+    due: '2027-03-01',
+    completed_on: '2027-03-01',
+    next_due: '2027-03-02',
+  }))
+  const before = phoneSnapshot(raw)
+  const next = structuredClone(raw)
+  next.seq++
+  next.items[1].revision++
+  next.items[1].title = 'Renamed'
+  const changed = phoneSnapshot(next, before)
+  assert.equal(changed.library.items[1], before.library.items[1])
+  assert.equal(changed.library.items[1].completions, before.library.items[1].completions)
+  assert.equal(changed.library.items[0].title, 'Renamed')
+  const adjusted = structuredClone(next)
+  adjusted.items[0].created_at = '2027-01-01T00:00:00Z'
+  assert.deepEqual(phoneSnapshot(adjusted, changed).library, library(adjusted))
+  const relabeled = structuredClone(next)
+  relabeled.tags[0].name = 'Changed'
+  assert.deepEqual(phoneSnapshot(relabeled, changed).library, library(relabeled))
+})
+
+test('editing history sends the saved closed state through the record adapter', () => {
+  const before = structuredClone(initial().raw)
+  const row = before.items[0]
+  row.done = true
+  row.due = '2027-01-02'
+  row.due_repeat = { every: 'daily' }
+  row.completions = [{ id: 'one', due: '2027-01-01', completed_on: '2027-01-01', next_due: '2027-01-02' }]
+  const lib = library(before)
+  const entry = lib.items.find((i) => i.id === row.id)!
+  const value = { ...entry, due: entry.completions[0].due, completions: [] }
+  const { steps } = commandsFor(before, lib, { item: { id: row.id, value } })
+  assert.deepEqual(
+    steps.map((s) => s.name),
+    ['delete_completion', 'set_due_date'],
+  )
+  assert.equal(steps[1].arguments.due, '2027-01-01')
 })

@@ -12,10 +12,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod bulk;
 mod catalog;
+mod checklist;
+mod duplicate;
+mod notes;
+mod recurrence;
 mod reminders;
 mod schedule;
 mod tasks;
+pub(crate) use duplicate::insert_copy;
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +34,7 @@ enum Kind {
     DayEntry,
     Session,
     EventTime,
+    Step,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -57,14 +64,14 @@ impl From<time::Overlap> for Overlap {
 /// A compact receipt. Follow the IDs with authorized queries for the full record.
 #[derive(Serialize, JsonSchema)]
 struct Change {
-    /// Stable ID of the affected item, placement, list, tag or saved view.
+    /// Stable ID of the affected item, placement, checklist step, list, tag or saved view.
     id: Uuid,
     kind: Kind,
     /// Revision of this row after the write, or its last revision if removed.
     revision: i64,
     /// True only if the row referenced by id was removed.
     removed: bool,
-    /// Task or event behind a placement, or the edited task/event itself.
+    /// Task or event behind a placement or checklist step, or the edited task/event itself.
     item_id: Option<Uuid>,
     item_revision: Option<i64>,
     /// For timed occurrences, the ID of the resulting single block or series.
@@ -80,7 +87,11 @@ struct Change {
     /// Local start as HH:MM. An untimed Day list entry has no start.
     start: Option<String>,
     minutes: Option<i32>,
-    /// Overlaps on the requested day. Null when unrelated or without access to both kinds of commitment.
+    /// Deadline after setting it, completing or reopening a repeating task, or correcting its history.
+    due: Option<NaiveDate>,
+    /// The affected entry in a repeating task's history.
+    completion_id: Option<Uuid>,
+    /// Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.
     overlaps: Option<Vec<Overlap>>,
     /// Trigger affected by dismiss_reminder or snooze_reminder.
     alarm_id: Option<String>,
@@ -106,6 +117,8 @@ impl Change {
             day: None,
             start: None,
             minutes: None,
+            due: None,
+            completion_id: None,
             overlaps: None,
             alarm_id: None,
             alarm_revision: None,
@@ -161,15 +174,36 @@ impl Change {
         minutes: i32,
     ) -> Self {
         if ctx.can_all(&["list_events", "list_sessions"]) {
-            self.overlaps = Some(
-                time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)))
-                    .into_iter()
-                    .map(Overlap::from)
-                    .collect(),
-            );
+            let found = time::overlaps(data, day, start, minutes, self.plan_id.map(|id| (id, day)));
+            let rows = self.overlaps.get_or_insert_default();
+            for o in found.into_iter().map(Overlap::from) {
+                if !rows
+                    .iter()
+                    .any(|r| r.plan_id == o.plan_id && r.day == o.day)
+                {
+                    rows.push(o);
+                }
+            }
         }
         self
     }
+}
+
+fn used_ids(data: &Data) -> impl Iterator<Item = Uuid> + '_ {
+    data.lists
+        .iter()
+        .map(|l| l.id)
+        .chain(data.tags.iter().map(|t| t.id))
+        .chain(data.views.iter().map(|v| v.id))
+        .chain(data.items.iter().flat_map(|item| {
+            std::iter::once(item.id)
+                .chain(item.plans.iter().map(|p| p.id))
+                .chain(item.checklist.iter().map(|s| s.id))
+        }))
+}
+
+fn id_in_use() -> Error {
+    Error::new("conflict", "The supplied identifier is already in use.")
 }
 
 fn new_id(data: &Data, id: Option<Uuid>) -> Result<Uuid> {
@@ -177,20 +211,27 @@ fn new_id(data: &Data, id: Option<Uuid>) -> Result<Uuid> {
     if id.is_nil() {
         return Err(Error::invalid("Choose a nonzero UUID."));
     }
-    if data.lists.iter().any(|x| x.id == id)
-        || data.tags.iter().any(|x| x.id == id)
-        || data.views.iter().any(|x| x.id == id)
-        || data
-            .items
-            .iter()
-            .any(|x| x.id == id || x.plans.iter().any(|p| p.id == id))
-    {
-        return Err(Error::new(
-            "conflict",
-            "The supplied identifier is already in use.",
-        ));
+    if used_ids(data).any(|used| used == id) {
+        return Err(id_in_use());
     }
     Ok(id)
+}
+
+/// Index only the incoming IDs, and walk the existing records once per group.
+fn check_new_ids(data: &Data, ids: impl Iterator<Item = Uuid>) -> Result<()> {
+    let mut requested = std::collections::HashSet::new();
+    for id in ids {
+        if id.is_nil() {
+            return Err(Error::invalid("Choose a nonzero UUID."));
+        }
+        if !requested.insert(id) {
+            return Err(id_in_use());
+        }
+    }
+    if !requested.is_empty() && used_ids(data).any(|id| requested.contains(&id)) {
+        return Err(id_in_use());
+    }
+    Ok(())
 }
 
 fn not_found() -> Error {
@@ -235,7 +276,7 @@ fn changed(current: i64, differs: bool, ctx: &Context) -> i64 {
     if differs { ctx.seq + 1 } else { current }
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Edit {
     /// Stable ID of the record being changed.
@@ -245,8 +286,8 @@ pub(super) struct Edit {
 }
 
 macro_rules! commands {
-    ($($access:ident $module:ident::$op:ident($args:ty) => $description:literal;)*) => {
-        crate::registry::command_catalog! { $($access $op($args) => $description;)* }
+    ($($access:ident $module:ident::$op:ident($args:ty) $(-> $out:ty)? => $description:literal;)*) => {
+        crate::registry::command_catalog! { $($access $op($args) $(-> $out)? => $description;)* }
 
         pub fn run(name:&str,args:Value,data:&mut Data,ctx:&Context)->Result<Value>{
             ctx.require(name)?;
@@ -262,6 +303,7 @@ commands! {
     write catalog::create_list(catalog::CreateName) => "Create a home list with a unique list name. A saved view can share the name. Optionally supply a new UUID.";
     write catalog::rename_list(catalog::Rename) => "Rename a list while preserving its tasks, events, saved views and placements.";
     write catalog::set_list_color(catalog::ListColor) => "Choose the list marker color across devices or restore the automatic theme color. Keeps the list name and order.";
+    write catalog::set_list_keep_on_list(catalog::ListKeep) => "Leave every task in a list out of Calendar's Unscheduled section and count, or show them there again. Nothing else changes. Use set_keep_on_list for one task.";
     write catalog::reorder_list(catalog::Position) => "Move a list immediately before or after a neighbor, or to the end.";
     delete catalog::delete_list(Edit) => "Delete an empty list. Move its tasks and events out first and remove it from saved views. Keeps at least one list.";
     write catalog::create_tag(catalog::CreateName) => "Create a reusable cross-list label. Leave out the leading #.";
@@ -269,20 +311,33 @@ commands! {
     write catalog::attach_tag(catalog::Label) => "Add a tag to one task or event. Does not change list membership.";
     write catalog::detach_tag(catalog::Label) => "Remove a tag from one task or event without deleting either record.";
     delete catalog::delete_tag(Edit) => "Remove a tag and detach it from all items. Update any saved view that filters by it first.";
-    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags_all, tags_any, tags_none and starred-only focus.";
+    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged and recurring.";
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
-    write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions and focus clear. Tasks and events keep their original lists.";
+    write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions, focus and conditions clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
-    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, deadline or first session. Extra actions need their own permissions.";
-    write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline and completion use separate tools.";
+    write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, checklist, deadline, deadline repeat or first session. Extra actions need their own permissions.";
+    write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline, checklist and completion use separate tools.";
+    write notes::append_note(notes::Append) => "Add a paragraph to the end of a task or event’s notes. Keeps the existing notes and every other field, including changes made since you last read it. Use update_task or update_event to rewrite the notes.";
     write tasks::move_task_to_list(tasks::MoveList) => "Change one task’s home list, preserving its tags, deadline and all placements.";
     write catalog::reorder_task(catalog::Position) => "Move a task immediately before or after a task in its own list, or to the end.";
     write tasks::set_starred(tasks::Star) => "Add a task or event to Focus or remove the star. Its home list stays the same.";
-    write tasks::set_due_date(tasks::Due) => "Set or move a deadline, optionally repeating monthly. Sessions and Day list dates stay put. Due reminders follow the new date.";
-    write tasks::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
-    write tasks::complete_task(Edit) => "Complete a task everywhere or advance a monthly deadline by one anchored month. Keeps sessions and Day list entries.";
-    write tasks::reopen_task(Edit) => "Mark a completed task open again without changing its plans.";
-    delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, deadline and associated reminders.";
+    write tasks::set_keep_on_list(tasks::Keep) => "Leave one task out of Calendar's Unscheduled section and count, or show it there again. It stays in its list and search and can still be scheduled.";
+    write recurrence::set_due_date(recurrence::Due) => "Set or move a deadline, optionally repeating daily, weekly, monthly, yearly or a number of days after completion. Sessions and Day list dates stay put. Due reminders follow the new date.";
+    write recurrence::clear_due_date(Edit) => "Clear a deadline. Remove explicit due reminders and repeating rules before clearing.";
+    write recurrence::complete_task(recurrence::Complete) => "Complete a task everywhere. A repeating task instead records one completion and moves its deadline to the next occurrence, staying open. Pass occurrence and completed_on for the work you mean, and retry with identical arguments and the same operation_id. Keeps sessions, Day list entries and checklist steps as they are.";
+    write recurrence::reopen_task(Edit) => "Mark a completed task open again without changing its plans. For a repeating task, remove the latest completion and restore the deadline it settled, which also requires delete_completion.";
+    write recurrence::update_completion(recurrence::Correct) => "Correct the actual completion date in a repeating task's history. If the current deadline was counted from that completion, it moves too and requires set_due_date.";
+    delete recurrence::delete_completion(recurrence::Forget) => "Remove one entry from a repeating task's history. Leaves the task and its current deadline alone. Use reopen_task to undo the latest completion.";
+    write bulk::create_tasks(bulk::CreateTasks) -> bulk::TaskChanges => "Create several tasks in one list, all or none, in the given order. Also requires create_task and the permission for each tag, star, deadline or Day list effect.";
+    write bulk::update_tasks(bulk::UpdateTasks) -> bulk::TaskChanges => "Move, tag, star, add to a day, complete or reopen several tasks, all or none. Keeps existing plans and checklist steps. Completing or reopening a repeating task works as in complete_task and reopen_task. Each effect also requires its own single-task permission.";
+    write duplicate::duplicate_task(duplicate::Duplicate) => "Copy a task as a new open task with its notes, URL, star, keep-on-list choice, tags and checklist, all steps unchecked. Optionally copy its deadline with the repeat and unfinished plans from today on. Never copies completions or other history. Also requires get_task, create_task and the permissions for what it copies.";
+    delete tasks::delete_task(Edit) => "Permanently remove one task, including its Day entries, work sessions, checklist, deadline, completion history and associated reminders.";
+    write checklist::create_step(checklist::CreateStep) => "Add one checklist step to a task, at the end or next to an existing step. Steps have no schedule, deadline or reminder of their own.";
+    write checklist::rename_step(checklist::RenameStep) => "Replace the full text of one checklist step. Keeps its position and whether it is checked.";
+    write checklist::complete_step(Edit) => "Check off one checklist step. The task stays open, even after its last step. Use complete_task to finish the task.";
+    write checklist::reopen_step(Edit) => "Uncheck one checklist step without reopening its task.";
+    write checklist::reorder_step(catalog::Position) => "Move a checklist step immediately before or after another step of the same task, or to the end.";
+    delete checklist::delete_step(Edit) => "Permanently remove one checklist step. Keeps its task and the other steps.";
     write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day's untimed list, defaulting to Today. Returns the same entry if already present. Never books time.";
     write schedule::move_day_entry(schedule::MoveDay) => "Move one untimed entry to a new date. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";
     write catalog::reorder_day_entry(catalog::Position) => "Reorder an untimed Day list entry relative to another entry on its date.";
@@ -302,7 +357,7 @@ commands! {
     write reminders::set_reminder(reminders::Reminder) => "Set or replace an alert for a deadline, Day entry, task, event, session or occurrence. Use delete_reminder to return to inherited timings.";
     delete reminders::delete_reminder(reminders::ClearReminder) => "Remove an explicit reminder. Timed plans return to inherited settings. Other schedules and deadlines are unchanged.";
     write reminders::dismiss_reminder(reminders::Dismiss) => "Dismiss one generated alarm by reminder ID. Future occurrences and reminder rules remain scheduled.";
-    write reminders::snooze_reminder(reminders::Snooze) => "Move one generated alert to a future instant. Does not move a session or deadline.";
-    write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a timed plan. Set an inclusive end date to stop, or omit it to resume indefinitely.";
-    delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a timed plan or monthly deadline. Keeps the first available occurrence or the current due date.";
+    write reminders::snooze_reminder(reminders::Snooze) => "Move one generated alert to a future instant, or to a local day and clock in Planner's zone. Does not move a session or deadline.";
+    write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a timed plan. Use set_due_date to repeat a deadline. Set an inclusive end date to stop, or omit it to resume indefinitely.";
+    delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a timed plan or a task's deadline. Keeps the first available occurrence, or the current due date and completion history.";
 }

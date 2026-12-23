@@ -1,9 +1,11 @@
-import { builtInViews } from './catalogNames.ts'
+import { builtInViews, foldText, nameKey } from './catalogNames.ts'
+import { readSteps, stepCommands, writeSteps, type RawStep } from './checklist.ts'
 import { fromISO, iso, seriesKey, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
+import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type RawCompletion } from './deadlines.ts'
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
-export type List = Label & { order: number; color: string }
+export type List = Label & { order: number; color: string; keep_on_list: boolean }
 type RawView = Label & {
   lists: string[]
   exclude_lists: string[]
@@ -11,6 +13,11 @@ type RawView = Label & {
   tags_any: string[]
   tags_none: string[]
   focus: boolean
+  overdue: boolean
+  due_within_days: number | null
+  no_upcoming: boolean
+  untagged: boolean
+  recurring: boolean
 }
 type RawPlan = Entity & {
   day: string
@@ -25,7 +32,7 @@ type RawPlan = Entity & {
   until: string | null
   skip: string[]
 }
-type RawItem = Entity & {
+export type RawItem = Entity & {
   title: string
   list: string
   order: number
@@ -36,11 +43,14 @@ type RawItem = Entity & {
   focus: boolean
   due: string | null
   due_alert: string
-  monthly: boolean
-  month_anchor: number | null
+  due_repeat: DueRepeat | null
+  completions: RawCompletion[]
   notes: string
   url: string
   timing: string
+  checklist: RawStep[]
+  keep_on_list: boolean
+  created_at: string | null
 }
 export type Snapshot = {
   device_id: string
@@ -53,15 +63,50 @@ export type Snapshot = {
   views: RawView[]
 }
 export type Library = { items: Item[]; lists: string[]; views: View[] }
+export type Step = { name: string; arguments: Record<string, unknown> }
+export type Batch = {
+  steps: Step[]
+  guard: { id: string; revision: number }[]
+  /** The saved view and list or tag names needed to keep the tasks visible. */
+  group?: { view?: Entity; labels: Entity[] }
+}
+/** Commands for a change that isn't an edited form, built from the latest confirmed records. */
+export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => Batch
+// After an unknown outcome the change may have been saved. Only the identical
+// request is safe to repeat, so hold the text behind it until that settles.
+export type SaveOutcome = 'saved' | 'rejected' | 'unknown'
+/** One save that can be repeated when its outcome is unknown. */
+export type Attempt = {
+  operation: string
+  /** For a record that this save creates. */
+  id: string
+  /** The exact request, including any deadline decision added on the way. */
+  batch?: Batch
+}
+/** The receipt and the records visible after catching up to that save.
+ * A later remote change may already have advanced a record past seq. */
+export type Confirmation = { seq: number; library: Library; lists: List[] }
 export type SaveOptions = {
+  /** The folded filter is used only locally to identify matching labels. */
+  group?: { view?: Entity; text: string }
+  /** Runs after every attempt that was sent, including Retry from the error notice. */
+  settled?: (outcome: SaveOutcome, retry: () => void, confirmed?: Confirmation) => void
+  /** The owner explicitly chose Retry, possibly on another screen. */
+  onRetry?: () => void
+  build?: Build
+  /** Review the refreshed records instead of showing a general error. */
+  conflict?: () => void
+  attempt?: Attempt
   item?: { id: string; value: Item | null }
+  appendNote?: { id: string; text: string; url: string }
   addToTop?: 'task' | 'day_entry'
   dayList?: { day: number; tasks: Entry[] }
   reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
-  completeMonthly?: string
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
-  editList?: Pick<List, 'id' | 'name' | 'color'>
+  editList?: Pick<List, 'id' | 'name' | 'color' | 'keep_on_list'>
   allowLate?: boolean
+  /** Finish this work only while the alert that offered it still stands. */
+  alert?: { id: string; at: number }
 }
 type Kind = 'items' | 'lists' | 'tags' | 'views'
 type Edit = { kind: Kind; id: string; revision: number; value: Entity | null }
@@ -100,13 +145,27 @@ function writePlan(p: Plan): RawPlan {
     skip: p.repeat ? (p.skip ?? []).map(iso) : [],
   }
 }
+const readDeadline = (i: Pick<RawItem, 'done' | 'due' | 'due_repeat' | 'completions'>) => ({
+  done: i.done,
+  due: i.due ? fromISO(i.due) : null,
+  dueRepeat: i.due_repeat ?? undefined,
+  completions: i.completions.map(readCompletion),
+})
+const noDeadline = { due: null, dueRepeat: undefined, completions: [] }
 function names(arr: Label[]) {
   const byId = new Map(arr.map((x) => [x.id, x.name]))
   return (id: string) => byId.get(id)!
 }
+// Planner accepts UTC leap seconds. JavaScript cannot represent them, so
+// display the last millisecond of that minute and keep the original in the snapshot.
+function captureTime(value: string | null) {
+  if (value === null) return null
+  const time = Date.parse(value.replace(/:60(?:\.\d+)?Z$/, ':59.999Z'))
+  return Number.isFinite(time) ? time : null
+}
 // UUIDs are lowercase ASCII, so code-unit ordering matches the database.
 export const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
-export function library(state: Snapshot): Library {
+export function library(state: Snapshot, reuse?: ReadonlyMap<string, Item>): Library {
   const list = names(state.lists),
     tag = names(state.tags)
   const lists = state.lists.map((x) => x.name)
@@ -122,34 +181,42 @@ export function library(state: Snapshot): Library {
       tagsAny: v.tags_any.map(tag),
       tagsNone: v.tags_none.map(tag),
       focus: v.focus,
+      overdue: v.overdue,
+      dueWithin: v.due_within_days ?? undefined,
+      noUpcoming: v.no_upcoming,
+      untagged: v.untagged,
+      recurring: v.recurring,
     })),
   ]
   const sort = new Map(state.lists.map((x, k) => [x.id, k]))
   const items = state.items
     .slice()
     .sort((a, b) => sort.get(a.list)! - sort.get(b.list)! || a.order - b.order || compareIds(a.id, b.id))
-    .map((i) => ({
-      id: i.id,
-      revision: i.revision,
-      title: i.title,
-      list: list(i.list),
-      order: i.order,
-      tags: i.tags.map(tag),
-      plans: i.plans.map(readPlan),
-      event: i.event,
-      done: i.done,
-      focus: i.focus,
-      due: i.due ? fromISO(i.due) : null,
-      dueAlert: i.due_alert,
-      monthly: i.monthly,
-      monthAnchor: i.month_anchor ?? undefined,
-      notes: i.notes,
-      url: i.url,
-      timing: i.timing,
-    }))
+    .map(
+      (i) =>
+        reuse?.get(i.id) ?? {
+          id: i.id,
+          revision: i.revision,
+          title: i.title,
+          list: list(i.list),
+          order: i.order,
+          tags: i.tags.map(tag),
+          plans: i.plans.map(readPlan),
+          event: i.event,
+          focus: i.focus,
+          ...readDeadline(i),
+          dueAlert: i.due_alert,
+          notes: i.notes,
+          url: i.url,
+          timing: i.timing,
+          checklist: readSteps(i.checklist),
+          keepOnList: i.keep_on_list,
+          createdAt: captureTime(i.created_at),
+        },
+    )
   return { lists, views, items }
 }
-function equivalent(a: unknown, b: unknown): boolean {
+export function equivalent(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => equivalent(v, b[i]))
   if (a && b && typeof a === 'object' && typeof b === 'object') {
@@ -180,6 +247,7 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       name,
       id: prior?.id ?? edit?.id ?? uid(),
       color: edit?.color ?? prior?.color ?? '',
+      keep_on_list: edit?.keep_on_list ?? prior?.keep_on_list ?? false,
       revision: prior?.revision ?? 0,
       order: prior?.order ?? 0,
     }
@@ -191,14 +259,14 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
     return id
   }
   const tags = state.tags.slice()
-  const labels = new Map(tags.map((t) => [t.name.toLowerCase(), t.id]))
+  const labels = new Map(tags.map((t) => [nameKey(t.name), t.id]))
   function resolveTag(label: string) {
     const name = label.trim().replace(/^#/, '')
-    const found = labels.get(name.toLowerCase())
+    const found = labels.get(nameKey(name))
     if (found) return found
     const id = uid()
     tags.push({ id, name, revision: 0 })
-    labels.set(name.toLowerCase(), id)
+    labels.set(nameKey(name), id)
     return id
   }
   const views = lib.views
@@ -215,6 +283,11 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
         tags_any: (v.tagsAny ?? []).map(resolveTag),
         tags_none: (v.tagsNone ?? []).map(resolveTag),
         focus: !!v.focus,
+        overdue: !!v.overdue,
+        due_within_days: v.dueWithin ?? null,
+        no_upcoming: !!v.noUpcoming,
+        untagged: !!v.untagged,
+        recurring: !!v.recurring,
       }
     })
   const items: RawItem[] = []
@@ -235,11 +308,15 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       focus: i.focus,
       due: i.due === null ? null : iso(i.due),
       due_alert: i.dueAlert,
-      monthly: i.monthly,
-      month_anchor: i.monthly ? (i.monthAnchor ?? null) : null,
+      due_repeat: i.dueRepeat ?? null,
+      completions: i.completions.map(writeCompletion),
       notes: i.notes ?? '',
       url: i.url ?? '',
       timing: i.timing ?? '',
+      checklist: writeSteps(i.checklist, was?.checklist),
+      keep_on_list: i.keepOnList,
+      // The service records the capture time. No edit changes it.
+      created_at: was?.created_at ?? null,
     })
   }
   compare('lists', state.lists, lists)
@@ -251,7 +328,6 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
 
 // Convert a form into named operations with individual revision checks. The
 // server applies all steps in one transaction and determines series exceptions.
-type Step = { name: string; arguments: Record<string, unknown> }
 function slot(p: RawPlan) {
   return {
     day: p.day,
@@ -267,12 +343,65 @@ function slot(p: RawPlan) {
 function leads(value: string) {
   return value === 'off' ? { off: true } : { minutes_before: value.split(',').map(Number) }
 }
+
+/** Match the same fields on Lists and Day. On save, report the names used by
+ * the first match, which may span a list and several tags. Work in folded
+ * offsets throughout because one letter can expand to several. */
+export function matchesTaskText(i: Item, text: string, matched?: (kind: 'lists' | 'tags', name: string) => void) {
+  const own = foldText([i.title, i.notes, ...i.checklist.map((s) => s.title), i.url].join(' '))
+  if (own.includes(text)) return true
+  const labels = [foldText(i.list), ...i.tags.map((tag) => '#' + foldText(tag))]
+  const start = [own, ...labels].join(' ').indexOf(text)
+  if (start < 0) return false
+  if (matched) {
+    let offset = own.length + 1
+    for (let n = 0; n < labels.length && offset < start + text.length; n++) {
+      offset += labels[n].length
+      if (offset > start) matched(n ? 'tags' : 'lists', n ? i.tags[n - 1] : i.list)
+      offset++
+    }
+  }
+  return true
+}
+
 export function commandsFor(
   state: Snapshot,
   lib: Library,
   options: SaveOptions,
   index?: ReadonlyMap<string, RawItem>,
-) {
+): Batch {
+  function reviewed(batch: Batch) {
+    if (!options.group) return batch
+    const { view, text } = options.group
+    const labels = new Map<string, Entity>()
+    if (text) {
+      const touched = new Set(batch.guard.map((g) => g.id))
+      const names = {
+        lists: new Map(state.lists.map((l) => [l.name, l])),
+        tags: new Map(state.tags.map((t) => [t.name, t])),
+      }
+      for (const item of lib.items) {
+        if (!touched.has(item.id)) continue
+        const visible = matchesTaskText(item, text, (kind, name) => {
+          const label = names[kind].get(name)
+          if (!label) throw Error('The list or tag changed. Review the tasks again.')
+          labels.set(label.id, { id: label.id, revision: label.revision })
+        })
+        if (!visible) throw Error('These tasks changed. Review the latest list.')
+      }
+    }
+    if (view || labels.size) batch.group = { view, labels: [...labels.values()] }
+    return batch
+  }
+  if (options.build) return reviewed(options.build(state, index))
+  if (options.appendNote) {
+    // The server adds to its latest notes, so this needs no revision guard.
+    // The link chose this task, so it must still be there when the note lands.
+    const { id, text, url } = options.appendNote
+    if (!(index ? index.get(id) : state.items.find((i) => i.id === id)))
+      throw Error('This task was deleted. Go back to choose another action.')
+    return { steps: [{ name: 'append_note', arguments: { id, text, expected_url: url } }], guard: [] }
+  }
   if (options.dayList) {
     // One reviewed batch gives the whole selection one Undo. Bind each
     // deadline decision to the exact task revision and day shown in review.
@@ -324,7 +453,7 @@ export function commandsFor(
       }
       first = id
     }
-    return { steps, guard }
+    return reviewed({ steps, guard })
   }
   // Send the selected row and its visible neighbor. Only the database can
   // decide if a rebalance is needed, including hidden rows and tied keys.
@@ -405,6 +534,8 @@ export function commandsFor(
         if (!before) add('create_list', { id, name: after.name })
         else if (before.name !== after.name) add('rename_list', { ...ref, name: after.name })
         if ((before?.color ?? '') !== after.color) add('set_list_color', { ...ref, color: after.color })
+        if ((before?.keep_on_list ?? false) !== after.keep_on_list)
+          add('set_list_keep_on_list', { ...ref, keep_on_list: after.keep_on_list })
       }
       continue
     }
@@ -413,8 +544,20 @@ export function commandsFor(
         v = value as RawView | null
       if (!v) add('delete_view', ref)
       else {
-        const { lists, exclude_lists, tags_all, tags_any, tags_none, focus } = v
-        const filter = { lists, exclude_lists, tags_all, tags_any, tags_none, focus, all_lists: !lists.length }
+        const filter = {
+          lists: v.lists,
+          exclude_lists: v.exclude_lists,
+          all_lists: !v.lists.length,
+          tags_all: v.tags_all,
+          tags_any: v.tags_any,
+          tags_none: v.tags_none,
+          focus: v.focus,
+          overdue: v.overdue,
+          due_within_days: v.due_within_days,
+          no_upcoming: v.no_upcoming,
+          untagged: v.untagged,
+          recurring: v.recurring,
+        }
         if (!before) add('create_view', { id, name: v.name, ...filter })
         else {
           if (before.name !== v.name) add('rename_view', { ...ref, name: v.name })
@@ -434,7 +577,14 @@ export function commandsFor(
     if (!old) {
       const create = { id, title: i.title, list_id: i.list, notes: i.notes, url: i.url, tags: i.tags }
       if (i.event) add('create_event', { ...create, plan_id: i.plans[0].id, ...slot(i.plans[0]) })
-      else add('create_task', { ...create, at_top: options.addToTop === 'task' })
+      else {
+        add('create_task', {
+          ...create,
+          checklist: i.checklist.map(({ id, title }) => ({ id, title })),
+          at_top: options.addToTop === 'task',
+        })
+        for (const s of i.checklist) if (s.done) add('complete_step', { id: s.id, expected_revision: 0 })
+      }
     } else {
       if (
         old.title !== i.title ||
@@ -453,18 +603,19 @@ export function commandsFor(
       if (!i.event && old.list !== i.list) add('move_task_to_list', { ...ref, list_id: i.list })
       for (const tag of old.tags) if (!i.tags.includes(tag)) add('detach_tag', { ...ref, tag_id: tag })
       for (const tag of i.tags) if (!old.tags.includes(tag)) add('attach_tag', { ...ref, tag_id: tag })
+      steps.push(...stepCommands(id, old.checklist, i.checklist))
     }
     if ((old?.focus ?? false) !== i.focus) add('set_starred', { ...ref, starred: i.focus })
     if ((old?.timing ?? '') !== i.timing) adjust('item', ref, i.timing)
     if (!i.event) {
+      if ((old?.keep_on_list ?? false) !== i.keep_on_list)
+        add('set_keep_on_list', { ...ref, keep_on_list: i.keep_on_list })
+      const { edits, completing } = deadlineSteps(ref, old ? readDeadline(old) : noDeadline, readDeadline(i))
       if (old?.due_alert && !i.due_alert) adjust('deadline', ref, '')
-      if (old?.monthly && !i.monthly) add('delete_recurrence', ref)
-      if (i.due && (old?.due !== i.due || (!old?.monthly && i.monthly)))
-        add('set_due_date', { ...ref, due: i.due, monthly: i.monthly })
-      if (!i.due && old?.due) add('clear_due_date', ref)
+      steps.push(...edits)
       if (i.due_alert && old?.due_alert !== i.due_alert) adjust('deadline', ref, i.due_alert)
-      if ((old?.done ?? false) !== i.done || options.completeMonthly === id)
-        add(i.done ? 'complete_task' : 'reopen_task', ref)
+      steps.push(...completing)
+      if ((old?.done ?? false) !== i.done) add(i.done ? 'complete_task' : 'reopen_task', ref)
     }
     const handled = new Set<string>()
     for (const p of old?.plans ?? []) {

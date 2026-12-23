@@ -1,4 +1,4 @@
-use super::{clock, due_dates, occurrences, occurs, resolve};
+use super::{clock, due_dates, occurrences, occurs, resolve, settled};
 use crate::model::{Data, Error, Item, Plan, Result};
 use chrono::{DateTime, Days, Duration, NaiveDate, Utc};
 use chrono_tz::Tz;
@@ -64,6 +64,25 @@ fn triggers(plan: &Plan, item: &Item, defaults: &str) -> Vec<Trigger> {
     out
 }
 
+/// Whether this occurrence still alerts at a given time. A fixed clock can
+/// coincide with a start. Each alert may be snoozed or dismissed by itself.
+pub(super) fn alerts_at(
+    data: &Data,
+    item: &Item,
+    plan: &Plan,
+    day: NaiveDate,
+    at: DateTime<Utc>,
+) -> bool {
+    triggers(plan, item, data.defaults())
+        .into_iter()
+        .filter_map(|trigger| {
+            let original = trigger.instant(data.zone(), day, plan.start)?;
+            let id = build(item, Some(plan), day, original.timestamp_millis(), trigger).id;
+            lookup(data, &id, AlarmKey::parse(&id)?, item)
+        })
+        .any(|a| a.at == at.timestamp_millis())
+}
+
 /// Nominal wall minutes from midnight for human-readable timing rules. Use
 /// alarms() for the actual UTC trigger around clock changes.
 pub fn reminder_times(plan: &Plan, item: &Item, defaults: &str) -> Vec<i32> {
@@ -85,6 +104,12 @@ fn due_trigger(data: &Data, item: &Item) -> Option<Trigger> {
         "before" => Some(Trigger::Clock(due_minute(data) - 1440)),
         _ => None,
     }
+}
+
+// A Day list entry asks for the task itself. Booked time keeps its reminder
+// after an early completion because each session is finished separately.
+fn quiet(item: &Item, plan: &Plan, day: NaiveDate) -> bool {
+    plan.start.is_none() && settled(item, day)
 }
 
 impl Trigger {
@@ -207,6 +232,9 @@ impl AlarmKey {
                 .plans
                 .iter()
                 .find(|p| p.id == plan_id && !p.finished && occurs(p, self.day))?;
+            if quiet(item, p, self.day) {
+                return None;
+            }
             (Some(p), triggers(p, item, data.defaults()))
         } else {
             if due_dates(item, self.day, self.day).is_empty() {
@@ -242,6 +270,12 @@ fn lookup(data: &Data, id: &str, key: AlarmKey, item: &Item) -> Option<Alarm> {
         alarm.revision = alarm.revision.max(value.get("revision")?.as_i64()?);
     }
     Some(alarm)
+}
+
+/// A dismissed or moved alert keeps its ID and leaves its work unchanged, so
+/// anything that acts on one compares what was on screen.
+pub fn stale_alert() -> Error {
+    Error::new("stale_alert", "This reminder changed. Check it in Planner.")
 }
 
 /// Move a phone's exceptions with newly imported items. Dismissals and
@@ -281,7 +315,16 @@ pub fn imported_overrides(
                 return None;
             }
             let new_id = build(item, plan, key.day, at, trigger).id;
-            Some((new_id, value.clone()))
+            let mut record = json!({"at":value["at"],"revision":value["revision"]});
+            // A dismissal expires relative to the snoozed time, even when
+            // the original trigger was more than 30 days before import.
+            if value["at"].is_null()
+                && let Some(ms) = value["dismissed_snooze"].as_i64()
+                && ms > at
+            {
+                record["dismissed_snooze"] = json!(ms);
+            }
+            Some((new_id, record))
         })
         .collect()
 }
@@ -308,22 +351,48 @@ pub fn set_override(
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .ok_or_else(|| Error::invalid("Invalid reminder overrides."))?;
-    records.insert(id.to_owned(), json!({"at":at,"revision":revision}));
+    let mut value = json!({"at":at,"revision":revision});
+    // A snooze can be weeks after the original trigger. Retain a dismissal
+    // of that snooze for the same period as any other delivered alert.
+    if at.is_none() && AlarmKey::parse(id).is_some_and(|key| key.instant != current.at) {
+        value["dismissed_snooze"] = json!(current.at);
+    }
+    records.insert(id.to_owned(), value);
     Ok(())
+}
+
+pub fn override_cutoff(now: DateTime<Utc>) -> i64 {
+    now.timestamp_millis() - Duration::days(30).num_milliseconds()
 }
 
 /// Keep exceptions for 30 days after their effective trigger. Immediately
 /// remove orphaned exceptions, including ones for future occurrences. Return
 /// only the unexpired orphans for the owning client's last Undo receipt.
 pub fn prune_overrides(data: &mut Data, now: DateTime<Utc>) -> Map<String, Value> {
+    prune(None, data, now)
+}
+
+/// Completing an after-completion deadline early can leave its next occurrence
+/// at exactly the same instant. The old exception still belongs to the work
+/// just settled. Retire it with the other orphans so Undo can restore it.
+pub fn prune_overrides_after(
+    previous: &Data,
+    data: &mut Data,
+    now: DateTime<Utc>,
+) -> Map<String, Value> {
+    prune(Some(previous), data, now)
+}
+
+fn prune(previous: Option<&Data>, data: &mut Data, now: DateTime<Utc>) -> Map<String, Value> {
     // Temporarily detach the map to evaluate the plan independently of the
     // overrides. Index sources once rather than searching all tasks per entry.
     let Some(Value::Object(mut records)) = data.settings.remove(OVERRIDES) else {
         return Map::new();
     };
     let mut removed = Map::new();
-    let cutoff = now.timestamp_millis() - Duration::days(30).num_milliseconds();
+    let cutoff = override_cutoff(now);
     let items: HashMap<_, _> = data.items.iter().map(|i| (i.id, i)).collect();
+    let prior = previous.map(|d| d.items.iter().map(|i| (i.id, i)).collect::<HashMap<_, _>>());
     records.retain(|id, value| {
         let Some(key) = AlarmKey::parse(id) else {
             return false;
@@ -331,15 +400,24 @@ pub fn prune_overrides(data: &mut Data, now: DateTime<Utc>) -> Map<String, Value
         let effective = value
             .get("at")
             .and_then(Value::as_i64)
+            .or_else(|| value.get("dismissed_snooze").and_then(Value::as_i64))
             .unwrap_or(key.instant);
         if effective < cutoff {
             return false;
         }
-        if items
-            .get(&key.item_id)
-            .and_then(|i| key.source(data, i))
-            .is_none()
-        {
+        let current = items.get(&key.item_id);
+        let newly_settled = key.plan_id.is_none()
+            && current
+                .and_then(|i| i.completions.last())
+                .is_some_and(|last| {
+                    last.due == key.day
+                        && last.next_due == key.day
+                        && prior
+                            .as_ref()
+                            .and_then(|items| items.get(&key.item_id))
+                            .is_some_and(|old| !old.completions.iter().any(|c| c.id == last.id))
+                });
+        if newly_settled || current.and_then(|i| key.source(data, i)).is_none() {
             removed.insert(id.clone(), value.take());
             return false;
         }
@@ -408,7 +486,7 @@ pub fn alarms_with_active(
                 let Some(instant) = trigger.instant(zone, day, plan.and_then(|p| p.start)) else {
                     continue;
                 };
-                if instant < now || instant > through {
+                if instant < now || instant > through || plan.is_some_and(|p| quiet(item, p, day)) {
                     continue;
                 }
                 let alert = build(item, plan, day, instant.timestamp_millis(), trigger);
@@ -426,6 +504,15 @@ pub fn alarms_with_active(
             }
         }
     }
+    if overrides.is_none() && active.is_empty() {
+        return result.into_values().collect();
+    }
+    let items: HashMap<_, _> = data.items.iter().map(|i| (i.id, i)).collect();
+    let indexed = |id: &str| {
+        let key = AlarmKey::parse(id)?;
+        let item = items.get(&key.item_id)?;
+        lookup(data, id, key, item)
+    };
     // A snoozed trigger may originally have been outside this query window.
     if let Some(overrides) = overrides {
         for (id, value) in overrides {
@@ -434,22 +521,17 @@ pub fn alarms_with_active(
                 .and_then(Value::as_i64)
                 .and_then(DateTime::from_timestamp_millis)
                 && (now..=through).contains(&at)
-                && let Some(alert) = alarm(data, id)
+                && let Some(alert) = indexed(id)
             {
                 emit(alert);
             }
         }
     }
-    if !active.is_empty() {
-        let items: HashMap<_, _> = data.items.iter().map(|i| (i.id, i)).collect();
-        for id in active {
-            if let Some(key) = AlarmKey::parse(id)
-                && let Some(item) = items.get(&key.item_id)
-                && let Some(alert) = lookup(data, id, key, item)
-                && alert.at < now.timestamp_millis()
-            {
-                emit(alert);
-            }
+    for id in active {
+        if let Some(alert) = indexed(id)
+            && alert.at < now.timestamp_millis()
+        {
+            emit(alert);
         }
     }
     result.into_values().collect()

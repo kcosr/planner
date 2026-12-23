@@ -7,24 +7,64 @@ import {
   openTasks,
   listMatch,
   todaysEntry,
+  useQuickSaves,
   type Organize,
   type Destination,
 } from './organizer'
-import { shortcuts } from './catalogNames'
+import { ChecklistDialog } from './checklistField'
+import { nameKey, shortcuts } from './catalogNames'
+import type { DuplicateActions } from './duplicateLink'
 import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
-import { compareIds, type List, type SaveOptions } from './records'
-import { useLibrary, useSettingsData, useAlarms } from './store'
+import type { Confirmation, List, SaveOptions } from './records'
+import {
+  complete as completeOccurrence,
+  completedMessage,
+  doneOn,
+  historyChanged,
+  recorded,
+  reopenedOn,
+  skipTo,
+  skipped,
+} from './deadlines'
+import {
+  useLibrary,
+  useSettingsData,
+  useAlarms,
+  alertChanged,
+  dismissRetry,
+  findAlarm,
+  refreshNotificationPlan,
+  stillSaved,
+  type Alarm,
+  type FormDraft,
+  type Library,
+} from './store'
+import {
+  AlertOptions,
+  Alerts,
+  alertWork,
+  sameWork,
+  useAlertRequests,
+  type AlertActions,
+  type AlertWork,
+} from './alerts'
 import { Appearance, useAppearance } from './themes'
 import { Access } from './access'
 import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
 import { Finder } from './finder'
+import { copyOf, createTasks, duplicateTask } from './bulk'
+import { BulkEntry } from './bulkEntry'
+import { entryAttempt, type Sent, type SentEntry } from './attempt'
+import { DuplicateTask } from './duplicate'
+import { useSelection } from './selection'
+import { counted } from './taskReview'
 import { Attention, Reschedule, destination, type DaySelection, type Shortcuts } from './reschedule'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowRight,
   Bell,
@@ -48,15 +88,18 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { Confirm, Dialog, IconButton, ShellLayout } from './app/ui'
+import { Confirm, Dialog, DialogNotice, IconButton, ShellLayout } from './app/ui'
 import './app/styles.css'
 import './app/shell.css'
 import './planner.css'
-import { Preferences, usePreferences, Notifications, FieldSettings } from './preferences'
+import { Preferences, usePreferences, Notifications, FieldSettings, type Field } from './preferences'
 import './revision.css'
 import './workspace.css'
 import { ViewEditor } from './views'
-import { Details, toClock } from './editor'
+import { excludesTag, hiddenBecause, initialTags, matches, missedCondition, viewLists } from './viewRules'
+import { useMatching } from './viewMatches'
+import { isKept, useKeptLists } from './keepOnList'
+import { Details, toClock, type EditorDraft } from './editor'
 import { Backlog, Month, Schedule } from './schedule'
 import {
   type Entry,
@@ -76,13 +119,12 @@ import {
   clock,
   clockLabel,
   dateLabel,
+  datedLabel,
   freeTime,
   suggestSession,
-  isMissed,
+  missedBetween,
   item,
-  matches,
-  viewLists,
-  initialTags,
+  moment,
   monday,
   name,
   nextMonth,
@@ -113,18 +155,23 @@ type Popup =
   | 'shortcuts'
   | null
 type Editing = {
+  alert?: SaveOptions['alert']
   shared?: boolean
   newSession?: Plan
   suggestTime?: boolean
   showPlan?: boolean
+  field?: Field
+  showHistory?: boolean
   source?: Plan
   item: Item
   selected?: string
   fresh: boolean
 }
 type SeriesChange = { id: string; day: number; scope: Scope; change?: Plan; exceptionId?: string }
+type Catalog = ReturnType<typeof useLibrary>['catalog']
 type Update = {
   i: Item
+  catalog?: Catalog
   show?: Plan
   message: string
   why?: string
@@ -132,8 +179,55 @@ type Update = {
   series: SeriesChange[]
   beforeId?: string
   addToTop?: SaveOptions['addToTop']
+  alert?: SaveOptions['alert']
+  moveDraft?: FormDraft
+  removal?: string
 }
-type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop'> & { occurrence?: Plan; once?: boolean }
+type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert' | 'moveDraft' | 'removal'> & {
+  occurrence?: Plan
+  once?: boolean
+}
+
+// A warning can outlive the names that were selected at Save. Compare
+// only those references, including tags newly added to an existing task.
+function destinationChanged(i: Item, before: Catalog, after: Catalog) {
+  if (before === after) return false
+  const listId = (c: Catalog) => c.lists.find((l) => l.name === i.list)?.id
+  if (listId(before) !== listId(after)) return true
+  if (!i.tags.length || before.tags === after.tags) return false
+  const tags = (c: Catalog) => new Map(c.tags.map((t) => [nameKey(t.name), t.id]))
+  const selected = tags(before)
+  const current = tags(after)
+  return i.tags.some((name) => {
+    const key = nameKey(name.trim().replace(/^#/, ''))
+    return selected.get(key) !== current.get(key)
+  })
+}
+
+// Saving a title or notes from Reschedule → Edit doesn't act on the
+// reminder. Keep its guard for changes to the work or its alerts.
+function scheduleChanged(before: Item, after: Item) {
+  return (
+    before.done !== after.done ||
+    before.due !== after.due ||
+    before.dueAlert !== after.dueAlert ||
+    before.timing !== after.timing ||
+    historyChanged(before, after) ||
+    JSON.stringify(before.dueRepeat) !== JSON.stringify(after.dueRepeat) ||
+    JSON.stringify(before.plans) !== JSON.stringify(after.plans)
+  )
+}
+
+// The series prompt is kept in state. Read the current save status here
+// so a choice unlocks as soon as the preceding write finishes.
+function SeriesChoice({ choose, children }: { choose: () => void; children: ReactNode }) {
+  const { busy } = useLibrary()
+  return (
+    <button className="border" disabled={busy} onClick={choose}>
+      {children}
+    </button>
+  )
+}
 
 const narrow = window.matchMedia('(max-width: 760px)')
 const themes = { System: SunMoon, Light: Sun, Dark: Moon }
@@ -152,10 +246,9 @@ export default function App({ notice }: { notice: ReactNode }) {
     function refresh() {
       clearTimeout(timer)
       if (document.hidden) return
-      const previousDay = today,
-        previousTime = now
+      const previous = moment
       updateClock(zone)
-      if (today !== previousDay || now !== previousTime) tick((n) => n + 1)
+      if (moment !== previous) tick((n) => n + 1)
       // The calendar displays minutes. Sleep until the next boundary.
       timer = window.setTimeout(refresh, 60000 - (Date.now() % 60000))
     }
@@ -188,9 +281,86 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   // A save may finish after Back, navigation, or entry into a different editor.
   // The server change stands; only the original visit may close or navigate.
   const visit = useRef(0)
+  const editor = useRef<EditorDraft>(null)
   async function persist(...args: Parameters<typeof storeSave>) {
     const current = visit.current
     return (await storeSave(...args)) && visit.current === current
+  }
+  // A Retry settles the original request after its first save returned.
+  // Only a still open, unchanged draft can close or navigate on success.
+  function saveForm(
+    next: Library,
+    message: string,
+    options: SaveOptions,
+    draft: EditorDraft | null,
+    finish: () => void,
+    intent = 'save',
+  ) {
+    const current = visit.current
+    // Shortcuts without a form can still open another dialog while waiting.
+    // An editor tracks its own nested choices, including the date picker.
+    const dialogs = () => Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]'))
+    const opened = draft ? null : dialogs()
+    const value = options.item?.value
+    const original = draft?.item
+    // Complete and Reopen submit a changed copy without changing the form.
+    // Save must never repeat one of those actions (or vice versa).
+    if (
+      value &&
+      original?.id === value.id &&
+      (value.done !== original.done || value.completions.length > original.completions.length)
+    )
+      intent = 'complete'
+    let retrying = false
+    void storeSave(next, message, {
+      ...options,
+      verifyUnchanged: draft?.unconfirmed,
+      settled(outcome, retry, confirmed) {
+        draft?.remember(outcome === 'unknown' ? retry : undefined, intent, value?.title)
+        if (outcome === 'unknown') retrying = true
+        if (outcome !== 'saved' || current !== visit.current) return
+        if (
+          (draft && !draft.current()) ||
+          (retrying && opened && opened.findLast((d) => d.isConnected && d.open) !== dialogs().at(-1))
+        ) {
+          if (draft && confirmed && !resumeEditor(draft, confirmed, !!options.alert))
+            return notify('Earlier changes saved. Copy your new edits before reopening this item.')
+          return notify('Earlier changes saved. New edits are still open.')
+        }
+        finish()
+      },
+    })
+  }
+  // Advance only to this receipt's revision. A newer remote edit keeps
+  // the usual stale-form protection even when Retry returns success.
+  function resumeEditor(draft: EditorDraft, { seq, library, lists }: Confirmation, actedOnAlert: boolean) {
+    if (original) {
+      const saved = lists.find((l) => l.id === original.id && l.revision === seq)
+      if (!saved) return false
+      setListEditor({ original: saved })
+    } else if (screen === 'view' && builder) {
+      const saved = library.views.find((v) => v.id === builder.id && v.revision === seq)
+      if (!saved) return false
+      configure(saved)
+    } else if (menu) {
+      const saved = library.items.find((i) => i.id === menu.i.id && i.revision === seq)
+      if (!saved) return false
+      options({ ...menu, i: saved })
+    } else if (edit && !edit.fresh && draft.item) {
+      const saved = library.items.find((i) => i.id === edit.item.id && i.revision === seq)
+      if (!saved) return false
+      // Reload the confirmed occurrence just as opening the editor does.
+      // The old day can now be a skipped or detached occurrence.
+      const root = saved.plans.find((p) => p.id === edit.selected)
+      const date = draft.item.plans.find((p) => p.id === edit.selected)?.day
+      const source = root && date != null ? (occurrences(root, date, date)[0] ?? upcoming(root, saved)) : undefined
+      const item = editorItem(saved, source)
+      if (!editor.current?.resume?.(draft.item, item)) return false
+      // A confirmed move can retire the original alert. A metadata-only
+      // Retry still needs that guard if the owner then changes the time.
+      setEdit({ ...edit, item, source, alert: actedOnAlert ? undefined : edit.alert })
+    }
+    return true
   }
   const { items, lists, views } = library
   const [question, ask] = useState<ReactNode>(null)
@@ -212,19 +382,19 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const setTag = (name: string) => selectTag(tagId(name))
   const listState = useRef(start.list)
   // Each search jump is a separate request, even when the same task is chosen twice.
-  const [jump, reveal] = useState<{ id: string; key: string }>()
+  const [jump, reveal] = useState<{ id: string }>()
   const [listEditor, setListEditor] = useState<{ original?: List } | null>(null)
   const original = listEditor?.original
   const staleList =
     !!original && !catalog.lists.some((l) => l.id === original.id && l.revision === original.revision)
-  const [selection, selectCommand] = useState<{ id: string; placement?: string } | null>(null)
-  const [menu, options] = useState<({ i: Item } & MenuContext) | null>(null)
+  const [commandTarget, selectCommand] = useState<Parameters<typeof Finder>[0]['selection']>(null)
+  const [menu, options] = useState<({ i: Item; alert?: SaveOptions['alert'] } & MenuContext) | null>(null)
   // The active saved view is independent of the Lists destination. Resolve
   // stable IDs every render so remote renames keep the same selection.
   const [viewId, setViewId] = useState(start.route.viewId)
   const scope = views.find((v) => (v.id ?? v.name) === viewId) ?? views[0]!
   const activeId = scope.id ?? scope.name
-  const tag = scope.tagsNone?.includes(tagFilter) ? '' : tagFilter
+  const tag = excludesTag(scope, tagFilter) ? '' : tagFilter
   const visibleLists = viewLists(scope, lists)
   const allowedIds = catalog.lists.filter((l) => visibleLists.includes(l.name)).map((l) => l.id)
   const selectedId = shortcuts.includes(listId) || allowedIds.includes(listId) ? listId : 'All tasks'
@@ -256,9 +426,18 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const prev = lastToday.current
     lastToday.current = today
     if (prev === today) return
-    if (calendarDate === null) show(today)
+    // Following midnight keeps the current visit and its open draft.
+    if (calendarDate === null) positionCalendar(today)
     else if (month === prev) setMonth(today)
   }, [today])
+  // Tasks chosen in one list or on one date. Another view starts over.
+  const selection = useSelection(
+    JSON.stringify([
+      main,
+      activeId,
+      main === 'Day' ? [agendaDay, activeList && selectedId] : [selectedId, tag && filterId],
+    ]),
+  )
   const [toast, notify] = useState('')
   const [screen, setScreen] = useState<Popup>(null)
   function popup(next: Popup) {
@@ -266,37 +445,44 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     setScreen(next)
   }
   const [edit, setEdit] = useState<Editing | null>(null)
-  const [rescheduling, setRescheduling] = useState<(Entry & { day: number }) | null>(null)
+  const [checklistId, showChecklist] = useState<string>()
+  const listed = checklistId ? items.find((i) => i.id === checklistId) : undefined
+  const [rescheduling, setRescheduling] = useState<(Entry & { day: number; alert?: SaveOptions['alert'] }) | null>(
+    null,
+  )
+  // Reschedule can lead to a shortcut, the editor, or a session menu.
+  // Keep its original trigger until the batch checks it at commit time.
+  function sourceAlert(i: Item) {
+    if (rescheduling?.i.id === i.id) return rescheduling.alert
+    if (edit?.item.id === i.id) return edit.alert
+    if (menu?.i.id === i.id) return menu.alert
+  }
+  const [reminder, remind] = useState<{ alarm: Alarm; pick: boolean } | null>(null)
+  const [duplicating, setDuplicating] = useState<string | null>(null)
+  const [several, setSeveral] = useState<{ text: string; draft?: string; list?: string } | null>(null)
+  const [added, setAdded] = useState<{ draft?: string }>()
   const [warn, warning] = useState<Update | null>(null)
+  // Series and removal choices can also invoke an earlier render's save.
+  const currentCatalog = useRef(catalog)
+  useLayoutEffect(() => {
+    currentCatalog.current = catalog
+  })
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
   const [builder, configure] = useState<View | null>(null)
-  const matching = useMemo(() => items.filter((i) => matches(i, scope)), [items, scope])
+  const keptLists = useKeptLists()
+  const matching = useMatching(items, scope)
   const tasks = useMemo(
     () => (activeList ? matching.filter((i) => i.list === activeList) : matching),
     [matching, activeList],
   )
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = useMemo(() => plansFor(tasks, days[0]!, days.at(-1)!), [tasks, days[0], days.at(-1)])
-  const late = useMemo(
-    () => tasks.filter(overdue).sort((a, b) => a.due! - b.due! || compareIds(a.id, b.id)),
-    [tasks, today],
-  )
+  // Tasks arrive in list and manual order, which settles equal deadlines.
+  const late = useMemo(() => tasks.filter(overdue).sort((a, b) => a.due! - b.due!), [tasks, today])
+  const olderMissed = useMemo(() => missedBetween(tasks, -Infinity, today - 2), [tasks, today])
   const missed = useMemo(
-    () =>
-      tasks
-        .flatMap((i) =>
-          i.done || i.event
-            ? []
-            : i.plans.flatMap((p) =>
-                p.finished
-                  ? []
-                  : occurrences(p, p.day, today)
-                      .filter((x) => isMissed(i, x))
-                      .map((x) => ({ i, p: x })),
-              ),
-        )
-        .sort((a, b) => planOrder(a.p, b.p)),
-    [tasks, today, now],
+    () => olderMissed.concat(missedBetween(tasks, today - 1, today)),
+    [olderMissed, tasks, zone, moment],
   )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
@@ -306,14 +492,21 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     confirm(null)
     warning(null)
     setRescheduling(null)
+    remind(null)
+    setDuplicating(null)
+    setSeveral(null)
     ask(null)
     setEdit(null)
+    showChecklist(undefined)
     setListEditor(null)
     options(null)
     notify('')
   }
   function show(day: number, t?: number | null) {
     visit.current++
+    positionCalendar(day, t)
+  }
+  function positionCalendar(day: number, t?: number | null) {
     setCalendarDate(day === today ? null : day)
     setMonth(day)
     if (t !== undefined && settings.calendarPane === (t === null ? 'Schedule' : 'Day list')) setShowBoth(true)
@@ -342,57 +535,64 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function browse(list: string, filter = '', id = '') {
     navigate('Lists')
-    if (id || list !== selected || filter !== tag) listState.current.key = ''
-    if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || scope.tagsNone?.includes(filter)) {
+    const same = list === selected && filter === tag
+    if (id || !same) {
+      listState.current.key = ''
+      // Returning to Lists later shouldn't focus the row used before this one.
+      if (same) listState.current.task = ''
+      else listState.current.sort = undefined
+    }
+    if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || excludesTag(scope, filter)) {
       setViewId('Everything')
       notify('Showing Everything · ' + (filter ? '#' + filter : list) + ' is outside ' + scope.name)
     }
     selectList(listIdFor(list) ?? list)
     setTag(filter)
-    reveal(id ? { id, key: uid() } : undefined)
+    reveal(id ? { id } : undefined)
   }
   function calendar(i?: Item, p?: Plan) {
     navigate('Calendar')
     if (i && activeList && activeList !== i.list) selectSource()
     if (p || main !== 'Day') show(p?.day ?? today, p?.start)
   }
-  async function listChange(value: string, color: string) {
+  function listChange(edited: Pick<List, 'name' | 'color' | 'keep_on_list'>, draft: FormDraft) {
     if (staleList) return
+    const value = edited.name
     const was = original?.name
     const next = was ? lists.map((l) => (l === was ? value : l)) : [...lists, value]
     const id = original?.id ?? uid()
     const message = was ? 'List updated' : 'List created'
-    if (
-      !(await persist(
-        {
-          ...library,
-          lists: next,
-          views: views.map((view) => ({
-            ...view,
-            lists: view.lists.map((l) => (l === was ? value : l)),
-            excludeLists: view.excludeLists?.map((l) => (l === was ? value : l)),
-          })),
-        },
-        message,
-        { editList: { id, name: value, color } },
-      ))
+    saveForm(
+      {
+        ...library,
+        lists: next,
+        views: views.map((view) => ({
+          ...view,
+          lists: view.lists.map((l) => (l === was ? value : l)),
+          excludeLists: view.excludeLists?.map((l) => (l === was ? value : l)),
+        })),
+      },
+      message,
+      { editList: { id, ...edited } },
+      draft,
+      () => {
+        if (was) {
+          close()
+          notify(message)
+          return
+        }
+        if (scope.lists.length) {
+          close()
+          notify(message + ' · Hidden by ' + scope.name)
+          return
+        }
+        navigate('Lists')
+        selectList(id)
+        setTag('')
+        reveal(undefined)
+        notify(message)
+      },
     )
-      return
-    if (was) {
-      close()
-      notify(message)
-      return
-    }
-    if (scope.lists.length) {
-      close()
-      notify(message + ' · Hidden by ' + scope.name)
-      return
-    }
-    navigate('Lists')
-    selectList(id)
-    setTag('')
-    reveal(undefined)
-    notify(message)
   }
   function deleteTask(i: Item) {
     confirm({
@@ -413,21 +613,27 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const dependentViews = views.filter(
     (g) => g.id && [...g.lists, ...(g.excludeLists ?? [])].includes(original?.name ?? ''),
   )
-  function deleteList() {
+  function deleteList(draft: FormDraft) {
+    if (draft.retryUnchanged('delete')) return
     const name = original?.name
     if (!name || staleList || dependentViews.length) return
     confirm({
       title: 'Delete list?',
       action: 'Delete list',
       body: 'Delete the empty list “' + name + '”?',
-      accept: () => void removeList(name),
+      accept: () =>
+        saveForm(
+          { ...library, lists: lists.filter((l) => l !== name) },
+          'List deleted',
+          {},
+          draft,
+          () => {
+            browse('All tasks')
+            notify('List deleted')
+          },
+          'delete',
+        ),
     })
-  }
-  async function removeList(name: string) {
-    if (await persist({ ...library, lists: lists.filter((l) => l !== name) }, 'List deleted')) {
-      browse('All tasks')
-      notify('List deleted')
-    }
   }
   const taskView =
     main === 'Lists' && tag
@@ -452,11 +658,80 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     notify,
   )
+  // Neither action moves the screen behind the draft, even when the saved task
+  // is outside the active view. The next queued share opens once this closes.
+  // A draft with other changes stays open, since only its note was saved.
+  const appendNote: DuplicateActions['append'] = (i, text, settled) => {
+    let message = 'Note added to ' + i.title
+    if (i.done) message += ' · Still completed'
+    if (!matches(i, scope)) message += ' · Hidden by ' + scope.name
+    else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
+    void storeSave(library, message, {
+      appendNote: { id: i.id, text, url: i.url! },
+      settled(outcome, retry) {
+        // Retry can finish long after the user left this draft for something else.
+        const draft = settled(outcome, retry)
+        if (outcome !== 'saved') return
+        if (draft === 'done') close()
+        if (draft === 'edited' && editor.current?.offerRetry('Could not confirm the separate task.'))
+          return notify(message)
+        notify(draft === 'edited' ? message + ' · New task not saved yet' : message)
+      },
+    })
+  }
+  // Typed tags take the catalog spelling, which the server uses for existing
+  // tags and saved views.
+  function withCatalogTags(i: Item) {
+    const labels = new Map(catalog.tags.map((t) => [nameKey(t.name), t.name]))
+    return { ...i, tags: i.tags.map((t) => labels.get(nameKey(t)) ?? t) }
+  }
+  // Lists, tags and the star are filled in from the view, but a draft can drop
+  // them and a condition may never have been met. Say so before it is saved.
+  function hiddenHere(i: Item) {
+    const reason = hiddenBecause(withCatalogTags(i), scope)
+    return reason && 'Will be hidden by ' + scope.name + ' because ' + reason + '.'
+  }
+  function hiddenNote(i: Item) {
+    const reason = missedCondition(i, scope)
+    return ' · Hidden by ' + scope.name + (reason ? ' because ' + reason : '')
+  }
+  // A rename changes the label, but repeating this draft still means the same tags.
+  const entryTags = (i: Item) => i.tags.map((name) => tagId(name) ?? name).sort()
   function draftTask(title: string, list: string, choice?: string) {
     return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
       tags: initialTags(taskView, choice),
       focus: !!taskView?.focus || (main === 'Lists' && selected === 'Starred'),
     })
+  }
+  // An unrelated save can replace the error notice. Keep outstanding
+  // quick entries available from both Lists and Day with their original destinations.
+  const listKey = JSON.stringify([selectedId, tag && filterId])
+  const captureKey = JSON.stringify([main, activeId, main === 'Day' ? activeList && selectedId : listKey])
+  const entryScope = JSON.stringify([captureKey, main === 'Day' && agendaDay])
+  const quickSaves = useQuickSaves()
+  const [pendingEntries, hold] = useState<SentEntry[]>([])
+  function endEntry(sent: SentEntry) {
+    sent.ended = true
+    hold((pending) => pending.filter((entry) => entry !== sent))
+    dismissRetry(sent.retry)
+    sent.retry = undefined
+  }
+  const outstanding = useMemo(() => {
+    if (!pendingEntries.length) return []
+    const ids = new Set(items.map((i) => i.id))
+    return pendingEntries.map((sent) => ({ sent, arrived: ids.has(sent.id) }))
+  }, [pendingEntries, items])
+  useEffect(() => {
+    for (const { sent, arrived } of outstanding) {
+      if (arrived) sent.arrived = true
+      else if (sent.arrived) endEntry(sent)
+    }
+  }, [outstanding])
+  const captureDay = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
+  function enterSeveral(text: string, from?: { draft: string; list: string }) {
+    close()
+    if (!defaultList) return notify('This view excludes every list. Edit the view or create a list first.')
+    setSeveral({ text, draft: from?.draft, list: listIdFor(from?.list) })
   }
   function newTask() {
     if (main === 'Calendar') return add(day, calendarPane === 'Schedule' ? 540 : null)
@@ -474,6 +749,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function movePage(direction: number) {
     show(day + (layout === 'Day' ? 1 : 7) * direction)
   }
+  function editorItem(i: Item, source?: Plan) {
+    // A detached first occurrence can make the original start date an exception.
+    // Anchor each field to a real remaining occurrence, including secondary schedules.
+    return {
+      ...i,
+      plans: i.plans.map((x) =>
+        x.repeat ? { ...x, day: source?.series === x.id ? source.day : upcoming(x, i).day } : x,
+      ),
+    }
+  }
   function open(
     i: Item,
     p?: Plan,
@@ -481,27 +766,31 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       newSession,
       suggestTime,
       showPlan = !!p,
-    }: { newSession?: Plan; suggestTime?: boolean; showPlan?: boolean } = {},
+      field,
+      showHistory,
+      alert = sourceAlert(i),
+    }: Pick<Editing, 'newSession' | 'suggestTime' | 'showPlan' | 'field' | 'showHistory' | 'alert'> = {},
   ) {
     close()
-    const source = p?.repeat && !p.series ? upcoming(p) : p
-    // A detached first occurrence can make the original start date an exception.
-    // Anchor each field to a real remaining occurrence, including secondary schedules.
-    const current = {
-      ...i,
-      plans: i.plans.map((x) =>
-        x.repeat ? { ...x, day: source?.series === x.id ? source.day : upcoming(x).day } : x,
-      ),
-    }
+    const source = p?.repeat && !p.series ? upcoming(p, i) : p
+    const current = editorItem(i, source)
     setEdit({
       item: current,
+      alert,
       selected: newSession?.id ?? (source ? seriesKey(source) : undefined),
       source,
       fresh: false,
       showPlan: showPlan || !!newSession,
+      field,
+      showHistory,
       newSession,
       suggestTime,
     })
+  }
+  function checklist(i: Item) {
+    if (!i.checklist.length) return open(i, undefined, { field: 'checklist' })
+    close()
+    showChecklist(i.id)
   }
   function schedule(i: Item, p?: Plan) {
     const date = p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
@@ -518,24 +807,35 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
     setEdit({ item: i, fresh: true, showPlan: !unplanned })
   }
-  async function commit({ i, show: target, message, jump, why, series, beforeId, addToTop }: Update) {
+  function commit({
+    i,
+    show: target,
+    message,
+    jump,
+    why,
+    series,
+    beforeId,
+    addToTop,
+    alert,
+    moveDraft,
+    removal,
+    catalog: selectedCatalog = catalog,
+  }: Update) {
+    if (destinationChanged(i, selectedCatalog, currentCatalog.current)) {
+      warning(null)
+      return notify('A selected list or tag changed. Review your choices before saving.')
+    }
     const existing = items.find((x) => x.id === i.id)
-    // A catalog rename changes the names shown in the draft without
-    // necessarily changing the item's revision. Never recreate an old tag.
+    // Renames can leave the item revision unchanged. Block a stale name
+    // still in this request, but allow the owner to correct it in the form.
     const opened = edit?.item ?? menu?.i
     const renamed =
       existing &&
       opened?.id === i.id &&
-      (opened.list !== existing.list || opened.tags.some((tag, n) => tag !== existing.tags[n]))
+      ((opened.list !== existing.list && i.list === opened.list) ||
+        opened.tags.some((tag) => !existing.tags.includes(tag) && i.tags.includes(tag)))
     if (renamed || i.revision !== existing?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
-    let completeMonthly: string | undefined
-    if (i.done && i.monthly && !existing?.done && i.due !== null) {
-      const monthAnchor = i.monthAnchor ?? at(i.due).getUTCDate()
-      const next = nextMonth(i.due, 1, monthAnchor)
-      completeMonthly = i.id
-      message = 'Completed · Next due ' + dateLabel(next)
-    }
     let next = library
     let value: Item | null = i.event && !i.plans.length ? null : i
     if (value && target?.start === null) {
@@ -545,36 +845,59 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       next = { ...library, items: ordered }
       value = ordered.find((x) => x.id === i.id)!
     }
-    const options = { item: { id: i.id, value }, allowLate: !!why, series, completeMonthly, addToTop }
-    if (!(await persist(next, message, options))) return
-    if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
-    warning(null)
-    close()
-    if (main === 'Lists' && !edit?.shared) listState.current.task = i.id
-    // The editor normalizes typed tags. Compare them with the catalog spelling
-    // that the server uses for pre-existing tags.
-    const labels = new Map(catalog.tags.map((t) => [t.name.toLowerCase(), t.name]))
-    const savedItem = { ...i, tags: i.tags.map((t) => labels.get(t.toLowerCase()) ?? t) }
-    const hidden = !(i.event && !i.plans.length) && !matches(savedItem, scope)
-    if (hidden) message += ' · Hidden by ' + scope.name
-    else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
-    else if (!edit?.shared) {
-      if (jump && target) calendar(i, target)
-      else if (target && main === 'Calendar') show(target.day, target.start)
-      else if (main === 'Lists') {
-        // Saving can take a task out of a shortcut or tag. Reveal it without
-        // silently turning its home list into a filter on the entire agenda.
-        if (i.event) {
-          if (!existing) calendar(i, target)
-        } else if (!existing || selected !== 'Starred') {
-          if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
-            browse('All tasks', '', i.id)
-          else if (!existing) browse(selected, tag, i.id)
+    // Removal acts on the saved placement, independently of the open
+    // draft. Only confirming the same removal can replay that request.
+    const intent = removal && 'remove:' + removal + ':' + series.map((s) => s.scope).join(',')
+    if (intent && editor.current?.retryUnchanged(intent)) return
+    const trigger = sourceAlert(i)
+    const metadataOnly = trigger && existing && value && !series.length && !scheduleChanged(existing, value)
+    const options = {
+      item: { id: i.id, value },
+      allowLate: !!why,
+      series,
+      addToTop,
+      alert: alert ?? (metadataOnly ? undefined : trigger),
+    }
+    const finish = () => {
+      if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
+      warning(null)
+      close()
+      if (main === 'Lists' && !edit?.shared) listState.current.task = i.id
+      const savedItem = withCatalogTags(i)
+      // Completing work is reason enough for it to leave a view of open tasks. A
+      // repeating task stays open and leaves with the deadline it settled.
+      const settling =
+        existing && i.completions.length > existing.completions.length ? i.completions.at(-1) : undefined
+      const finishing = settling || (i.done && !existing?.done)
+      const unfinished = {
+        ...savedItem,
+        done: false,
+        ...(settling && { due: settling.due, completions: i.completions.slice(0, -1) }),
+      }
+      const hidden =
+        !(i.event && !i.plans.length) && !matches(savedItem, scope) && !(finishing && matches(unfinished, scope))
+      if (hidden) message += hiddenNote(savedItem)
+      else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
+      else if (!edit?.shared) {
+        if (jump && target) calendar(i, target)
+        else if (target && main === 'Calendar') show(target.day, target.start)
+        else if (main === 'Lists') {
+          // Saving can take a task out of a shortcut or tag. Reveal it without
+          // silently turning its home list into a filter on the entire agenda.
+          if (i.event) {
+            if (!existing) calendar(i, target)
+          } else if (!existing || selected !== 'Starred') {
+            if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
+              browse('All tasks', '', i.id)
+            else if (!existing) browse(selected, tag, i.id)
+          }
         }
       }
+      if (main === 'Calendar' && !existing && !i.plans.length && isKept(i, keptLists)) message += ' · Kept on list'
+      const conflict = target && target.start !== null && overlaps(items, i, target)[0]
+      notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
     }
-    const conflict = target && target.start !== null && overlaps(items, i, target)[0]
-    notify(message + (conflict ? ' · Overlaps ' + conflict.i.title : ''))
+    saveForm(next, message, options, moveDraft ?? editor.current, finish, intent)
   }
   function save(i: Item, message: string, target?: Plan, { occurrence, once, ...context }: SaveContext = {}) {
     const before = items.find((x) => x.id === i.id)
@@ -635,18 +958,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                   : 'Which occurrences should this affect?'}
             </p>
             {(!isRule || !change?.repeat) && (
-              <button className="border" onClick={() => accept('once')}>
-                This occurrence
-              </button>
+              <SeriesChoice choose={() => accept('once')}>This occurrence</SeriesChoice>
             )}
             {!goingToDay && (
               <>
-                <button className="border" onClick={() => accept('future')}>
-                  This and future occurrences
-                </button>
-                <button className="border" onClick={() => accept('all')}>
-                  Entire series
-                </button>
+                <SeriesChoice choose={() => accept('future')}>This and future occurrences</SeriesChoice>
+                <SeriesChoice choose={() => accept('all')}>Entire series</SeriesChoice>
               </>
             )}
             <small>
@@ -667,8 +984,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const { i } = update
     const old = items.find((x) => x.id === i.id)
     const deadline = i.due
+    // Completing or reversing an occurrence moves the deadline around existing plans.
     const conflict =
-      deadline == null || i.done
+      deadline == null || i.done || (old && historyChanged(i, old))
         ? undefined
         : i.plans
             .flatMap((p) => {
@@ -691,12 +1009,34 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (conflict)
       warning({
         ...update,
+        catalog,
         why: name(conflict.day) + (conflict.start !== null ? ' at ' + time(conflict.start) : ''),
       })
     else commit(update)
   }
-  function complete(i: Item) {
-    save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
+  function complete(i: Item, p?: Plan, alert?: SaveOptions['alert']) {
+    if (!i.done && p && doneOn(i, p)) {
+      const reopened = reopenedOn(i, p.day)
+      if (!reopened) return history(i)
+      return save(
+        reopened,
+        'Completion removed' + (reopened.due === null ? '' : ' · Due ' + datedLabel(reopened.due)),
+      )
+    }
+    if (i.done || !i.dueRepeat)
+      return save({ ...i, done: !i.done }, i.done ? 'Task reopened' : 'Task completed', undefined, { alert })
+    if (recorded(i, today)) return notify('Already completed today · Due ' + datedLabel(i.due!))
+    const next = completeOccurrence(i, uid(), today)
+    if (!next) return notify('The next deadline is outside the supported dates.')
+    save(next, completedMessage(next), undefined, { alert })
+  }
+  function history(i: Item) {
+    open(i, undefined, { showHistory: true })
+  }
+  function skip(i: Item) {
+    const due = skipTo(i)
+    if (due === undefined) return
+    save(skipped(i, due), 'Skipped missed dates · Due ' + (due === today ? 'today' : datedLabel(due)))
   }
   function move(
     i: Item,
@@ -776,27 +1116,33 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     move(i, p, d, t, undefined, { reminder: !week && !timed ? Math.min(1439, now + 120) : undefined })
   }
-  async function saveDayList({ day, tasks }: DaySelection, started: number) {
+  function saveDayList({ day, tasks, draft }: DaySelection, started: number) {
     if (readClock(zone).day !== started) return notify('The day changed. Review the dates again.')
     const count = tasks.length
     const message = (count === 1 ? '1 task' : count + ' tasks') + ' brought to ' + destination(day)
-    if (
-      !(await persist(library, message, {
+    saveForm(
+      library,
+      message,
+      {
         dayList: { day, tasks },
+        alert: tasks.length === 1 ? sourceAlert(tasks[0].i) : undefined,
         addToTop: settings.addToTop ? 'day_entry' : undefined,
-      }))
+      },
+      draft ?? editor.current,
+      () => {
+        close()
+        if (main === 'Calendar') show(day, null)
+        else if (main === 'Day') {
+          chooseDay(day)
+          setDayFilter(openTasks)
+        }
+        notify(message)
+      },
     )
-      return
-    close()
-    if (main === 'Calendar') show(day, null)
-    else if (main === 'Day') {
-      chooseDay(day)
-      setDayFilter(openTasks)
-    }
-    notify(message)
   }
   const shortcutsForWork: Shortcuts = {
     busy,
+    skip,
     defaults: settings.defaults,
     day(entry, day) {
       const { i } = entry
@@ -819,10 +1165,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     more(entry) {
       options(null)
-      setRescheduling({ ...entry, day: today })
+      setRescheduling({ ...entry, day: today, alert: sourceAlert(entry.i) })
     },
   }
-  function finish(i: Item, p: Plan) {
+  function finish(i: Item, p: Plan, alert?: SaveOptions['alert']) {
     const current = editingAt(i, p)
     save(
       {
@@ -831,7 +1177,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       },
       p.finished ? 'Session reopened' : 'Session finished',
       undefined,
-      { occurrence: p },
+      { occurrence: p, alert },
     )
   }
   function shift(i: Item, p: Plan, delta: number) {
@@ -849,6 +1195,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const trigger = document.activeElement
     options({
       i,
+      alert: sourceAlert(i),
+      canSelect: selectable(i, context.placement),
       anchor: trigger instanceof HTMLElement && trigger.closest('main') ? trigger : undefined,
       ...context,
     })
@@ -893,18 +1241,62 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     configure(v ?? null)
     popup('view')
   }
+  /** Finish a draft when its save is confirmed, even by Retry in the error
+   * notice. A draft that was edited or replaced since then stays as it is. */
+  function saveDraft(
+    message: string,
+    options: SaveOptions,
+    { attempt, current, remember }: Sent,
+    finish: () => void,
+  ) {
+    const { conflict } = options
+    void storeSave(library, message, {
+      ...options,
+      attempt,
+      conflict:
+        conflict &&
+        (() =>
+          current() ? conflict() : notify('Something changed elsewhere, so the earlier change wasn’t saved.')),
+      settled(outcome, retry) {
+        remember?.(outcome === 'unknown' ? retry : undefined)
+        if (outcome !== 'saved') return
+        if (current()) finish()
+        notify(message)
+      },
+    })
+  }
+  /** Save one change to a group. It has a single Undo and ends the selection
+   * with its review. Anything else opened before a Retry stays open. */
+  function saveGroup(message: string, options: SaveOptions, sent: Sent) {
+    const view = scope.id ? { id: scope.id, revision: scope.revision! } : undefined
+    const text = nameKey((main === 'Day' ? dayFilter : listState.current).query)
+    saveDraft(message, { ...options, group: { view, text } }, sent, selection.clear)
+  }
+  // Rows that a menu or command can start selecting from. A timed session on
+  // Day isn't in the Day list, and a filter can hide the task altogether.
+  function selectable(i: Item, p?: Plan) {
+    const id = CSS.escape(i.id)
+    return (
+      p?.start == null &&
+      !!document.querySelector(`main :is(.listTask[data-task="${id}"], [data-day-entry="${id}"])`)
+    )
+  }
   function search() {
     const row = document.activeElement?.closest<HTMLElement>('[data-task],[data-owner]')
     const id = row?.dataset.task ?? row?.dataset.owner
-    selectCommand(id ? { id, placement: row?.dataset.placement } : null)
+    const selectable = !!row?.matches('.listTask, [data-day-entry]')
+    selectCommand(id ? { id, placement: row?.dataset.placement, selectable } : null)
     close()
     popup('search')
   }
+  // A pending save blocks a direct removal, but the next prompt can open.
+  function promptsForRemoval(p: Plan) {
+    return !!p.repeat || (p.start === null ? settings.confirmDayRemoval : settings.confirmUnschedule)
+  }
   function removeFromRow(i: Item, p: Plan) {
     const daily = p.start === null
-    const enabled = daily ? settings.confirmDayRemoval : settings.confirmUnschedule
-    // A previous save may still be in flight when the next prompt opens.
-    if (enabled || p.repeat || i.event) visit.current++
+    const enabled = promptsForRemoval(p)
+    if (enabled || i.event) visit.current++
     // Repeating sessions already ask which occurrences to remove.
     if (!enabled || p.repeat || i.event) return detach(i, p)
     const when = name(p.day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
@@ -918,7 +1310,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             <div>
               <strong>{i.title}</strong>
               <small>{when}</small>
-              {p.start !== null && <small>{range(p.start, p.minutes)}</small>}
+              {p.start !== null && <small>{range(p.start, p.minutes, p.day)}</small>}
             </div>
           </div>
           <p>
@@ -934,6 +1326,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
   }
   function detach(i: Item, p: Plan) {
+    const remaining = { ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) }
+    const removal = seriesKey(p) + ':' + p.day
     if (i.event && !p.repeat) {
       ask(
         <Dialog title="Delete appointment?" close={() => ask(null)}>
@@ -945,9 +1339,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               <button onClick={() => ask(null)}>Cancel</button>
               <button
                 className="primary"
-                onClick={() =>
-                  save({ ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) }, 'Appointment deleted')
-                }
+                onClick={() => save(remaining, 'Appointment deleted', undefined, { removal })}
               >
                 Delete appointment
               </button>
@@ -959,48 +1351,115 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     const action =
       p.start !== null ? 'Unscheduled' : p.day === today ? 'Removed from Today' : 'Removed from Day list'
-    save(
-      { ...i, plans: i.plans.filter((x) => x.id !== seriesKey(p)) },
-      i.event ? 'Appointment updated' : action + ' · Still in ' + i.list,
-      undefined,
-      { occurrence: p.series ? p : undefined },
-    )
+    save(remaining, i.event ? 'Appointment updated' : action + ' · Still in ' + i.list, undefined, {
+      occurrence: p.series ? p : undefined,
+      removal,
+    })
   }
   const organizer: Organize = {
     views,
     active: scope,
     chooseView,
     items: matching,
+    listKey,
     listState,
     lists: visibleLists,
     selected,
     tag,
-    highlight: jump?.id ?? '',
+    jump,
     browse,
     calendar,
     save,
     complete,
+    history,
+    skip,
     open,
+    checklist,
     capture: {
       view: taskView,
       lists: eligible,
       defaultList,
-      add: async (title, list, choice) => {
+      hidden: defaultList && hiddenHere(draftTask('', defaultList, taskView.tagsAny?.[0])),
+      key: captureKey,
+      entryScope,
+      pending: outstanding,
+      quickSaves,
+      identity: JSON.stringify([entryScope, settings.addToTop]),
+      end: endEntry,
+      add: (title, list, selectedList, choice, field, unconfirmed, settled) => {
         const task = draftTask(title, list, choice)
-        const when = main !== 'Day' ? 'Unscheduled' : agendaDay === today ? 'Today' : name(agendaDay)
-        const message = 'Added to ' + list + ' · ' + when
-        // Clear successfully submitted text even if the user has moved to another date.
+        // A changed implicit default is not a user edit. Replay the original
+        // batch unless the person changed a choice in this draft.
+        const sent = entryAttempt(
+          unconfirmed,
+          { choice: choice && tagId(choice), tags: entryTags(task), list: listIdFor(list)!, selectedList },
+          entryScope,
+          title,
+          settings.addToTop,
+        )
+        // A retyped entry belongs to this input before the task can appear
+        // in a refresh, even if the unanswered save began on a previous visit.
+        sent.field = field
+        const message = (saved: Item) =>
+          'Added to ' +
+          saved.list +
+          ' · ' +
+          captureDay +
+          (missedCondition(saved, scope) ? ' · Hidden by ' + scope.name : '')
         const current = visit.current
-        const ok = await storeSave(library, message, {
-          item: { id: task.id, value: task },
+        let confirmationVisit = current
+        return storeSave(library, message(task), {
+          attempt: sent,
+          // A new Retry can show feedback here. The original input and
+          // filters still belong to the visit that submitted the draft.
+          onRetry() {
+            confirmationVisit = visit.current
+          },
+          item: { id: sent.id, value: { ...task, id: sent.id } },
           addToTop: settings.addToTop ? (main === 'Day' ? 'day_entry' : 'task') : undefined,
+          // Retry in the error notice can confirm this after the first attempt failed.
+          settled(outcome, retry, confirmed) {
+            // An empty input can retire the Retry row as soon as the task
+            // arrives. Still acknowledge the save on the same screen.
+            const removed = outcome === 'saved' && !stillSaved(sent.id)
+            if (outcome === 'saved' && !removed && confirmationVisit === visit.current) {
+              // Another device may have renamed the destination since Add.
+              const saved = confirmed?.library.items.find((i) => i.id === sent.id)
+              notify(message(saved ?? task))
+            }
+            if (sent.ended) return dismissRetry(retry)
+            if (removed) {
+              endEntry(sent)
+              if (confirmationVisit === visit.current)
+                notify('This task was added, then deleted elsewhere. Add it again if you still need it.')
+              return
+            }
+            sent.retry = outcome === 'unknown' ? retry : undefined
+            sent.scope = entryScope
+            sent.title = title
+            hold((entries) => {
+              const others = entries.filter((e) => e !== sent)
+              return outcome === 'unknown' ? [...others, sent] : others
+            })
+            const sameDraft = settled(outcome)
+            if (outcome !== 'saved') return
+            if (current !== visit.current) return
+            if (sameDraft && main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
+          },
         })
-        if (ok && current === visit.current) {
-          if (main === 'Day') setDayFilter((active) => (active === dayFilter ? openTasks : active))
-          notify(message)
-        }
-        return ok
       },
+      several: enterSeveral,
+      added,
+    },
+    selection,
+    group: { items, zone, busy, save: saveGroup },
+    select: (i) => {
+      close()
+      selection.start(i.id)
+    },
+    duplicate: (i) => {
+      close()
+      setDuplicating(i.id)
     },
     deleteTask,
     reschedule: shortcutsForWork.more,
@@ -1022,14 +1481,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     schedule,
     remove: detach,
+    removalDisabled: (p) => busy && !promptsForRemoval(p),
     removeFromRow,
-    move: (i, list) => {
-      if (i.list !== list) save({ ...i, list }, 'Moved to ' + list)
+    move: (i, list, moveDraft) => {
+      if (i.list !== list) save({ ...i, list }, 'Moved to ' + list, undefined, { moveDraft })
     },
     order: async (rows, i, dest) => {
       if (!rows.includes(i) || !rows.includes(dest) || i === dest) return
       const dated = main === 'Day'
-      if (dated ? i.done !== dest.done : main !== 'Lists' || !lists.includes(selected)) return
+      const day = dated ? { day: agendaDay } : undefined
+      if (dated ? doneOn(i, day) !== doneOn(dest, day) : main !== 'Lists' || !lists.includes(selected)) return
       if ([i, dest].some((row) => items.find((x) => x.id === row.id)?.revision !== row.revision)) {
         close()
         return notify('The list changed. Check the order and try again.')
@@ -1039,6 +1500,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       const target = id(i),
         neighbor = id(dest)
       if (!target || !neighbor) return
+      // Neighbors in a sorted list say nothing about the manual order.
+      if (!dated && listState.current.sort) return notify('Return to manual order to move tasks up or down.')
       const edge = rows.indexOf(i) < rows.indexOf(dest) ? 'after' : 'before'
       const message = dated ? 'Day list order updated' : 'Task order updated'
       if (
@@ -1062,6 +1525,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     mode,
     phoneMode,
   }
+  const endSelection = selection.active && screen !== 'sidebar' ? selection.clear : undefined
   const rememberScroll = useNavigation(
     catalog,
     start,
@@ -1073,6 +1537,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     () => {
       popup(screen === 'sidebar' ? null : 'sidebar')
     },
+    endSelection,
     (r) => {
       close()
       selectMain(r.main)
@@ -1089,18 +1554,108 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       scrollTo(null)
     },
   )
+  // An alert can go stale at any time. Confirm it, then edit the latest records.
+  const alertEdits = {
+    finish({ i, p, primary }: AlertWork, alarm: Alarm, whole?: boolean) {
+      // The save checks this again. Another device can still handle it first.
+      const alert = { id: alarm.id, at: alarm.at }
+      if (!whole && alarm.kind === 'session' && p) finish(i, p, alert)
+      else if (whole || primary) complete(i, undefined, alert)
+    },
+    reschedule({ i, p }: AlertWork, { id, at }: Alarm) {
+      const alert = { id, at }
+      if (i.event) open(i, p, { alert })
+      else {
+        close()
+        setRescheduling({ i, p, day: today, alert })
+      }
+    },
+    items,
+    open,
+    reminder,
+  }
+  const latest = useRef(alertEdits)
+  useLayoutEffect(() => {
+    latest.current = alertEdits
+  })
+  // A lookup may finish after a new editor, share draft, or nested dialog
+  // opens. Only navigate or save from the same visit and dialog.
+  function alertVisit() {
+    const top = () => Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    const dialog = top()
+    const current = visit.current
+    return () => current === visit.current && dialog === top()
+  }
+  const finishEdit = () => notify('Finish the current edit before opening another item.')
   useEffect(() => {
-    const showItem = (event: Event) => {
-      const i = items.find((x) => x.id === (event as CustomEvent<string>).detail)
+    const showItem = async (event: Event) => {
+      if (document.querySelector('dialog[open]')) return finishEdit()
+      const current = alertVisit()
+      const id = (event as CustomEvent<string>).detail
+      if (!(await refreshNotificationPlan())) return
+      if (!current()) return finishEdit()
+      const i = latest.current.items.find((x) => x.id === id)
       if (!i) return notify('This task or appointment is no longer available.')
-      if (document.querySelector('dialog[open]'))
-        return notify('Finish the current edit before opening another item.')
-      const entry = i.plans.find((p) => !p.finished)
-      open(i, entry)
+      latest.current.open(
+        i,
+        i.plans.find((p) => !p.finished),
+      )
     }
     window.addEventListener('planner:open', showItem)
     return () => window.removeEventListener('planner:open', showItem)
-  }, [items])
+  }, [])
+  // This effect follows the listener above. A cold start then opens its item.
+  useEffect(() => {
+    const id = new URL(location.href).searchParams.get('item')
+    if (!id) return
+    window.history.replaceState(window.history.state, '', location.pathname + location.hash)
+    window.dispatchEvent(new CustomEvent('planner:open', { detail: id }))
+  }, [])
+  const alertActions: AlertActions = {
+    items,
+    busy,
+    open(alarm) {
+      const work = alertWork(items, alarm)
+      if (work) open(work.i, work.p)
+      else notify('This task or appointment is no longer available.')
+    },
+    async finish(alarm, { whole, described } = {}) {
+      const active = alertVisit()
+      const before = described ?? alertWork(items, alarm)
+      const current = await findAlarm(alarm.id, alarm.at)
+      if (!current || !active()) return
+      const work = alertWork(latest.current.items, current)
+      // A card describes its work with the alarm's text alone.
+      const same = current.title === alarm.title && (described || current.body === alarm.body)
+      if (!before || !work || !same || !sameWork(before, work)) return alertChanged()
+      latest.current.finish(work, current, whole)
+    },
+    async reschedule(alarm) {
+      const active = alertVisit()
+      const current = await findAlarm(alarm.id, alarm.at)
+      if (!current || !active()) return
+      const work = alertWork(latest.current.items, current)
+      if (work) latest.current.reschedule(work, current)
+      else alertChanged()
+    },
+    more(alarm) {
+      close()
+      remind({ alarm, pick: false })
+    },
+  }
+  useAlertRequests(async ({ id, at, view }) => {
+    if (document.querySelector('dialog[open]')) return finishEdit()
+    const active = alertVisit()
+    const alarm = await findAlarm(id, at, true)
+    if (!alarm) return
+    if (!active()) return finishEdit()
+    if (view === 'reschedule') {
+      const work = alertWork(latest.current.items, alarm)
+      return work ? latest.current.reschedule(work, alarm) : alertChanged()
+    }
+    close()
+    remind({ alarm, pick: view === 'snooze' })
+  })
   async function undoLast() {
     if (await undo()) notify('Change undone')
   }
@@ -1123,7 +1678,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         void undoLast()
         return
       }
-      if (e.key === 'Escape') popup(null)
+      if (e.key === 'Escape') {
+        if (endSelection) endSelection()
+        else popup(null)
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || !settings.singleKeys) return
       if (e.key === '?') {
         e.preventDefault()
@@ -1170,7 +1728,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <Finder
         o={{ ...organizer, items, lists }}
-        selection={selection}
+        selection={commandTarget}
+        several={main === 'Calendar' ? undefined : () => enterSeveral('')}
         undo={
           canUndo
             ? () => {
@@ -1200,19 +1759,26 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         stale={staleList}
         atStart={lists[0] === original?.name}
         atEnd={lists.at(-1) === original?.name}
-        order={async (direction) => {
+        order={(direction, draft) => {
+          const intent = direction < 0 ? 'up' : 'down'
+          if (draft.retryUnchanged(intent)) return
           const name = original!.name
           const from = lists.indexOf(name)
           const neighbor = lists[from + direction]
           if (from < 0 || !neighbor) return
-          if (
-            await persist(library, 'List order updated', {
+          saveForm(
+            library,
+            'List order updated',
+            {
               reorder: { kind: 'list', target: name, neighbor, edge: direction < 0 ? 'before' : 'after' },
-            })
-          ) {
-            close()
-            notify('List order updated')
-          }
+            },
+            draft,
+            () => {
+              close()
+              notify('List order updated')
+            },
+            intent,
+          )
         }}
         usedIn={dependentViews.map((v) => v.name)}
         close={close}
@@ -1251,7 +1817,60 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         <TaskActions o={{ ...organizer, lists }} {...menu} close={close} />
       )
   }
-  if (screen === 'reminders') modal = <Notifications items={items} open={open} close={close} zone={zone} />
+  // Outside the lists and dates below, so a change elsewhere can't reset the text.
+  if (several)
+    modal = (
+      <BulkEntry
+        text={several.text}
+        lists={catalog.lists.filter((l) => eligible.includes(l.name))}
+        preferred={[several.list, listIdFor(defaultList)].map((id) => catalog.lists.find((l) => l.id === id))}
+        tags={taskView?.tagsAny}
+        when={captureDay}
+        hidden={organizer.capture.hidden}
+        close={close}
+        add={(titles, list, choice, attempt) => {
+          const { addToTop } = settings
+          const draft = draftTask('', list.name, choice)
+          const message =
+            counted(titles.length) +
+            ' added to ' +
+            list.name +
+            ' · ' +
+            captureDay +
+            (missedCondition(draft, scope) ? ' · Hidden by ' + scope.name : '')
+          const build = createTasks(titles, draft, addToTop, uid)
+          const sent = attempt(titles, list.id, entryTags(draft), draft.focus, draft.plans[0]?.day, addToTop)
+          saveDraft(message, { build }, sent, () => {
+            if (main === 'Day') setDayFilter(openTasks)
+            close()
+            setAdded({ draft: several.draft })
+          })
+        }}
+      />
+    )
+  if (duplicating)
+    modal = (
+      <DuplicateTask
+        item={items.find((i) => i.id === duplicating && !i.event)}
+        hiddenHere={hiddenHere}
+        close={close}
+        save={(i, { title, schedule, allowLate, reviewedDay }, sent, conflict) => {
+          const { id } = sent.attempt
+          const copy = copyOf(i, { title, schedule })
+          const shown = matches(copy, scope)
+          const message =
+            'Duplicated in ' + i.list + (schedule ? '' : ' · Unscheduled') + (shown ? '' : hiddenNote(copy))
+          const build = duplicateTask(i, { id, title, schedule, reviewedDay, top: settings.addToTop })
+          saveDraft(message, { build, allowLate, conflict }, sent, () => {
+            if (main === 'Lists' && shown && listMatch(copy, selected) && (!tag || i.tags.includes(tag)))
+              browse(selected, tag, id)
+            else close()
+          })
+        }}
+      />
+    )
+  if (screen === 'reminders')
+    modal = <Notifications items={items} open={open} close={close} zone={zone} more={alertActions.more} />
   if (screen === 'fields') modal = <FieldSettings close={close} />
   if (screen === 'view')
     modal = (
@@ -1260,47 +1879,53 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         close={close}
         remove={
           builder
-            ? () => {
+            ? (draft) => {
+                if (draft.retryUnchanged('delete')) return
                 if (!views.some((x) => x.id === builder.id && x.revision === builder.revision))
                   return notify('This view changed elsewhere. Reopen it before deleting.')
                 confirm({
                   title: 'Delete view?',
                   action: 'Delete view',
                   body: 'Delete “' + builder.name + '”? All lists and tasks stay in place.',
-                  accept: async () => {
-                    if (
-                      await persist(
-                        { ...library, views: views.filter((g) => g.id !== builder.id) },
-                        'View deleted',
-                      )
-                    ) {
-                      close()
-                      notify('View deleted')
-                    }
-                  },
+                  accept: () =>
+                    saveForm(
+                      { ...library, views: views.filter((g) => g.id !== builder.id) },
+                      'View deleted',
+                      {},
+                      draft,
+                      () => {
+                        close()
+                        notify('View deleted')
+                      },
+                      'delete',
+                    ),
                 })
               }
             : undefined
         }
-        save={async (v) => {
+        save={(v, draft) => {
           if (builder && !views.some((x) => x.id === builder.id && x.revision === builder.revision))
             return notify('This view changed elsewhere. Reopen it before saving.')
-          const saved = { ...v, id: v.id ?? uid() }
+          const saved = { ...v, id: v.id ?? uid(), revision: builder?.revision }
           const next = builder ? views.map((x) => (x.id === builder.id ? saved : x)) : [...views, saved]
-          if (!(await persist({ ...library, views: next }, 'View saved'))) return
-          if (!builder) chooseView(saved)
-          else close()
+          saveForm({ ...library, views: next }, 'View saved', {}, draft, () => {
+            if (!builder) chooseView(saved)
+            else close()
+          })
         }}
       />
     )
   if (edit)
     modal = (
       <Details
+        ref={editor}
         key={edit.item.id + (edit.suggestTime ? ':schedule' : '')}
         {...edit}
+        duplicates={edit.shared ? { open, append: appendNote } : undefined}
         items={items}
         candidates={tasks}
         chooseTags={edit.fresh && !edit.shared ? taskView.tagsAny : undefined}
+        hiddenHere={edit.fresh && !edit.shared ? hiddenHere : undefined}
         addAt={add}
         lists={edit.fresh && !edit.shared ? (main === 'Lists' ? visibleLists : eligible) : lists}
         unschedule={detach}
@@ -1509,13 +2134,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {sidebar.separator}
         <main className="planner">
           {main === 'Lists' ? (
-            <TaskLists key={JSON.stringify([selected, tag, jump?.key])} o={organizer} />
+            <TaskLists key={listKey} o={organizer} />
           ) : main === 'Day' ? (
             <DayAgenda
               o={{ ...organizer, items: tasks }}
               date={agendaDay}
               chooseDay={chooseDay}
-              showSource={!activeList}
+              showSource={settings.showListNames && !activeList}
               taskFilter={dayFilter}
               setTaskFilter={setDayFilter}
               attention={attention}
@@ -1630,7 +2255,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               )}
             </>
           )}
-          {mobile && main !== 'Calendar' && (
+          {mobile && main !== 'Calendar' && !selection.active && (
             <IconButton
               label={
                 main === 'Day' ? 'Add task to ' + (agendaDay === today ? 'Today' : name(agendaDay)) : 'New item'
@@ -1643,8 +2268,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           )}
         </main>
       </div>
-      {notice}
-      {mobile && destinations}
+      <DialogNotice>{notice}</DialogNotice>
+      {mobile && !selection.active && destinations}
       {modal}
       {rescheduling && (
         <Reschedule
@@ -1661,6 +2286,33 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           move={(d, t, reminder) => {
             if (readClock(zone).day !== rescheduling.day) return notify('The day changed. Review the dates again.')
             move(rescheduling.i, rescheduling.p, d, t, undefined, { reminder, once: true })
+          }}
+        />
+      )}
+      {listed && (
+        <ChecklistDialog
+          key={listed.id}
+          i={listed}
+          edit={() => open(listed, undefined, { field: 'checklist' })}
+          close={close}
+        />
+      )}
+      {reminder && (
+        <AlertOptions
+          key={reminder.alarm.id + '@' + reminder.alarm.at}
+          {...alertActions}
+          {...reminder}
+          zone={zone}
+          close={() => remind(null)}
+          snoozed={(when) => {
+            if (latest.current.reminder !== reminder) return
+            remind(null)
+            notify('Snoozed until ' + when)
+          }}
+          dismissed={() => {
+            if (latest.current.reminder !== reminder) return
+            remind(null)
+            notify('Reminder dismissed')
           }}
         />
       )}
@@ -1685,13 +2337,19 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             <p>The due date and its reminder will stay the same.</p>
             <div className="actions">
               <button onClick={() => warning(null)}>Cancel</button>
-              <button className="primary" onClick={() => commit(warn)}>
+              <button
+                className="primary"
+                onClick={() => {
+                  if (!(edit?.fresh && editor.current?.retryUnchanged())) commit(warn)
+                }}
+              >
                 Keep deadline and continue
               </button>
             </div>
           </div>
         </Dialog>
       )}
+      <Alerts {...alertActions} />
     </ShellLayout>
   )
 }

@@ -130,7 +130,7 @@ final class PlanStore extends SQLiteOpenHelper {
         if (next == null || next.length == 0) throw new SQLiteException("Empty planner");
         var db = getWritableDatabase();
         boolean changed = dirty || status == null || !identity.key.equals(binding.key)
-                || update.status().getLong("seq") != status.getLong("seq");
+                || update.status().getLong("alarm_seq") != status.getLong("alarm_seq");
         boolean joining = binding != null && binding.mode.equals("local") && identity.mode.equals("paired");
         db.beginTransaction();
         try {
@@ -180,7 +180,7 @@ final class PlanStore extends SQLiteOpenHelper {
     boolean needsAlarms() { return dirty; }
 
     void armed(String plan, long generation) {
-        if (dirty && binding != null && binding.key.equals(plan) && status.optLong("seq") == generation) {
+        if (dirty && binding != null && binding.key.equals(plan) && status.optLong("alarm_seq") == generation) {
             getWritableDatabase().execSQL("UPDATE active SET dirty=0");
             dirty = false;
         }

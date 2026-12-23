@@ -1,15 +1,19 @@
 use super::*;
 use crate::{
-    model::{Item, List, Plan, Tag, View},
+    model::{Completion, Item, List, Plan, Tag, View},
     time::{self, Alarm},
 };
 use serde_json::json;
-use std::collections::HashMap;
+use std::{cell::OnceCell, collections::HashMap};
 use uuid::Uuid;
 use window::clock;
 
+/// A daily task can collect thousands of completions. list_completions pages
+/// through all of them.
+const RECENT: usize = 20;
+
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Self::List,
         Self::Tag,
         Self::View,
@@ -18,6 +22,7 @@ impl Kind {
         Self::Session,
         Self::Event,
         Self::Reminder,
+        Self::Completion,
     ];
     pub fn grant(self) -> &'static str {
         match self {
@@ -29,6 +34,7 @@ impl Kind {
             Self::Session => "list_sessions",
             Self::DayEntry => "get_day_list",
             Self::Reminder => "list_reminders",
+            Self::Completion => "list_completions",
         }
     }
     pub fn of(item: &Item, p: &Plan) -> Self {
@@ -73,7 +79,8 @@ pub(super) struct ContextView {
     pub unscheduled: bool,
 }
 impl ContextView {
-    pub fn matches(&self, item: &Item) -> bool {
+    /// The fixed part of a view. `Catalog::in_view` adds the current conditions.
+    pub fn includes(&self, item: &Item) -> bool {
         (self.view.lists.is_empty() || self.view.lists.contains(&item.list))
             && !self.view.exclude_lists.contains(&item.list)
             && crate::model::matches_tags(
@@ -97,6 +104,8 @@ pub(super) struct Catalog<'a> {
     pub lists: HashMap<Uuid, &'a List>,
     pub tags: HashMap<Uuid, &'a Tag>,
     pub items: HashMap<Uuid, &'a Item>,
+    // Index only requested tasks, once even for years of occurrences.
+    history: HashMap<Uuid, OnceCell<time::Settled>>,
     views: Vec<ContextView>,
 }
 impl<'a> Catalog<'a> {
@@ -131,8 +140,19 @@ impl<'a> Catalog<'a> {
             lists: data.lists.iter().map(|l| (l.id, l)).collect(),
             tags: data.tags.iter().map(|t| (t.id, t)).collect(),
             items: data.items.iter().map(|i| (i.id, i)).collect(),
+            history: data
+                .items
+                .iter()
+                .filter(|i| !i.completions.is_empty())
+                .map(|i| (i.id, OnceCell::new()))
+                .collect(),
             views,
         }
+    }
+    pub fn history(&self, i: &Item) -> Option<&time::Settled> {
+        self.history
+            .get(&i.id)
+            .map(|entry| entry.get_or_init(|| time::Settled::new(i)))
     }
     pub fn excluded(&self) -> Vec<Kind> {
         Kind::ALL
@@ -178,6 +198,7 @@ impl<'a> Catalog<'a> {
         let mut row = Row::new(Kind::List, l.id, &l.name, l.revision);
         row.order = Some(l.order);
         row.color = Some(l.color.clone());
+        row.keep_on_list = Some(l.keep_on_list);
         row
     }
     fn tag(&self, t: &Tag) -> Row {
@@ -209,13 +230,23 @@ impl<'a> Catalog<'a> {
             tags_all: tags(&v.view.tags_all),
             tags_any: tags(&v.view.tags_any),
             tags_none: tags(&v.view.tags_none),
+            overdue: v.view.overdue,
+            due_within_days: v.view.due_within_days,
+            no_upcoming: v.view.no_upcoming,
+            untagged: v.view.untagged,
+            recurring: v.view.recurring,
             default_layout: Layout::default_for(false),
             default_dated_layout: Layout::default_for(true),
             today: self.today,
             layouts: detail.then(|| {
                 Layout::ALL
                     .into_iter()
-                    .map(|layout| layout.rule(can_list && v.view.lists.len() != 1))
+                    .map(|layout| {
+                        layout.rule(
+                            can_list && v.view.lists.len() != 1,
+                            self.ctx.can("list_tasks"),
+                        )
+                    })
                     .collect()
             }),
         });
@@ -268,7 +299,19 @@ impl<'a> Catalog<'a> {
                         .filter(|i| i.event == event)
                         .map(|i| (i.id, i.title.as_str())),
                 )?;
-                Ok(self.item(self.items[&item_id]))
+                let item = self.items[&item_id];
+                let mut row = self.item(item);
+                if !item.completions.is_empty() && self.ctx.can("list_completions") {
+                    row.completions = Some(
+                        item.completions
+                            .iter()
+                            .rev()
+                            .take(RECENT)
+                            .cloned()
+                            .collect(),
+                    );
+                }
+                Ok(row)
             }
             "get_session" | "get_day_entry" => {
                 let (uuid, day) = if let Some((uuid, d)) = id.split_once('@') {
@@ -314,6 +357,9 @@ impl<'a> Catalog<'a> {
         let mut r = Row::new(Kind::Reminder, a.id, &a.title, a.revision);
         let i = self.items.get(&a.item_id).ok_or_else(not_found)?;
         self.source(&mut r, i);
+        if a.plan_id.is_some() && r.done.is_some() {
+            r.done = Some(self.done_on(i, a.day));
+        }
         r.reminder = Some(Trigger {
             plan_id: a.plan_id,
             day: a.day,
@@ -325,9 +371,6 @@ impl<'a> Catalog<'a> {
             delivery_enabled: self.data.enabled(),
         });
         Ok(r)
-    }
-    pub fn overdue(&self, i: &Item) -> bool {
-        !i.done && i.due.is_some_and(|due| due < self.today)
     }
     fn source(&self, r: &mut Row, i: &Item) {
         r.zone = Some(self.data.zone().to_string());
@@ -343,9 +386,16 @@ impl<'a> Catalog<'a> {
         if !i.event && (r.kind == Kind::Task || self.ctx.can("list_tasks")) {
             r.done = Some(i.done);
             r.due = i.due;
-            r.monthly = Some(i.monthly);
-            r.month_anchor = i.month_anchor;
+            r.due_repeat = i.due_repeat;
+            if !i.completions.is_empty() && self.ctx.can("list_completions") {
+                r.completion_count = Some(i.completions.len());
+                r.last_completed = i.completions.iter().map(|c| c.completed_on).max();
+            }
             r.overdue = Some(self.overdue(i));
+            r.checklist_progress = (!i.checklist.is_empty()).then(|| Progress {
+                completed: i.checklist.iter().filter(|s| s.done).count(),
+                total: i.checklist.len(),
+            });
             if self.ctx.can("list_reminders") && i.due.is_some() {
                 let at = time::due_minute(self.data);
                 r.due_alert = Some(Timing {
@@ -371,7 +421,20 @@ impl<'a> Catalog<'a> {
         self.source(&mut r, i);
         r.notes = Some(i.notes.clone());
         r.url = Some(i.url.clone());
+        r.checklist = (!i.event).then(|| {
+            i.checklist
+                .iter()
+                .map(|s| ChecklistStep {
+                    id: s.id,
+                    revision: s.revision,
+                    title: s.title.clone(),
+                    done: s.done,
+                })
+                .collect()
+        });
         r.order = Some(i.order);
+        r.created_at = i.created_at;
+        r.keep_on_list = (!i.event).then_some(i.keep_on_list);
         r.timing = self.ctx.can("list_reminders").then(|| i.timing.clone());
         r.schedules = Some(
             i.plans
@@ -418,7 +481,8 @@ impl<'a> Catalog<'a> {
             minutes: p.start.map(|_| p.minutes),
             order: p.order,
             finished: p.finished,
-            missed: time::occurs(p, day) && time::missed(self.data, i, p, day, self.now),
+            missed: (i.event || self.ctx.can("list_tasks"))
+                .then(|| time::occurs(p, day) && self.missed(i, p, day)),
             repeat: p.repeat.clone(),
             until: p.until,
             skip: p.skip.clone(),
@@ -435,6 +499,7 @@ impl<'a> Catalog<'a> {
     pub fn placement(&self, i: &Item, p: &Plan, occurrence: Option<NaiveDate>) -> Row {
         let mut r = if i.event {
             let mut row = Row::new(Kind::Event, i.id, &i.title, i.revision);
+            row.created_at = i.created_at;
             row.notes = Some(i.notes.clone());
             row.url = Some(i.url.clone());
             row
@@ -442,7 +507,16 @@ impl<'a> Catalog<'a> {
             Row::new(Kind::of(i, p), p.id, &i.title, p.revision)
         };
         self.source(&mut r, i);
+        if r.done.is_some() && (occurrence.is_some() || p.repeat.is_none()) {
+            r.done = Some(self.done_on(i, occurrence.unwrap_or(p.day)));
+        }
         r.schedule = Some(self.schedule(i, p, occurrence));
+        r
+    }
+    pub fn completion(&self, i: &Item, c: &Completion) -> Row {
+        let mut r = Row::new(Kind::Completion, c.id, &i.title, i.revision);
+        self.source(&mut r, i);
+        r.completion = Some(c.clone());
         r
     }
 }

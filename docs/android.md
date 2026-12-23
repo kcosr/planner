@@ -26,18 +26,20 @@ The WebView loads the installed interface. Native code handles the connection an
 
 From **This phone**, tap **Connect to Planner** and pair. You can keep working locally while the import awaits review. **Cancel connection** keeps the private plan. If cancellation happens offline, revoke the unused registration from another device.
 
-In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename a saved view if another saved view has that name. A list and a saved view can share a name. Matching tag names share a tag. A matching task title alone never combines tasks.
+In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename a saved view if another saved view has that name. A list and a saved view can share a name. Matching tag names usually share a tag. If a saved view uses the two tags in different filter groups, choose a distinct name for the incoming tag so the view keeps its meaning. A matching task title alone never combines tasks.
 
-When recovering a previous copy, Planner skips identical items. The preview counts include optional copies. Both groups below start unchecked.
+When recovering a previous copy, Planner skips identical items. If the server was restored to an earlier point or the copy came from a different server history, compare the versions even for items that had already synced. The phone may have the newer copy. The preview counts include optional copies. Both groups below start unchecked.
 
-- **Different versions** shows phone edits to tasks, appointments, lists, tags and saved views. Check the proposed copy names and any changes to names, colors or filters. Select the versions you want to import as separate copies. Existing server records stay unchanged.
+- **Different versions** shows phone edits to tasks, appointments, lists, tags and saved views. Check the proposed copy names and any changes to names, colors, **Keep on list** or filters. Select the versions you want to import as separate copies. Existing server records stay unchanged.
 - **Missing from the server** shows previously synced tasks, appointments, lists, tags and saved views that the server no longer has. Someone may have deleted them intentionally. Select only the records you want to restore as new copies. Planner also includes any lists and tags needed by imported items and saved views.
 
 For example, if you changed the Inbox color on the phone, you can import **Inbox (phone)** with your color. Newly imported tasks from that list go into the copy. Leave it unchecked to place them in the server’s Inbox. Existing server tasks stay in their current lists. Imported items and saved views use your selected list and tag copies wherever they referred to the originals.
 
+If a phone list keeps its tasks out of **Unscheduled** and you import it into a server list that doesn’t, the server list stays unchanged. Each imported task is kept on its list individually.
+
 Check any snoozes or dismissals that cannot carry over. Local start times stay the same in the server's calendar zone, so the actual time on your phone may change.
 
-Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
+Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. Imported items keep their creation dates. If the phone’s clock was ahead, a date still in the future becomes the time of the import. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
 
 The phone stores a separate copy of your plan as it was just before import. It receives no edits and sends no reminders. In **This phone**, choose **Export original phone copy** to save it separately. Use **Remove original phone copy** only when you no longer need that copy. Planner keeps one original at a time, so export and remove a previous original before importing again.
 
@@ -53,7 +55,7 @@ Open **Sync details** to see the last successful sync, any error and the counts 
 | **Blocked** | Resolve the earlier difference this edit depends on. Unrelated changes can still sync. |
 | **To review** | Open the item under **Resolve differences**. Compare **Original**, **This phone** and **Server**. |
 
-For example, a title change on the phone and a notes change on the desktop can both survive. Two different edits to the same notes need your decision. Choose **Use this phone**, **Use server**, **Edit a combined version** or **Save a copy** where offered. Read the action button before applying a deletion. **Decide later** keeps the difference for review. If the comparison changed, choose **Review latest versions**.
+For example, a title change on the phone and a notes change on the desktop can both survive. Checking different steps of one checklist also merges. Two different edits to the same notes need your decision, and so does a checklist step that one side changed and the other removed. If the step was removed elsewhere, **Use this phone** adds it back with your change and **Use server** leaves it removed. If you changed it more than once, **Use server** can bring up your next change to it. If you removed the step here, **Use this phone** deletes it with the change made elsewhere and **Use server** keeps the changed step. Choose **Use this phone**, **Use server**, **Edit a combined version** or **Save a copy** where offered. Read the action button before applying a deletion. If a group lost its original list, **Save a copy** lets you choose a new home for the whole group. Copies leave out any tags that no longer exist. **Decide later** keeps the difference for review. If the comparison changed, choose **Review latest versions**.
 
 **Background sync** in **This phone** lets Android check the server while Planner is closed. Planner requests a check every 30 minutes and can request earlier work after an edit. Android decides when these jobs run. Turn it off to sync only while Planner is open. Opening the app and reconnecting in the foreground also trigger a check.
 
@@ -70,7 +72,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-Android 0.2.6 uses sync protocol 2, introduced in 0.2.1, so a list and a saved view can share a name. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+This guide covers Android 0.3.1 (version code 10). It uses sync protocol 3, and the server must use the same one. Android 0.2.6 and earlier use an older protocol. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
@@ -83,12 +85,30 @@ In another app, share a web link or selected text and pick **Planner**. A privat
 
 - Planner uses the supplied title, first useful line or website name. It puts the first HTTP or HTTPS link in **URL** and any extra text in **Notes**. You can edit the draft. Planner never fetches the page to prepare it.
 - **List** defaults to Inbox, or the first list in your list order if Inbox was renamed or removed. The draft starts outside the current view with no date, star or tags. Use **More options** for tags, dates and reminders.
+- If you already saved the link, the draft lists those tasks. See [Share a link you already saved](#share-a-link-you-already-saved).
 - If another dialog is open, finish or cancel it to see the next draft. Until you tap **Add**, drafts and queued shares live in memory and can be lost when Android restarts the screen or closes the app.
 - Share one plain-text selection or link at a time, up to 131,072 UTF-16 code units including the title. Planner can hold up to eight waiting shares. Photos and file attachments are unsupported.
 
+### Share a link you already saved
+
+Planner checks the shared link against every task on the phone, including completed tasks and tasks outside the current view. This works offline. If a task has the same link, choose what to do.
+
+| Choice | Result |
+| --- | --- |
+| **Open** | Closes the draft and opens the saved task. A completed task has **Reopen task**. |
+| **Add note** | Shows the shared text for you to edit, then adds it below the task’s current notes. Everything else stays the same, and a completed task stays completed. |
+| **Add separate task** | Saves the draft as a new task with the same link. |
+
+- Open tasks come first. If more than three match, tap **Show N more**, where N is the number left.
+- The whole address must match, including anything after `?` or `#`. Capital letters in the site name make no difference. Planner never opens the page or combines tasks for you.
+- **Back** in **Add note** returns to the draft and keeps your text under **Unfinished note**. Add it to any of the saved tasks, or tap **Use in new task**. Planner asks before you leave it behind. **Undo** removes a note you just added.
+- The draft closes after **Add note**. If you changed anything else in it, such as adding checklist steps, it stays open so you can add it or cancel.
+- If Planner cannot confirm that a note was saved, the text stays locked. Tap **Try again** or **Retry**. The note is never added twice.
+- If the notes also changed on another device before the phone syncs, Planner keeps both. If the task was deleted or given another link there, the note waits in **Sync details** for you to decide.
+
 ## Back and notifications
 
-**Back** closes the current dialog or menu first and asks before discarding edits. From Lists, Day or Calendar, Back opens the sidebar. Press Back with the sidebar open to leave Planner. From **This phone**, Back returns to Planner.
+**Back** closes the current dialog or menu first and asks before discarding edits. While you’re selecting tasks, Back then ends the selection. From Lists, Day or Calendar, Back opens the sidebar. Press Back with the sidebar open to leave Planner. From **This phone**, Back returns to Planner.
 
 Use the bottom tabs to switch screens. Each tab remembers its place. The list and saved view apply across all three tabs. When updating from a version with separate list selections, choose a list again if you want to narrow the agenda. Tap **×** beside either filter to clear it while keeping the other.
 
@@ -100,6 +120,28 @@ The phone calculates the next 30 days of alerts from its complete local plan. A 
 - **This phone → Background reminders** controls this phone's alarms while Planner is closed. Turning it off keeps in-app reminders while Planner is open. **Background sync** is independent.
 - A visible Planner screen shows alerts in the app. In the background, Android posts notifications when permitted. Tap one to open its task or appointment. Check **Android notification settings** and, on Android 12 or later, **Alarms and reminders permission** for precise timing.
 - Planner arms the earliest pending time. The sync interval does not set alarm precision. Android can delay or suppress alerts under battery restrictions, after a force-stop or without exact alarm access. Relaunch after a force-stop. Planner delivers alerts up to 30 minutes late and skips older ones to avoid replaying a backlog.
+
+### Act on a notification
+
+A background notification has up to three buttons. They work offline and use the same rules as the editor.
+
+| Alert | Buttons |
+| --- | --- |
+| Work session | **Finish session**, **Snooze 10 min**, **More…** |
+| Day list entry or current deadline | **Complete**, **Snooze 10 min**, **More…** |
+| Appointment | **Snooze 10 min**, **When it starts** if that is still ahead and silent, **More…** |
+
+**Finish session** ends the occurrence that rang and leaves the task open. **Complete** completes the task, or advances a repeating deadline to its next date. A Day list alert leaves out **Complete** while an older repeating deadline would keep that day open. Use **More…** to see which date you are completing. To reverse either one, open Planner and tap **Undo**. A locked phone asks you to unlock it before it finishes or completes work. If you cancel, nothing changes and the notification stays. **Snooze 10 min** works without unlocking.
+
+**More…** opens a small panel over the app you are using. Choose another [snooze time](time.md#snoozing), finish or complete the work, or dismiss the reminder. **Pick a date and time…** and **Reschedule…** open Planner for that alert. On deadline alerts, look for **Plan time for this…**. The times in an open panel stay current. A snooze never moves the session or its deadline.
+
+- Swiping a notification away clears it from this phone only. **Dismiss reminder** also removes it from your other devices after a sync.
+- A notification updates in place when you edit its title or time. **When it starts** goes away once the start passes. The notification disappears when the alert is handled, moved or paused, including on another device after this phone syncs.
+- If you snooze offline and the phone wakes late, the alert still rings within the usual 30 minutes, even if a sync ran first. Dismissing the alert or snoozing it to a later time on another device takes its place. If another device snoozed it to an earlier time, this phone still rings once at the last time you chose here.
+- Dismissing a snooze on this phone before syncing cancels it, even offline. If the snooze is already under review, resolve the difference in **Sync details** first, then dismiss the reminder.
+- If you tap a button just as the alert changes, Planner saves nothing and says that the reminder changed.
+- If the phone's registration is rejected or you replace its plan, Planner removes the notifications. Their buttons can no longer change anything.
+- Alerts delivered before the first complete download only open Planner.
 
 ## Build and verify
 
@@ -124,11 +166,23 @@ cd android
 
 The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. The release APK is unsigned. Keep signing keys outside the repository. Omit `-PplannerBinary=...` to skip live service tests. Those tests use a disposable server and SQLite database for pairing, offline edits, lost replies, conflict resolution, import and reminders.
 
-Builds compile the instrumentation suite separately from running it. Use an unpaired debug installation on a disposable emulator for the device tests.
+Builds compile the instrumentation suite separately from running it. Use an unpaired debug installation on a disposable emulator for the device tests. Start with a new emulator that has no screen lock. One test sets the PIN `1111`, locks the screen, unlocks it and removes the PIN. It runs only with `plannerDisposableEmulator` set to `true` and is reported as skipped otherwise. It stops without changing anything on a physical phone or an emulator that already has a lock.
 
 ```sh
 cd android
-ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.plannerDisposableEmulator=true
 ```
 
-On a physical test phone, also check airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, denied permissions, real LAN sync, changes on two devices and recovery after revocation.
+To run the same tests from APKs that are already built, install both and start the runner directly.
+
+```sh
+adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s emulator-5554 shell am instrument -w -e plannerDisposableEmulator true \
+  dev.planner.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+If a run is interrupted while the PIN is set, discard that emulator.
+
+On a physical test phone, also check an update over 0.2.6 with unsent edits, airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, notification buttons from the lock screen, denied permissions, real LAN sync, changes on two devices and recovery after revocation.

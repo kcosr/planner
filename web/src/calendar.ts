@@ -1,3 +1,7 @@
+import type { Step } from './checklist.ts'
+import { settled, type Completion, type DueRepeat } from './deadlines.ts'
+import { forwardJumps, instantAt, local } from './zoneTime.ts'
+
 export const at = (d: number) => new Date(d * 86400000)
 export const iso = (d: number) => at(d).toISOString().slice(0, 10)
 export const fromISO = (value: string) =>
@@ -16,6 +20,10 @@ export function name(
 }
 export const weekday = (d: number) => name(d, { weekday: 'short' })
 export const dateLabel = (d: number) => name(d, { month: 'short', day: 'numeric' })
+export const datedLabel = (d: number) =>
+  at(d).getUTCFullYear() === at(today).getUTCFullYear()
+    ? dateLabel(d)
+    : name(d, { month: 'short', day: 'numeric', year: 'numeric' })
 export const monday = (d: number) => Math.floor((d + 3) / 7) * 7 - 3
 export const clock = (n: number) =>
   String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0')
@@ -26,8 +34,21 @@ export function time(n: number, full = true) {
     (full ? (n % 1440 < 720 ? ' AM' : ' PM') : '')
   )
 }
-export const range = (t: number, l: number) =>
-  time(t, Math.floor(t / 720) !== Math.floor((t + l) / 720)) + ' – ' + time(t + l)
+// Resolve the start in Planner's zone. Only the duration counts elapsed minutes.
+export function blockTimes(day: number, minute: number, duration: number) {
+  const start = instantAt(clockZone, day, minute)
+  const wall = (at: number) => Math.floor(local(clockZone, at) / 60000) - day * 1440
+  return { start: wall(start), end: wall(start + duration * 60000) }
+}
+export function range(t: number, l: number, day: number) {
+  const { start, end } = blockTimes(day, t, l)
+  return (
+    time(start, Math.floor(start / 720) !== Math.floor(end / 720)) +
+    ' – ' +
+    time(end) +
+    (end > 1440 ? ' next day' : end <= start ? ' (' + l + ' min)' : '')
+  )
+}
 export function clockLabel(value: string) {
   const [hours, minutes] = value.split(':').map(Number)
   return time(hours * 60 + minutes)
@@ -44,6 +65,12 @@ export type View = {
   tagsAny?: string[]
   tagsNone?: string[]
   focus?: boolean
+  // Deadline choices widen each other. Everything else narrows the view.
+  overdue?: boolean
+  dueWithin?: number
+  noUpcoming?: boolean
+  untagged?: boolean
+  recurring?: boolean
 }
 // crypto.randomUUID requires a secure context. The LAN app also runs on HTTP.
 export function uid() {
@@ -80,14 +107,18 @@ export type Item = {
   tags: string[]
   event: boolean
   focus: boolean
+  keepOnList: boolean
+  // Milliseconds, or null when the original capture time was never recorded.
+  createdAt: number | null
   done: boolean
   due: number | null
   dueAlert: string
-  monthly: boolean
-  monthAnchor?: number
+  dueRepeat?: DueRepeat
+  completions: Completion[]
   notes?: string
   url?: string
   timing?: string
+  checklist: Step[]
 }
 export const plan = (
   day: number,
@@ -105,73 +136,63 @@ export function item(title: string, list: string, plans: Plan[], options: Partia
     tags: [],
     event: false,
     focus: false,
+    keepOnList: false,
+    createdAt: null,
     done: false,
     due: null,
     dueAlert: '',
-    monthly: false,
+    completions: [],
+    checklist: [],
     ...options,
   }
 }
 export function isMissed(i: Item, p: Plan) {
-  return (
-    !i.done &&
-    !i.event &&
-    !p.finished &&
-    (p.day < today || (p.day === today && p.start !== null && p.start + p.minutes <= now))
-  )
+  const passed = p.start === null ? p.day < today : ended(p)
+  return !i.done && !i.event && !p.finished && passed && !settled(i, p.day)
+}
+/** A session lasts its advertised minutes even when the clocks change, so one
+ * that began yesterday can still be running after midnight. */
+export function ended(p: Plan) {
+  if (p.start === null || p.day > today) return false
+  return p.day < today - 1 || instantAt(clockZone, p.day, p.start) + p.minutes * 60000 <= moment * 60000
+}
+/** On a clock tick only yesterday and today can newly become missed. */
+export function missedBetween(tasks: Item[], from: number, through: number) {
+  return tasks
+    .flatMap((i) =>
+      i.done || i.event
+        ? []
+        : i.plans.flatMap((p) =>
+            p.finished
+              ? []
+              : occurrences(p, Math.max(from, p.day), through)
+                  .filter((x) => isMissed(i, x))
+                  .map((x) => ({ i, p: x })),
+          ),
+    )
+    .sort((a, b) => planOrder(a.p, b.p))
 }
 export const overdue = (i: Item) => !i.done && i.due !== null && i.due < today
-function includesList(view: View, list: string) {
-  return view.lists.length ? view.lists.includes(list) : !view.excludeLists?.includes(list)
-}
-export const viewLists = (view: View | undefined, lists: string[]) =>
-  view ? lists.filter((list) => includesList(view, list)) : lists
-export const matches = (i: Item, v: View) =>
-  includesList(v, i.list) &&
-  (!v.focus || i.focus) &&
-  (!v.tagsAll || v.tagsAll.every((tag) => i.tags.includes(tag))) &&
-  (!v.tagsAny?.length || v.tagsAny.some((tag) => i.tags.includes(tag))) &&
-  !v.tagsNone?.some((tag) => i.tags.includes(tag))
-
-export function viewSummary(v: View) {
-  const tags = (names: string[], join: string) => names.map((tag) => '#' + tag).join(join)
-  return [
-    v.lists.length
-      ? v.lists.join(' + ')
-      : v.excludeLists?.length
-        ? 'All except ' + v.excludeLists.join(', ')
-        : 'All lists',
-    v.tagsAll?.length && tags(v.tagsAll, ' and '),
-    v.tagsAny?.length && tags(v.tagsAny, ' or '),
-    v.tagsNone?.length && 'Exclude ' + tags(v.tagsNone, ' or '),
-    v.focus && 'Starred only',
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
-
-export function initialTags(view?: View, choice?: string) {
-  const tags = [...(view?.tagsAll ?? [])]
-  if (view?.tagsAny?.length === 1) tags.push(view.tagsAny[0])
-  else if (choice) tags.push(choice)
-  return tags
-}
 export type Entry = { i: Item; p?: Plan }
 export const allPlans = (items: Item[]) => items.flatMap((i) => i.plans.map((p) => ({ i, p })))
 export function freeTime(items: Item[], d: number, minutes: number, skip?: string, earliest = 540) {
-  const occupied = plansFor(items, d, d).filter(
-    ({ p }) => p.day === d && p.start !== null && p.id !== skip && seriesKey(p) !== skip,
-  )
+  const occupied = plansFor(items, d - 1, d + 1)
+    .filter(({ p }) => p.start !== null && p.id !== skip && seriesKey(p) !== skip)
+    .map(({ p }) => {
+      const start = instantAt(clockZone, p.day, p.start!)
+      return { start, end: start + p.minutes * 60000 }
+    })
   const start = Math.max(540, earliest, d === today ? now + 1 : 0)
   for (let t = Math.ceil(start / 15) * 15; t + minutes <= 1020; t += 15) {
-    if (!occupied.some(({ p }) => p.start! < t + minutes && p.start! + p.minutes > t)) return t
+    const slot = instantAt(clockZone, d, t)
+    if (!occupied.some(({ start, end }) => start < slot + minutes * 60000 && end > slot)) return t
   }
   return null
 }
 
 export function suggestSession(items: Item[], day: number, previous?: Plan) {
   const minutes = previous?.start != null ? previous.minutes : 30
-  const after = previous?.start != null ? previous.start + previous.minutes : 540
+  const after = previous?.start != null ? blockTimes(previous.day, previous.start, previous.minutes).end : 540
   const start =
     freeTime(items, day, minutes, undefined, after) ??
     (after > 540 ? freeTime(items, day, minutes) : null) ??
@@ -221,10 +242,25 @@ export function occurrences(p: Plan, from: number, to: number): Plan[] {
 export function plansFor(items: Item[], from: number, to: number) {
   return items.flatMap((i) => i.plans.flatMap((p) => occurrences(p, from, to).map((p) => ({ i, p }))))
 }
-export function upcoming(p: Plan) {
+/** The first occurrence from a date on, yesterday at the earliest, that no
+ * completion has settled. */
+export function nextOpen(i: Item, p: Plan, from: number): Plan | undefined {
+  if (!p.repeat) return p.day >= from && (i.event || !settled(i, p.day)) ? p : undefined
+  const last = p.until ?? lastDate
+  const skipped = new Set(p.skip)
+  for (let index = ordinal(p, from); ; index++) {
+    const day = nth(p, index)
+    if (!Number.isFinite(day) || day > last) return undefined
+    if (day >= from && !skipped.has(day) && (i.event || !settled(i, day)))
+      return { ...p, id: p.id + '@' + day, series: p.id, day }
+  }
+}
+// A completed deadline can already have settled the first occurrence.
+export function upcoming(p: Plan, i: Item) {
   if (!p.repeat) return p
   const from = Math.max(p.day, today)
   return (
+    nextOpen(i, p, from) ??
     occurrences(p, from, from + 32 * ((p.skip?.length ?? 0) + 2))[0] ??
     occurrences(
       p,
@@ -234,6 +270,7 @@ export function upcoming(p: Plan) {
     p
   )
 }
+export const upcomingPlans = (i: Item) => i.plans.map((p) => upcoming(p, i))
 export function editingAt(i: Item, p?: Plan) {
   if (!p?.series) return i
   return { ...i, plans: i.plans.map((x) => (x.id === p.series ? { ...x, day: p.day } : x)) }
@@ -269,7 +306,10 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
     if (next.until === root.until && root.until != null) next.until = root.until + shift
     if (scope === 'all') next.day = root.day + shift
     if (next.repeat === root.repeat) {
-      if (next.repeat === 'monthly' && !shift) next.monthAnchor = root.monthAnchor ?? at(root.day).getUTCDate()
+      if (next.repeat === 'monthly') {
+        next.monthAnchor = shift ? at(change.day).getUTCDate() : (root.monthAnchor ?? at(root.day).getUTCDate())
+        if (scope === 'all' && shift) next.day = nextMonth(change.day, -ordinal(root, atDay))
+      }
       const first = scope === 'all' ? 0 : ordinal(root, atDay)
       next.skip = (root.skip ?? []).flatMap((day) => {
         const index = ordinal(root, day)
@@ -292,8 +332,7 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
 // Check a pair of civil-time rules without expanding all days in the calendar.
 // Weekly and daily intersections repeat immediately. A Gregorian month paired
 // with a weekday repeats on the 400-year calendar cycle, including leap days.
-function firstSharedDay(a: Plan, b: Plan) {
-  const start = Math.max(a.day, b.day)
+function firstSharedDay(a: Plan, b: Plan, start: number) {
   const end = Math.min(a.repeat ? (a.until ?? Infinity) : a.day, b.repeat ? (b.until ?? Infinity) : b.day)
   if (start > end) return null
   const spacing = (p: Plan) => (p.repeat === 'monthly' ? 31 : p.repeat === 'weekly' ? 7 : 1)
@@ -310,19 +349,65 @@ function firstSharedDay(a: Plan, b: Plan) {
   }
   return null
 }
+function collision(a: Plan, day: number, b: Plan, otherDay: number) {
+  const x = instantAt(clockZone, day, a.start!)
+  const y = instantAt(clockZone, otherDay, b.start!)
+  return x < y + b.minutes * 60000 && y < x + a.minutes * 60000
+}
+
+function conflictDay(a: Plan, b: Plan) {
+  if (!a.repeat || !b.repeat) {
+    // A long session can run into the following date across a clock jump.
+    const day = a.repeat ? b.day : a.day
+    for (const left of occurrences(a, day - 1, day + 1))
+      for (const right of occurrences(b, day - 1, day + 1))
+        if (collision(a, left.day, b, right.day)) return right.day
+    return null
+  }
+  const start = Math.max(a.day, b.day)
+  // The ordinary civil-time intersection can disappear when clocks fall
+  // back. In that case continue to the next shared date.
+  let first: number | null = null
+  if (a.start! < b.start! + b.minutes && b.start! < a.start! + a.minutes) {
+    first = firstSharedDay(a, b, start)
+    while (first !== null && !collision(a, first, b, first)) first = firstSharedDay(a, b, first + 1)
+  }
+  if (first === start) return first
+  // A forward jump can also bring otherwise separate blocks together,
+  // including work spilling into the next date. Inspect one calendar cycle.
+  const end = Math.min(first ?? lastDate, a.until ?? lastDate, b.until ?? lastDate, start + 146097)
+  const scheduled = (p: Plan, day: number) =>
+    day >= p.day && day <= (p.until ?? lastDate) && nth(p, ordinal(p, day)) === day && !p.skip?.includes(day)
+  const across = (left: Plan, right: Plan, jump: { end: number; minutes: number }) => {
+    // Only the last start before the jump and the first one after it
+    // can newly intersect. Subtract the jump from the latter clock.
+    const before = Math.ceil((jump.end - left.start!) / 1440) - 1
+    const after = Math.ceil((jump.end - right.start!) / 1440)
+    const delta = (after - before) * 1440 + right.start! - left.start! - jump.minutes
+    if (
+      delta < left.minutes &&
+      delta > -right.minutes &&
+      scheduled(left, before) &&
+      scheduled(right, after) &&
+      collision(left, before, right, after)
+    )
+      return left === b ? before : after
+    return null
+  }
+  for (const jump of forwardJumps(clockZone, start, end)) {
+    const overlap = across(a, b, jump) ?? across(b, a, jump)
+    if (overlap !== null) return first === null ? overlap : Math.min(first, overlap)
+  }
+  return first
+}
+
 export function overlaps(items: Item[], i: Item, p: Plan) {
   if (p.start === null) return []
   const candidates = allPlans([...items.filter((x) => x.id !== i.id), i])
   return candidates
     .flatMap(({ i: owner, p: other }) => {
-      if (
-        seriesKey(other) === seriesKey(p) ||
-        other.start === null ||
-        other.start >= p.start! + p.minutes ||
-        other.start + other.minutes <= p.start!
-      )
-        return []
-      const day = firstSharedDay(p, other)
+      if (seriesKey(other) === seriesKey(p) || other.start === null) return []
+      const day = conflictDay(p, other)
       return day === null ? [] : [{ i: owner, p: { ...other, day } }]
     })
     .sort((a, b) => planOrder(a.p, b.p))
@@ -334,27 +419,21 @@ export function alertTimes(p: Plan, i: Item, defaults: string) {
     : [...new Set(value.split(',').map(Number))].filter(Number.isFinite).sort((a, b) => b - a)
 }
 export let today = 0,
-  now = 0
+  now = 0,
+  /** Whole minutes since 1970. Unlike `now`, it never repeats or skips. */
+  moment = 0
+export let clockZone = 'UTC'
 export function readClock(zone: string, instant = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(instant)
-  const get = (key: string) => Number(parts.find((p) => p.type === key)!.value)
-  return {
-    day: Date.UTC(get('year'), get('month') - 1, get('day')) / 86400000,
-    minute: get('hour') * 60 + get('minute'),
-  }
+  const wall = Math.floor(local(zone, instant.getTime()) / 60000)
+  const day = Math.floor(wall / 1440)
+  return { day, minute: wall - day * 1440 }
 }
 export function updateClock(zone: string, instant = new Date()) {
   const clock = readClock(zone, instant)
   today = clock.day
   now = clock.minute
+  moment = Math.floor(instant.getTime() / 60000)
+  clockZone = zone
 }
 updateClock('UTC')
 

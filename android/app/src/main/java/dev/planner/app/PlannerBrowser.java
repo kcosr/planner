@@ -39,7 +39,6 @@ import java.io.InputStream;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -73,7 +72,7 @@ final class PlannerBrowser extends WebViewClient {
     private Set<String> manifest;
     private boolean closed, ready, shareRequested, mounted;
     private long pendingBack;
-    private UUID itemOnOpen;
+    private AlertLink linkOnOpen;
 
     private static void send(JavaScriptReplyProxy port, String message) {
         if (port != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -148,7 +147,7 @@ final class PlannerBrowser extends WebViewClient {
                         if (!mounted) {
                             mounted = true;
                             host.interactive();
-                            deliverItem();
+                            deliverLink();
                         }
                         shareRequested = true;
                         deliverShare();
@@ -229,29 +228,27 @@ final class PlannerBrowser extends WebViewClient {
         }
     }
 
-    void start(UUID item) {
+    void start(AlertLink link) {
         var settings = app.getSharedPreferences("browser", Context.MODE_PRIVATE);
         if (!settings.getBoolean("bundled", false)) clearStorage(app);
         settings.edit().putBoolean("used", true).putBoolean("bundled", true).apply();
-        web.loadUrl(ORIGIN + "/" + (item == null ? "" : "?item=" + item));
+        web.loadUrl(ORIGIN + "/" + (link == null ? "" : link.query()));
     }
 
     boolean interactive() {
         return mounted && ready && !closed;
     }
 
-    void select(UUID item) {
-        itemOnOpen = item;
-        deliverItem();
+    void select(AlertLink link) {
+        linkOnOpen = link;
+        deliverLink();
     }
 
-    private void deliverItem() {
-        if (!interactive() || itemOnOpen == null) return;
-        UUID item = itemOnOpen;
-        itemOnOpen = null;
-        // A UUID is the only interpolated value. The shell owns the edit guard and history.
-        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('planner:open',{detail:'"
-                + item + "'}))", null);
+    private void deliverLink() {
+        if (!interactive() || linkOnOpen == null) return;
+        String script = linkOnOpen.script();
+        linkOnOpen = null;
+        web.evaluateJavascript(script, null);
     }
 
     void close() {
@@ -382,7 +379,7 @@ final class PlannerBrowser extends WebViewClient {
         ready = true;
         host.opened();
         deliverShare();
-        deliverItem();
+        deliverLink();
     }
 
     @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {

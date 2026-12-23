@@ -125,23 +125,18 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
     Ok(())
 }
 
-fn web_link(value: &str) -> bool {
-    !value.chars().any(|c| c.is_whitespace() || c.is_control())
-        && value.split_once("://").is_some_and(|(scheme, _)| {
-            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
-        })
-        && url::Url::parse(value).is_ok_and(|url| url.has_host())
-}
-
 pub fn validate_item(item: &Item) -> Result<()> {
-    if !item.url.is_empty() && !web_link(&item.url) {
+    if !item.url.is_empty() && !crate::links::web_link(&item.url) {
         return Err(Error::invalid(
             "Enter a web address starting with https:// or http://.",
         ));
     }
     if let Some(due) = item.due {
         validate_date(due)?;
-    } else if item.monthly || !item.due_alert.is_empty() {
+        if let Some(rule) = item.due_repeat {
+            rule.validate(due)?;
+        }
+    } else if item.due_repeat.is_some() || !item.due_alert.is_empty() {
         return Err(Error::invalid(
             "A deadline is required to repeat or remind on a due date.",
         ));
@@ -149,12 +144,31 @@ pub fn validate_item(item: &Item) -> Result<()> {
     if !matches!(item.due_alert.as_str(), "" | "before" | "on") {
         return Err(Error::invalid("Use on, before or an empty due reminder."));
     }
-    validate_anchor(item.month_anchor, item.monthly)?;
     validate_leads(&item.timing)?;
-    if item.event && (item.done || item.due.is_some() || item.plans.is_empty()) {
+    if item.event
+        && (item.done
+            || item.due.is_some()
+            || !item.completions.is_empty()
+            || item.plans.is_empty())
+    {
         return Err(Error::invalid(
             "An event requires a scheduled time and has no completion state or deadline.",
         ));
+    }
+    if item.event && !item.checklist.is_empty() {
+        return Err(Error::invalid("Only a task can have a checklist."));
+    }
+    if item.checklist.iter().any(|s| s.title.trim().is_empty()) {
+        return Err(Error::invalid("Enter text for each checklist step."));
+    }
+    let mut completions = HashSet::new();
+    for c in &item.completions {
+        validate_date(c.due)?;
+        validate_date(c.completed_on)?;
+        validate_date(c.next_due)?;
+        if c.id.is_nil() || !completions.insert(c.id) {
+            return Err(Error::invalid("Each completion needs its own identifier."));
+        }
     }
     let mut untimed = HashSet::new();
     for plan in &item.plans {

@@ -73,7 +73,6 @@
   @media (max-height: 490px) {
     .app:has(> .plannerFault) .catalog:has(+ .fab) {
       margin-right: calc(var(--fab-size) + var(--fab-inset));
-      margin-bottom: 0;
     }
   }
 }
@@ -87,12 +86,12 @@ dialog > .plannerFault {
   grid-column: 1/-1;
   flex-shrink: 0;
 }
-/* Keep the editor's sticky Save bar inside its own scroll area above the error. */
-dialog[open]:has(> .details):has(> .plannerFault) {
+/* Keep a sticky action bar inside its own scroll area above the error. */
+dialog[open]:has(> :is(.details, .checklistPanel)):has(> .plannerFault) {
   display: flex;
   flex-direction: column;
 }
-dialog:has(> .plannerFault) > .details {
+dialog:has(> .plannerFault) > :is(.details, .checklistPanel) {
   overflow: auto;
 }
 .plannerAlerts {
@@ -107,14 +106,72 @@ dialog:has(> .plannerFault) > .details {
   overflow: auto;
 }
 .plannerAlerts article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
-}
-.plannerAlerts p {
-  margin: 3px 0 9px;
-  color: var(--sub);
 }
 .plannerAlerts .actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 6px;
+  grid-column: 1 / -1;
+}
+.plannerAlerts .alertTitle {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.plannerAlerts .alertTitle small {
+  display: block;
+  margin-top: 3px;
+  color: var(--sub);
+}
+.plannerAlerts .actions button {
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.plannerAlerts article > svg {
+  margin-top: 2px;
+}
+.plannerAlerts article > .icon {
+  margin: -6px -6px 0 0;
+}
+.snoozeUntil {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: end;
+}
+.snoozeUntil label,
+.snoozeUntil input {
+  min-width: 0;
+  max-width: 100%;
+}
+.snoozeUntil button {
+  padding-inline: 12px;
+  font-size: 13px;
+}
+.snoozeUntil small {
+  grid-column: 1 / -1;
+}
+.snoozeUntil small:empty {
+  display: none;
+}
+@media (max-width: 480px) {
+  .snoozeUntil {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
+  }
+  .snoozeUntil input {
+    /* Leaves room for AM or PM beside the picker icon at 320px. */
+    padding-inline: 7px;
+  }
+  .snoozeUntil button {
+    grid-column: 1 / -1;
+  }
 }

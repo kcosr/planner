@@ -344,3 +344,125 @@ test('a reminder from an open editor leaves an unrelated weekly series untouched
     expect.arrayContaining([series, expect.objectContaining({ day: day(), start: null, alert: '12:01' })]),
   )
 })
+
+test('Retry of a missed work shortcut preserves newer edits in the task editor', async ({ page, planner }) => {
+  const id = await task(planner, 'Expenses')
+  await planner.op('add_to_day_list', { task_id: id, day: day(-2) })
+  await open(page)
+  await button(row(page, 'Expenses'), 'Expenses').click()
+  const title = dialog(page).getByLabel('Title', { exact: true })
+  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await button(dialog(page), 'Tomorrow').click()
+  await expect(button(dialog(page), 'Retry')).toBeVisible()
+  await title.fill('Expenses for January')
+  await button(dialog(page), 'Retry').click()
+  await expect.poll(() => plan(planner, id)).toMatchObject([{ day: day(1) }])
+  await expect(dialog(page).locator('form')).toHaveAttribute('aria-busy', 'false')
+  await expect(title).toHaveValue('Expenses for January')
+  await button(dialog(page), 'Save').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await planner.state()).items.find((i) => i.id === id)).toMatchObject({
+    title: 'Expenses for January',
+    plans: [{ day: day(1) }],
+  })
+})
+
+test('Retry preserves an overlapping schedule draft without applying it to the moved entry', async ({
+  page,
+  planner,
+}) => {
+  const id = await task(planner, 'Expenses')
+  await planner.op('add_to_day_list', { task_id: id, day: day(-2) })
+  await open(page)
+  await button(row(page, 'Expenses'), 'Expenses').click()
+  let attempts = 0
+  await page.route('**/api/batch', (route) => (++attempts <= 2 ? route.abort() : route.continue()))
+  await button(dialog(page), 'Tomorrow').click()
+  const retry = button(dialog(page), 'Retry')
+  await expect(retry).toBeVisible()
+  const date = dialog(page).getByLabel('Move to date')
+  await date.fill(day(3))
+  await retry.click()
+  await expect(page.getByText(/Copy your new edits/)).toBeVisible()
+  await expect(date).toHaveValue(day(3))
+  await button(dialog(page), 'Save').click()
+  await expect(page.getByText(/changed elsewhere/)).toBeVisible()
+  expect(attempts).toBe(3)
+  expect(await plan(planner, id)).toMatchObject([{ day: day(1) }])
+})
+
+test('confirming Next week cannot resend a failed Later today on the same draft', async ({ page, planner }) => {
+  const id = await task(planner, 'Expenses', day(2))
+  await planner.op('add_to_day_list', { task_id: id, day: day() })
+  await page.clock.setFixedTime(new Date(day() + 'T10:00:00Z'))
+  await page.reload()
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+  await page.locator('.agendaTask .listTitle').click()
+  await button(dialog(page), 'More options').click()
+  let attempts = 0
+  await page.route('**/api/batch', (route) => (++attempts <= 2 ? route.abort() : route.continue()))
+  await button(dialog(page), 'Later today').click()
+  await expect(button(dialog(page), 'Retry')).toBeVisible()
+  await button(dialog(page), 'Next week').click()
+  await button(dialog(page), 'Keep deadline and continue').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await plan(planner, id)).toMatchObject([{ day: day(7), start: null, alert: '' }])
+  expect((await planner.state()).items[0].due).toBe(day(2))
+})
+
+test('attention excludes settled Day dates but keeps session times and Edit available', async ({
+  page,
+  planner,
+}) => {
+  const today = Math.floor(Date.now() / 86400000)
+  const tomorrow = iso(today + 1)
+  const list_id = (await planner.state()).lists[0].id
+  for (const title of ['Walk', 'Run']) {
+    const { id } = await planner.op('create_task', {
+      list_id,
+      title,
+      due: tomorrow,
+      due_repeat: { every: 'weekly' },
+    })
+    const source = { task_id: id, day: iso(today - 1) }
+    if (title === 'Walk') {
+      const entry = await planner.op('add_to_day_list', source)
+      await planner.op('set_reminder', {
+        id: entry.id,
+        expected_revision: entry.revision,
+        source: 'plan',
+        clock: '17:00',
+      })
+    } else await planner.op('schedule_session', { ...source, start: '08:00' })
+    const item = (await planner.state()).items.find((i) => i.id === id)!
+    await planner.op('complete_task', {
+      id,
+      expected_revision: item.revision,
+      occurrence: tomorrow,
+      completed_on: iso(today - 3),
+    })
+  }
+  await page.reload()
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
+  await page.locator('.attentionButton').click()
+  for (const title of ['Walk', 'Run']) {
+    const choice = button(row(page, title), 'Tomorrow')
+    await expect(choice).toBeDisabled()
+    await expect(choice).toHaveAccessibleDescription(/Already completed/)
+    await expect(button(row(page, title), 'Today')).toBeEnabled()
+  }
+  await button(dialog(page), 'Plan multiple tasks').click()
+  await dialog(page).getByLabel('Day list destination').selectOption(tomorrow)
+  await expect(dialog(page).getByRole('checkbox', { name: 'Walk' })).toBeDisabled()
+  await expect(dialog(page).getByRole('checkbox', { name: 'Run' })).toBeDisabled()
+  await expect(button(dialog(page), 'Bring 0 to Tomorrow')).toBeDisabled()
+  await button(dialog(page), 'Cancel').click()
+  await more(page, 'Run')
+  const panel = dialog(page)
+  await panel.getByLabel('Pick a date').fill(tomorrow)
+  await expect(button(panel, 'Already completed')).toBeDisabled()
+  await expect(button(panel, 'Edit')).toBeEnabled()
+  await expect(panel.getByRole('button', { name: /Tomorrow at 8 AM/ })).toBeEnabled()
+  await panel.getByLabel('Pick a date').fill(iso(today + 2))
+  await expect(button(panel, 'Use date')).toBeEnabled()
+})

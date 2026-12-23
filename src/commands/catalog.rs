@@ -30,22 +30,31 @@ pub(super) struct ListColor {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Position {
+pub(super) struct ListKeep {
     id: Uuid,
     expected_revision: i64,
+    /// True leaves every task in this list out of Calendar's Unscheduled section. False restores tasks not kept individually.
+    keep_on_list: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Position {
+    pub id: Uuid,
+    pub expected_revision: i64,
     /// Neighbor in the same collection. Omit both neighbors to move to the end.
-    before: Option<Uuid>,
+    pub before: Option<Uuid>,
     /// Set only one neighbor. Hidden rows retain their relative order.
-    after: Option<Uuid>,
+    pub after: Option<Uuid>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Label {
     /// Task or event ID.
-    id: Uuid,
-    expected_revision: i64,
-    tag_id: Uuid,
+    pub(super) id: Uuid,
+    pub(super) expected_revision: i64,
+    pub(super) tag_id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -89,6 +98,21 @@ struct ViewFilter {
     /// Show only starred items.
     #[serde(default)]
     focus: bool,
+    /// Match open tasks with a deadline before today. Combined with due_within_days, either deadline matches.
+    #[serde(default)]
+    overdue: bool,
+    /// Match tasks due from today through this many days ahead. 0 is today only and 7 includes the same weekday next week. Repeating deadlines match on future dates too. Rolls over at midnight in Planner's zone.
+    #[schemars(range(min = 0, max = 366))]
+    due_within_days: Option<u32>,
+    /// Match tasks without an unfinished Day list entry or session today or later.
+    #[serde(default)]
+    no_upcoming: bool,
+    /// Match items without tags. Leave tags_all and tags_any empty.
+    #[serde(default)]
+    untagged: bool,
+    /// Match items with a repeating session, appointment or deadline.
+    #[serde(default)]
+    recurring: bool,
 }
 
 fn check_name<'a>(
@@ -114,6 +138,14 @@ fn check_name<'a>(
 pub(super) fn create_list(a: CreateName, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
     let name = check_name(&a.name, data.lists.iter().map(|l| l.name.as_str()), false)?;
+    // An existing review group can occupy the last integer position.
+    // Recover space for the next real list without changing visible order.
+    if data.lists.iter().any(|l| l.order > i64::MAX - GAP) {
+        data.lists.sort_by_key(|l| (l.order, l.id));
+        for (index, list) in data.lists.iter_mut().enumerate() {
+            list.order = (index as i64 + 1) * GAP;
+        }
+    }
     let order = insertion_order(data.lists.iter().map(|l| l.order), false)?;
     data.lists.push(List {
         id,
@@ -173,6 +205,18 @@ pub(super) fn set_list_color(a: ListColor, data: &mut Data, ctx: &Context) -> Re
     let color = a.color.to_ascii_lowercase();
     let revision = changed(list.revision, list.color != color, ctx);
     list.color = color;
+    Ok(Change::row(a.id, Kind::List, revision))
+}
+
+pub(super) fn set_list_keep_on_list(a: ListKeep, data: &mut Data, ctx: &Context) -> Result<Change> {
+    let list = data
+        .lists
+        .iter_mut()
+        .find(|l| l.id == a.id)
+        .ok_or_else(not_found)?;
+    check_revision(list.revision, a.expected_revision)?;
+    let revision = changed(list.revision, list.keep_on_list != a.keep_on_list, ctx);
+    list.keep_on_list = a.keep_on_list;
     Ok(Change::row(a.id, Kind::List, revision))
 }
 
@@ -275,6 +319,11 @@ impl ViewFilter {
             tags_any: self.tags_any,
             tags_none: self.tags_none,
             focus: self.focus,
+            overdue: self.overdue,
+            due_within_days: self.due_within_days,
+            no_upcoming: self.no_upcoming,
+            untagged: self.untagged,
+            recurring: self.recurring,
         };
         crate::changes::validate_view(
             &view,
@@ -319,7 +368,7 @@ pub(super) fn delete_view(a: Edit, data: &mut Data, _: &Context) -> Result<Chang
     Ok(Change::row(a.id, Kind::View, a.expected_revision).remove())
 }
 
-const GAP: i64 = 1024;
+pub(super) const GAP: i64 = 1024;
 pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -> Result<i64> {
     let (edge, step) = if at_top {
         (values.min(), -GAP)
@@ -332,8 +381,10 @@ pub(super) fn insertion_order(values: impl Iterator<Item = i64>, at_top: bool) -
 }
 
 // Fractional positions in an integer gap. Rebalance only when neighbors are
-// adjacent. Absolute order values need not be stable across rebalances.
-fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i64>> {
+// adjacent. Absolute order values need not be stable across rebalances, but the
+// moved row always gets a new one. Its revision and a phone's queued edit both
+// recognize a move by that change.
+pub(super) fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i64>> {
     if a.before.is_some() && a.after.is_some() {
         return Err(Error::invalid("Choose before or after, never both."));
     }
@@ -343,7 +394,7 @@ fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i
         .iter()
         .position(|r| r.1 == a.id)
         .ok_or_else(not_found)?;
-    rows.remove(old);
+    let target = rows.remove(old);
     let pos = if let Some(neighbor) = a.before.or(a.after) {
         rows.iter()
             .position(|r| r.1 == neighbor)
@@ -369,9 +420,15 @@ fn reordered(a: &Position, mut rows: Vec<(i64, Uuid)>) -> Result<HashMap<Uuid, i
     if let Some(v) = gap {
         map.insert(a.id, v);
     } else {
-        rows.insert(pos, (0, a.id));
+        let (order, id) = target;
+        rows.insert(pos, (0, id));
+        let first = if order == (pos as i64 + 1) * GAP {
+            2
+        } else {
+            1
+        };
         for (n, (_, id)) in rows.into_iter().enumerate() {
-            map.insert(id, (n as i64 + 1) * GAP);
+            map.insert(id, (n as i64 + first) * GAP);
         }
     }
     Ok(map)

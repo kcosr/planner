@@ -4,18 +4,24 @@
 //! intervals are UTC instants. All public date and trigger ranges are inclusive.
 mod alarms;
 mod checks;
+mod deadlines;
 mod series;
+mod snooze;
 
 pub use alarms::{
-    Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, prune_overrides,
-    reminder_times, restore_overrides, set_override,
+    Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, override_cutoff,
+    prune_overrides, prune_overrides_after, reminder_times, restore_overrides, set_override,
+    stale_alert,
 };
 pub use checks::{clock, validate_item, validate_plan, validate_settings};
-pub use series::{
-    Scope, due_dates, next_month, next_occurrence, occurrences, occurs, split_series,
+pub use deadlines::{
+    Completion, DueRepeat, Settled, complete, correct, due_dates, next_due, recorded, revert,
+    settled,
 };
+pub use series::{Scope, next_occurrence, occurrences, occurs, split_series};
+pub use snooze::{SnoozeChoice, silent_start, silent_start_for, snooze_choices};
 
-use crate::model::{Data, Item, Plan};
+use crate::model::{Data, Item, Plan, View};
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::{GapInfo, Tz};
 use schemars::JsonSchema;
@@ -68,13 +74,47 @@ pub fn bounds(
 }
 
 pub fn missed(data: &Data, item: &Item, plan: &Plan, day: NaiveDate, now: DateTime<Utc>) -> bool {
-    if item.event || item.done || plan.finished {
+    if item.event || item.done || plan.finished || settled(item, day) {
         return false;
     }
+    ended(data, plan, day, now)
+}
+
+pub fn ended(data: &Data, plan: &Plan, day: NaiveDate, now: DateTime<Utc>) -> bool {
     match plan.start {
         Some(start) => bounds(data.zone(), day, start, plan.minutes).1 <= now,
         None => day < data.today(now),
     }
+}
+
+/// The earliest still-open placement. A block starting yesterday can run
+/// into today when the local clock advances.
+pub fn next_open(
+    data: &Data,
+    item: &Item,
+    plan: &Plan,
+    now: DateTime<Utc>,
+    history: Option<&Settled>,
+) -> Option<NaiveDate> {
+    if item.done || plan.finished {
+        return None;
+    }
+    let open = |from| history.map_or(Some(from), |h| h.next_unsettled(from));
+    let today = data.today(now);
+    let mut day = next_occurrence(plan, open(today.pred_opt().unwrap_or(today))?)?;
+    while ended(data, plan, day, now) || history.is_some_and(|h| h.contains(day)) {
+        day = next_occurrence(plan, open(day.succ_opt()?)?)?;
+    }
+    Some(day)
+}
+
+/// Saved views match overdue deadlines or a projected date in the window.
+pub fn deadline_matches(view: &View, item: &Item, today: NaiveDate) -> bool {
+    !item.done
+        && (view.overdue && item.due.is_some_and(|due| due < today)
+            || view.due_within_days.is_some_and(|days| {
+                next_due(item, today).is_some_and(|due| (due - today).num_days() <= i64::from(days))
+            }))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]

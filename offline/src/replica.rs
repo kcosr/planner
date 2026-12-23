@@ -2,7 +2,7 @@
 //! Java writes that replacement in one SQLite transaction before exposing the
 //! result, issuing network I/O or scheduling alarms. Failed transitions publish
 //! nothing. Server cursors, local generations and delivery IDs are independent.
-use crate::{changes, db, import, model::*, rules, time};
+use crate::{batch, changes, commands, db, import, model::*, registry::Context, rules, time};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -11,12 +11,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 mod actions;
+mod alerts;
+mod checklist;
+mod completions;
+#[cfg(test)]
+mod list_tests;
 mod merge;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod upgrade;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 const OVERRIDES: &str = "reminder_overrides";
 
 #[derive(Serialize, Deserialize)]
@@ -27,8 +33,14 @@ struct State {
     format: Option<i64>,
     after: Option<i64>,
     generation: i64,
+    // Existing phone copies start tracking schedule changes on their next save.
+    #[serde(default)]
+    alarm_generation: i64,
     base: Option<Data>,
     recovery: Option<Data>,
+    // Preserve the last confirmed server cursor even after detach issues
+    // a fresh private identity. A restored server may have lost those edits.
+    recovery_origin: Option<(Uuid, i64)>,
     working: Data,
     queue: Vec<Action>,
     flight: Option<Attempt>,
@@ -54,7 +66,8 @@ struct Receipt {
 #[derive(Serialize, Deserialize)]
 struct LocalReceipt {
     input: String,
-    result: Receipt,
+    /// The whole reply. A repeated request must not lose any of it.
+    result: Value,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -73,6 +86,15 @@ struct Action {
     proposed: Data,
     conflict: Option<Error>,
     blocked_by: Option<Uuid>,
+    // Review replaced a conditional append with an explicit note rewrite.
+    // The accepted address, including an empty one, is in before.items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reviewed_note: Option<Uuid>,
+    // Checklist order by task, kept only while a removed step may come back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirmed: Option<BTreeMap<Uuid, Vec<Uuid>>>,
+    /// Why a review can only keep the server's history or save a copy.
+    limit: Option<completions::Limit>,
 }
 
 fn parse<T: DeserializeOwned>(v: Value) -> Result<T> {
@@ -108,8 +130,10 @@ impl State {
             format: None,
             after: None,
             generation,
+            alarm_generation: generation,
             base: None,
             recovery: None,
+            recovery_origin: None,
             working: data,
             queue: Vec::new(),
             flight: None,
@@ -146,16 +170,22 @@ impl State {
                 let problem = a.conflict.as_ref()?;
                 let current = a.project(self.base.as_ref().unwrap_or(&self.working));
                 let fields = a.fields();
+                let later_snooze = a.competing_snooze(self.base.as_ref().unwrap_or(&self.working))
+                    .filter(|at| a.body["until"].as_i64().is_some_and(|mine| mine < *at));
+                let limit = match self.base {
+                    Some(_) => a.limit,
+                    None => a.history_limit(&self.working),
+                };
                 Some(json!({
                     "id":a.id,"action":a.action,"title":a.title(),"reason":problem.message,"code":problem.code,
                     "original":a.before,"phone":a.proposed,"server":current,
-                    "fields":fields,"review_seq":self.generation,
+                    "fields":fields,"limit":limit,"later_snooze":later_snooze,"waiting_list":self.waiting_list(),"review_seq":self.generation,
                 }))
             })
             .collect();
         json!({
             "mode":if self.base.is_some() {"paired"} else {"local"},
-            "device_id":self.device_id, "seq":self.generation,"generation":self.generation,
+            "device_id":self.device_id, "seq":self.generation,"generation":self.generation,"alarm_seq":self.alarm_generation,
             "after":self.after,"epoch":self.epoch,"format":self.format,"protocol":SYNC_PROTOCOL,
             "pending":self.queue.len(),
             "blocked":self.queue.iter().filter(|a| a.blocked_by.is_some()).count(),
@@ -168,7 +198,7 @@ impl State {
 
     fn alarms(&self, now: DateTime<Utc>, arg: &Value) -> Result<Value> {
         let from = arg.get("from").map(instant).transpose()?.unwrap_or(now);
-        let active: Vec<String> = arg
+        let active: Vec<alerts::Shown> = arg
             .get("active")
             .cloned()
             .map(parse)
@@ -178,8 +208,8 @@ impl State {
             .checked_add_signed(Duration::days(30))
             .ok_or_else(|| Error::invalid("Invalid time."))?;
         Ok(json!({
-            "alarm_seq":self.generation,"enabled":self.working.enabled(),"through":through.timestamp_millis(),
-            "alarms":time::alarms_with_active(&self.working,from,through,&active)
+            "alarm_seq":self.alarm_generation,"enabled":self.working.enabled(),"through":through.timestamp_millis(),
+            "alarms":self.alarm_rows(from,through,now,&active)
         }))
     }
 }
@@ -190,6 +220,32 @@ struct Request {
     state: Option<State>,
     op: String,
     arg: Value,
+}
+
+// Only a plan from an earlier version is converted through a JSON tree. It
+// stays as saved until the next change is written.
+fn request(bytes: &[u8]) -> Result<Request> {
+    let unreadable = |_| {
+        Error::new(
+            "invalid_record",
+            "Cannot read this plan. Keep the original and check the app version.",
+        )
+    };
+    let current = serde_json::from_slice::<Request>(bytes);
+    if let Ok(request) = &current
+        && request
+            .state
+            .as_ref()
+            .is_none_or(|s| s.version != upgrade::FROM)
+    {
+        return current.map_err(unreadable);
+    }
+    let mut saved: Value = serde_json::from_slice(bytes).map_err(unreadable)?;
+    if saved["state"]["version"] != upgrade::FROM {
+        return current.map_err(unreadable);
+    }
+    upgrade::state(&mut saved["state"]);
+    serde_json::from_value(saved).map_err(unreadable)
 }
 
 #[derive(Serialize)]
@@ -232,12 +288,7 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
         op,
         now,
         mut arg,
-    } = serde_json::from_slice(bytes).map_err(|_| {
-        Error::new(
-            "invalid_record",
-            "Cannot read this plan. Keep the original and check the app version.",
-        )
-    })?;
+    } = request(bytes)?;
     let now =
         DateTime::from_timestamp_millis(now).ok_or_else(|| Error::invalid("Invalid time."))?;
     if !arg.is_object() {
@@ -257,6 +308,9 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
             "Update Planner to read this plan.",
         ));
     }
+    if state.alarm_generation == 0 {
+        state.alarm_generation = state.generation;
+    }
     let result = match op.as_str() {
         "status" => return frame(state.status(), None),
         "snapshot" => {
@@ -266,7 +320,7 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
                     device_id: state.device_id,
                     epoch: state.epoch,
                     seq: state.generation,
-                    alarm_seq: state.generation,
+                    alarm_seq: state.alarm_generation,
                     undo_id: state.undo.map(|u| u.action.id),
                     data: state.working,
                 },
@@ -274,6 +328,8 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
             );
         }
         "alarms" => return frame(state.alarms(now, &arg)?, None),
+        "alert" => return frame(state.alert(arg, now)?, None),
+        "alert_action" => state.alert_action(arg, now)?,
         "edit" => state.edit(arg, now)?,
         "pull" => {
             state.pull(arg, now)?;
@@ -309,6 +365,12 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
             arg["local_seq"] = json!(state.generation);
             arg["now"] = json!(now.timestamp_millis());
             let remote = State::bootstrap(arg["remote"].clone())?;
+            arg["review_confirmed"] = json!(
+                state.recovery.is_some()
+                    && state.recovery_origin.is_none_or(
+                        |(epoch, seq)| remote.epoch != epoch || remote.after < Some(seq)
+                    )
+            );
             if op == "preview" {
                 return frame(
                     import::preview(

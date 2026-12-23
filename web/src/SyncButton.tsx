@@ -12,8 +12,10 @@ import {
 } from 'lucide-react'
 import { ApiError } from './api'
 import { Confirm, Dialog, IconButton } from './app/ui'
-import { clock } from './calendar'
+import { clock, fromISO } from './calendar'
+import { ChecklistSteps } from './checklistField'
 import { nameIssue } from './catalogNames'
+import { repeatLabel } from './deadlines'
 import { bundled, onChange, request, serverOrigin } from './offline'
 import type { Snapshot } from './records'
 import { useLibrary, useSettingsData } from './store'
@@ -26,6 +28,9 @@ type Conflict = {
   title: string
   reason: string
   fields: string[]
+  limit: 'removed' | 'superseded' | null
+  waiting_list: string | null
+  later_snooze: number | null
   review_seq: number
   original: Data
   phone: Data
@@ -70,7 +75,12 @@ function validData(data: Data) {
         strings([item.id, item.title, item.list, item.notes, item.url, item.due_alert, item.timing]) &&
         (item.due === null || typeof item.due === 'string') &&
         strings(item.tags) &&
-        [item.done, item.event, item.monthly, item.focus].every((value) => typeof value === 'boolean') &&
+        Array.isArray(item.checklist) &&
+        item.checklist.every((s) => s && strings([s.id, s.title]) && typeof s.done === 'boolean') &&
+        [item.done, item.event, item.focus].every((value) => typeof value === 'boolean') &&
+        (item.due_repeat === null || (object(item.due_repeat) && typeof item.due_repeat.every === 'string')) &&
+        Array.isArray(item.completions) &&
+        item.completions.every((c) => c && strings([c.id, c.due, c.completed_on, c.next_due])) &&
         Array.isArray(item.plans) &&
         item.plans.every(
           (p) =>
@@ -93,6 +103,7 @@ function validConflict(c: Conflict) {
     !!c.id &&
     !!c.action &&
     strings(c.fields) &&
+    [null, 'removed', 'superseded'].includes(c.limit) &&
     count(c.review_seq) &&
     validData(c.original) &&
     validData(c.phone) &&
@@ -399,9 +410,12 @@ function fieldName(field: string) {
   if (path[0] === 'alarm') return 'Reminder'
   if (path[0] === 'settings') return path.at(-1)!.replaceAll('_', ' ')
   if (path[1] === 'plan') return path[3] === 'order' ? 'Day list order' : 'Schedule and reminders'
+  if (path[1] === 'step')
+    return path[3] === 'order' ? 'Checklist order' : path[3] === 'done' ? 'Checked steps' : 'Checklist steps'
   if (path[1] === 'tag') return 'Tags'
   if (path[1] === 'focus') return 'Star'
   if (path[1] === 'deadline') return 'Deadline or completion'
+  if (path[1] === 'completion') return 'Completion history'
   if (path.length === 1 && field.length === 36) return 'Whole record'
   const label = (path[1] || field).replaceAll('_', ' ')
   return label.charAt(0).toUpperCase() + label.slice(1)
@@ -432,6 +446,30 @@ function Notes({ notes, label }: { notes: string; label: string }) {
       </div>
       <textarea ref={field} aria-label={'Notes · ' + label} readOnly rows={3} value={notes} />
     </div>
+  )
+}
+
+// A long history is mostly identical. Show the entries the versions disagree on.
+function SyncHistory({ item, conflict }: { item: Data['items'][number]; conflict: Conflict }) {
+  if (!item.completions.length) return null
+  const versions = [conflict.original, conflict.phone, conflict.server].map(
+    (data) => data.items.find((i) => i.id === item.id)?.completions ?? [],
+  )
+  const differs = item.completions.filter(
+    (c) =>
+      !versions.every((entries) =>
+        entries.some((e) => e.id === c.id && e.completed_on === c.completed_on && e.next_due === c.next_due),
+      ),
+  )
+  return (
+    <p>
+      {item.completions.length === 1 ? 'Completed once' : 'Completed ' + item.completions.length + ' times'}
+      {differs.slice(-5).map((c) => (
+        <small key={c.id}>
+          Completed {c.completed_on} · Due {c.due} · Then due {c.next_due}
+        </small>
+      ))}
+    </p>
   )
 }
 
@@ -479,10 +517,11 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
             </div>
             {item.url && <p>{item.url}</p>}
             {item.notes && <Notes notes={item.notes} label={label} />}
+            {!!item.checklist.length && <ChecklistSteps steps={item.checklist} />}
             {item.due && (
               <p>
                 Due {item.due}
-                {item.monthly && ' · Monthly'}
+                {item.due_repeat && ' · ' + repeatLabel(item.due_repeat, fromISO(item.due))}
                 <small>
                   {item.due_alert
                     ? 'Reminder at ' +
@@ -492,6 +531,7 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
                 </small>
               </p>
             )}
+            <SyncHistory item={item} conflict={conflict} />
             {item.plans.map((p) => {
               const lead = p.alert || item.timing || defaults
               const reminder =
@@ -621,25 +661,61 @@ function Review({
     proposedName !== undefined &&
     kind !== 'tags' &&
     nameIssue(kind, proposedName, choice === 'edit' ? catalog : undefined, named[0].id)
-  const deletes = removed(c.original, c.phone)
+  // Deleting a child also needs an explicit warning when the parent survives.
+  const deletedChildren = c.original.items.flatMap((old) => {
+    const proposed = c.phone.items.find((i) => i.id === old.id)
+    const current = c.server.items.find((i) => i.id === old.id)
+    if (!proposed || !current) return []
+    const steps = new Set(proposed.checklist.map((s) => s.id))
+    const history = new Set(proposed.completions.map((h) => h.id))
+    const originalSteps = new Set(old.checklist.map((s) => s.id))
+    const originalHistory = new Set(old.completions.map((h) => h.id))
+    const plans = new Set(proposed.plans.map((p) => p.id))
+    const originalPlans = new Set(old.plans.map((p) => p.id))
+    return [
+      ...current.checklist
+        .filter((s) => originalSteps.has(s.id) && !steps.has(s.id))
+        .map((s) => 'step “' + s.title + '”'),
+      ...current.completions
+        .filter((h) => originalHistory.has(h.id) && !history.has(h.id))
+        .map((h) => 'completion on ' + h.completed_on),
+      ...current.plans
+        .filter((p) => originalPlans.has(p.id) && !plans.has(p.id))
+        .map((p) => {
+          const kind = current.event ? 'appointment' : p.start === null ? 'Day entry' : 'session'
+          const label = p.repeat ? p.repeat + ' ' + kind + ' series starting ' : kind + ' on '
+          const time = p.start === null ? '' : ' at ' + clock(p.start)
+          return label + p.day + time + ' for “' + current.title + '”'
+        }),
+    ]
+  })
+  const deletes = removed(c.original, c.phone) || deletedChildren.length > 0
+  const deleting = deletes && (choice === 'phone' || choice === 'edit')
+  const destinations = catalog.lists.filter((l) => l.id !== c.waiting_list)
+  const lostList = !isImport && c.phone.items.some((i) => !destinations.some((l) => l.id === i.list))
+  const knownTags = new Set([...catalog.tags, ...c.phone.tags].map((t) => t.id))
+  const lostTag = !isImport && c.phone.items.some((i) => i.tags.some((id) => !knownTags.has(id)))
   const deletedOnServer = removed(c.original, c.server) && !deletes
   const canCopy = isImport || !!c.phone.items.length || !!named.length
-  const canEdit = !deletedOnServer && (!!item || name !== undefined)
+  const canApply = !deletedOnServer && !c.limit && !c.later_snooze
+  const canEdit = canApply && (!!item || name !== undefined)
   const mayMove =
     item && (!c.original.items.some((i) => i.id === item.id) || c.fields.some((f) => f.endsWith('/list')))
   const target = draft.list_id ?? item?.list
-  const validList = catalog.lists.some((l) => l.id === target)
+  const validList = destinations.some((l) => l.id === target)
   const dirty = Object.keys(draft).length > 0
   const cancel = () => (dirty ? askDiscard(true) : close())
   const choices: [Choice, string, string][] = []
-  if (!deletedOnServer)
+  if (canApply && !lostList && !lostTag)
     choices.push([
       'phone',
       isImport ? 'Retry import' : 'Use this phone',
       isImport
         ? 'Try the original import with the current server destinations.'
         : deletes
-          ? 'Delete the changed record and its reminders on the server.'
+          ? deletedChildren.length
+            ? 'Remove the specified entries from the server.'
+            : 'Delete the changed record and its reminders on the server.'
           : 'Apply the phone change to the current server version.',
     ])
   choices.push([
@@ -665,7 +741,7 @@ function Review({
           ? 'Keep the server versions and create a separate copy of every task in this group.'
           : 'Keep the server version and copy the phone records with new identifiers.',
     ])
-  const needList = !!item && ((choice === 'edit' && mayMove) || choice === 'copy')
+  const needList = (choice === 'edit' && mayMove) || (choice === 'copy' && (!!item || lostList))
   const overrides = item
     ? { title: draft.title, notes: draft.notes, url: draft.url, list_id: mayMove ? draft.list_id : undefined }
     : { name: draft.name?.trim() }
@@ -692,7 +768,7 @@ function Review({
         ...(choice === 'edit'
           ? overrides
           : choice === 'copy' && !isImport
-            ? { list_id: item && target, name: name && draft.name?.trim() }
+            ? { list_id: needList ? target : undefined, name: name && draft.name?.trim() }
             : {}),
         ...(confirmed.length && { confirm_past_due: confirmed }),
       })
@@ -716,6 +792,30 @@ function Review({
         <div>
           <h3>{c.title}</h3>
           <p>{c.reason}</p>
+          {c.later_snooze != null && (
+            <p>
+              The reminder was already snoozed to{' '}
+              {new Date(c.later_snooze).toLocaleString(undefined, {
+                timeZone: typeof settings.zone === 'string' ? settings.zone : 'UTC',
+              })}
+              . The earlier phone time cannot replace it. Choose Use server to keep the later time.
+            </p>
+          )}
+          {lostList && (
+            <p>
+              The original list is gone. Choose a destination when saving a copy
+              {c.phone.items.length > 1 ? ' of the whole group' : ''}.
+            </p>
+          )}
+          {lostTag && <p>Saving a copy preserves the tasks without the deleted tags.</p>}
+          {c.limit && !deletedOnServer && (
+            <p>
+              {c.limit === 'removed'
+                ? 'The server removed a completion that this change corrects.'
+                : 'This task was completed again after the completion that this change corrects.'}{' '}
+              Keep the server version, or save the phone’s task and history as a copy.
+            </p>
+          )}
           {!isImport && c.phone.items.length > 1 && (
             <p>Your choice applies to all {c.phone.items.length} tasks in this group.</p>
           )}
@@ -803,7 +903,7 @@ function Review({
                   Choose a list
                 </option>
               )}
-              {catalog.lists.map((l) => (
+              {destinations.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
                 </option>
@@ -834,6 +934,11 @@ function Review({
             )}
           </div>
         )}
+        {deleting && deletedChildren.length > 0 && (
+          <p className="danger" role="alert">
+            The server will permanently delete {deletedChildren.join(', ')}.
+          </p>
+        )}
         {error && (
           <p className="notice error" role="alert">
             {error}
@@ -845,12 +950,12 @@ function Review({
           </button>
           <button
             disabled={disabled}
-            className={'primary' + (choice === 'phone' && deletes ? ' danger' : '')}
+            className={'primary' + (deleting ? ' danger' : '')}
             onClick={() => void apply()}
           >
             {busy
               ? 'Applying…'
-              : choice === 'phone' && deletes
+              : deleting
                 ? 'Delete on server'
                 : choice === 'server'
                   ? isImport

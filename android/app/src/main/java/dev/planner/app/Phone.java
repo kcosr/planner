@@ -205,7 +205,7 @@ final class Phone {
     void rearm() {
         if (!db.needsAlarms() || db.status() == null || !readable(mode(app))) return;
         String plan = key();
-        long generation = db.status().optLong("seq");
+        long generation = db.status().optLong("alarm_seq");
         Reminders.recheck(app, () -> writer.execute(() -> {
             try { db.armed(plan, generation); }
             catch (SQLiteException interrupted) { /* Recheck on the next wake. */ }
@@ -224,7 +224,7 @@ final class Phone {
         db.save(b, result);
         storageProblem = "";
         var after = result.status();
-        if (before == null || before.optLong("seq") != after.optLong("seq")) rearm();
+        if (before == null || before.optLong("alarm_seq") != after.optLong("alarm_seq")) rearm();
         if (before != null && !sync.foreground && count(before) < count(after)) SyncNotice.show(app, false);
         if (count(after) == 0 && before != null && count(before) > 0) SyncNotice.clear(app);
         changed();
@@ -236,13 +236,33 @@ final class Phone {
         return differences == null ? 0 : differences.length();
     }
 
-    static void alarms(Context context, long from, Done done) {
+    /** The schedule, with any of the {@code open} notifications that still stand. */
+    static void alarms(Context context, String plan, long from, JSONArray open, Done done) {
+        try {
+            alert(context, plan, "alarms", new JSONObject().put("from", from).put("active", open), done);
+        } catch (JSONException impossible) { throw new AssertionError(impossible); }
+    }
+
+    /** Read the choices for one alert, or act on it exactly as it was shown. */
+    static void alert(Context context, String plan, String method, JSONObject body, Done done) {
+        if (!open(context)) {
+            done.complete(null, message(new SQLiteException()));
+            return;
+        }
         var p = get(context);
-        String plan = p.key();
         work(p.writer, done, () -> {
+            // The notification may belong to a plan that was locked or replaced since.
             p.require(plan);
-            return (JSONObject) p.apply("alarms", new JSONObject().put("from", from));
+            var result = (JSONObject) p.apply(method, body);
+            if (method.equals("alert_action")) p.upload();
+            return result;
         });
+    }
+
+    private void upload() {
+        if (!mode(app).equals("paired")) return;
+        RefreshJob.soon(app);
+        sync.start(null);
     }
 
     static void request(Context context, String method, JSONObject body, Consumer<JSONObject> callback) {
@@ -264,10 +284,7 @@ final class Phone {
                     case "alarms" -> p.apply(method, body);
                     case "edit", "resolve" -> {
                         Object value = p.apply(method, body);
-                        if (mode(context).equals("paired")) {
-                            RefreshJob.soon(p.app);
-                            p.sync.start(null);
-                        }
+                        p.upload();
                         yield value;
                     }
                     default -> throw new IllegalArgumentException();

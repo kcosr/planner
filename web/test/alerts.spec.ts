@@ -22,13 +22,18 @@ async function prepare(page: Page, planner: Planner) {
   const at = (time: string) => new Date(day + 'T' + time + 'Z')
   await page.clock.install({ time: at('08:45:00') })
   await page.clock.pauseAt(at('08:54:58'))
-  const alarms = schedule(page)
-  await page.reload()
-  expect((await (await alarms).json()).alarms).toHaveLength(3)
+  expect((await (await reload(page)).json()).alarms).toHaveLength(3)
   await expect(page.locator('main').first()).toBeVisible()
   return page.locator('.plannerAlerts article')
 }
 const schedule = (page: Page) => page.waitForResponse((r) => new URL(r.url()).pathname === '/api/alarms' && r.ok())
+/** Reload and return the new page's first schedule. The page being left can still
+ * request one of its own, and that body is gone once the new page replaces it. */
+async function reload(page: Page) {
+  await page.reload({ waitUntil: 'commit' })
+  return schedule(page)
+}
+
 test('reminder leads, simultaneous starts, snooze and dismissal survive refresh without repeated delivery', async ({
   page,
   planner,
@@ -37,15 +42,13 @@ test('reminder leads, simultaneous starts, snooze and dismissal survive refresh 
   await page.clock.fastForward(3000)
   await expect(alerts).toHaveCount(1)
   await expect(alerts).toContainText('Team sync')
-  const alarms = schedule(page)
-  await page.reload()
-  await alarms
+  await reload(page)
   await expect(page.locator('main').first()).toBeVisible()
   await expect(alerts).toHaveCount(0)
   await page.clock.fastForward(300000)
   await expect(alerts).toHaveCount(2)
   const sync = alerts.filter({ hasText: 'Team sync' })
-  await sync.getByText('Dismiss').click()
+  await sync.getByRole('button', { name: 'Dismiss' }).click()
   await expect(sync).toHaveCount(0)
   const report = alerts.filter({ hasText: 'Write report' })
   await report.getByText('Snooze 10 min').click()
@@ -54,7 +57,7 @@ test('reminder leads, simultaneous starts, snooze and dismissal survive refresh 
   await expect(alerts).toHaveCount(0)
   await page.clock.fastForward(11000)
   await expect(report).toHaveCount(1)
-  await report.getByText('Dismiss').click()
+  await report.getByRole('button', { name: 'Dismiss' }).click()
   await expect(alerts).toHaveCount(0)
 })
 test('pause skips triggers without cancelling the next session or replaying recent missed alerts', async ({
@@ -107,9 +110,7 @@ test('a hidden Android WebView stops its stream and polling, then catches up on 
       }
     }
   })
-  const first = schedule(page)
-  await page.reload()
-  await first
+  await reload(page)
   await expect(page.locator('html')).toHaveAttribute('data-stream', 'open')
   const visibility = (hidden: boolean) =>
     page.evaluate((hidden) => {
@@ -176,7 +177,7 @@ test('a failed schedule refresh keeps visible cards, blocks stale writes and off
   await expect(page.locator('.plannerFault')).toContainText('Could not refresh reminders')
   await expect(report).toBeVisible()
   const failed = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/alarms'))
-  await report.getByText('Dismiss').click()
+  await report.getByRole('button', { name: 'Dismiss' }).click()
   await failed
   expect(writes).toHaveLength(0)
   await page.unroute('**/api/alarms?*')
@@ -200,9 +201,7 @@ test('reloading after notifications resume does not replay a lead from the pause
   const enabled = schedule(page)
   await page.getByRole('button', { name: 'Resume', exact: true }).click()
   expect((await (await enabled).json()).enabled).toBe(true)
-  const reopened = schedule(page)
-  await page.reload()
-  await reopened
+  await reload(page)
   await expect(page.locator('.withBell i')).toBeAttached()
   await page.clock.fastForward(1000)
   await expect(cards).toHaveCount(0)

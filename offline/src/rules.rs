@@ -86,17 +86,18 @@ pub fn apply(
     };
     changes::validate(&data)?;
     if !presentation_only {
-        time::prune_overrides(&mut data, now);
+        time::prune_overrides_after(base, &mut data, now);
     }
     stamp(base, &mut data, seq)?;
     Ok(data)
 }
 
-// Always stamp changed plans first. Their new revisions are part of the
-// parent record, even if the user did not edit the task itself.
+// Always stamp changed plans and steps first. Their new revisions are part of
+// the parent record, even if the user did not edit the task itself.
 pub fn stamp(old: &Data, new: &mut Data, seq: i64) -> Result<()> {
     normalize(new);
     changes::stamp_plans(new, &changes::index_plans(old), seq)?;
+    changes::stamp_steps(new, &changes::index_steps(old), seq)?;
     macro_rules! table {
         ($name:ident) => {{
             let previous: HashMap<_, _> = old.$name.iter().map(|r| (r.id, r)).collect();
@@ -108,6 +109,17 @@ pub fn stamp(old: &Data, new: &mut Data, seq: i64) -> Result<()> {
     table!(lists);
     table!(tags);
     table!(views);
-    table!(items);
+    // The server may learn a capture timestamp or cap a fast phone's
+    // time. This metadata cannot supersede an open local editor.
+    let items: HashMap<_, _> = old.items.iter().map(|i| (i.id, i)).collect();
+    for row in &mut new.items {
+        let timestamp = row.created_at;
+        let previous = items.get(&row.id).copied();
+        if let Some(i) = previous {
+            row.created_at = i.created_at;
+        }
+        stamp_row!(row, previous, seq);
+        row.created_at = timestamp;
+    }
     Ok(())
 }

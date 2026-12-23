@@ -5,9 +5,15 @@ import {
   CalendarMinus,
   Clock3,
   Check,
+  CheckCheck,
+  FastForward,
+  History,
   ChevronRight,
+  Copy,
   FolderInput,
+  ListChecks,
   ListTodo,
+  ListX,
   Pencil,
   Star,
   Sun,
@@ -15,7 +21,21 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { isMissed, name, planOrder, time, today, upcoming, type Item, type Plan } from './calendar'
+import { useFormDraft, useLibrary } from './store'
+import { progress } from './checklist'
+import {
+  datedLabel,
+  isMissed,
+  name,
+  planOrder,
+  time,
+  today,
+  upcomingPlans,
+  type Item,
+  type Plan,
+} from './calendar'
+import { doneOn, skipTo } from './deadlines'
+import { keepAction, useKeptLists } from './keepOnList'
 import { todaysEntry, type Organize } from './organizer'
 import { usePreferences } from './preferences'
 
@@ -24,6 +44,7 @@ export type MenuContext = {
   placement?: Plan
   moveOnly?: boolean
   calendar?: boolean
+  canSelect?: boolean
 }
 
 function dayLabel(p: Plan) {
@@ -47,7 +68,7 @@ export function CalendarActions({
   close: () => void
   showList: () => void
 }) {
-  const active = !i.done && !p.finished
+  const active = !doneOn(i, p) && !p.finished
   const missed = isMissed(i, p)
   return (
     <Dialog title={i.title} close={close} menu={{ anchor }}>
@@ -59,6 +80,11 @@ export function CalendarActions({
           <button role="menuitem" onClick={() => o.finish(i, p)}>
             {p.finished ? <Undo2 /> : <Check />}
             {p.finished ? 'Reopen this session' : 'Finish this session'}
+          </button>
+        )}
+        {!i.event && i.checklist.length > 0 && (
+          <button role="menuitem" onClick={() => o.checklist(i)}>
+            <ListChecks /> Checklist <span className="stepCount">{progress(i.checklist)}</span>
           </button>
         )}
         {!i.event && active && !todaysEntry(i) && (
@@ -86,6 +112,11 @@ export function CalendarActions({
           <ListTodo /> Show in {i.list}
         </button>
         {!i.event && (
+          <button role="menuitem" onClick={() => o.duplicate(i)}>
+            <Copy /> Duplicate task
+          </button>
+        )}
+        {!i.event && (
           <button role="menuitem" onClick={() => o.removeFromRow(i, p)}>
             <CalendarMinus /> Unschedule
           </button>
@@ -105,31 +136,52 @@ export function TaskActions({
   placement,
   anchor,
   moveOnly,
+  canSelect,
 }: MenuContext & { o: Organize; i: Item; close: () => void }) {
   const [panel, show] = useState<'actions' | 'move' | 'plans'>(moveOnly ? 'move' : 'actions')
-  const [to, set] = useState(i.list)
+  const { busy, catalog } = useLibrary()
+  const [to, set] = useState(() => catalog.lists.find((l) => l.name === i.list)?.id)
+  const target = catalog.lists.find((l) => l.id === to)
+  const draft = useFormDraft(to, panel)
   const showKeys = usePreferences().device === 'desktop'
   const selector = useRef<HTMLSelectElement>(null)
+  const next = skipTo(i)
   const entry = placement && i.plans.find((p) => p.start === null && p.day === placement.day)
-  const back = () => (moveOnly ? close() : show('actions'))
+  const keep = keepAction(i, useKeptLists())
+  function back() {
+    draft.discard()
+    if (moveOnly) close()
+    else show('actions')
+  }
   useEffect(() => {
     if (panel === 'move') selector.current?.focus()
   }, [panel])
 
   if (panel === 'move')
     return (
-      <Dialog key="move" title="Move task" close={back}>
+      <Dialog key="move" title="Move task" close={back} locked={busy}>
         <form
           className="stack"
+          inert={busy}
+          aria-busy={busy}
           onSubmit={(e) => {
             e.preventDefault()
-            if (to !== i.list) o.move(i, to)
+            if (!draft.retryUnchanged() && target && target.name !== i.list) o.move(i, target.name, draft)
           }}
         >
           <b>{i.title}</b>
           <label>
             Move to list
-            <select ref={selector} value={to} onChange={(e) => set(e.target.value)}>
+            <select
+              ref={selector}
+              value={target?.name ?? ''}
+              onChange={(e) => set(catalog.lists.find((l) => l.name === e.target.value)?.id)}
+            >
+              {!target && (
+                <option disabled value="">
+                  Choose a list
+                </option>
+              )}
               {o.lists.map((l) => (
                 <option key={l}>{l}</option>
               ))}
@@ -139,7 +191,11 @@ export function TaskActions({
             <button type="button" onClick={back}>
               Cancel
             </button>
-            <button type="submit" className="primary" disabled={to === i.list}>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!draft.matches() && (!target || target.name === i.list)}
+            >
               Move
             </button>
           </div>
@@ -151,8 +207,7 @@ export function TaskActions({
       <Dialog key="plans" title="Planned work" close={close} onBack={back} dismissOnBackdrop>
         <div className="stack taskPlans">
           <b>{i.title}</b>
-          {i.plans
-            .map(upcoming)
+          {upcomingPlans(i)
             .sort(planOrder)
             .map((p) => (
               <div className="row wrap" key={p.id}>
@@ -184,6 +239,10 @@ export function TaskActions({
           <Pencil />
           Edit task and tags
         </button>
+        <button role="menuitem" onClick={() => o.checklist(i)}>
+          <ListChecks /> {i.checklist.length ? 'Checklist' : 'Add checklist'}
+          {i.checklist.length > 0 && <span className="stepCount">{progress(i.checklist)}</span>}
+        </button>
         {!i.done && placement?.start != null && (
           <button role="menuitem" onClick={() => o.finish(i, placement)}>
             {placement.finished ? <Undo2 /> : <Check />}
@@ -212,6 +271,16 @@ export function TaskActions({
             <CalendarMinus /> Remove from {dayLabel(entry)}
           </button>
         )}
+        {next !== undefined && (
+          <button role="menuitem" onClick={() => o.skip(i)}>
+            <FastForward /> Skip to {next === today ? 'today' : datedLabel(next)}
+          </button>
+        )}
+        {i.completions.length > 0 && (
+          <button role="menuitem" onClick={() => o.history(i)}>
+            <History /> Completion history ({i.completions.length})
+          </button>
+        )}
         {i.plans.length > 0 && (
           <button role="menuitem" onClick={() => show('plans')}>
             <CalendarDays /> Planned work ({i.plans.length}) <ChevronRight />
@@ -225,6 +294,19 @@ export function TaskActions({
         <button role="menuitem" onClick={() => show('move')}>
           <FolderInput /> Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}
         </button>
+        {keep && (
+          <button role="menuitem" onClick={() => o.save(keep.next, keep.message)}>
+            <ListX /> {keep.label}
+          </button>
+        )}
+        <button role="menuitem" onClick={() => o.duplicate(i)}>
+          <Copy /> Duplicate task
+        </button>
+        {canSelect && (
+          <button role="menuitem" onClick={() => o.select(i)}>
+            <CheckCheck /> Select tasks {showKeys && <kbd aria-hidden="true">X</kbd>}
+          </button>
+        )}
         <button role="menuitem" className="danger" onClick={() => o.deleteTask(i)}>
           <Trash2 /> Delete task
         </button>

@@ -18,7 +18,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{convert::Infallible, net::SocketAddr, str::FromStr, time::Duration};
 use tokio::{io::AsyncReadExt, time::interval};
@@ -123,7 +123,7 @@ impl IntoResponse for Error {
             "request_too_large" => 413,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
             | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "rollback" | "stale_head"
-            | "cancelled" => 409,
+            | "cancelled" | "stale_alert" => 409,
             "contract_error" | "internal" | "invalid_record" | "backup_error" => 500,
             "storage_error" => 503,
             _ => 400,
@@ -359,8 +359,8 @@ async fn alarms(
     State(s): State<Service>,
     h: HeaderMap,
     Query(range): Query<AlarmRange>,
-) -> Result<Json<Value>> {
-    schedule(s, h, range, &[]).await
+) -> Result<Response> {
+    schedule(s, h, range, Vec::new()).await
 }
 
 #[derive(Deserialize)]
@@ -376,16 +376,16 @@ async fn active_alarms(
     h: HeaderMap,
     Query(range): Query<AlarmRange>,
     Json(body): Json<ActiveAlarms>,
-) -> Result<Json<Value>> {
-    schedule(s, h, range, &body.active).await
+) -> Result<Response> {
+    schedule(s, h, range, body.active).await
 }
 
 async fn schedule(
     s: Service,
     h: HeaderMap,
     range: AlarmRange,
-    active: &[String],
-) -> Result<Json<Value>> {
+    active: Vec<String>,
+) -> Result<Response> {
     let key = Key::parse(&h)?;
     let mut tx = s.db.pool.begin().await?;
     key.verify(&mut tx).await?.owner()?;
@@ -402,10 +402,26 @@ async fn schedule(
         .and_then(DateTime::from_timestamp_millis)
         .unwrap_or(now)
         .clamp(now - chrono::Duration::minutes(30), now);
-    let list = time::alarms_with_active(&snap.data, from, through, active);
-    Ok(Json(
-        json!({"enabled":snap.data.enabled(),"through":through.timestamp_millis(),"alarms":list,"alarm_seq":alarm_seq}),
-    ))
+    // Expand and serialize the whole window off the async worker, using
+    // the committed snapshot and alarm sequence from the same read.
+    #[derive(Serialize)]
+    struct Schedule {
+        enabled: bool,
+        through: i64,
+        alarms: Vec<time::Alarm>,
+        alarm_seq: i64,
+    }
+    tokio::task::spawn_blocking(move || {
+        Json(Schedule {
+            enabled: snap.data.enabled(),
+            through: through.timestamp_millis(),
+            alarms: time::alarms_with_active(&snap.data, from, through, &active),
+            alarm_seq,
+        })
+        .into_response()
+    })
+    .await
+    .map_err(|_| Error::new("internal", "Alarm query interrupted"))
 }
 async fn activity(
     State(s): State<Service>,

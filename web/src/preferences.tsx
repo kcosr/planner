@@ -16,6 +16,7 @@ import {
   Tags,
   NotebookPen,
   Link2,
+  ListChecks,
   Folder,
   Flag,
   CalendarClock,
@@ -24,17 +25,20 @@ import {
   Plus,
   ListTodo,
   CheckCircle2,
+  AlarmClock,
+  X,
 } from 'lucide-react'
 import { bundled } from './offline'
 import { SyncControl, PhoneSettings } from './SyncButton'
 import { Dialog, IconButton } from './app/ui'
 import { type Item, type Plan } from './calendar'
-import { useSettingsData, setPreference, useAlarms, actOnAlarm } from './store'
+import { useSettingsData, setPreference, useAlarms, actOnAlarm, type Alarm } from './store'
 
 export const fields = {
   list: { label: 'List', Icon: Folder },
   deadline: { label: 'Deadline', Icon: Flag },
   notes: { label: 'Notes', Icon: NotebookPen },
+  checklist: { label: 'Checklist', Icon: ListChecks },
   tags: { label: 'Tags', Icon: Tags },
   schedule: { label: 'Planned work', Icon: CalendarDays },
   timing: { label: 'Task reminders', Icon: Bell },
@@ -65,6 +69,8 @@ type Prefs = {
   defaults: string
   calendarPane: (typeof calendarPanes)[number]
   compact: boolean
+  showListNames: boolean
+  showTags: boolean
   singleKeys: boolean
   addToTop: boolean
   confirmDayRemoval: boolean
@@ -80,6 +86,8 @@ const initial: Prefs = {
   defaults: '0',
   calendarPane: 'Both',
   compact: false,
+  showListNames: true,
+  showTags: true,
   singleKeys: true,
   addToTop: false,
   confirmDayRemoval: confirmTaps,
@@ -345,11 +353,13 @@ export function Notifications({
   items,
   zone,
   open,
+  more,
   close,
 }: {
   items: Item[]
   zone: string
   open: (i: Item, p?: Plan) => void
+  more: (alarm: Alarm) => void
   close: () => void
 }) {
   const {
@@ -445,9 +455,17 @@ export function Notifications({
                     </span>
                     <ChevronRight />
                   </button>
-                  <button type="button" title="Dismiss this alert" onClick={() => void actOnAlarm(alarm)}>
-                    Dismiss
-                  </button>
+                  <IconButton
+                    label="Snooze or change"
+                    aria-haspopup="dialog"
+                    disabled={!i}
+                    onClick={() => more(alarm)}
+                  >
+                    <AlarmClock />
+                  </IconButton>
+                  <IconButton label="Dismiss" onClick={() => void actOnAlarm(alarm)}>
+                    <X />
+                  </IconButton>
                 </div>
               )
             })
@@ -487,11 +505,18 @@ const shortcuts = [
   ['Move to another list', 'M'],
   ['Open item actions', '. or Shift F10'],
   ['Reorder within list', 'Alt ↑ ↓'],
+  ['Select tasks in Lists or the Day list', 'X'],
+  ['Extend the selection', 'Shift ↑ ↓'],
+  ['Select all while selecting', 'Ctrl / ⌘ A'],
   ['Add at occupied time', 'A'],
   ['Undo', 'Ctrl / ⌘ Z'],
   ['Close the current panel', 'Esc'],
   ['Show shortcuts', '?'],
 ] as const
+
+// Shortcuts to dim because the current view doesn't have them.
+const outsideCalendar = ['A', '← →']
+const inCalendar = ['X', 'Shift ↑ ↓', 'Ctrl / ⌘ A']
 
 export function KeyboardGuide({ current, close }: { current: string; close: () => void }) {
   const { settings, patch } = usePreferences()
@@ -527,7 +552,8 @@ export function KeyboardGuide({ current, close }: { current: string; close: () =
                 key={label}
                 className={
                   'row ' +
-                  ((current !== 'Calendar' && ['A', '← →'].includes(k)) || (!settings.singleKeys && k.length === 1)
+                  ((current === 'Calendar' ? inCalendar : outsideCalendar).includes(k) ||
+                  (!settings.singleKeys && k.length === 1)
                     ? 'muted'
                     : '')
                 }
@@ -603,6 +629,7 @@ function ServerBackup() {
 }
 
 type SettingLink = 'fields' | 'shortcuts' | 'appearance' | 'access' | 'reminders'
+const deviceToggles = ['compact', 'showListNames', 'showTags', 'singleKeys', 'addToTop'] as const
 export function PlanningPreferences({ close, open }: { close: () => void; open: (key: SettingLink) => void }) {
   const { settings, patch } = usePreferences()
   const [invalid, explain] = useState(false)
@@ -614,7 +641,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
     patch(Object.fromEntries(keys.map((key) => [key, initial[key]])))
   }
   const local = (
-    key: 'compact' | 'singleKeys' | 'addToTop' | 'confirmDayRemoval' | 'confirmUnschedule',
+    key: (typeof deviceToggles)[number] | 'confirmDayRemoval' | 'confirmUnschedule',
     label: string,
   ) => (
     <div className="row">
@@ -703,9 +730,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         )}
         <div className="row">
           <h3 className="grow">This device</h3>
-          <button onClick={() => reset(['compact', 'calendarPane', 'singleKeys', 'addToTop'])}>
-            Reset controls
-          </button>
+          <button onClick={() => reset(['calendarPane', ...deviceToggles])}>Reset controls</button>
         </div>
         <div className="row">
           <label className="grow">
@@ -728,6 +753,9 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
           </IconButton>
         </div>
         {local('compact', 'Hide empty hours')}
+        {local('showListNames', 'Show list names')}
+        {local('showTags', 'Show tags')}
+        <small>Both apply to Lists and Day. List names stay hidden when you filter to one list.</small>
         {local('addToTop', 'Add to top')}
         <small>
           Remember this choice for new tasks, quick entry and Add to Today. Timed entries stay in time order.

@@ -98,6 +98,49 @@ test('confirmation defaults follow touch input, and overrides, resets and undo s
   }
 })
 
+async function holdReply(page: Page) {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/batch', async (route) => {
+    const result = await route.fetch()
+    await held
+    await route.fulfill({ response: result })
+  })
+  return release
+}
+
+for (const repeating of [false, true])
+  test(
+    repeating
+      ? 'a repeat scope chooser waits for the pending write'
+      : 'direct row removals wait for the pending write',
+    async ({ page, planner }) => {
+      await plans(planner, repeating)
+      await planner.op('create_task', { title: 'Dishes', list_id: (await planner.state()).lists[0].id })
+      const release = await holdReply(page)
+      try {
+        await button(page, 'Complete Dishes').click()
+        await expect(dayRemove(page)).toBeDisabled()
+        if (repeating) {
+          await timeRemove(page).click()
+          await expect(button(page, 'This occurrence')).toBeDisabled()
+          release()
+          await expect(button(page, 'This occurrence')).toBeEnabled()
+        } else {
+          await expect(timeRemove(page)).toBeDisabled()
+          await onDay(page)
+          await expect(button(page, 'Unschedule')).toBeDisabled()
+          release()
+          await expect(button(page, 'Unschedule')).toBeEnabled()
+        }
+      } finally {
+        release()
+      }
+    },
+  )
+
 test.describe('Touch removal', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 384, height: 730 } })
   async function removeFirstOfTwo(page: Page, planner: Planner) {
@@ -137,15 +180,7 @@ test.describe('Touch removal', () => {
   })
 
   test('a delayed removal response leaves the next prompt open', async ({ page, planner }) => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    await page.route('**/api/batch', async (route) => {
-      const result = await route.fetch()
-      await held
-      await route.fulfill({ response: result })
-    })
+    const release = await holdReply(page)
     try {
       await removeFirstOfTwo(page, planner)
       await button(page, 'Remove from Today · Treadmill').tap()

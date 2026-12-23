@@ -1,0 +1,241 @@
+/* Checklist editing, checking off and compact progress. */
+.checklist {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  outline: none;
+}
+.checklist > .row b {
+  font-size: 13px;
+  font-weight: 600;
+}
+.stepCount {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px 26px minmax(0, 1fr) 30px;
+  align-items: start;
+  border-radius: var(--radius);
+}
+.step > :is(button, label) {
+  height: 34px;
+}
+.step .stepGrip {
+  min-width: 0;
+  padding: 0;
+  color: var(--quiet);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.step .stepCheck {
+  align-items: center;
+  justify-content: center;
+}
+.step .stepCheck input {
+  margin: 0;
+}
+.step svg.addStep {
+  grid-column: 2;
+  place-self: center;
+  color: var(--sub);
+}
+.step .removeStep {
+  min-width: 0;
+  padding: 0;
+  color: var(--sub);
+}
+.step .removeStep svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+/* A hidden copy of the text sizes the row, so long steps wrap in full. */
+.stepText {
+  display: grid;
+  grid-column: 3;
+  min-width: 0;
+}
+.stepText::after,
+.stepText textarea {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 7px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  border: 1px solid transparent;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.stepText::after {
+  content: attr(data-text) ' ';
+  visibility: hidden;
+}
+.stepText textarea {
+  width: 100%;
+  overflow: hidden;
+  resize: none;
+  background: none;
+}
+.stepText textarea:hover {
+  background: var(--over);
+}
+.stepText textarea:focus {
+  border-color: var(--accent);
+  background: var(--paper);
+}
+.stepText textarea[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.step > small {
+  grid-column: 3 / -1;
+  padding: 2px 7px 5px;
+}
+.step.checked textarea,
+.steps:not(.savedSteps) > .checked label > span {
+  color: var(--completed);
+  text-decoration: line-through;
+}
+.step.moving {
+  z-index: 2;
+  background: var(--paper);
+  box-shadow: 0 6px 22px #07172b33;
+}
+.step.moving .stepGrip {
+  cursor: grabbing;
+}
+.step[data-insert]::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.step[data-insert='before']::before {
+  top: -2px;
+}
+.step[data-insert='after']::before {
+  bottom: -2px;
+}
+.stepNotice {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+dialog > .stack.checklistPanel {
+  padding-bottom: 0;
+}
+.checklistPanel .steps label {
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 34px;
+  padding: 7px 8px;
+  margin-inline: -8px;
+  border-radius: var(--radius);
+}
+.checklistPanel .steps label:hover {
+  background: var(--over);
+}
+.checklistPanel .steps label > span,
+.savedSteps span {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.checklistPanel .actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: 12px 16px;
+  background: var(--paper);
+}
+.checklistPanel .actions > small {
+  margin-right: auto;
+}
+.savedSteps li {
+  display: flex;
+  gap: 7px;
+  padding: 2px 0;
+  font-size: 13px;
+}
+.savedSteps svg.lucide {
+  width: 13px;
+  height: 13px;
+  margin-top: 3px;
+  color: var(--sub);
+}
+
+.itemMeta button.stepsLink {
+  gap: 4px;
+  min-height: 22px;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.itemMeta button.stepsLink:hover {
+  color: var(--accent);
+  background: var(--sel);
+}
+.itemMeta button.stepsLink.complete {
+  color: var(--mint);
+}
+.stepsLink svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.taskActions .stepCount {
+  margin-left: auto;
+}
+
+@media (pointer: coarse), (max-width: 760px) {
+  .step {
+    grid-template-columns: 34px 34px minmax(0, 1fr) 38px;
+  }
+  .step > :is(button, label) {
+    height: 42px;
+  }
+  .step .stepCheck input,
+  .checklistPanel input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+  }
+  .stepText::after,
+  .stepText textarea {
+    min-height: 42px;
+    padding-block: 10px;
+  }
+  .step .removeStep svg.lucide {
+    width: 17px;
+    height: 17px;
+  }
+  .checklistPanel .steps label {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+  .checklistPanel .actions > small {
+    flex-basis: 100%;
+  }
+  .itemMeta button.stepsLink {
+    min-height: 32px;
+    padding-inline: 5px;
+  }
+}

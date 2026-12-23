@@ -11,6 +11,9 @@ use planner::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+#[path = "commands/checklist.rs"]
+mod checklist;
+
 struct Harness {
     _dir: tempfile::TempDir,
     db: Database,
@@ -107,6 +110,12 @@ impl Harness {
                         .items
                         .iter()
                         .flat_map(|i| i.plans.iter().map(|p| (p.id, p.revision))),
+                )
+                .chain(
+                    self.data
+                        .items
+                        .iter()
+                        .flat_map(|i| i.checklist.iter().map(|s| (s.id, s.revision))),
                 )
                 .find(|(uid, _)| *uid == id)
                 .unwrap()
@@ -437,6 +446,131 @@ async fn no_implicit_writes_or_bypassing_deletion_grants() {
 }
 
 #[tokio::test]
+async fn append_note_keeps_newer_edits_and_every_other_field() {
+    let mut h = Harness::new().await;
+    let tag = id(&h.call("create_tag", json!({"name":"Reading"})).await);
+    let url = "https://example.test/article";
+    let original = "# Plan\n\n- [ ] 漢字 📎\n";
+    let task = id(&h
+        .call(
+            "create_task",
+            json!({"list_id":h.inbox,"title":"Read","url":url,"notes":original,"tags":[tag],"due":"2027-01-20"}),
+        )
+        .await);
+    h.call("add_to_day_list", json!({"task_id":task})).await;
+    let read = h.item(task).revision;
+    h.call(
+        "complete_task",
+        json!({"id":task,"expected_revision":h.item(task).revision}),
+    )
+    .await;
+    let before = h.item(task).clone();
+    // Guard against the copy that was read earlier only on request.
+    h.reject(
+        "append_note",
+        json!({"id":task,"expected_revision":read,"text":"Late"}),
+        "conflict",
+    );
+    let text = "  Second link\n<b>& more</b>  ";
+    let receipt = h.call("append_note", json!({"id":task,"text":text})).await;
+    assert_eq!(receipt["kind"], "task");
+    let after = h.item(task).clone();
+    assert_eq!(after.notes, format!("{original}\n{text}"));
+    assert_eq!(
+        Item {
+            notes: before.notes.clone(),
+            revision: before.revision,
+            ..after.clone()
+        },
+        before
+    );
+    h.call(
+        "append_note",
+        json!({"id":task,"expected_revision":after.revision,"text":"Third"}),
+    )
+    .await;
+    assert_eq!(h.item(task).notes, format!("{original}\n{text}\n\nThird"));
+
+    let event = id(&h
+        .call(
+            "create_event",
+            json!({"list_id":h.inbox,"title":"Meet","day":"2027-01-14","start":"09:00"}),
+        )
+        .await);
+    let receipt = h
+        .call("append_note", json!({"id":event,"text":"Agenda"}))
+        .await;
+    assert_eq!(receipt["kind"], "event");
+    assert_eq!(h.item(event).notes, "Agenda");
+
+    for blank in ["", " \n\t"] {
+        h.reject(
+            "append_note",
+            json!({"id":task,"text":blank}),
+            "invalid_input",
+        );
+    }
+    h.reject(
+        "append_note",
+        json!({"id":Uuid::from_u128(99),"text":"Gone"}),
+        "not_found",
+    );
+    h.reject(
+        "append_note",
+        json!({"id":task,"text":"Rename","title":"Changed"}),
+        "invalid_input",
+    );
+    // A caller that chose the task by its link can require that link.
+    let same = json!({"id":task,"text":"By link","expected_url":"https://EXAMPLE.test/article"});
+    h.call("append_note", same.clone()).await;
+    h.call(
+        "update_task",
+        json!({"id":task,"expected_revision":h.item(task).revision,"url":format!("{url}?page=2")}),
+    )
+    .await;
+    let before = h.item(task).clone();
+    h.reject("append_note", same.clone(), "conflict");
+    h.reject(
+        "append_note",
+        json!({"id":event,"text":"No link","expected_url":url}),
+        "conflict",
+    );
+    h.reject(
+        "append_note",
+        json!({"id":task,"text":"Bad","expected_url":"example.test"}),
+        "invalid_input",
+    );
+    // An empty link is a condition too, not the same as leaving it out.
+    let unlinked = |id| json!({"id":id,"text":"No link","expected_url":""});
+    h.reject("append_note", unlinked(task), "conflict");
+    h.call("append_note", unlinked(event)).await;
+    assert_eq!(h.item(event).notes, "Agenda\n\nNo link");
+    assert_eq!(h.item(task), &before);
+    // The answer reveals the address, so the caller must be able to read it.
+    let by_link = |id, url| json!({"id":id,"text":"Read","expected_url":url});
+    h.allow(&["append_note"]);
+    h.reject("append_note", by_link(task, &before.url), "forbidden");
+    h.reject("append_note", same, "forbidden");
+    h.allow(&["append_note", "list_events"]);
+    h.reject("append_note", by_link(task, &before.url), "forbidden");
+    h.reject("append_note", by_link(event, &before.url), "conflict");
+    h.allow(&["append_note", "list_tasks"]);
+    h.reject("append_note", by_link(event, &before.url), "forbidden");
+    h.call("append_note", by_link(task, &before.url)).await;
+
+    // Appending and rewriting are independent permissions.
+    h.allow(&["update_task", "update_event"]);
+    h.reject("append_note", json!({"id":task,"text":"No"}), "forbidden");
+    h.allow(&["append_note"]);
+    h.call("append_note", json!({"id":task,"text":"Yes"})).await;
+    h.reject(
+        "update_task",
+        json!({"id":task,"expected_revision":h.item(task).revision,"notes":""}),
+        "forbidden",
+    );
+}
+
+#[tokio::test]
 async fn add_to_top_is_scoped_to_the_destination_and_does_not_move_existing_entries() {
     let mut h = Harness::new().await;
     let first = h.task("First").await;
@@ -760,7 +894,7 @@ async fn calendar_overlap_and_event_permissions() {
 async fn recurrence_end_and_monthly_deadline_anchor() {
     let mut h = Harness::new().await;
     let task = h.task("Monthly bill").await;
-    h.call("set_due_date",json!({"id":task,"expected_revision":h.item(task).revision,"due":"2027-01-31","monthly":true})).await;
+    h.call("set_due_date",json!({"id":task,"expected_revision":h.item(task).revision,"due":"2027-01-31","due_repeat":{"every":"monthly"}})).await;
     for expected in ["2027-02-28", "2027-03-31"] {
         h.call(
             "complete_task",
@@ -780,7 +914,7 @@ async fn recurrence_end_and_monthly_deadline_anchor() {
         json!({"id":task,"expected_revision":h.item(task).revision}),
     )
     .await;
-    assert!(!h.item(task).monthly);
+    assert!(h.item(task).due_repeat.is_none());
     let plan = id(&h
         .call(
             "schedule_session",

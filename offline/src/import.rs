@@ -31,6 +31,7 @@ fn stamp(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) -> R
             &arg["local_seq"],
             phone,
             recovery,
+            &arg["review_confirmed"],
             &snapshot["device_id"],
             &snapshot["epoch"],
             &snapshot["seq"],
@@ -114,6 +115,16 @@ impl Mapping {
                 .chain(data.views.iter().map(|v| v.id))
                 .chain(data.items.iter().map(|i| i.id))
                 .chain(data.items.iter().flat_map(|i| i.plans.iter().map(|p| p.id)))
+                .chain(
+                    data.items
+                        .iter()
+                        .flat_map(|i| i.checklist.iter().map(|s| s.id)),
+                )
+                .chain(
+                    data.items
+                        .iter()
+                        .flat_map(|i| i.completions.iter().map(|c| c.id)),
+                )
                 .collect()
         };
         let mut occupied = all_ids(remote);
@@ -131,11 +142,15 @@ impl Mapping {
         }
     }
 
-    fn copy_id(&mut self, id: &mut Uuid) {
-        let original = *id;
+    fn reserve(&mut self, id: &mut Uuid) {
         while !self.occupied.insert(*id) {
             *id = Uuid::new_v4();
         }
+    }
+
+    fn copy_id(&mut self, id: &mut Uuid) {
+        let original = *id;
+        self.reserve(id);
         self.ids.insert(original, *id);
     }
 
@@ -220,7 +235,17 @@ impl<'a> Catalog<'a> {
 }
 
 fn same_filters(a: &View, b: &View) -> bool {
-    a.focus == b.focus
+    let conditions = |v: &View| {
+        (
+            v.focus,
+            v.overdue,
+            v.due_within_days,
+            v.no_upcoming,
+            v.untagged,
+            v.recurring,
+        )
+    };
+    conditions(a) == conditions(b)
         && [
             (&a.lists, &b.lists),
             (&a.exclude_lists, &b.exclude_lists),
@@ -237,6 +262,7 @@ fn same_filters(a: &View, b: &View) -> bool {
 fn catalog_copies(
     phone: &Data,
     original: &Catalog,
+    review_confirmed: bool,
     server: &Catalog,
     map: &mut Mapping,
     differing: &mut Vec<Value>,
@@ -244,12 +270,17 @@ fn catalog_copies(
 ) -> HashMap<Uuid, String> {
     let mut copies = HashMap::new();
     let mut offer =
-        |id: Uuid, kind: Kind, name: &str, before: &str, current: &str, extra: Option<&str>| {
+        |id: Uuid, kind: Kind, name: &str, before: &str, current: &str, extra: &[(&str, bool)]| {
             let mut changes = vec![];
-            if name != before && name != current {
+            if (review_confirmed || name != before) && name != current {
                 changes.push("name");
             }
-            changes.extend(extra);
+            changes.extend(
+                extra
+                    .iter()
+                    .filter(|(_, edited)| *edited)
+                    .map(|(key, _)| *key),
+            );
             if changes.is_empty() {
                 return;
             }
@@ -269,34 +300,37 @@ fn catalog_copies(
     for list in &phone.lists {
         if let (Some(old), Some(live)) = (original.lists.get(&list.id), server.lists.get(&list.id))
         {
-            let color = !list.color.eq_ignore_ascii_case(&old.color)
+            let color = (review_confirmed || !list.color.eq_ignore_ascii_case(&old.color))
                 && !list.color.eq_ignore_ascii_case(&live.color);
+            let keep = (review_confirmed || list.keep_on_list != old.keep_on_list)
+                && list.keep_on_list != live.keep_on_list;
             offer(
                 list.id,
                 Kind::List,
                 &list.name,
                 &old.name,
                 &live.name,
-                color.then_some("color"),
+                &[("color", color), ("keep_on_list", keep)],
             );
         }
     }
     for tag in &phone.tags {
         if let (Some(old), Some(live)) = (original.tags.get(&tag.id), server.tags.get(&tag.id)) {
-            offer(tag.id, Kind::Tag, &tag.name, &old.name, &live.name, None);
+            offer(tag.id, Kind::Tag, &tag.name, &old.name, &live.name, &[]);
         }
     }
     for view in &phone.views {
         if let (Some(old), Some(live)) = (original.views.get(&view.id), server.views.get(&view.id))
         {
-            let filters = !same_filters(view, old) && !same_filters(view, live);
+            let filters =
+                (review_confirmed || !same_filters(view, old)) && !same_filters(view, live);
             offer(
                 view.id,
                 Kind::View,
                 &view.name,
                 &old.name,
                 &live.name,
-                filters.then_some("filters"),
+                &[("filters", filters)],
             );
         }
     }
@@ -309,8 +343,13 @@ fn same_item(phone: &Item, server: &Item) -> bool {
     }
     let mut candidate = phone.clone();
     candidate.revision = server.revision;
+    // An older copy has no capture time. That is not a phone edit.
+    candidate.created_at = server.created_at;
     for (p, other) in candidate.plans.iter_mut().zip(&server.plans) {
         p.revision = other.revision;
+    }
+    for (s, other) in candidate.checklist.iter_mut().zip(&server.checklist) {
+        s.revision = other.revision;
     }
     candidate == *server
 }
@@ -382,7 +421,15 @@ fn examples(phone: &Data, remote: &Data, mut added: Data, now: &Value) -> Vec<St
 }
 
 pub fn preview(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) -> Result<Value> {
-    let (added, mut summary) = plan(phone, remote, recovery, None, None, HashSet::new())?;
+    let (added, mut summary) = plan(
+        phone,
+        remote,
+        recovery,
+        arg["review_confirmed"] == true,
+        None,
+        None,
+        HashSet::new(),
+    )?;
     summary["examples"] = json!(examples(phone, remote, added, &arg["now"]));
     summary["stamp"] = json!(stamp(phone, remote, arg, recovery)?);
     Ok(summary)
@@ -408,7 +455,15 @@ pub fn build(phone: &Data, remote: &Data, arg: &Value, recovery: Option<&Data>) 
         .map(input)
         .transpose()?
         .unwrap_or_default();
-    let (data, _) = plan(phone, remote, recovery, Some(choices), ignore, restore)?;
+    let (data, _) = plan(
+        phone,
+        remote,
+        recovery,
+        arg["review_confirmed"] == true,
+        Some(choices),
+        ignore,
+        restore,
+    )?;
     Ok(data)
 }
 
@@ -416,6 +471,7 @@ fn plan(
     phone: &Data,
     remote: &Data,
     recovery: Option<&Data>,
+    review_confirmed: bool,
     choices: Option<HashMap<Uuid, Choice>>,
     ignore: Option<HashSet<Uuid>>,
     mut restore: HashSet<Uuid>,
@@ -447,6 +503,7 @@ fn plan(
         catalog_copies(
             phone,
             &catalog,
+            review_confirmed,
             &server,
             &mut map,
             &mut differing,
@@ -471,9 +528,10 @@ fn plan(
     for original in &phone.items {
         if let Some(existing) = items.get(&original.id) {
             if same_item(original, existing)
-                || known
-                    .get(&original.id)
-                    .is_some_and(|prior| same_item(original, prior))
+                || !review_confirmed
+                    && known
+                        .get(&original.id)
+                        .is_some_and(|prior| same_item(original, prior))
             {
                 unchanged.insert(original.id);
                 continue;
@@ -539,9 +597,25 @@ fn plan(
         } else if server.tags.contains_key(&tag.id) {
             continue;
         } else if let Some(&id) = map.tags.server.get(&name_key(&tag.name)) {
-            map.ids.insert(tag.id, id);
-            matched_tags.push(&server.tags[&id].name);
-            continue;
+            // Merging tags across filter groups can turn a valid view
+            // into a contradiction. Offer a distinct name in the preview.
+            let separate = phone.views.iter().any(|v| {
+                let groups = [&v.tags_all, &v.tags_any, &v.tags_none];
+                groups
+                    .iter()
+                    .any(|g| g.contains(&id) && !g.contains(&tag.id))
+                    && groups.iter().any(|g| g.contains(&tag.id))
+            });
+            if !separate {
+                map.ids.insert(tag.id, id);
+                matched_tags.push(&server.tags[&id].name);
+                continue;
+            }
+            if !selected(tag.id, "tag", &tag.name) && !required.contains(&tag.id) {
+                map.skip_choice(Kind::Tag, tag.id, &tag.name);
+                continue;
+            }
+            map.resolve_name(Kind::Tag, tag.id, &mut tag.name)?;
         } else if !selected(tag.id, "tag", &tag.name) && !required.contains(&tag.id) {
             continue;
         }
@@ -565,14 +639,37 @@ fn plan(
             map.translate(group);
         }
     }
+    let kept_lists: HashSet<_> = phone
+        .lists
+        .iter()
+        .filter(|l| l.keep_on_list)
+        .map(|l| l.id)
+        .collect();
     for item in &mut added.items {
         map.copy_id(&mut item.id);
-        if let Some(list) = map.ids.get(&item.list) {
-            item.list = *list;
+        {
+            let list = map.ids.get(&item.list).copied().unwrap_or(item.list);
+            // Joining an existing list adopts its settings. Tasks that were
+            // out of Unscheduled on the phone must not all reappear there.
+            if !item.event
+                && kept_lists.contains(&item.list)
+                && server.lists.get(&list).is_some_and(|l| !l.keep_on_list)
+            {
+                item.keep_on_list = true;
+            }
+            item.list = list;
         }
         map.translate(&mut item.tags);
         for p in &mut item.plans {
             map.copy_id(&mut p.id);
+        }
+        for step in &mut item.checklist {
+            map.copy_id(&mut step.id);
+        }
+        // A completion ID is local to its task. It may also name a tag,
+        // so it must never redirect another record in the shared ID map.
+        for completion in &mut item.completions {
+            map.reserve(&mut completion.id);
         }
     }
     if !ignore.is_empty() || !restore.is_empty() || map.choices.is_some_and(|v| !v.is_empty()) {

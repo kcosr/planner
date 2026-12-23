@@ -23,7 +23,13 @@ pub(crate) fn conflict() -> Error {
 fn local_toggle(key: &str) -> bool {
     matches!(
         key,
-        "singleKeys" | "compact" | "confirmDayRemoval" | "confirmUnschedule" | "addToTop"
+        "singleKeys"
+            | "compact"
+            | "confirmDayRemoval"
+            | "confirmUnschedule"
+            | "addToTop"
+            | "showListNames"
+            | "showTags"
     )
 }
 pub(crate) fn local(key: &str) -> bool {
@@ -99,7 +105,15 @@ pub fn preference(data: &mut Data, actor: Uuid, patch: Preference) -> Result<()>
                 .as_array()
                 .ok_or_else(|| Error::invalid("Expected an ordered field list"))?;
             let fields = [
-                "list", "deadline", "notes", "tags", "schedule", "timing", "url", "addToTop",
+                "list",
+                "deadline",
+                "notes",
+                "checklist",
+                "tags",
+                "schedule",
+                "timing",
+                "url",
+                "addToTop",
             ];
             let schedule = [
                 "placement",
@@ -165,6 +179,16 @@ pub(crate) fn validate_view(v: &View, lists: &HashSet<Uuid>, tags: &HashSet<Uuid
     if !v.lists.is_empty() && !v.exclude_lists.is_empty() {
         return Err(Error::invalid("Use exclusions only with all lists."));
     }
+    if v.untagged && !(v.tags_all.is_empty() && v.tags_any.is_empty()) {
+        return Err(Error::invalid(
+            "An untagged view cannot also require a tag.",
+        ));
+    }
+    if v.due_within_days.is_some_and(|n| n > View::MAX_DUE_WITHIN) {
+        return Err(Error::invalid(
+            "Choose 0 to 366 days for upcoming deadlines.",
+        ));
+    }
     check_refs(v.list_ids(), lists)?;
     check_refs(v.tag_ids(), tags)
         .map_err(|_| Error::invalid("Choose existing tags and use each in only one group."))
@@ -228,6 +252,9 @@ pub fn validate(data: &Data) -> Result<()> {
         for p in &i.plans {
             identity(p.id)?;
         }
+        for step in &i.checklist {
+            identity(step.id)?;
+        }
     }
     Ok(())
 }
@@ -273,6 +300,38 @@ pub(crate) fn stamp_plans(
                 added.push(plan.id);
             }
             stamp_row!(plan, previous.map(|(_, p)| p), seq);
+        }
+    }
+    Ok(added)
+}
+
+pub(crate) fn index_steps(data: &Data) -> HashMap<Uuid, (Uuid, &Step)> {
+    data.items
+        .iter()
+        .flat_map(|i| i.checklist.iter().map(move |s| (s.id, (i.id, s))))
+        .collect()
+}
+
+// Steps are stored inside their task. Stamp them first, since a new step
+// revision is part of the parent record. Returns the steps that were added.
+pub(crate) fn stamp_steps(
+    data: &mut Data,
+    originals: &HashMap<Uuid, (Uuid, &Step)>,
+    seq: i64,
+) -> Result<Vec<Uuid>> {
+    let mut added = vec![];
+    for item in &mut data.items {
+        for step in &mut item.checklist {
+            let previous = originals.get(&step.id).copied();
+            if previous.is_some_and(|(parent, _)| parent != item.id) {
+                return Err(Error::invalid(
+                    "Cannot transfer checklist steps between tasks",
+                ));
+            }
+            if previous.is_none() {
+                added.push(step.id);
+            }
+            stamp_row!(step, previous.map(|(_, s)| s), seq);
         }
     }
     Ok(added)

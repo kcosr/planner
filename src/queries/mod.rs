@@ -1,6 +1,7 @@
 //! One read evaluator for HTTP, CLI and MCP. Grants are checked before name
 //! resolution or filtering, and projected again when including related data.
 mod availability;
+mod conditions;
 mod contracts;
 mod evaluate;
 mod layouts;
@@ -44,11 +45,15 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_tasks",
-            "Return one row per task with all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none.",
+            "Return one row per task with its checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none. Use url to check for an existing task before saving a link.",
         ),
         Tool::read::<Lookup, Row>(
             "get_task",
-            "Read full task text, URL, deadline and every permitted placement with series rules, exceptions and reminder settings. Accepts a UUID or unique title.",
+            "Read full task text, URL, checklist steps, deadline and every permitted placement with series rules, exceptions and reminder settings. A repeating task includes its latest 20 completions. Accepts a UUID or unique title.",
+        ),
+        Tool::read::<Filter, Page<Row>>(
+            "list_completions",
+            "Read the history of repeating tasks, one row per completion with the deadline it settled and the actual completion date. Dates filter by completion date. Oldest first unless descending. Sort by due for the deadline each entry settled. Use item_id for one task.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "get_day_list",
@@ -92,7 +97,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "search",
-            "Search all granted collections for words or structured filters. Results group by kind. Supply kinds to select domains, and dates to expand repeating schedules.",
+            "Search all granted collections for words or structured filters. Results group by kind. Completion history is included only when kinds asks for it. Supply kinds to select domains, and dates to expand repeating schedules.",
         ),
         Tool::read::<Availability, Page<Opening>>(
             "find_free_time",
@@ -141,8 +146,8 @@ pub fn run(name: &str, args: Value, data: &Data, ctx: &Context) -> Result<Value>
             let (cat, w, f) = collection!(Availability);
             output(&cat.openings(f, &w)?)
         }
-        "list_tasks" | "get_calendar" | "get_day_list" | "list_sessions" | "list_events"
-        | "list_reminders" | "query_view" | "search" => {
+        "list_tasks" | "list_completions" | "get_calendar" | "get_day_list" | "list_sessions"
+        | "list_events" | "list_reminders" | "query_view" | "search" => {
             let (cat, w, f) = collection!(Filter);
             output(&cat.query(name, f, &w)?)
         }

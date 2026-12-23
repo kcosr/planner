@@ -326,6 +326,10 @@ button.globalFind svg.lucide {
   color: var(--sub);
   max-width: 30%;
 }
+.entryHint {
+  display: block;
+  margin-top: 6px;
+}
 .taskFilters {
   margin: var(--quick-entry-gap) 0 19px;
 }
@@ -468,7 +472,7 @@ button.doTask {
   margin-top: 1px;
 }
 .itemMeta .sourceLink,
-.itemMeta .tagLink,
+.itemMeta :is(.tagLink, .tagMore),
 .itemMeta > .source,
 .itemMeta .dueText {
   font-size: 12px;
@@ -490,14 +494,14 @@ button.doTask {
   width: 7px;
   height: 7px;
 }
-.itemMeta button.tagLink {
+.itemMeta button:is(.tagLink, .tagMore) {
   background: var(--shade);
   padding: 2px 6px;
   border-radius: 4px;
   min-height: 19px;
   font-size: 11.5px;
 }
-.itemMeta .tagLink:hover,
+.itemMeta :is(.tagLink, .tagMore):hover,
 .itemMeta .sourceLink:hover {
   color: var(--accent);
   background: var(--sel);
@@ -806,6 +810,10 @@ dialog.actionMenu > header {
   margin-left: auto;
 }
 @media (pointer: coarse), (max-width: 760px) {
+  .itemMeta button:is(.tagLink, .tagMore) {
+    min-width: 32px;
+    min-height: 32px;
+  }
   .taskActions button,
   .actionMenu > header button {
     min-height: 40px;
@@ -992,11 +1000,11 @@ dialog .finder {
     font-size: 14px;
   }
   .dayPage {
-    padding-block: 9px 12px;
+    padding-top: 9px;
   }
-  .catalog:has(.dayPage) {
-    /* Keep row menus and drag targets out from behind the floating add button. */
-    margin-bottom: calc(var(--fab-size) + var(--fab-bottom));
+  .catalog:has(+ .fab) {
+    /* Focused controls scroll clear of Add while rows can pass behind it. */
+    scroll-padding-bottom: calc(var(--fab-size) + var(--fab-bottom) + 4px);
   }
   .dayPage .catalogHead {
     gap: 6px;

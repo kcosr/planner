@@ -1,22 +1,17 @@
-use crate::model::{Error, Item, Plan, Result};
+use crate::model::{Error, Plan, Result};
 use chrono::{Datelike, Days, Months, NaiveDate};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
 
-fn in_month(day: NaiveDate, anchor: u32) -> Option<NaiveDate> {
+pub(super) fn in_month(day: NaiveDate, anchor: u32) -> Option<NaiveDate> {
     if !(1..=31).contains(&anchor) {
         return None;
     }
     (anchor.min(28)..=anchor)
         .rev()
         .find_map(|n| day.with_day(n))
-}
-
-/// Project from an original day of month, so February does not shift March.
-pub fn next_month(day: NaiveDate, anchor: u32) -> Option<NaiveDate> {
-    in_month(day.checked_add_months(Months::new(1))?, anchor)
 }
 
 /// Compute offsets relative to the root. Never advance one occurrence at a
@@ -74,30 +69,6 @@ pub fn next_occurrence(p: &Plan, from: NaiveDate) -> Option<NaiveDate> {
 
 pub fn occurrences(p: &Plan, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
     between(p, from, to).collect()
-}
-
-/// Dates earlier than the current deadline were already settled.
-pub fn due_dates(item: &Item, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
-    let Some(day) = item.due else {
-        return Vec::new();
-    };
-    if !item.monthly {
-        return if (from..=to).contains(&day) {
-            vec![day]
-        } else {
-            Vec::new()
-        };
-    }
-    occurrences(
-        &Plan {
-            day,
-            repeat: Some("monthly".into()),
-            month_anchor: item.month_anchor,
-            ..Plan::default()
-        },
-        from,
-        to,
-    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -167,17 +138,28 @@ pub fn split_series(
         if next.until == root.until {
             next.until = root.until.map(advance).transpose()?;
         }
+        let monthly = next.repeat.as_deref() == Some("monthly") && next.repeat == root.repeat;
+        next.month_anchor = monthly.then(|| {
+            if shift.is_zero() {
+                root.month_anchor.unwrap_or_else(|| root.day.day())
+            } else {
+                next.day.day()
+            }
+        });
         if scope == Scope::All {
-            next.day = advance(root.day)?;
+            // The selected date might be clipped (January 31 -> February
+            // 28). Keep its ordinal and use the new intended day even if the
+            // root month itself has to clip it.
+            next.day = if monthly && !shift.is_zero() {
+                next.day
+                    .checked_sub_months(Months::new(offset(root, day)))
+                    .ok_or_else(|| {
+                        Error::invalid("The shifted series exceeds the calendar range.")
+                    })?
+            } else {
+                advance(root.day)?
+            };
         }
-        next.month_anchor = if next.repeat.as_deref() == Some("monthly")
-            && next.repeat == root.repeat
-            && shift.is_zero()
-        {
-            Some(root.month_anchor.unwrap_or_else(|| root.day.day()))
-        } else {
-            None
-        };
         // Preserve exceptions by ordinal where the interval hasn't changed.
         // This matters when a shifted monthly series crosses a short month.
         next.skip.clear();

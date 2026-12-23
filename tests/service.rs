@@ -16,6 +16,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[path = "service/bulk.rs"]
+mod bulk;
 #[path = "service/feeds.rs"]
 mod feeds;
 
@@ -421,6 +423,57 @@ async fn concurrent_retries_commit_once_and_reusing_an_id_is_scoped_to_the_devic
 }
 
 #[tokio::test]
+async fn a_batch_from_an_alert_needs_that_alert_when_it_commits() {
+    let (s, desk, mobile) = Service::owners().await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let day = (chrono::Utc::now() + chrono::Duration::days(1)).date_naive();
+    let mut work = task(list, "Practice");
+    work["session"] = json!({"day":day,"start":"09:00","minutes":30});
+    let work = ok(s.write(&desk, "ops/create_task", &work)).await;
+    let alarms = ok(s.read(&desk, "alarms")).await;
+    let shown = &alarms["alarms"][0];
+    let guarded = |at: &Value| {
+        let mut save = batch(vec![step(
+            "complete_task",
+            json!({"id":work["id"],"expected_revision":work["revision"]}),
+        )]);
+        save["guard"] = json!([{"id":work["id"],"revision":work["revision"]}]);
+        save["alert"] = json!({"id":shown["id"],"at":at});
+        save
+    };
+    // A snooze moves the alert and leaves the task and session revisions alone.
+    let until = json!(shown["at"].as_i64().unwrap() + 600_000);
+    let snooze = op(json!({"id":shown["id"],"expected_revision":shown["revision"],"until":until}));
+    ok(s.write(&desk, "ops/snooze_reminder", &snooze)).await;
+    let before = s.state(&mobile).await;
+    assert_eq!(item(&before, &work)["revision"], work["revision"]);
+    error(
+        s.write(&mobile, "batch", &guarded(&shown["at"])),
+        409,
+        "stale_alert",
+    )
+    .await;
+    assert_eq!(s.state(&mobile).await, before);
+
+    // So does a dismissal. A retry of a save that came first is still that save.
+    let current = guarded(&until);
+    let saved = ok(s.write(&mobile, "batch", &current)).await;
+    ok(s.write(&mobile, "undo", &undo(&current))).await;
+    let state = s.state(&desk).await;
+    let alarms = ok(s.read(&desk, "alarms")).await;
+    let revision = &alarms["alarms"][0]["revision"];
+    let dismiss = op(json!({"id":shown["id"],"expected_revision":revision}));
+    ok(s.write(&desk, "ops/dismiss_reminder", &dismiss)).await;
+    assert_eq!(ok(s.write(&mobile, "batch", &current)).await, saved);
+    let mut late = guarded(&until);
+    late["guard"][0]["revision"] = item(&state, &work)["revision"].clone();
+    late["steps"][0]["arguments"]["expected_revision"] = late["guard"][0]["revision"].clone();
+    error(s.write(&mobile, "batch", &late), 409, "stale_alert").await;
+    assert_ne!(item(&s.state(&desk).await, &work)["done"], true);
+    s.stop().await;
+}
+
+#[tokio::test]
 async fn stale_batch_rolls_back_and_undo_is_personal_and_revision_checked() {
     let (s, desk, mobile) = Service::owners().await;
     let list = &s.state(&desk).await["lists"][0]["id"];
@@ -677,6 +730,117 @@ async fn cli_and_http_share_operation_ids_and_check_current_grants_even_on_retri
     let (denied, _) = cli(&s, token, &["tools"], None, false).await;
     assert_eq!(denied["error"]["code"], "unauthorized");
     assert_eq!(s.state(&desk).await, before);
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn agents_find_a_saved_link_and_append_once_while_the_owner_edits_the_note() {
+    let (s, first) = Service::start().await;
+    let desk = s.pair(&first, "Desk").await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let url = "https://example.test/read?a=1#top";
+    let mut create = task(list, "Article");
+    create["url"] = json!(url);
+    create["notes"] = json!("Original");
+    let saved = ok(s.write(&desk, "ops/create_task", &create)).await;
+    let registration = ok(s.write(&desk, "agents", &json!({"name":"Reader"}))).await;
+    let token = registration["token"].as_str().unwrap();
+    let grant = |tools: &[&str]| {
+        s.write(
+            &desk,
+            "grants",
+            &json!({"id":registration["id"],"preset":"custom","tools":tools}),
+        )
+    };
+    let append = op(json!({"id":saved["id"],"text":"Found again"}));
+    let submit = || s.post("ops/append_note", &append).bearer_auth(token);
+    // Read-only is the default.
+    error(submit(), 403, "forbidden").await;
+    ok(grant(&["list_tasks", "append_note"])).await;
+
+    let (found, _) = cli(
+        &s,
+        token,
+        &["call", "list_tasks", "-"],
+        Some(&json!({"url":url})),
+        true,
+    )
+    .await;
+    assert_eq!(found["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(found["rows"][0]["id"], saved["id"]);
+    assert_eq!(found["rows"][0]["notes"], "Original");
+    // The owner saves between the agent's read and its append.
+    let edit = op(json!({
+        "id":saved["id"],"expected_revision":saved["revision"],"title":"Renamed","notes":"Edited"
+    }));
+    ok(s.write(&desk, "ops/update_task", &edit)).await;
+    let receipt = ok(submit()).await;
+    assert_eq!(ok(submit()).await, receipt);
+    let (retry, _) = cli(
+        &s,
+        token,
+        &["call", "append_note", "-"],
+        Some(&append),
+        true,
+    )
+    .await;
+    assert_eq!(retry, receipt);
+    let state = s.state(&desk).await;
+    let row = item(&state, &saved);
+    assert_eq!(row["notes"], "Edited\n\nFound again");
+    assert_eq!(row["title"], "Renamed");
+    assert_eq!(row["url"], url);
+    assert_eq!(row["revision"], receipt["revision"]);
+    let mut stale = op(json!({"id":saved["id"],"text":"Late"}));
+    stale["expected_revision"] = saved["revision"].clone();
+    error(
+        s.post("ops/append_note", &stale).bearer_auth(token),
+        409,
+        "conflict",
+    )
+    .await;
+    // The owner moves the task to another page after the agent finds it.
+    let revision = item(&s.state(&desk).await, &saved)["revision"].clone();
+    let edit = op(json!({"id":saved["id"],"expected_revision":revision,"url":format!("{url}-2")}));
+    ok(s.write(&desk, "ops/update_task", &edit)).await;
+    let state = s.state(&desk).await;
+    let by_link = op(json!({"id":saved["id"],"text":"Wrong page","expected_url":url}));
+    error(
+        s.post("ops/append_note", &by_link).bearer_auth(token),
+        409,
+        "conflict",
+    )
+    .await;
+    // Revoking either permission takes effect on the next call.
+    ok(grant(&["append_note"])).await;
+    error(
+        s.post("ops/append_note", &by_link).bearer_auth(token),
+        403,
+        "forbidden",
+    )
+    .await;
+    error(
+        s.post("ops/list_tasks", &json!({"url":url}))
+            .bearer_auth(token),
+        403,
+        "forbidden",
+    )
+    .await;
+    ok(grant(&["list_tasks"])).await;
+    error(submit(), 403, "forbidden").await;
+    assert_eq!(s.state(&desk).await, state);
+
+    // An owner batch adds the note with one Undo.
+    let edit = batch(vec![step(
+        "append_note",
+        json!({"id":saved["id"],"text":"From phone"}),
+    )]);
+    assert_eq!(ok(s.write(&desk, "batch", &edit)).await["undoable"], true);
+    ok(s.write(&desk, "undo", &undo(&edit))).await;
+    assert_eq!(
+        item(&s.state(&desk).await, &saved)["notes"],
+        "Edited\n\nFound again"
+    );
     s.stop().await;
 }
 

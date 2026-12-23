@@ -1,6 +1,6 @@
-import { compareIds, library, type Library, type Snapshot } from './records.ts'
+import { compareIds, equivalent, library, type Library, type Snapshot } from './records.ts'
 
-export const syncProtocol = 2
+export const syncProtocol = 3
 export type Versioned = Snapshot & { format: number; alarm_seq: number }
 export type Pull = Versioned & {
   protocol: typeof syncProtocol
@@ -42,6 +42,28 @@ function merge<T extends { id: string }>(
 
 export function snapshot(raw: Versioned): Feed {
   return { raw, library: library(raw), byId: new Map(raw.items.map((item) => [item.id, item])) }
+}
+
+// The phone returns a full working snapshot after any edit. Reuse converted
+// task histories when the records and the names they refer to are unchanged.
+// Equal revisions alone cannot prove equality across a local rebase.
+export function phoneSnapshot(raw: Versioned, previous?: Feed): Feed {
+  if (
+    !previous ||
+    raw.epoch !== previous.raw.epoch ||
+    raw.device_id !== previous.raw.device_id ||
+    !equivalent(raw.lists, previous.raw.lists) ||
+    !equivalent(raw.tags, previous.raw.tags)
+  )
+    return snapshot(raw)
+  const byId = new Map(raw.items.map((item) => [item.id, item]))
+  const unchanged = new Map<string, Library['items'][number]>()
+  for (const item of previous.library.items) {
+    const next = byId.get(item.id)
+    if (next && next.revision === item.revision && equivalent(next, previous.byId.get(item.id)))
+      unchanged.set(item.id, item)
+  }
+  return { raw, library: library(raw, unchanged), byId }
 }
 
 export class PlannerUpdated extends Error {

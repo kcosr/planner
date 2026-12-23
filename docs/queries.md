@@ -10,8 +10,10 @@ These examples assume a saved **Work** view and a **design** tag. Use `planner c
 planner call list_tasks '{"view":"Work","tags_all":["design"],"status":"open","placement":"none"}'
 planner call query_view '{"view":"Work","date":"2027-01-13","layout":"agenda"}'
 planner call search '{"text":"Launch brief","kinds":["task","session"]}'
+planner call list_tasks '{"url":"https://example.com/article?id=7"}'
 planner call query_view '{"layout":"missed","date":"last_week"}'
 planner call query_view '{"layout":"overdue"}'
+planner call list_tasks '{"status":"open","checklist":"incomplete"}'
 planner call find_free_time '{"date":"tomorrow","start":"10:00","end":"15:00","minutes":45}'
 ```
 
@@ -24,17 +26,20 @@ One task can have several search hits. A task result opens the source. Each sess
 | `list_lists` | `get_list` | Home lists in manual order |
 | `list_tags` | `get_tag` | Cross-list labels, including unused tags |
 | `list_views` | `get_view` | Built-in views and saved filters |
-| `list_tasks` | `get_task` | One record per task with full notes, URL, deadlines and permitted schedules |
+| `list_tasks` | `get_task` | One record per task with full notes, checklist, URL, deadlines and permitted schedules |
 | `get_day_list` | `get_day_entry` | Untimed references on a date, defaulting to today |
 | `list_sessions` | `get_session` | Timed task work, including finished sessions |
 | `list_events` | `get_event` | Meetings and appointments with their own notes, URL and schedules |
 | `list_reminders` | `get_reminder` | Alert triggers, including those paused by the global switch |
+| `list_completions` | `get_task` | History of repeating tasks, one row per completion |
 
 Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags, views, tasks and events also accept a unique exact name, ignoring case. If titles collide, `ambiguous_name` returns the permitted candidate IDs. Day entries and sessions accept their plan UUID or the `occurrence_id` from an expanded schedule. Pass an alert ID unchanged to `get_reminder`.
 
+A task’s `checklist` lists every step in order with its ID, revision, text and `done` state. It is an empty array on a task with no steps and absent on events. `checklist_progress` gives `completed` and `total` on tasks that have steps. Day list entries and sessions for the task include it too when the caller has `list_tasks`. To read the steps behind a placement, call `get_task` with its `item_id`.
+
 A list and a saved view can both be named **Work**. `get_list` looks up the list and `get_view` looks up the view. In `list_tasks`, `query_view` or `get_calendar`, use `{"list":"Work"}` for items in the home list, `{"view":"Work"}` for items matching the view, or `{"list":"Work","view":"Work"}` for their intersection. Search can return both records with separate IDs and kinds.
 
-Supply a built-in or saved view name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view selects specific `lists` or uses `all_lists: true` to include future lists too, omitting any `exclude_lists`. Its `tags_all`, `tags_any`, `tags_none` and `focus` rules apply together. Additional filters only narrow the current call.
+Supply a built-in or saved view name or ID in `view`. Everything includes all lists, Focus selects starred items, and Unscheduled selects tasks without placements. A saved view selects specific `lists` or uses `all_lists: true` to include future lists too, omitting any `exclude_lists`. Its tag groups, `focus` and [conditions](#conditions-in-saved-views) apply together. Additional filters only narrow the current call.
 
 `get_view` describes these groups as arrays of labels with IDs and names. It also returns Planner’s time zone and local date, the default layouts and each layout’s record kinds, grouping, sort keys and date rule. Without `list_lists` the source fields are null, and without `list_tags` the three tag groups are null. Running a view with explicit list or tag references, including exclusions, requires the corresponding collection grants.
 
@@ -44,7 +49,7 @@ Supply a built-in or saved view name or ID in `view`. Everything includes all li
 | `agenda` | Today’s Day list with open tasks first, then timed sessions and events by start |
 | `calendar` | Today’s Day list in manual order and timed commitments by start |
 | `day_list` | Just today’s untimed entries |
-| `overdue` | Open tasks past their deadline, earliest deadline first |
+| `overdue` | Open tasks past their deadline, earliest deadline first, then in list and task order |
 | `missed` | Unfinished earlier Day list entries and sessions that ended unfinished, through today |
 
 To match **Day → All** for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. For **Open** or **Done**, keep all event rows and the task placements whose `done` value is `false` or `true`, respectively. Reading the parent task’s status requires `list_tasks`. Passing `status` directly returns only task rows and placements, excluding appointments. The UI’s status and text selections stay in that window.
@@ -55,20 +60,74 @@ Omitting `layout` selects tasks. Supplying dates changes that default to agenda.
 
 ## Narrow the result
 
-Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, URLs, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event` and `reminder`. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
+Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, checklist steps, URLs, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event`, `reminder` and `completion`. Search includes completion history only when `kinds` asks for it. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
 
 | Filter | Meaning |
 | --- | --- |
 | `list`, `view` | Name or ID. The two restrictions intersect. |
 | `tags_all`, `tags_any`, `tags_none`, `untagged` | Arrays of tag names or IDs for all, any or excluded matches. Use the boolean `untagged` to test for no labels. |
+| `url` | The complete address of the item’s link. See [Check for a saved link](#check-for-a-saved-link). |
 | `item_id`, `plan_id` | Restrict to the task or event UUID, or to one placement or series UUID. |
 | `starred`, `status`, `session_status` | A boolean star, task state `open` or `completed`, and independent work state `planned` or `finished`. Session filters apply to the same occurrence as date and time filters. |
+| `keep_on_list` | `true` selects tasks kept on their list, either individually or through a list that keeps every task. `false` selects the rest. |
+| `checklist` | `none` selects tasks without steps and `any` those with at least one. `incomplete` has an unchecked step. `complete` has steps, all checked. Independent of `status`. Excludes events. |
 | `placement` | `none` means no placements at all. `day`, `session` and `both` filter by placement type. `upcoming` includes in-progress work. `no_upcoming` also includes tasks with only past or finished plans. |
-| `has_due`, `due_from`, `due_to`, `overdue` | Deadline presence, inclusive deadline bounds and whether the open task is past due. Monthly deadlines can match later months. |
-| `missed`, `recurring` | Test unfinished past placements or repeating schedules. On tasks without placement filters, recurring includes a monthly deadline. |
+| `has_due`, `due_from`, `due_to`, `overdue` | Deadline presence, inclusive deadline bounds and whether the open task is past due. Daily, weekly, monthly and yearly deadlines can match a later occurrence. A deadline that repeats after completion only has its current date. |
+| `missed`, `recurring` | Test unfinished past placements or repeating schedules. On tasks without placement filters, recurring includes a repeating deadline. On completion rows it tests whether the parent task currently repeats. Testing `missed` requires `list_tasks`. |
 | `date`, or `from` and `to` | One date or inclusive occurrence range. Use YYYY-MM-DD, today, yesterday or tomorrow. `date` also accepts `this_week`, `last_week` and `next_week` starting Monday. |
 | `start`, `end` | Local HH:MM interval with an inclusive start and exclusive end. Blocks match when they overlap the interval. Reminder filters use the trigger instant. |
-| `sort`, `descending` | Override order with `manual`, `title`, `due`, `time` or `kind`. IDs break ties. |
+| `sort`, `descending` | Override order with `manual`, `title`, `due`, `starred`, `created`, `time` or `kind`. See [sorting](#sort-a-list). |
+
+### Conditions in saved views
+
+`get_view` returns the conditions of a saved view as `untagged`, `overdue`, `due_within_days`, `no_upcoming` and `recurring`. Planner evaluates them again for every request in its own time zone, so a view changes its matches at midnight without an edit.
+
+| Condition | Matches |
+| --- | --- |
+| `due_within_days` | Open tasks with a deadline from today through that many days later. `0` means today and `7` reaches the same weekday next week. A repeating deadline matches on any date in the range. |
+| `overdue` | Open tasks past their deadline. Together with `due_within_days`, a task matching either one is included. |
+| `no_upcoming` | Open tasks with no plan left: nothing scheduled, or only past and finished plans. An untimed entry for today and a session in progress still count as upcoming. |
+| `untagged` | Tasks and appointments with no labels. |
+| `recurring` | Repeating schedules and tasks with a repeating deadline. |
+
+All other conditions narrow the view. Saved views that use `overdue` or `due_within_days` need `list_tasks`. A `recurring` view needs `list_tasks`, `get_day_list` and `list_sessions` unless the query reads only appointments. Testing recurrence on completion rows without placement filters needs those three grants too. The two deadline conditions and `no_upcoming` leave out appointments. A view with `no_upcoming` needs `list_tasks` and both placement grants, `get_day_list` and `list_sessions`. A restricted agent then cannot mistake a hidden plan for an unplanned task, or learn that a task is complete. The same grants apply to the `upcoming` and `no_upcoming` placement filters. The equivalent query filters are `due_from` and `due_to`, `overdue`, `"placement":"no_upcoming"`, `untagged` and `recurring`. Add `"status":"open"` to leave out completed tasks as a view does.
+
+### Match the Unscheduled sidebar
+
+Calendar's **Unscheduled** sidebar shows open tasks without placements and leaves out those kept on their list. Reproduce it with `list_tasks` and `{"status":"open","placement":"none","keep_on_list":false}`, adding the same `view` or `list`. Filtering by `keep_on_list` requires both `list_tasks` and `list_lists`. The built-in Unscheduled view stays literal and includes kept tasks. Task rows report their own setting as `keep_on_list`, and list rows report the setting for the whole list. A kept task remains in its list, search and every other query. It can be scheduled at any time.
+
+### Sort a list
+
+Sorting changes only the returned order. The stored manual order stays as it was. `due` starts with the earliest deadline, `starred` puts starred tasks first and `created` starts with the oldest. `descending` reverses the values. Reminders sort by the task or appointment they belong to. On completion rows, `due` sorts by the deadline in the history entry. Without `list_tasks`, equal reminders follow their alert time and equal completions follow their completion date instead of the task order. Tasks without a deadline or a known creation date come last in both directions, and equal values follow the manual order. `title` ignores case and orders equal titles by ID.
+
+On upgrade, Planner recovers creation times from the first recorded creation in the change log where possible. Task and appointment rows leave out `created_at` when Planner does not know when the item was created, for example after an import from a file that has no dates. Planner never substitutes an estimate.
+
+## Check for a saved link
+
+Before creating a task for a web page, call `list_tasks` with its full address in `url`. The result includes open and completed tasks in every list. Add `"status":"open"` to leave out completed ones. Several tasks can have the same link.
+
+| Difference between the two addresses | Match |
+| --- | --- |
+| Uppercase letters in `https` or the host, a default port, or no slash directly after the host | Yes |
+| Another scheme, host, path, query or fragment, including `www.` or a trailing slash on a path | No |
+
+Planner compares the addresses without opening them. To search for part of an address, use `text`. The filter also works in `search`, `list_events` and the other collections. A task’s link requires `list_tasks`, and an appointment’s link requires `list_events`.
+
+To add to a task you find, use [`append_note`](commands.md#add-to-an-existing-note) with the same link as `expected_url`.
+
+## Repeating deadlines and history
+
+A task with a repeating deadline returns its rule as `due_repeat`, such as `{"every":"monthly","day":31}` or `{"every":"after_completion","days":90}`. The task stays open and `due` is its next deadline. With access to `list_completions`, a task row that has a history also includes `completion_count` and `last_completed`, and `get_task` adds its latest 20 `completions`, newest first.
+
+Use `list_completions` for everything else. Each row's `completion` gives its `id`, the `due` date it settled, the actual `completed_on` date in Planner's zone and the `next_due` it set. `item_id` identifies the task and `revision` is the task's. Dates filter by the actual completion date.
+
+```sh
+planner call list_completions '{"item_id":"367665a9-b611-4ab0-8bfd-372401f9d036","descending":true}'
+planner call list_completions '{"list":"Home","date":"last_week"}'
+planner call search '{"text":"water filter","kinds":["completion"]}'
+```
+
+A repeating task can be done for one date and open for the next. A Day list entry or occurrence on a date its history settled has `done: true`, and `status` and `missed` follow the same rule there. The task's own row stays open. Session filters don't apply to history.
 
 ## Schedules and reminders
 
@@ -88,7 +147,7 @@ Changes to themes, editor layouts, keyboard shortcuts or calendar display option
 
 The read-only preset covers all planning data. Custom agents need each operation they call. Collections also define the data available in combined results.
 
-- A detail grant reads the requested record. `list_lists`, `list_tags`, `get_day_list`, `list_sessions` and `list_reminders` additionally control home-list labels, tag labels, untimed plans, timed work and notification settings in linked results. Event schedules belong to the event. Placement records carry their source ID and title. `list_tasks` enables task fields such as the deadline.
+- A detail grant reads the requested record. `list_lists`, `list_tags`, `get_day_list`, `list_sessions` and `list_reminders` additionally control home-list labels, tag labels, untimed plans, timed work and notification settings in linked results. Event schedules belong to the event. Placement records carry their source ID and title. `list_tasks` enables task fields such as the deadline, checklist progress and whether a task placement was missed. The missed-work layout also needs this grant. A reminder’s task status is evaluated on the occurrence date.
 - `search` includes only granted collections. `excluded` names unavailable collection kinds independently of the records on the server. Explicitly requesting an unavailable kind fails. Resolving list, tag and saved-view filters requires their collection grants. Filters testing for the absence of any placement require access to both placement types.
 - `get_calendar` and `query_view` require the collection grants for each requested kind. For a complete agenda grant `get_day_list`, `list_sessions` and `list_events`. Explicit `kinds` can narrow a query. `find_free_time` requires both `list_sessions` and `list_events` so an unseen commitment cannot appear free.
 - Alert reads require access to their source collection. Changing permissions affects the next request, including an existing cursor. Credential administration and device activity remain owner controls.

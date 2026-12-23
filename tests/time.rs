@@ -1,10 +1,10 @@
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use chrono_tz::America::New_York;
 use planner::{
-    model::{Data, Item, Plan},
+    model::{Data, DueRepeat, Item, Plan},
     time::{
-        self, Scope, alarm, alarms, bounds, due_dates, missed, next_month, next_occurrence,
-        occurrences, occurs, overlaps, prune_overrides, reminder_times, resolve, restore_overrides,
+        self, Scope, alarm, alarms, bounds, due_dates, missed, next_occurrence, occurrences,
+        occurs, overlaps, prune_overrides, reminder_times, resolve, restore_overrides,
         set_override, split_series, validate_item, validate_plan, validate_settings,
     },
 };
@@ -51,12 +51,7 @@ fn series(d: &str, rule: &str) -> Plan {
 #[test]
 fn monthly_preserves_end_of_month_in_leap_and_regular_years() {
     let first = day("2024-01-31");
-    let second = next_month(first, 31).unwrap();
-    assert_eq!(second, day("2024-02-29"));
-    assert_eq!(next_month(second, 31), Some(day("2024-03-31")));
-    assert_eq!(next_month(day("2025-01-31"), 31), Some(day("2025-02-28")));
-    assert!(next_month(first, 0).is_none());
-    assert!(next_month(first, 32).is_none());
+    let second = day("2024-02-29");
     let p = series("2024-01-31", "monthly");
     assert_eq!(
         occurrences(&p, first, day("2024-04-30")),
@@ -67,9 +62,8 @@ fn monthly_preserves_end_of_month_in_leap_and_regular_years() {
         Some(day("2024-03-31"))
     );
     let bill = Item {
-        monthly: true,
         due: Some(second),
-        month_anchor: Some(31),
+        due_repeat: Some(DueRepeat::Monthly { day: 31 }),
         ..Item::default()
     };
     assert_eq!(
@@ -429,7 +423,7 @@ fn repeating_bills_and_clock_alerts_stay_independent_of_time_blocks() {
         },
     ]);
     d.items[0].due = Some(day("2027-01-31"));
-    d.items[0].monthly = true;
+    d.items[0].due_repeat = Some(DueRepeat::Monthly { day: 31 });
     d.items[0].due_alert = "before".into();
     d.settings.insert("defaults".into(), json!("off"));
     d.settings.insert("due_time".into(), json!("09:35"));
@@ -930,4 +924,39 @@ fn distant_appointment_enters_the_phone_window_one_alert_at_a_time() {
     assert_eq!(both[1].at, meeting.timestamp_millis());
     assert_eq!(next(early + Duration::seconds(1)), both[1..]);
     assert!(next(meeting + Duration::seconds(1)).is_empty());
+}
+
+#[test]
+fn moving_a_clipped_monthly_occurrence_anchors_the_whole_series() {
+    let mut root = series("2027-01-31", "monthly");
+    root.until = Some(day("2027-04-30"));
+    root.skip = vec![day("2027-03-31")];
+    let revised = split_series(
+        &root,
+        day("2027-02-28"),
+        Some(Plan {
+            day: day("2027-02-27"),
+            ..root.clone()
+        }),
+        Scope::All,
+    )
+    .unwrap();
+    assert_eq!(revised[0].skip, vec![day("2027-03-27")]);
+    assert_eq!(
+        occurrences(&revised[0], day("2027-01-01"), day("2027-05-01")),
+        vec![day("2027-01-27"), day("2027-02-27"), day("2027-04-27")]
+    );
+    let original = series("2027-02-27", "monthly");
+    let shifted = split_series(
+        &original,
+        day("2027-03-27"),
+        Some(Plan {
+            day: day("2027-03-31"),
+            ..original.clone()
+        }),
+        Scope::All,
+    )
+    .unwrap();
+    assert_eq!(shifted[0].day, day("2027-02-28"));
+    assert!(occurs(&shifted[0], day("2027-03-31")));
 }

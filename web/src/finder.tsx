@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   CalendarDays,
   ChevronRight,
@@ -13,18 +13,16 @@ import {
   Users,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { nameKey } from './catalogNames'
+import { foldText, nameKey } from './catalogNames'
 import { usePreferences } from './preferences'
 import { useAlarms } from './store'
 import {
   iso,
-  matches,
-  viewLists,
   occurrences,
   planOrder,
   fromISO,
   upcoming,
-  viewSummary,
+  upcomingPlans,
   allPlans,
   dateLabel,
   isMissed,
@@ -34,13 +32,19 @@ import {
   today,
   type Item,
 } from './calendar'
+import { doneOn, recurring, repeatSummary, skipTo } from './deadlines'
+import { isKept, keepAction, useKeptLists } from './keepOnList'
 import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './organizer'
+import { excludesTag, matches, viewLists, viewSummary } from './viewRules'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
-function filterWeight(h: Hit, terms: string[], catalog: boolean) {
-  const label = (catalog ? nameKey(h.text) : h.text).toLowerCase()
-  const hint = catalog ? nameKey(h.hint) : h.hint
-  const words = [label, hint, h.kind, h.keywords].join(' ').toLowerCase()
+const pageSize = 50
+const kinds = ['Go to', 'Commands', 'Views', 'Lists', 'Tags', 'Tasks', 'Calendar', 'Reminders']
+function indexHit(hit: Hit) {
+  const label = nameKey(hit.text)
+  return { hit, label, words: [label, foldText([hit.hint, hit.kind, hit.keywords].join(' '))].join(' ') }
+}
+function filterWeight({ label, words }: ReturnType<typeof indexHit>, terms: string[]) {
   if (
     !terms.every((t) =>
       t === 'scheduled' || t === 'unscheduled' ? words.split(/\s+/).includes(t) : words.includes(t),
@@ -63,15 +67,16 @@ function filterWeight(h: Hit, terms: string[], catalog: boolean) {
 function when(d: number) {
   return d === today ? 'Today' : d === today + 1 ? 'Tomorrow' : dateLabel(d)
 }
-function taskPlan(x: Item) {
-  const next = x.plans
-    .map(upcoming)
+function taskPlan(x: Item, kept: boolean) {
+  const next = upcomingPlans(x)
     .filter((p) => !p.finished)
     .sort((a, b) => a.day - b.day)[0]
   return !x.plans.length
-    ? 'Unscheduled'
+    ? kept
+      ? 'Kept on list'
+      : 'Unscheduled'
     : next
-      ? when(next.day) + (next.start === null ? ' · Day list' : ' · ' + range(next.start, next.minutes))
+      ? when(next.day) + (next.start === null ? ' · Day list' : ' · ' + range(next.start, next.minutes, next.day))
       : 'Finished'
 }
 function highlight(text: string, q: string[]) {
@@ -85,6 +90,7 @@ type Popup = 'settings' | 'reminders' | 'access' | 'appearance' | 'shortcuts' | 
 export function Finder({
   o,
   selection,
+  several,
   undo,
   go,
   goToday,
@@ -94,7 +100,9 @@ export function Finder({
   showDate,
 }: {
   o: Organize
-  selection: { id: string; placement?: string } | null
+  selection: { id: string; placement?: string; selectable: boolean } | null
+  /** Add several tasks to the list or date on screen. */
+  several?: () => void
   undo?: () => void
   go: (v: Destination) => void
   goToday: () => void
@@ -104,30 +112,13 @@ export function Finder({
   showDate: (day: number) => void
 }) {
   const [q, query] = useState('')
-  const [active, hover] = useState(0)
+  const [cursor, hover] = useState(0)
   const [kind, select] = useState('All')
   const input = useRef<HTMLInputElement>(null)
   const alarms = useAlarms()
+  const keptLists = useKeptLists()
   const { device, settings } = usePreferences()
   const showKeys = device === 'desktop'
-  const format = new Intl.DateTimeFormat('en-US', {
-    timeZone: settings.zone,
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-  const commands: [Popup, string][] = [
-    ['settings', 'Settings'],
-    ['reminders', 'Reminders and notifications'],
-    ['access', 'Devices and agents'],
-    ['appearance', 'Appearance and themes'],
-    ['shortcuts', 'Keyboard shortcuts'],
-    ['fields', 'Customize task editor'],
-  ]
-  const byId = new Map(o.items.map((i) => [i.id, i]))
-  const included = viewLists(o.active, o.lists)
   const typed = q.trim()
   const date =
     typed.toLowerCase() === 'tomorrow'
@@ -137,197 +128,269 @@ export function Finder({
         : /^\d{4}-\d{2}-\d{2}$/.test(typed)
           ? fromISO(typed)
           : NaN
-  const keywords = (i: Item) =>
-    [
-      i.list,
-      i.notes,
-      i.url,
-      ...i.tags.map((t) => '#' + t),
-      i.done ? 'done completed' : 'open',
-      i.focus ? 'starred' : '',
-      overdue(i) ? 'overdue' : '',
-      i.due !== null ? 'due ' + name(i.due) + ' ' + iso(i.due) : '',
-    ].join(' ')
-  const contextual: Hit[] = []
-  function command(text: string, hint: string, action: () => void) {
-    contextual.push({ text, hint, action, kind: 'Commands', icon: <ChevronRight /> })
-  }
-  if (selection) {
-    const i = byId.get(selection.id)
-    if (i) {
-      const [planId, at] = selection.placement?.split('@') ?? []
-      const raw = i.plans.find((p) => p.id === planId)
-      const p = raw && at ? occurrences(raw, Number(at), Number(at))[0] : raw
-      command(i.event ? 'Edit appointment' : 'Edit task', i.title, () => o.open(i, p))
-      if (!i.event) {
-        command('Task actions', i.title, () => o.more(i, { placement: p }))
-        command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
-        command(i.done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i))
-        if (!i.done) {
-          command('Schedule', i.title, () => o.schedule(i, p))
-          const entry = todaysEntry(i)
-          if (!entry) command('Add to Today', i.title, () => o.today(i))
-          else command('Remove from Today', i.title, () => o.remove(i, entry))
-          const candidate =
-            p ??
-            i.plans
-              .filter((x) => !x.finished)
-              .map(upcoming)
-              .sort(planOrder)[0]
-          if (candidate) command('Defer', i.title, () => o.open(i, candidate))
-        }
-        if (p && p.start !== null) {
-          command('Unschedule', i.title, () => o.remove(i, p))
-          command(p.finished ? 'Reopen session' : 'Finish session', i.title, () => o.finish(i, p))
+  const dateText = Number.isFinite(date) ? typed : ''
+  // Keep the complete index, including notes and calendar projections, stable
+  // across keystrokes, filter switches and keyboard navigation.
+  const index = useMemo(() => {
+    const format = new Intl.DateTimeFormat('en-US', {
+      timeZone: settings.zone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    const commands: [Popup, string][] = [
+      ['settings', 'Settings'],
+      ['reminders', 'Reminders and notifications'],
+      ['access', 'Devices and agents'],
+      ['appearance', 'Appearance and themes'],
+      ['shortcuts', 'Keyboard shortcuts'],
+      ['fields', 'Customize task editor'],
+    ]
+    const byId = new Map(o.items.map((i) => [i.id, i]))
+    const included = new Set(viewLists(o.active, o.lists))
+    const counts = new Map<string, number>()
+    for (const i of o.items)
+      if (!i.event && !i.done && matches(i, o.active)) counts.set(i.list, (counts.get(i.list) ?? 0) + 1)
+    const keywords = (i: Item, day?: number) =>
+      [
+        i.list,
+        i.notes,
+        ...i.checklist.map((s) => s.title),
+        i.url,
+        ...i.tags.map((t) => '#' + t),
+        (day === undefined ? i.done : doneOn(i, { day })) ? 'done completed' : 'open',
+        recurring(i) ? 'repeating ' + repeatSummary(i) : '',
+        i.focus ? 'starred' : '',
+        isKept(i, keptLists) ? 'kept on list' : '',
+        overdue(i) ? 'overdue' : '',
+        i.due !== null ? 'due ' + name(i.due) + ' ' + iso(i.due) : '',
+      ].join(' ')
+    const contextual: Hit[] = []
+    function command(text: string, hint: string, action: () => void) {
+      contextual.push({ text, hint, action, kind: 'Commands', icon: <ChevronRight /> })
+    }
+    if (selection) {
+      const i = byId.get(selection.id)
+      if (i) {
+        const [planId, at] = selection.placement?.split('@') ?? []
+        const raw = i.plans.find((p) => p.id === planId)
+        const p = raw && at ? occurrences(raw, Number(at), Number(at))[0] : raw
+        command(i.event ? 'Edit appointment' : 'Edit task', i.title, () => o.open(i, p))
+        if (!i.event) {
+          command('Task actions', i.title, () => o.more(i, { placement: p }))
+          command(i.checklist.length ? 'Checklist' : 'Add checklist', i.title, () => o.checklist(i))
+          command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
+          command('Duplicate task', i.title, () => o.duplicate(i))
+          if (selection.selectable) command('Select tasks', i.title, () => o.select(i))
+          const keep = keepAction(i, keptLists)
+          if (keep) command(keep.label, i.title, () => o.save(keep.next, keep.message))
+          command(doneOn(i, p) ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i, p))
+          if (skipTo(i) !== undefined) command('Skip missed dates', i.title, () => o.skip(i))
+          if (i.completions.length) command('Completion history', i.title, () => o.history(i))
+          if (!i.done) {
+            command('Schedule', i.title, () => o.schedule(i, p))
+            const entry = todaysEntry(i)
+            if (!entry) command('Add to Today', i.title, () => o.today(i))
+            else command('Remove from Today', i.title, () => o.remove(i, entry))
+            const candidate =
+              p ??
+              upcomingPlans(i)
+                .filter((x) => !x.finished)
+                .sort(planOrder)[0]
+            if (candidate) command('Defer', i.title, () => o.open(i, candidate))
+          }
+          if (p && p.start !== null) {
+            command('Unschedule', i.title, () => o.remove(i, p))
+            command(p.finished ? 'Reopen session' : 'Finish session', i.title, () => o.finish(i, p))
+          }
         }
       }
     }
-  }
-  if (undo) command('Undo', 'Last change', undo)
-  const hits: Hit[] = [
-    ...contextual,
-    ...(Number.isFinite(date)
-      ? [
-          {
-            text: 'Open ' + typed,
-            kind: 'Go to',
-            hint: name(date),
-            icon: <CalendarDays />,
-            action: () => showDate(date),
-          },
-        ]
-      : []),
-    ...tabs.map((dest, k) => ({
-      text: dest,
-      kind: 'Go to',
-      hint: ['Browse tasks', 'Day list and agenda', 'Time grid'][k]!,
-      icon: [<ListTodo />, <Sun />, <CalendarDays />][k],
-      action: () => go(dest),
-    })),
-    { text: 'Today', kind: 'Go to', hint: 'Day · ' + name(today), icon: <Sun />, action: goToday },
-    ...o.views.map((v) => ({
-      text: v.name,
-      kind: 'Views',
-      hint: viewSummary(v),
-      icon: <ListTodo />,
-      action: () => o.chooseView(v),
-    })),
-    ...['Unscheduled', 'Starred', 'All tasks'].map((text) => ({
-      text,
-      kind: 'Views',
-      hint: o.active.name,
-      icon: <ListTodo />,
-      action: () => o.browse(text),
-    })),
-    ...o.lists.map((l) => ({
-      text: l,
-      kind: 'Lists',
-      hint: included.includes(l)
-        ? o.items.filter((i) => i.list === l && !i.event && !i.done && matches(i, o.active)).length + ' open tasks'
-        : 'Open in Everything',
-      icon: <Folder />,
-      action: () => o.browse(l),
-    })),
-    ...tagNames(o.items).map((t) => ({
-      text: '#' + t,
-      kind: 'Tags',
-      hint: o.active.tagsNone?.includes(t) ? 'Open in Everything' : 'Filter in ' + o.active.name,
-      icon: <Hash />,
-      action: () => o.browse('All tasks', t),
-    })),
-    ...o.items
-      .filter((i) => !i.event)
-      .map((i) => ({
-        text: i.title,
-        kind: 'Tasks',
-        hint:
-          i.list +
-          ' · ' +
-          (i.done ? 'Completed' : taskPlan(i)) +
-          (i.tags.length ? ' · ' + i.tags.map((t) => '#' + t).join(' ') : ''),
-        keywords: keywords(i) + (i.plans.length ? ' scheduled' : ''),
-        icon: i.done ? <CircleCheck /> : <Circle />,
-        action: () => (matches(i, o.active) ? o.browse(i.list, '', i.id) : o.open(i)),
-      })),
-    ...allPlans(o.items)
-      .map(({ i, p }) => ({
-        i,
-        p: Number.isFinite(date) ? (occurrences(p, date, date)[0] ?? upcoming(p)) : upcoming(p),
-      }))
-      .map(({ i, p }) => ({
-        text: i.title,
-        kind: 'Calendar',
-        hint: [i.list, when(p.day), p.start === null ? 'Day list' : range(p.start, p.minutes), p.repeat]
-          .filter(Boolean)
-          .join(' · '),
-        keywords:
-          keywords(i) +
-          ' ' +
-          name(p.day) +
-          ' ' +
-          iso(p.day) +
-          ' ' +
-          ' ' +
-          (i.event ? 'appointment meeting' : p.start === null ? 'day list' : 'time block session') +
-          (isMissed(i, p) ? ' missed' : ''),
-        icon: i.event ? <Users /> : p.start === null ? <Sun /> : <Clock3 />,
-        action: () => (matches(i, o.active) ? o.calendar(i, p) : o.open(i, p)),
-      })),
-    ...(alarms?.alarms ?? []).flatMap((a) => {
-      const i = byId.get(a.item_id)
-      return i
+    if (undo) command('Undo', 'Last change', undo)
+    const hits: Hit[] = [
+      ...contextual,
+      ...(Number.isFinite(date)
         ? [
             {
-              text: i.title,
-              kind: 'Reminders',
-              hint: a.body + ' · ' + format.format(a.at),
-              keywords: keywords(i),
-              icon: <Clock3 />,
-              action: () => o.open(i),
+              text: 'Open ' + dateText,
+              kind: 'Go to',
+              hint: name(date),
+              icon: <CalendarDays />,
+              action: () => showDate(date),
             },
           ]
-        : []
-    }),
-    ...commands.map(([key, text]) => ({
-      text,
-      kind: 'Commands',
-      hint: 'Open',
-      icon: <ChevronRight />,
-      action: () => popup(key),
-    })),
-    {
-      text: 'New task',
-      kind: 'Commands',
-      hint: showKeys ? 'N' : 'Create a task',
-      icon: <ListTodo />,
-      action: create,
-    },
-    { text: 'New list', kind: 'Commands', hint: 'Create a list', icon: <Folder />, action: () => o.newList() },
-    {
-      text: 'Save a view',
-      kind: 'Commands',
-      hint: 'Create a view',
-      icon: <ListTodo />,
-      action: () => o.openView(),
-    },
-  ]
-  const terms = q.trim().toLowerCase().split(/\s+/)
-  const catalogTerms = nameKey(q).toLowerCase().split(/\s+/)
-  const sections = ['Go to', 'Commands', 'Views', 'Lists', 'Tags', 'Tasks', 'Calendar', 'Reminders']
-    .filter((k) => kind === 'All' || k === kind)
-    .map((k) => {
-      const catalog = k === 'Lists' || k === 'Views'
-      const matches = hits
-        .filter((h) => h.kind === k)
-        .map((h) => ({ ...h, score: filterWeight(h, catalog ? catalogTerms : terms, catalog) }))
-        .filter((h) => h.score > 0)
-        .sort((a, b) => b.score - a.score)
-      return { k, matches, score: matches[0]?.score ?? 0 }
-    })
-    .filter((x) => x.score)
-    .sort((a, b) => b.score - a.score)
-  const rows = sections.flatMap((x) => x.matches)
-  const indices = new Map(rows.map((h, n) => [h, n]))
+        : []),
+      ...tabs.map((dest, k) => ({
+        text: dest,
+        kind: 'Go to',
+        hint: ['Browse tasks', 'Day list and agenda', 'Time grid'][k]!,
+        icon: [<ListTodo />, <Sun />, <CalendarDays />][k],
+        action: () => go(dest),
+      })),
+      { text: 'Today', kind: 'Go to', hint: 'Day · ' + name(today), icon: <Sun />, action: goToday },
+      ...o.views.map((v) => ({
+        text: v.name,
+        kind: 'Views',
+        hint: viewSummary(v),
+        icon: <ListTodo />,
+        action: () => o.chooseView(v),
+      })),
+      ...['Unscheduled', 'Starred', 'All tasks'].map((text) => ({
+        text,
+        kind: 'Views',
+        hint: o.active.name,
+        icon: <ListTodo />,
+        action: () => o.browse(text),
+      })),
+      ...o.lists.map((l) => ({
+        text: l,
+        kind: 'Lists',
+        hint: included.has(l) ? (counts.get(l) ?? 0) + ' open tasks' : 'Open in Everything',
+        icon: <Folder />,
+        action: () => o.browse(l),
+      })),
+      ...tagNames(o.items).map((t) => ({
+        text: '#' + t,
+        kind: 'Tags',
+        hint: excludesTag(o.active, t) ? 'Open in Everything' : 'Filter in ' + o.active.name,
+        icon: <Hash />,
+        action: () => o.browse('All tasks', t),
+      })),
+      ...o.items
+        .filter((i) => !i.event)
+        .map((i) => ({
+          text: i.title,
+          kind: 'Tasks',
+          hint:
+            i.list +
+            ' · ' +
+            (i.done ? 'Completed' : taskPlan(i, isKept(i, keptLists))) +
+            (i.tags.length ? ' · ' + i.tags.map((t) => '#' + t).join(' ') : ''),
+          keywords: keywords(i) + (i.plans.length ? ' scheduled' : ' unscheduled'),
+          icon: i.done ? <CircleCheck /> : <Circle />,
+          action: () => (matches(i, o.active) ? o.browse(i.list, '', i.id) : o.open(i)),
+        })),
+      ...allPlans(o.items)
+        .map(({ i, p }) => ({
+          i,
+          p: Number.isFinite(date) ? (occurrences(p, date, date)[0] ?? upcoming(p, i)) : upcoming(p, i),
+        }))
+        .map(({ i, p }) => ({
+          text: i.title,
+          kind: 'Calendar',
+          hint: [i.list, when(p.day), p.start === null ? 'Day list' : range(p.start, p.minutes, p.day), p.repeat]
+            .filter(Boolean)
+            .join(' · '),
+          keywords:
+            keywords(i, p.day) +
+            ' ' +
+            name(p.day) +
+            ' ' +
+            iso(p.day) +
+            ' ' +
+            ' ' +
+            (i.event ? 'appointment meeting' : p.start === null ? 'day list' : 'time block session') +
+            (isMissed(i, p) ? ' missed' : ''),
+          icon: i.event ? <Users /> : p.start === null ? <Sun /> : <Clock3 />,
+          action: () => (matches(i, o.active) ? o.calendar(i, p) : o.open(i, p)),
+        })),
+      ...(alarms?.alarms ?? []).flatMap((a) => {
+        const i = byId.get(a.item_id)
+        return i
+          ? [
+              {
+                text: i.title,
+                kind: 'Reminders',
+                hint: a.body + ' · ' + format.format(a.at),
+                keywords: keywords(i),
+                icon: <Clock3 />,
+                action: () => o.open(i),
+              },
+            ]
+          : []
+      }),
+      ...commands.map(([key, text]) => ({
+        text,
+        kind: 'Commands',
+        hint: 'Open',
+        icon: <ChevronRight />,
+        action: () => popup(key),
+      })),
+      {
+        text: 'New task',
+        kind: 'Commands',
+        hint: showKeys ? 'N' : 'Create a task',
+        icon: <ListTodo />,
+        action: create,
+      },
+      ...(several
+        ? [
+            {
+              text: 'Add several tasks',
+              kind: 'Commands',
+              hint: 'One task per line',
+              icon: <ListTodo />,
+              action: several,
+            },
+          ]
+        : []),
+      { text: 'New list', kind: 'Commands', hint: 'Create a list', icon: <Folder />, action: () => o.newList() },
+      {
+        text: 'Save a view',
+        kind: 'Commands',
+        hint: 'Create a view',
+        icon: <ListTodo />,
+        action: () => o.openView(),
+      },
+    ]
+    return hits.map(indexHit)
+  }, [
+    o,
+    selection,
+    settings.zone,
+    alarms,
+    keptLists,
+    showKeys,
+    date,
+    dateText,
+    showDate,
+    create,
+    several,
+    undo,
+    go,
+    goToday,
+    popup,
+  ])
+  const terms = useMemo(() => nameKey(q).split(/\s+/), [q])
+  const rows = useMemo(() => {
+    const groups = new Map(kinds.map((k) => [k, [] as { hit: Hit; score: number }[]]))
+    for (const entry of index) {
+      if (kind !== 'All' && kind !== entry.hit.kind) continue
+      const score = filterWeight(entry, terms)
+      if (score) groups.get(entry.hit.kind)!.push({ hit: entry.hit, score })
+    }
+    return [...groups.values()]
+      .filter((hits) => hits.length)
+      .map((hits) => hits.sort((a, b) => b.score - a.score))
+      .sort((a, b) => b[0]!.score - a[0]!.score)
+      .flatMap((hits) => hits.map(({ hit }) => ({ hit, count: hits.length })))
+  }, [index, kind, terms])
+  // Home, End and the arrows address the full set. Mount one page at a time.
+  const active = Math.max(0, Math.min(cursor, rows.length - 1))
+  const first = active - (active % pageSize)
+  const last = Math.min(first + pageSize, rows.length)
+  const sections = new Map<string, { count: number; hits: { hit: Hit; n: number }[] }>()
+  for (let n = first; n < last; n++) {
+    const { hit, count } = rows[n]!
+    if (!sections.has(hit.kind)) sections.set(hit.kind, { count, hits: [] })
+    sections.get(hit.kind)!.hits.push({ hit, n })
+  }
+  function openPage(index: number) {
+    input.current?.focus()
+    hover(index)
+  }
   useEffect(() => {
     input.current?.focus()
   }, [])
@@ -356,7 +419,7 @@ export function Finder({
               if (e.nativeEvent.isComposing) return
               if (e.key === 'Enter') {
                 e.preventDefault()
-                rows[active]?.action()
+                rows[active]?.hit.action()
               }
               if (rows.length && ['Home', 'End'].includes(e.key)) {
                 e.preventDefault()
@@ -385,39 +448,51 @@ export function Finder({
           ))}
         </div>
         <div id="searchHits" role="listbox" className="hits">
-          {sections.map(({ k, matches }) => (
+          {[...sections].map(([k, { count, hits }]) => (
             <section key={k} aria-label={k} role="group">
               <div className="sectionLabel">
                 <b>{k}</b>
-                <span>{matches.length}</span>
+                <span>{count}</span>
               </div>
-              {matches.map((hit) => {
-                const n = indices.get(hit)!
-                return (
-                  <button
-                    tabIndex={-1}
-                    id={'result' + n}
-                    key={n}
-                    role="option"
-                    aria-selected={n === active}
-                    onPointerMove={(e) => {
-                      if (e.pointerType === 'mouse') hover(n)
-                    }}
-                    onClick={hit.action}
-                  >
-                    {hit.icon}
-                    <span className="grow">
-                      {highlight(hit.text, terms)}
-                      <small>{highlight(hit.hint, terms)}</small>
-                    </span>
-                    <ChevronRight />
-                  </button>
-                )
-              })}
+              {hits.map(({ hit, n }) => (
+                <button
+                  tabIndex={-1}
+                  id={'result' + n}
+                  key={n}
+                  role="option"
+                  aria-selected={n === active}
+                  aria-posinset={n + 1}
+                  aria-setsize={rows.length}
+                  onPointerMove={(e) => {
+                    if (e.pointerType === 'mouse') hover(n)
+                  }}
+                  onClick={hit.action}
+                >
+                  {hit.icon}
+                  <span className="grow">
+                    {highlight(hit.text, terms)}
+                    <small>{highlight(hit.hint, terms)}</small>
+                  </span>
+                  <ChevronRight />
+                </button>
+              ))}
             </section>
           ))}
           {!rows.length && <p className="quietState muted">No matches. Try a title, list, date or tag.</p>}
         </div>
+        {rows.length > pageSize && (
+          <div className="row" aria-label="Search pages" role="group">
+            <button disabled={!first} onClick={() => openPage(first - pageSize)}>
+              Previous
+            </button>
+            <small role="status" className="grow">
+              {first + 1}–{last} of {rows.length}
+            </small>
+            <button disabled={last >= rows.length} onClick={() => openPage(last)}>
+              Next
+            </button>
+          </div>
+        )}
         {showKeys && (
           <small className="keyHints">
             <kbd>↑</kbd> <kbd>↓</kbd> Navigate <kbd>Enter</kbd> Open <kbd>Esc</kbd> Close

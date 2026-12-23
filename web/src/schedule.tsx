@@ -1,4 +1,5 @@
 import { useRows } from './rows'
+import { progress } from './checklist'
 import { ItemLink } from './itemLink'
 import { flushSync } from 'react-dom'
 import {
@@ -34,6 +35,7 @@ import { IconButton } from './app/ui'
 import {
   at,
   alertTimes,
+  blockTimes,
   dateLabel,
   firstDate,
   isMissed,
@@ -51,6 +53,8 @@ import {
   type Item,
   type Plan,
 } from './calendar'
+import { doneOn } from './deadlines'
+import { isKept, useKeptLists } from './keepOnList'
 import { Origin } from './listMarker'
 
 export function Month({
@@ -114,7 +118,7 @@ type Interact = {
   today: (i: Item) => void
   edit: (i: Item, p?: Plan) => void
   finish: (i: Item, p: Plan) => void
-  complete: (i: Item) => void
+  complete: (i: Item, p?: Plan) => void
   move: (i: Item, p: Plan | undefined, day: number, start: number | null, before?: string) => void
   add: (d: number, t: number | null) => void
 }
@@ -324,7 +328,9 @@ export function Backlog({
   toggle: () => void
   add: () => void
 }) {
-  const items = useMemo(() => tasks.filter((i) => !i.event && !i.done && !i.plans.length), [tasks])
+  const keptLists = useKeptLists()
+  const unplanned = useMemo(() => tasks.filter((i) => !i.event && !i.done && !i.plans.length), [tasks])
+  const items = useMemo(() => unplanned.filter((i) => !isKept(i, keptLists)), [unplanned, keptLists])
   const [limit, setLimit] = useState(batchSize)
   const rows = useRows('.task', '.taskName')
   const heading = useRef<HTMLButtonElement>(null)
@@ -384,7 +390,9 @@ export function Backlog({
       </div>
       <div className="backlog" id="unscheduled" {...rows} hidden={!open}>
         {open && items.slice(0, limit).map((i) => <Task key={i.id} i={i} actions={commands} />)}
-        {open && !items.length && <small>No unscheduled tasks</small>}
+        {open && !items.length && (
+          <small>No unscheduled tasks{unplanned.length > 0 && ' · ' + unplanned.length + ' kept on lists'}</small>
+        )}
         {open && items.length > batchSize && (
           <div className="backlogMore">
             {limit < items.length && (
@@ -404,10 +412,11 @@ export function Backlog({
 
 function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Interact; full?: boolean }) {
   const late = overdue(i)
+  const done = doneOn(i, p)
   const { settings } = usePreferences()
   return (
     <div
-      className={'task ' + (i.done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
+      className={'task ' + (done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
       onContextMenu={calendarContext(actions, i, p)}
       data-before={p?.id}
       data-owner={i.id}
@@ -416,10 +425,10 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
     >
       <button
         className="checkTask"
-        aria-label={(i.done ? 'Reopen ' : 'Complete ') + i.title}
-        onClick={() => actions.complete(i)}
+        aria-label={(done ? 'Reopen ' : 'Complete ') + i.title}
+        onClick={() => actions.complete(i, p)}
       >
-        {i.done ? <CheckCircle2 /> : <Circle />}
+        {done ? <CheckCircle2 /> : <Circle />}
       </button>
       <ItemLink item={i} />
       <button
@@ -442,7 +451,7 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
           ) {
             e.preventDefault()
             if (e.repeat) return
-            if (key === ' ') actions.complete(i)
+            if (key === ' ') actions.complete(i, p)
             else if (key === 't') actions.today(i)
             else if (key === 'm') actions.pickList(i)
             else if (key === 'd' && p) actions.edit(i, p)
@@ -459,11 +468,12 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
             <Flag />
             {full && 'Due ' + dateLabel(i.due!)}
           </span>
-        ) : i.monthly ? (
+        ) : i.dueRepeat ? (
           <Repeat />
         ) : p?.alert ? (
           <Bell />
         ) : null}
+        {full && i.checklist.length > 0 && <span className="stepCount">{progress(i.checklist)}</span>}
         {full && !late && <Origin list={i.list} />}
       </button>
       {p && (
@@ -483,23 +493,31 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
   )
 }
 
-function layout(blocks: Block[]) {
-  const placed: { i: Item; p: Plan; lane: number; n: number }[] = []
+function positioned(block: Block) {
+  const { p } = block
+  const { start, end } = blockTimes(p.day, p.start!, p.minutes)
+  // A repeated hour has a single lane on the grid. Keep the interval
+  // visible even when the real end clock reads earlier than the start.
+  return { ...block, start, end: end > start ? end : start + p.minutes }
+}
+
+function layout(blocks: ReturnType<typeof positioned>[]) {
+  const placed: (ReturnType<typeof positioned> & { lane: number; n: number })[] = []
   let group: typeof placed = [],
     end = 0
-  for (const b of blocks.sort((a, b) => a.p.start! - b.p.start!)) {
-    if (b.p.start! >= end) {
+  for (const b of blocks.sort((a, b) => a.start - b.start)) {
+    if (b.start >= end) {
       group = []
       end = 0
     }
     let lane = 0
-    while (group.some((x) => x.lane === lane && x.p.start! + x.p.minutes > b.p.start!)) lane++
+    while (group.some((x) => x.lane === lane && x.end > b.start)) lane++
     const val = { ...b, lane, n: 1 }
     group.push(val)
     placed.push(val)
     const columns = Math.max(...group.map((x) => x.lane)) + 1
     group.forEach((x) => (x.n = columns))
-    end = Math.max(end, b.p.start! + b.p.minutes)
+    end = Math.max(end, b.end)
   }
   return placed
 }
@@ -509,6 +527,8 @@ function TimeBlock({
   p,
   lane,
   n,
+  start,
+  end,
   position,
   actions,
   full,
@@ -517,6 +537,8 @@ function TimeBlock({
   p: Plan
   lane: number
   n: number
+  start: number
+  end: number
   position: (t: number) => number
   actions: Interact
   full: boolean
@@ -526,11 +548,11 @@ function TimeBlock({
   const timed = i.plans.filter((x) => x.start !== null).sort((a, b) => a.day - b.day || a.start! - b.start!)
   const summary = p.minutes < 60,
     small = p.minutes < 40
-  const ended = i.done || p.finished
+  const ended = doneOn(i, p) || p.finished
   const scale = full ? 'full' : ''
   const bounds = {
-    top: position(p.start!) + '%',
-    height: 'calc(' + (position(p.start! + p.minutes) - position(p.start!)) + '% - 4px)',
+    top: position(start) + '%',
+    height: 'calc(' + (position(end) - position(start)) + '% - 4px)',
     left: 'calc(' + (lane / n) * 100 + '% + 4px)',
     width: 'calc(' + 100 / n + '% - 8px)',
   }
@@ -539,12 +561,12 @@ function TimeBlock({
       data-owner={i.id}
       data-placement={p.id}
       data-block={p.id}
-      data-minute={p.start}
-      data-end={p.start! + p.minutes}
+      data-minute={start}
+      data-end={end}
       data-lane={lane}
       tabIndex={-1}
-      aria-label={i.title + ', ' + range(p.start!, p.minutes)}
-      title={i.title + ' · ' + range(p.start!, p.minutes) + ' · ' + i.list}
+      aria-label={i.title + ', ' + range(p.start!, p.minutes, p.day)}
+      title={i.title + ' · ' + range(p.start!, p.minutes, p.day) + ' · ' + i.list}
       className={[
         'blockItem',
         n > 1 ? 'overlapping' : '',
@@ -571,7 +593,7 @@ function TimeBlock({
       {!small && (
         <span className="eventTime clip">
           {missed ? 'Missed · ' : ''}
-          {n > 1 && !full ? time(p.start!) : range(p.start!, p.minutes)}
+          {n > 1 && !full ? time(start) : range(p.start!, p.minutes, p.day)}
         </span>
       )}
       {!summary && full && (
@@ -586,6 +608,7 @@ function TimeBlock({
                 : timed.length > 1
                   ? 'Session ' + (timed.findIndex((x) => x.id === p.id) + 1) + ' of ' + timed.length
                   : 'Work session'}
+              {i.checklist.length > 0 && ' · ' + progress(i.checklist)}
             </>
           )}
         </span>
@@ -697,11 +720,11 @@ export function Schedule({
     el.addEventListener('touchmove', move, { passive: false })
     return () => el.removeEventListener('touchmove', move)
   }, [])
-  const activeBlocks = blocks.filter(({ p }) => days.includes(p.day) && p.start !== null)
+  const activeBlocks = blocks.filter(({ p }) => days.includes(p.day) && p.start !== null).map(positioned)
   // A common vertical scale keeps the week aligned. Never fold a slot touched by a block.
   const segments: { start: number; end: number; gap: boolean }[] = []
   for (let start = 0; start < 1440; start += 30) {
-    const occupied = activeBlocks.some(({ p }) => p.start! < start + 30 && p.start! + p.minutes > start)
+    const occupied = activeBlocks.some((b) => b.start < start + 30 && b.end > start)
     const free = tight && !occupied && !(days.includes(today) && now >= start && now < start + 30)
     const last = segments.at(-1)
     if (free && last?.gap) last.end = start + 30
@@ -818,7 +841,7 @@ export function Schedule({
         </div>
         {showList && (
           <span className="count">
-            {days.reduce((n, d) => n + daily(d).filter(({ i }) => !i.done).length, 0)} open
+            {days.reduce((n, d) => n + daily(d).filter(({ i, p }) => !doneOn(i, p)).length, 0)} open
           </span>
         )}
         {full && showList && (
@@ -1033,9 +1056,7 @@ export function Schedule({
                       type="button"
                       className="emptySlot"
                       aria-hidden={
-                        activeBlocks.some(
-                          ({ p }) => p.day === d && p.start! <= start && p.start! + p.minutes > start,
-                        ) || undefined
+                        activeBlocks.some((b) => b.p.day === d && b.start <= start && b.end > start) || undefined
                       }
                       tabIndex={-1}
                       key={start}
@@ -1048,7 +1069,7 @@ export function Schedule({
                     </button>
                   ),
                 )}
-                {layout(blocks.filter(({ p }) => p.day === d && p.start !== null)).map((value) => (
+                {layout(activeBlocks.filter(({ p }) => p.day === d)).map((value) => (
                   <TimeBlock position={position} key={value.p.id} {...value} actions={actions} full={full} />
                 ))}
                 {d === today && <span className="nowLine" style={{ top: position(now) + '%' }} />}

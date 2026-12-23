@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const CATALOG_VERSION: u32 = 6;
+pub const CATALOG_VERSION: u32 = 7;
 
 mod context;
 pub use context::{Context, forbidden, input, output};
@@ -28,14 +28,23 @@ fn record_grants(names: &[&str]) {
 }
 
 // The Android engine uses the dispatch table without generating MCP schemas.
+// A command returns the shared single-record receipt unless it names another.
 macro_rules! command_catalog {
-    ($($access:ident $op:ident($args:ty) => $description:literal;)*) => {
+    ($($access:ident $op:ident($args:ty) $(-> $out:ty)? => $description:literal;)*) => {
         pub fn tools() -> Vec<$crate::registry::Tool> {
-            vec![$($crate::registry::Tool::$access::<$args, Change>(stringify!($op), $description)),*]
+            vec![$($crate::registry::Tool::$access::<$args, $crate::registry::receipt!($($out)?)>(stringify!($op), $description)),*]
         }
     };
 }
-pub(crate) use command_catalog;
+macro_rules! receipt {
+    () => {
+        Change
+    };
+    ($out:ty) => {
+        $out
+    };
+}
+pub(crate) use {command_catalog, receipt};
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

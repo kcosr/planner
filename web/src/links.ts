@@ -78,3 +78,59 @@ export function sharedFields(subject: string, text: string) {
   if (heading && heading !== url && heading !== title && !body.includes(heading)) lines.unshift(heading)
   return { title, url, notes: trimUrl(lines.join('\n')) }
 }
+
+// Mirrors src/links.rs. Parsing ignores spelling differences such as
+// letter case in the host. A different path, query or fragment is another page.
+export function sameLink(a?: string, b?: string) {
+  const left = webLink(a)
+  return !!left && (a === b || left.href === webLink(b)?.href)
+}
+
+type Saved = {
+  id: string
+  revision?: number
+  title: string
+  url?: string
+  notes?: string
+  event: boolean
+  done: boolean
+}
+
+/** Tasks already holding this link. Open tasks come first. Revisions order the
+ * rest only roughly, since a phone gives every change in one sync the same one. */
+export function linkMatches<T extends Saved>(items: T[], url?: string): T[] {
+  if (!webLink(url)) return []
+  return items
+    .filter((i) => !i.event && !!i.url && sameLink(url, i.url))
+    .sort(
+      (a, b) => Number(a.done) - Number(b.done) || (b.revision ?? 0) - (a.revision ?? 0) || (a.id < b.id ? -1 : 1),
+    )
+}
+
+const lines = (value: string) => '\n' + value.trim().replace(/\r\n?/g, '\n') + '\n'
+
+// Offer only what the saved task lacks. A title taken from the website name
+// says nothing new, and a repeated share should not repeat the same text.
+export function noteFromShare(
+  draft: { title: string; url?: string; notes?: string },
+  task: { title: string; notes?: string },
+) {
+  const saved = lines(task.notes ?? '')
+  const notes = trimUrl(draft.notes ?? '')
+  const title = trimUrl(draft.title)
+  const start = title.replace(/…$/, '')
+  // A short subject can be part of an unrelated word in the body.
+  // Match the whole line, allowing for an inline link or a shortened title.
+  const included = notes.split(/\r?\n/).some((line) => {
+    const label = titleWithoutLink(trimUrl(line), draft.url ?? '')
+    return label === title || (title !== start && label.startsWith(start))
+  })
+  const known = !start || title === webLink(draft.url)?.hostname || title === trimUrl(task.title) || included
+  return [known ? '' : title, notes].filter((text) => text && !saved.includes(lines(text))).join('\n\n')
+}
+
+/** Move an unfinished note into a draft. Repeat nothing the draft already says. */
+export function joinNote(notes: string, text: string) {
+  if (!notes.trim() || lines(text).includes(lines(notes))) return text
+  return lines(notes).includes(lines(text)) ? notes : notes.trimEnd() + '\n\n' + text
+}

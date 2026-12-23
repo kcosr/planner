@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react'
 import { Check, Plus, X } from 'lucide-react'
 import { Dialog } from './app/ui'
-import { matches, type View } from './calendar'
-import { nameIssue } from './catalogNames'
+import type { View } from './calendar'
+import { nameIssue, nameKey as key } from './catalogNames'
 import { ListDot } from './listMarker'
-import { useLibrary } from './store'
+import { useFormDraft, useLibrary, type FormDraft } from './store'
+import { ViewConditions, ViewPreview, useConditions } from './viewConditions'
+import { matches } from './viewRules'
 import './views.css'
 
 const groups = [
@@ -13,7 +15,6 @@ const groups = [
   ['tagsNone', 'None of', 'Exclude any match'],
 ] as const
 type Group = (typeof groups)[number][0]
-const key = (s: string) => s.trim().normalize().toLowerCase()
 
 type TagChoiceProps = {
   choices: string[]
@@ -54,8 +55,8 @@ export function ViewEditor({
 }: {
   current: View | null
   close: () => void
-  save: (v: View) => void
-  remove?: () => void
+  save: (v: View, draft: FormDraft) => void
+  remove?: (draft: FormDraft) => void
 }) {
   const {
     busy,
@@ -70,7 +71,22 @@ export function ViewEditor({
   const opener = useRef<HTMLButtonElement | null>(null)
   const name = v.name.trim()
   const issue = nameIssue('views', name, catalog, current?.id)
-  const view = { ...v, name, lists: dynamic ? [] : v.lists, excludeLists: dynamic ? (v.excludeLists ?? []) : [] }
+  const conditions = useConditions(current)
+  const draft = useFormDraft(
+    JSON.stringify(v),
+    dynamic,
+    search,
+    conditions.days,
+    conditions.soon,
+    JSON.stringify(conditions.value),
+  )
+  const view = {
+    ...v,
+    ...conditions.value,
+    name,
+    lists: dynamic ? [] : v.lists,
+    excludeLists: dynamic ? (v.excludeLists ?? []) : [],
+  }
   const sources = dynamic ? view.excludeLists : v.lists
   const missingSource = !dynamic && !sources.length
   const chosen = groups.flatMap(([group]) => v[group] ?? [])
@@ -94,15 +110,24 @@ export function ViewEditor({
     .map((t) => t.name)
     .filter((t) => !chosen.includes(t) && key(t).includes(key(needle)))
     .sort((a, b) => a.localeCompare(b))
-  const enabled = name && !issue && !stale && !missingSource && !pending && !busy
-  const results = missingSource || stale ? [] : items.filter((i) => matches(i, view))
-  const events = results.filter((i) => i.event).length
-  const tasks = results.length - events
-  const completed = results.filter((i) => !i.event && i.done).length
+  // An untagged item can never satisfy a required tag.
+  const needsTag = !!(v.tagsAll?.length || v.tagsAny?.length)
+  const conflict = needsTag && view.untagged
+  const enabled =
+    name && !issue && !stale && !missingSource && !conditions.invalid && !conflict && !pending && !busy
+  const results = missingSource || stale || conditions.invalid ? [] : items.filter((i) => matches(i, view))
   function closePicker() {
     find('')
     pick(undefined)
     opener.current?.focus()
+  }
+  function setCondition(...[key, on]: Parameters<typeof conditions.set>) {
+    // An open picker could still add a tag that untagged items never have.
+    if (key === 'untagged' && on && picker && picker !== 'tagsNone') {
+      find('')
+      pick(undefined)
+    }
+    conditions.set(key, on)
   }
   function toggleTag(group: Group, tag: string) {
     const tags = v[group] ?? []
@@ -110,14 +135,14 @@ export function ViewEditor({
     closePicker()
   }
   return (
-    <Dialog title={current ? 'Edit view' : 'Save a view'} close={close}>
+    <Dialog title={current ? 'Edit view' : 'Save a view'} close={close} locked={busy}>
       <form
         className="stack viewEditor"
         inert={busy}
         aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault()
-          if (enabled) save(view)
+          if (!draft.retryUnchanged() && enabled) save(view, draft)
         }}
       >
         <label>
@@ -179,6 +204,8 @@ export function ViewEditor({
                   className="addRule"
                   aria-label={'Add tag to ' + title}
                   aria-expanded={picker === group}
+                  disabled={group !== 'tagsNone' && view.untagged}
+                  title={group !== 'tagsNone' && view.untagged ? 'This view shows untagged items' : undefined}
                   onClick={(e) => {
                     if (picker === group) return closePicker()
                     opener.current = e.currentTarget
@@ -248,31 +275,29 @@ export function ViewEditor({
             </div>
           ))}
         </fieldset>
-        <label className="check">
-          <input type="checkbox" checked={!!v.focus} onChange={(e) => set({ ...v, focus: e.target.checked })} />
-          Starred only
-        </label>
+        <ViewConditions
+          conditions={{ ...conditions, set: setCondition }}
+          needsTag={needsTag}
+          starred={!!v.focus}
+          setStarred={(focus) => set({ ...v, focus })}
+        />
         {stale ? (
           <small role="alert" className="danger">
             A selected list or tag changed elsewhere. Reopen this view to see the changes.
           </small>
         ) : (
-          <small role="status">
-            {tasks} {tasks === 1 ? 'task' : 'tasks'}
-            {completed > 0 && ' (' + completed + ' completed)'} · {events} {events === 1 ? 'event' : 'events'} ·
-            Originals stay in their lists.
-          </small>
+          <ViewPreview results={results} />
         )}
         <div className="actions">
           {remove && (
-            <button type="button" className="danger" onClick={remove}>
+            <button type="button" className="danger" onClick={() => remove(draft)}>
               Delete view
             </button>
           )}
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button className="primary" disabled={!enabled}>
+          <button className="primary" disabled={!enabled && !draft.matches()}>
             Save view
           </button>
         </div>

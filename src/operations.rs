@@ -6,7 +6,7 @@ use crate::{
     queries,
     registry::{self, Context, Tool},
 };
-use chrono::Utc;
+use chrono::{SubsecRound, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -181,8 +181,8 @@ fn schedule_changed(old: &Data, new: &Data, seq: i64, inverse: &[changes::Edit])
             || before.done != after.done
             || before.due != after.due
             || before.due_alert != after.due_alert
-            || before.monthly != after.monthly
-            || before.month_anchor != after.month_anchor
+            || before.due_repeat != after.due_repeat
+            || before.completions != after.completions
             || before.timing != after.timing
             || before.plans != after.plans
         {
@@ -390,7 +390,15 @@ async fn apply(
                 commands::run(name, args, &mut data, &ctx)?;
             }
             "import" if matches!(route, Route::Sync { .. }) => {
-                crate::import::apply(&mut data, actor.id, registry::input(args)?, seq)?;
+                let mut additions: Data = registry::input(args)?;
+                // A phone running ahead must not date its captures after
+                // everyone else's. Its own preview shows what it recorded.
+                for at in additions.items.iter_mut().flat_map(|i| &mut i.created_at) {
+                    if *at > ctx.now {
+                        *at = ctx.now.trunc_subsecs(3);
+                    }
+                }
+                crate::import::apply(&mut data, actor.id, additions, seq)?;
             }
             "undo" => {
                 #[derive(Deserialize)]
@@ -426,7 +434,7 @@ async fn apply(
     let removed = if presentation_only {
         Default::default()
     } else {
-        crate::time::prune_overrides(&mut data, ctx.now)
+        crate::time::prune_overrides_after(&s.data, &mut data, ctx.now)
     };
     let unchanged = data == *s.data;
     let seq = if unchanged { s.seq } else { seq };

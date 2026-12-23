@@ -22,7 +22,7 @@ pub struct Edit {
 mod rules;
 pub use rules::{Preference, preference, setting_name, settings_for, stored_preference, validate};
 pub(crate) use rules::{RESERVED_NAMES, name_key, validate_view};
-use rules::{conflict, index_plans, stamp_plans, stamp_row};
+use rules::{conflict, index_plans, index_steps, stamp_plans, stamp_row, stamp_steps};
 
 /// Read the latest planning change in the same snapshot as the query. The
 /// (seq,kind,id) primary key covers this backwards walk. Device preferences,
@@ -94,6 +94,14 @@ pub(crate) async fn undo(
     }
     Ok(())
 }
+
+fn checklists(data: &Data) -> impl Iterator<Item = (Uuid, &[Step])> {
+    data.items
+        .iter()
+        .filter(|item| !item.checklist.is_empty())
+        .map(|item| (item.id, item.checklist.as_slice()))
+}
+
 /// Stamp server revisions only on changed records. Plan changes also touch the
 /// parent revision so an old editor cannot silently replace a newer session.
 pub async fn persist(
@@ -109,6 +117,25 @@ pub async fn persist(
     for id in stamp_plans(new, &originals, seq)? {
         if !undoing && db::changed_after(tx, "plans", &id.to_string(), 0).await? {
             return Err(conflict());
+        }
+    }
+    // Compare both the owning task and the full step (including revision).
+    // Unrelated writes need no step index. A transfer must still be rejected.
+    if checklists(old).ne(checklists(new)) {
+        let mut steps = index_steps(old);
+        for id in stamp_steps(new, &steps, seq)? {
+            if !undoing && db::changed_after(tx, "steps", &id.to_string(), 0).await? {
+                return Err(conflict());
+            }
+            db::log_change(tx, seq, "steps", &id.to_string(), false).await?;
+        }
+        // Only vanished identities need tombstones, including those whose
+        // whole task was removed. Reuse the old index to find them.
+        for step in new.items.iter().flat_map(|i| &i.checklist) {
+            steps.remove(&step.id);
+        }
+        for id in steps.into_keys() {
+            db::log_change(tx, seq, "steps", &id.to_string(), true).await?;
         }
     }
     let current = index_plans(new);

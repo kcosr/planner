@@ -1,14 +1,18 @@
 //! Native attempts against a real SQLite store. Each test starts a fresh plan.
 use axum::http::{HeaderMap, header};
+use chrono::{DateTime, SubsecRound, Utc};
 use planner::{
     auth::{self, Key},
     db::{Database, Snapshot},
-    model::Result,
+    model::{Data, Result},
     operations::{self, sync},
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
+
+#[path = "sync/combined.rs"]
+mod combined;
 
 struct Plan {
     db: Database,
@@ -85,7 +89,7 @@ impl Plan {
         }
     }
     fn attempt(&self, after: i64, action: &str, body: Value) -> Value {
-        json!({"epoch":self.epoch,"protocol":2,"format":self.format,"operation_id":Uuid::new_v4(),
+        json!({"epoch":self.epoch,"protocol":3,"format":self.format,"operation_id":Uuid::new_v4(),
             "after":after,"action":action,"body":body})
     }
     fn batch(&self, after: i64, name: &str, arguments: Value) -> Value {
@@ -221,8 +225,8 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
     }
     for (field, value, code) in [
         ("format", p.format + 1, "wrong_format"),
-        ("protocol", 1, "wrong_format"),
-        ("protocol", 3, "wrong_format"),
+        ("protocol", 2, "wrong_format"),
+        ("protocol", 4, "wrong_format"),
         ("after", 2, "rollback"),
     ] {
         let mut bad = p.task(1, Uuid::new_v4());
@@ -234,7 +238,7 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
             assert!(
                 rejection
                     .message
-                    .contains(if value == 1 { "phone" } else { "server" })
+                    .contains(if value == 2 { "phone" } else { "server" })
             );
         }
         if code == "wrong_format" {
@@ -352,6 +356,9 @@ async fn import_preserves_series_exceptions_order_and_alerts_but_restamps_revisi
                     "month_anchor":31,"skip":["2099-02-28"],"revision":111},
                 {"id":Uuid::new_v4(),"day":"2099-02-27","start":690,"minutes":35,"finished":true},
                 {"id":Uuid::new_v4(),"day":"2099-02-28","start":null,"minutes":0,"order":-1024}
+            ],"checklist":[
+                {"id":Uuid::new_v4(),"title":"Send","revision":70,"order":2048},
+                {"id":Uuid::new_v4(),"title":"Collect","revision":71,"order":1024,"done":true}
             ]}],
         "settings":{"addToTop":true,"reminder_overrides":{(reminder.clone()):{"at":at+60000,"revision":234}}}
     });
@@ -374,6 +381,9 @@ async fn import_preserves_series_exceptions_order_and_alerts_but_restamps_revisi
     orphan["settings"]["reminder_overrides"] =
         json!({(format!("{reminder}-expired")):{"at":null,"revision":4}});
     assert!(p.push(&p.attempt(1, "import", orphan)).await.is_err());
+    let mut repeated = additions.clone();
+    repeated["items"][0]["checklist"][1]["id"] = repeated["items"][0]["checklist"][0]["id"].clone();
+    assert!(p.push(&p.attempt(1, "import", repeated)).await.is_err());
     assert_eq!(p.snapshot().await.seq, 1);
     let req = p.attempt(1, "import", additions.clone());
     let ack = p.push(&req).await.unwrap();
@@ -399,6 +409,12 @@ async fn import_preserves_series_exceptions_order_and_alerts_but_restamps_revisi
     ));
     assert!(item.plans[1].finished);
     assert_eq!(item.plans[2].order, -1024);
+    let steps: Vec<_> = item
+        .checklist
+        .iter()
+        .map(|s| (s.title.as_str(), s.done, s.revision))
+        .collect();
+    assert_eq!(steps, [("Collect", true, 2), ("Send", false, 2)]);
     assert_eq!(
         s.data.settings[&format!("device/{}/addToTop", p.device)],
         true
@@ -416,6 +432,65 @@ async fn import_preserves_series_exceptions_order_and_alerts_but_restamps_revisi
     );
     assert_eq!(p.push(&overwrite).await.unwrap_err().code, "invalid_input");
     assert_eq!(p.snapshot().await.seq, 2);
+}
+
+#[tokio::test]
+async fn an_import_from_a_phone_running_ahead_is_captured_no_later_than_now() {
+    let mut p = Plan::new().await;
+    // A restored plan can already hold a later time. An import leaves it alone.
+    p.push(&p.task(1, Uuid::new_v4())).await.unwrap();
+    sqlx::query("UPDATE items SET body=json_set(body,'$.created_at','2098-03-01T08:00:00Z')")
+        .execute(&p.db.pool)
+        .await
+        .unwrap();
+    p.db = Database::open(&p._temp.path().join("local.sqlite"), chrono_tz::UTC)
+        .await
+        .unwrap();
+    let existing = p.snapshot().await.data.items[0].clone();
+    let time = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
+    assert_eq!(existing.created_at, Some(time("2098-03-01T08:00:00Z")));
+
+    let past = "2020-01-12T01:01:00.123456789Z";
+    let future = "2099-05-01T23:09:44Z";
+    let item = |title: &str| json!({"id":Uuid::new_v4(),"list":p.inbox,"title":title});
+    let mut items = json!([
+        item("Past"),
+        item("Future"),
+        item("Unknown"),
+        item("Left out")
+    ]);
+    items[0]["created_at"] = json!(past);
+    items[1]["created_at"] = json!(future);
+    items[2]["created_at"] = Value::Null;
+    let additions = json!({"lists":[],"tags":[],"views":[],"settings":{},"items":items});
+    let captured = |s: &Data| -> Vec<_> {
+        let rows = items.as_array().unwrap().iter();
+        rows.map(|row| {
+            let found = s.items.iter().find(|i| json!(i.id) == row["id"]);
+            found.unwrap().created_at
+        })
+        .collect()
+    };
+
+    let req = p.attempt(2, "import", additions);
+    let sent = Utc::now().trunc_subsecs(3);
+    let ack = p.push(&req).await.unwrap();
+    let received = Utc::now();
+    assert_eq!(ack, json!({"seq":3,"undoable":false}));
+    let saved = p.snapshot().await.data;
+    let times = captured(&saved);
+    let capped = times[1].unwrap();
+    assert!(sent <= capped && capped <= received, "{capped}");
+    assert_eq!(times, [Some(time(past)), Some(capped), None, None]);
+    let kept = saved.items.iter().find(|i| i.id == existing.id);
+    assert_eq!(kept, Some(&existing));
+
+    // A retry repeats the request as it was sent and changes nothing.
+    assert_eq!(p.push(&req).await.unwrap(), ack);
+    assert_eq!(p.settle(&req).await.unwrap(), ack);
+    let retried = p.snapshot().await;
+    assert_eq!(retried.seq, 3);
+    assert_eq!(retried.data, saved);
 }
 
 #[tokio::test]
@@ -539,7 +614,7 @@ async fn cached_alarms_survive_presentation_edits_and_track_pruning_and_undo() {
     let restored = p.snapshot().await;
     assert_eq!(
         restored.data.settings["reminder_overrides"][&alert.id],
-        json!({"revision":6,"at":null})
+        json!({"revision":6,"at":null,"dismissed_snooze":alert.at+60000})
     );
     assert!(planner::time::alarms(&restored.data, from, from).is_empty());
 }
@@ -655,4 +730,144 @@ async fn creating_and_removing_plain_tasks_keeps_the_alarm_clock_until_a_reminde
         .await
         .unwrap();
     assert_eq!(p.alarm_seq().await, 6);
+}
+
+#[tokio::test]
+async fn checklist_attempts_replay_undo_and_leave_the_alarm_clock_alone() {
+    let p = Plan::new().await;
+    let (desktop, _) = pair(&p.db, false).await;
+    let (task, first, second) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let mut create = p.task(1, task);
+    create["body"]["steps"][0]["arguments"]["checklist"] =
+        json!([{"id":first,"title":"Pack"},{"id":second,"title":"Leave"}]);
+    // A row made earlier in the same attempt has revision zero until commit.
+    create["body"]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"complete_step","arguments":{"id":first,"expected_revision":0}}));
+    let ack = p.push(&create).await.unwrap();
+    assert_eq!(p.push(&create).await.unwrap(), ack);
+    let steps = async || {
+        p.snapshot().await.data.items[0]
+            .checklist
+            .iter()
+            .map(|s| (s.id, s.title.clone(), s.done, s.revision))
+            .collect::<Vec<_>>()
+    };
+    let original = [
+        (first, "Pack".to_owned(), true, 2),
+        (second, "Leave".to_owned(), false, 2),
+    ];
+    assert_eq!(steps().await, original);
+
+    let edit = p.attempt(
+        2,
+        "batch",
+        json!({"steps":[
+            {"name":"delete_step","arguments":{"id":first,"expected_revision":2}},
+            {"name":"rename_step","arguments":{"id":second,"expected_revision":2,"title":"Go"}}
+        ]}),
+    );
+    p.push(&edit).await.unwrap();
+    assert_eq!(steps().await, [(second, "Go".to_owned(), false, 3)]);
+    p.push(&p.attempt(3, "undo", json!({"undo_id":edit["operation_id"]})))
+        .await
+        .unwrap();
+    assert_eq!(
+        steps().await,
+        [
+            (first, "Pack".to_owned(), true, 4),
+            (second, "Leave".to_owned(), false, 4)
+        ]
+    );
+    assert_eq!(p.alarm_seq().await, 1);
+
+    // Undo belongs to the whole task, so a later step edit elsewhere blocks it.
+    let check = p.batch(
+        4,
+        "complete_step",
+        json!({"id":second,"expected_revision":4}),
+    );
+    p.push(&check).await.unwrap();
+    operations::edit(
+        &p.db,
+        &desktop,
+        "batch",
+        json!({"operation_id":Uuid::new_v4(),
+        "steps":[{"name":"reopen_step","arguments":{"id":first,"expected_revision":4}}]}),
+    )
+    .await
+    .unwrap();
+    let undo = p.attempt(6, "undo", json!({"undo_id":check["operation_id"]}));
+    assert_eq!(p.push(&undo).await.unwrap_err().code, "conflict");
+    assert!(steps().await[1].2);
+}
+
+#[tokio::test]
+async fn a_removed_step_retires_its_identity_except_for_undo() {
+    let p = Plan::new().await;
+    let (task, other, step) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let checklist = json!([{"id":step,"title":"Pack"}]);
+    let mut create = p.task(1, task);
+    create["body"]["steps"][0]["arguments"]["checklist"] = checklist.clone();
+    p.push(&create).await.unwrap();
+    p.push(&p.task(2, other)).await.unwrap();
+
+    let reuse = async |after: i64| {
+        let mut nested = p.task(after, Uuid::new_v4());
+        nested["body"]["steps"][0]["arguments"]["checklist"] = checklist.clone();
+        let import = json!({"lists":[],"tags":[],"views":[],"settings":{},"items":[
+            {"id":Uuid::new_v4(),"list":p.inbox,"title":"Imported","checklist":checklist}
+        ]});
+        for request in [
+            p.batch(
+                after,
+                "create_step",
+                json!({"id":step,"task_id":other,"title":"Again"}),
+            ),
+            nested,
+            p.attempt(after, "import", import),
+        ] {
+            assert_eq!(p.push(&request).await.unwrap_err().code, "conflict");
+        }
+        assert_eq!(p.snapshot().await.seq, after);
+    };
+    let remove = p.batch(3, "delete_step", json!({"id":step,"expected_revision":2}));
+    p.push(&remove).await.unwrap();
+    reuse(4).await;
+    p.push(&p.attempt(4, "undo", json!({"undo_id":remove["operation_id"]})))
+        .await
+        .unwrap();
+    let restored = p.snapshot().await;
+    let item = restored.data.items.iter().find(|i| i.id == task).unwrap();
+    assert_eq!(
+        (item.checklist[0].id, item.checklist[0].revision),
+        (step, 5)
+    );
+
+    // Removing the task retires its steps too.
+    let remove = p.batch(5, "delete_task", json!({"id":task,"expected_revision":5}));
+    p.push(&remove).await.unwrap();
+    reuse(6).await;
+    p.push(&p.attempt(6, "undo", json!({"undo_id":remove["operation_id"]})))
+        .await
+        .unwrap();
+
+    // Undoing a creation retires the step as well.
+    let added = Uuid::new_v4();
+    let create = p.batch(
+        7,
+        "create_step",
+        json!({"id":added,"task_id":other,"title":"New"}),
+    );
+    p.push(&create).await.unwrap();
+    p.push(&p.attempt(8, "undo", json!({"undo_id":create["operation_id"]})))
+        .await
+        .unwrap();
+    let again = p.batch(
+        9,
+        "create_step",
+        json!({"id":added,"task_id":other,"title":"New"}),
+    );
+    assert_eq!(p.push(&again).await.unwrap_err().code, "conflict");
 }

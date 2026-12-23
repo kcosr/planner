@@ -1,14 +1,25 @@
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
 import { uid } from './calendar'
 import { bundled, onChange, request } from './offline'
-import { Coordinator, PlannerUpdated, applyPull, snapshot, syncProtocol, type Feed, type Pull } from './feed'
-import { commandsFor, type Library, type SaveOptions, type Snapshot } from './records'
+import { Coordinator, PlannerUpdated, applyPull, phoneSnapshot, syncProtocol, type Feed, type Pull } from './feed'
+import { commandsFor, type Library, type SaveOptions, type SaveOutcome, type Snapshot } from './records'
 export type { Library, Snapshot }
 
-export type Alarm = { id: string; revision: number; at: number; title: string; body: string; item_id: string }
+export type Alarm = {
+  id: string
+  revision: number
+  at: number
+  title: string
+  body: string
+  item_id: string
+  plan_id: string | null
+  /** Local date of the occurrence or deadline, not of a snoozed delivery. */
+  day: string
+  kind: 'session' | 'event' | 'day' | 'due'
+}
 type Schedule = { alarm_seq: number; enabled: boolean; through: number; alarms: Alarm[] }
-type Fault = { message: string; retry?: () => void }
+type Fault = { message: string; retry?: () => void; preference?: { key: string; previous: unknown } }
 type State = {
   status: 'loading' | 'ready' | 'unpaired' | 'error'
   library: Library
@@ -40,6 +51,7 @@ let feed: Feed
 let coordinator: Coordinator
 let epoch = 0
 let lastUndo: string | undefined
+let undoSeq = -1
 let source: EventSource | undefined
 let timer: number | undefined
 let reconnect: number | undefined
@@ -67,14 +79,88 @@ function settings() {
   }
   return result
 }
-function fail(e: unknown, retry?: () => void) {
+function fail(e: unknown, retry?: () => void, preference?: Fault['preference']) {
   if (state.status === 'unpaired') return
   const message = e instanceof Error ? e.message : 'Could not save. Check the connection and retry.'
-  emit({ fault: { message, retry } })
+  emit({ fault: { message, retry, preference } })
 }
 export function dismissError() {
   emit(state.fault ? { fault: undefined } : { alarmFault: undefined })
 }
+/** Whether the plan still has an item just saved. Without a fresh copy, assume that it does. */
+export const stillSaved = (id: string) => state.offline || feed.byId.has(id)
+/** Withdraw the notice that offers this retry. Any other error stays. */
+export function dismissRetry(retry?: () => void) {
+  if (retry && state.fault?.retry === retry) dismissError()
+}
+/** A form owns its Retry until it closes. A reply may finish only the
+ * original draft, even if the same form is still open with different edits. */
+export function useFormDraft(...fields: unknown[]) {
+  const shown = useRef<unknown[] | undefined>(undefined)
+  const pendingRetry = useRef<{ retry: () => void; fields: unknown[]; intent: string } | undefined>(undefined)
+  const [unconfirmed, hold] = useState(false)
+  useLayoutEffect(() => {
+    shown.current = fields
+  })
+  function discard() {
+    dismissRetry(pendingRetry.current?.retry)
+    pendingRetry.current = undefined
+    if (shown.current) hold(false)
+  }
+  useLayoutEffect(
+    () => () => {
+      shown.current = undefined
+      discard()
+    },
+    [],
+  )
+  function current() {
+    const live = shown.current
+    return !!live && fields.every((value, i) => Object.is(value, live[i]))
+  }
+  function matches(intent = 'save') {
+    const held = pendingRetry.current
+    return held?.intent === intent && held.fields.every((value, i) => Object.is(value, fields[i]))
+  }
+  return {
+    discard,
+    current,
+    unconfirmed,
+    matches,
+    retryUnchanged(intent = 'save') {
+      if (!matches(intent)) return false
+      pendingRetry.current!.retry()
+      return true
+    },
+    offerRetry(message: string) {
+      const held = pendingRetry.current
+      if (!held) return false
+      emit({ fault: { message, retry: held.retry } })
+      return true
+    },
+    remember(retry?: () => void, intent = 'save', title?: string) {
+      if (pendingRetry.current?.retry !== retry) discard()
+      if (!retry) return
+      if (!shown.current) {
+        // Leaving while the request was in flight withdraws the action,
+        // but a late delivery failure must remain visible.
+        if (state.fault?.retry === retry) {
+          const item = title ? ' for “' + title + '”' : ''
+          emit({
+            fault: {
+              message: 'Could not confirm the save' + item + '. Check the saved item before trying again.',
+            },
+          })
+        }
+      } else {
+        pendingRetry.current = { retry, fields, intent }
+        hold(true)
+      }
+    },
+  }
+}
+export type FormDraft = ReturnType<typeof useFormDraft>
+
 function disconnect() {
   source?.close()
   window.clearInterval(timer)
@@ -90,6 +176,7 @@ function stop() {
   endSession()
   epoch++
   lastUndo = undefined
+  undoSeq = -1
   loadingAlarms = undefined
   pending.clear()
   committed.clear()
@@ -107,14 +194,17 @@ window.addEventListener('planner:unpaired', () => {
 const suspended = () => Boolean(window.PlannerAndroid && document.hidden)
 let loadingAlarms: { version: number; task: Promise<void> } | undefined
 let extendAt = 0
-let active: string[] = []
-export function trackAlerts(cards: Alarm[]) {
-  active = cards.map((a) => a.id)
+// Alerts on screen can be older than the delivery window. Keep asking for them.
+type Shown = Pick<Alarm, 'id' | 'at'>
+const tracked = new Set<Shown[]>()
+export function trackAlerts(alerts: Shown[]) {
+  const shown = alerts.map(({ id, at }) => ({ id, at }))
+  tracked.add(shown)
   return () => {
-    active = []
+    tracked.delete(shown)
   }
 }
-function checkAlarms() {
+function checkAlarms(): Promise<void> | undefined {
   const current = epoch,
     version = feed.raw.alarm_seq
   if (loadingAlarms?.version === version) return loadingAlarms.task
@@ -123,15 +213,24 @@ function checkAlarms() {
   async function load() {
     try {
       const from = Date.now() - 30 * 60000
+      const active = [...tracked].flat()
       const alarms = bundled
         ? await request<Schedule>('alarms', { from, active })
-        : await api<Schedule>('/api/alarms?from=' + from, active.length ? { active } : undefined)
-      if (current !== epoch || feed.raw.alarm_seq !== version) return
-      if (alarms.alarm_seq === version) {
-        extendAt = Date.now() + 86400000
-        emit({ alarms, alarmPending: false, alarmFault: undefined })
-      } else if (alarms.alarm_seq > version) void catchUp(alarms.alarm_seq)
-      else throw Error('Stale reminder schedule')
+        : await api<Schedule>(
+            '/api/alarms?from=' + from,
+            active.length ? { active: [...new Set(active.map((a) => a.id))] } : undefined,
+          )
+      if (current !== epoch) return
+      if (feed.raw.alarm_seq === version && alarms.alarm_seq > version) {
+        if (!(await catchUp(alarms.alarm_seq))) throw Error('Could not refresh the plan')
+        if (current !== epoch) return
+      }
+      // An explicit notification lookup must follow the newer feed even while
+      // its WebView is hidden and automatic schedule refresh is suspended.
+      if (feed.raw.alarm_seq !== version) return await checkAlarms()
+      if (alarms.alarm_seq !== version) throw Error('Stale reminder schedule')
+      extendAt = Date.now() + 86400000
+      emit({ alarms, alarmPending: false, alarmFault: undefined })
     } catch {
       if (current === epoch && feed.raw.alarm_seq === version)
         emit({
@@ -170,8 +269,9 @@ async function readPhone(previous?: Feed) {
     void start()
     return
   }
-  const next = snapshot({ ...local, format: 1 })
+  const next = phoneSnapshot({ ...local, format: 1 }, previous)
   lastUndo = local.undo_id ?? undefined
+  undoSeq = local.seq
   return next
 }
 async function readBrowser(full: boolean, previous?: Feed): Promise<Feed | undefined> {
@@ -218,6 +318,8 @@ async function pull(full: boolean) {
   if (next !== previous) {
     feed = next
     for (const [key, ack] of committed) if (ack.seq <= feed.raw.seq) committed.delete(key)
+    const failed = state.fault?.preference
+    if (failed && !samePreference(failed.key, failed.previous)) dismissError()
     if (refresh && !bundled && !document.hidden) window.PlannerAndroid?.refresh()
     if (refresh || previous?.library !== next.library || cursor?.settings !== next.raw.settings || state.offline)
       emit({
@@ -337,8 +439,14 @@ async function write(action: Action, data: Record<string, unknown>): Promise<Rec
     return send()
   }
 }
-async function change(action: Action, body: Record<string, unknown>, approved = false): Promise<boolean> {
-  if (state.updated || state.busy || state.status !== 'ready') return false
+// An ignored attempt sent nothing new, or its reply belongs to a closed plan.
+async function change(
+  action: Action,
+  body: Record<string, unknown>,
+  { allowLate, conflict, attempt }: Pick<SaveOptions, 'allowLate' | 'conflict' | 'attempt'> = {},
+  retry: () => void = () => void change(action, body),
+): Promise<Receipt | Exclude<SaveOutcome, 'saved'> | 'ignored'> {
+  if (state.updated || state.busy || state.status !== 'ready') return 'ignored'
   const current = epoch
   emit({ busy: true, fault: undefined })
   try {
@@ -349,17 +457,17 @@ async function change(action: Action, body: Record<string, unknown>, approved = 
         break
       } catch (e) {
         if (!(e instanceof ApiError && e.problem.code === 'deadline_warning')) throw e
-        const warning = e.problem.details as { step: number; confirm_past_due: { day: string; due: string } }
+        // A copied task lists one decision for each plan past its deadline.
+        type Decision = { day: string; due: string }
+        const warning = e.problem.details as { step: number; confirm_past_due: Decision | Decision[] }
+        const [{ due }] = [warning.confirm_past_due].flat()
         const step = (body.steps as ReturnType<typeof commandsFor>['steps'])[warning.step]
         if (!step || step.arguments.confirm_past_due) throw e
-        if (!approved) {
+        if (!allowLate) {
           const go = await new Promise<boolean>((resolve) => {
             emit({
               deadline: {
-                message:
-                  'This schedule includes work after ' +
-                  warning.confirm_past_due.due +
-                  '. Keep the deadline and schedule anyway?',
+                message: 'This schedule includes work after ' + due + '. Keep the deadline and schedule anyway?',
                 decide(ok) {
                   emit({ deadline: undefined })
                   resolve(ok)
@@ -367,22 +475,40 @@ async function change(action: Action, body: Record<string, unknown>, approved = 
               },
             })
           })
-          if (!go || current !== epoch) return false
+          if (current !== epoch) return 'ignored'
+          if (!go) {
+            if (attempt) attempt.batch = undefined
+            return 'rejected'
+          }
         }
         step.arguments.confirm_past_due = warning.confirm_past_due
       }
     }
-    if (current !== epoch) return false
-    lastUndo = result.undoable ? String(body.operation_id) : undefined
-    emit({ canUndo: !!lastUndo })
-    await catchUp(result.seq)
-    return current === epoch
-  } catch (e) {
-    if (current === epoch) {
-      if (e instanceof ApiError && e.problem.code === 'conflict') void recover()
-      fail(e, e instanceof ApiError && !e.problem.retryable ? undefined : () => void change(action, body))
+    if (current !== epoch) return 'ignored'
+    // A delayed receipt for an older save confirms it, but the server
+    // retains only the latest reversible action for this device.
+    if (result.seq > undoSeq && (result.undoable || action === 'undo')) {
+      undoSeq = result.seq
+      lastUndo = result.undoable ? String(body.operation_id) : undefined
+      emit({ canUndo: !!lastUndo })
     }
-    return false
+    await catchUp(result.seq)
+    return current === epoch ? result : 'ignored'
+  } catch (e) {
+    const final = e instanceof ApiError && !e.problem.retryable
+    // A refusal means this request never took effect. Build the next one afresh.
+    if (attempt && final) attempt.batch = undefined
+    if (current !== epoch) return 'ignored'
+    const code = e instanceof ApiError ? e.problem.code : undefined
+    if (code === 'conflict' && conflict) {
+      await recover()
+      if (current === epoch) conflict()
+      return 'rejected'
+    }
+    if (code === 'conflict' || code === 'stale_alert') void recover()
+    if (code === 'stale_alert') alertChanged()
+    else fail(e, final ? undefined : retry)
+    return final ? 'rejected' : 'unknown'
   } finally {
     if (current === epoch) emit({ busy: false })
   }
@@ -396,18 +522,51 @@ export function useLibrary() {
     catalog: { device_id: base.device_id, lists: base.lists, tags: base.tags, views: base.views },
     busy,
     canUndo,
-    save: async (next: Library, _message: string, options: SaveOptions = {}) => {
+    sequence: base.seq,
+    refresh: catchUp,
+    save: async (next: Library, _message: string, options: SaveOptions & { verifyUnchanged?: boolean } = {}) => {
       try {
         if (current !== epoch) return false
-        const batch = commandsFor(base, next, options, byId)
-        if (!batch.steps.length) return true
-        return change('batch', { operation_id: uid(), ...batch }, options.allowLate)
+        const { attempt } = options
+        const batch = attempt?.batch ?? commandsFor(base, next, options, byId)
+        if (attempt && batch.steps.length) attempt.batch = batch
+        if (!batch.steps.length && options.verifyUnchanged) {
+          // A reverted draft can match the old local snapshot even though
+          // the first edit has already committed. Verify before closing.
+          const refreshed = await catchUp()
+          if (current !== epoch || !refreshed || feed.raw.seq !== base.seq) {
+            if (current === epoch)
+              emit({
+                fault: {
+                  message: 'Check the earlier save with Retry before saving these changes.',
+                  retry: state.fault?.retry,
+                },
+              })
+            return false
+          }
+        }
+        const body = { operation_id: attempt?.operation ?? uid(), ...batch, alert: options.alert }
+        const retry = () => {
+          options.onRetry?.()
+          void send()
+        }
+        const send = async () => {
+          const result = batch.steps.length ? await change('batch', body, options, retry) : 'saved'
+          if (typeof result === 'object') {
+            options.settled?.('saved', retry, { seq: result.seq, library: feed.library, lists: feed.raw.lists })
+            return true
+          }
+          if (result !== 'ignored') options.settled?.(result, retry)
+          return result === 'saved'
+        }
+        return send()
       } catch (e) {
         fail(e)
         return false
       }
     },
-    undo: async () => (lastUndo ? change('undo', { operation_id: uid(), undo_id: lastUndo }) : false),
+    undo: async () =>
+      !!lastUndo && typeof (await change('undo', { operation_id: uid(), undo_id: lastUndo })) === 'object',
   }
 }
 export const useSettingsData = () => useStore().settings
@@ -430,6 +589,8 @@ const preferenceLabels: Record<string, string> = {
   desktop: 'Desktop layout',
   phone: 'Phone layout',
   singleKeys: 'Keyboard shortcuts',
+  showListNames: 'Show list names',
+  showTags: 'Show tags',
   addToTop: 'Add to top',
   confirmDayRemoval: 'Day list removal confirmation',
   confirmUnschedule: 'Unscheduling confirmation',
@@ -437,16 +598,27 @@ const preferenceLabels: Record<string, string> = {
   compact: 'Hide empty hours',
 }
 let saves = Promise.resolve(true)
+function samePreference(key: string, previous: unknown) {
+  return JSON.stringify(settings()[key] ?? null) === JSON.stringify(previous)
+}
 export function setPreference(key: string, next: unknown): Promise<boolean> {
+  return savePreference(key, next)
+}
+function savePreference(key: string, next: unknown, retry?: { previous: unknown }): Promise<boolean> {
   if (state.updated || state.status !== 'ready') return Promise.resolve(false)
   const current = epoch,
     op = uid(),
     value = next ?? null
+  if (state.fault?.preference?.key === key) dismissError()
   pending.set(key, { value, op })
   emit({ settings: settings() })
   saves = saves.then(async () => {
     if (current !== epoch || pending.get(key)?.op !== op) return false
-    const previous = committed.has(key) ? committed.get(key)!.value : (feed.raw.settings[key] ?? null)
+    const previous = retry
+      ? retry.previous
+      : committed.has(key)
+        ? committed.get(key)!.value
+        : (feed.raw.settings[key] ?? null)
     try {
       const ack = await write('preference', { operation_id: op, key, previous, value })
       if (current !== epoch) return false
@@ -468,8 +640,9 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
           ),
           () => {
             dismissError()
-            void setPreference(key, value)
+            if (current === epoch && samePreference(key, previous)) void savePreference(key, value, { previous })
           },
+          { key, previous },
         )
       return false
     } finally {
@@ -481,23 +654,54 @@ export function setPreference(key: string, next: unknown): Promise<boolean> {
   })
   return saves
 }
-export async function actOnAlarm(alarm: Alarm, minutes?: number) {
+// Android may deliver a tap before the WebView becomes visible again.
+export async function refreshNotificationPlan() {
   if (state.updated || state.status !== 'ready') return false
+  if (!bundled) return true
   const current = epoch
-  if (!state.alarms || state.alarmPending) await checkAlarms()
-  if (current !== epoch || state.alarmPending) return false
-  const trigger = state.alarms?.alarms.find((a) => a.id === alarm.id && a.at === alarm.at)
-  const item = feed.byId.get(alarm.item_id)
-  if (!trigger || !item) {
-    fail(Error('This reminder changed. Check the current schedule.'))
-    return false
-  }
+  if (await catchUp()) return current === epoch
+  if (current === epoch) fail(Error('Could not open this notification. Check the plan and try again.'))
+  return false
+}
+// Confirm that an alert still exists as it was shown. One that arrived through
+// a notification can be missing from the loaded schedule, so ask for it by ID.
+export async function findAlarm(id: string, at: number, notification = false) {
+  if (state.updated || state.status !== 'ready') return
+  const current = epoch
+  const find = () =>
+    current === epoch && !state.alarmPending
+      ? state.alarms?.alarms.find((a) => a.id === id && a.at === at)
+      : undefined
+  const release = trackAlerts([{ id, at }])
   try {
-    const result = await write(minutes ? 'snooze_reminder' : 'dismiss_reminder', {
-      id: alarm.id,
+    if (notification && !(await refreshNotificationPlan())) return
+    await loadingAlarms?.task
+    let alarm = find()
+    if (alarm || current !== epoch) return alarm
+    const before = state.alarms
+    extendAt = 0
+    await checkAlarms()
+    alarm = find()
+    // A failed refresh reports itself and proves nothing about this alert.
+    if (!alarm && current === epoch && !state.alarmPending && state.alarms !== before) alertChanged()
+    return alarm
+  } finally {
+    release()
+  }
+}
+export const alertChanged = () => fail(Error('This reminder changed. Check the current schedule.'))
+/** Snooze to a time in UTC milliseconds, or dismiss without one. */
+export async function actOnAlarm({ id, at }: Shown, until?: number) {
+  const current = epoch
+  const trigger = await findAlarm(id, at)
+  if (!trigger || current !== epoch) return false
+  const item = feed.byId.get(trigger.item_id)
+  try {
+    const result = await write(until === undefined ? 'dismiss_reminder' : 'snooze_reminder', {
+      id,
       operation_id: uid(),
-      expected_revision: Math.max(trigger.revision, item.revision),
-      until: minutes ? Date.now() + minutes * 60000 : undefined,
+      expected_revision: Math.max(trigger.revision, item?.revision ?? 0),
+      until,
     })
     if (current !== epoch) return false
     await catchUp(result.seq)
