@@ -332,7 +332,7 @@ final class Reminders {
                         var valid = current.valid();
                         posted.forEach((tag, post) -> {
                             var alert = valid.get(post.key);
-                            if (alert == null) withdrawn.add(tag);
+                            if (alert == null || alert.expired(now)) withdrawn.add(tag);
                             else if (!alert.face(now).equals(post.face)) outdated.put(tag, alert);
                         });
                     }
@@ -364,8 +364,10 @@ final class Reminders {
             long wake = delivery.wake(mode.equals("setup"), expiry);
             boolean posting = !screen.showing() && !due.isEmpty();
             // Keep a wake within the late window until all OS posts are acknowledged.
-            if (posting) arm(app, System.currentTimeMillis() + RETRY_MS);
-            else arm(app, wake);
+            if (posting) {
+                long retry = System.currentTimeMillis() + RETRY_MS;
+                arm(app, wake == 0 ? retry : Math.min(wake, retry));
+            } else arm(app, wake);
             if (!next.enabled()) cancelNotifications(app);
             for (var tag : withdrawn) app.getSystemService(NotificationManager.class).cancel(tag, NOTIFICATION);
             // A session can move under a fixed reminder time. Describe and act on
@@ -377,7 +379,8 @@ final class Reminders {
             boolean background = background(app);
             String upgrade = upgrade(app, mode);
             for (var alert : due) {
-                if (alert.at() < System.currentTimeMillis() - AlarmQueue.LATE_WINDOW_MS
+                long now = System.currentTimeMillis();
+                if (alert.expired(now) || alert.at() < now - AlarmQueue.LATE_WINDOW_MS
                         || delivery.alreadyPosted(alert, posted.keySet(), upgrade)) continue;
                 if (screen.accepts(alert.at(), background)) {
                     try {
@@ -462,9 +465,14 @@ final class Reminders {
     }
 
     private static void notifyAlarm(Context context, String plan, AlarmQueue.Alert alert, String tag) {
+        long now = System.currentTimeMillis();
+        var manager = context.getSystemService(NotificationManager.class);
+        if (alert.expired(now)) {
+            manager.cancel(tag, NOTIFICATION);
+            return;
+        }
         var tap = PendingIntent.getActivity(context, 0, AlertLink.item(alert.item()).intent(context),
                 PendingIntent.FLAG_IMMUTABLE);
-        long now = System.currentTimeMillis();
         var face = new Bundle();
         face.putString(FACE, alert.face(now));
         var notification = new Notification.Builder(context, CHANNEL)
@@ -480,11 +488,14 @@ final class Reminders {
             }
             // Before the first complete download there is no local plan to change.
             if (alert.work() != null) {
+                // Android can retire the card even if an inexact wake is delayed.
+                long end = alert.work().expiresAt();
+                if (end > now) notification.setTimeoutAfter(end - now);
                 var picker = PendingIntent.getActivity(context, 0,
                         AlertActivity.intent(context, plan, tag, alert, now), PendingIntent.FLAG_IMMUTABLE);
                 notification.addAction(action(context, R.string.alert_more, picker, true));
             }
-            context.getSystemService(NotificationManager.class).notify(tag, NOTIFICATION, notification.build());
+            manager.notify(tag, NOTIFICATION, notification.build());
         } catch (JSONException impossible) {
             throw new AssertionError(impossible);
         } catch (SecurityException permissionChanged) {

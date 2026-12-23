@@ -26,15 +26,18 @@ import {
   allPlans,
   dateLabel,
   isMissed,
+  isRoutine,
   name,
   overdue,
   range,
   today,
   type Item,
+  type Plan,
 } from './calendar'
 import { doneOn, recurring, repeatSummary, skipTo } from './deadlines'
 import { isKept, keepAction, useKeptLists } from './keepOnList'
 import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './organizer'
+import { dayBlockReason } from './reschedule'
 import { excludesTag, matches, viewLists, viewSummary } from './viewRules'
 
 type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
@@ -69,7 +72,7 @@ function when(d: number) {
 }
 function taskPlan(x: Item, kept: boolean) {
   const next = upcomingPlans(x)
-    .filter((p) => !p.finished)
+    .filter((p) => !p.finished && (!p.routine || p.day >= today))
     .sort((a, b) => a.day - b.day)[0]
   return !x.plans.length
     ? kept
@@ -77,7 +80,9 @@ function taskPlan(x: Item, kept: boolean) {
       : 'Unscheduled'
     : next
       ? when(next.day) + (next.start === null ? ' · Day list' : ' · ' + range(next.start, next.minutes, next.day))
-      : 'Finished'
+      : x.plans.every((p) => p.finished)
+        ? 'Finished'
+        : 'No upcoming plan'
 }
 function highlight(text: string, q: string[]) {
   const parts = q.flatMap((t) => (t ? [t.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')] : []))
@@ -90,6 +95,7 @@ type Popup = 'settings' | 'reminders' | 'access' | 'appearance' | 'shortcuts' | 
 export function Finder({
   o,
   selection,
+  checkSuggestion,
   several,
   undo,
   go,
@@ -100,7 +106,8 @@ export function Finder({
   showDate,
 }: {
   o: Organize
-  selection: { id: string; placement?: string; selectable: boolean } | null
+  selection: { id: string; placement?: string; selectable: boolean; planningDay?: number } | null
+  checkSuggestion: (i: Item, day: number) => void
   /** Add several tasks to the list or date on screen. */
   several?: () => void
   undo?: () => void
@@ -153,14 +160,14 @@ export function Finder({
     const counts = new Map<string, number>()
     for (const i of o.items)
       if (!i.event && !i.done && matches(i, o.active)) counts.set(i.list, (counts.get(i.list) ?? 0) + 1)
-    const keywords = (i: Item, day?: number) =>
+    const keywords = (i: Item, placement?: Plan) =>
       [
         i.list,
         i.notes,
         ...i.checklist.map((s) => s.title),
         i.url,
         ...i.tags.map((t) => '#' + t),
-        (day === undefined ? i.done : doneOn(i, { day })) ? 'done completed' : 'open',
+        doneOn(i, placement) ? 'done completed' : 'open',
         recurring(i) ? 'repeating ' + repeatSummary(i) : '',
         i.focus ? 'starred' : '',
         isKept(i, keptLists) ? 'kept on list' : '',
@@ -173,36 +180,59 @@ export function Finder({
     }
     if (selection) {
       const i = byId.get(selection.id)
-      if (i) {
-        const [planId, at] = selection.placement?.split('@') ?? []
-        const raw = i.plans.find((p) => p.id === planId)
-        const p = raw && at ? occurrences(raw, Number(at), Number(at))[0] : raw
+      const [planId, at] = selection.placement?.split('@') ?? []
+      const raw = i?.plans.find((p) => p.id === planId)
+      const p = raw && at ? occurrences(raw, Number(at), Number(at))[0] : raw
+      // A sync can detach the selected date while Search is open. Its
+      // commands must never fall back to acting on the whole task.
+      if (i && (!selection.placement || p?.id === selection.placement)) {
         command(i.event ? 'Edit appointment' : 'Edit task', i.title, () => o.open(i, p))
         if (!i.event) {
-          command('Task actions', i.title, () => o.more(i, { placement: p }))
+          const date = selection.planningDay
+          const planningDay = date === undefined ? undefined : Math.max(date, today)
+          command('Task actions', i.title, () => o.more(i, { placement: p, planningDay }))
           command(i.checklist.length ? 'Checklist' : 'Add checklist', i.title, () => o.checklist(i))
           command('Move to list', i.title, () => o.more(i, { moveOnly: true }))
           command('Duplicate task', i.title, () => o.duplicate(i))
           if (selection.selectable) command('Select tasks', i.title, () => o.select(i))
           const keep = keepAction(i, keptLists)
           if (keep) command(keep.label, i.title, () => o.save(keep.next, keep.message))
-          command(doneOn(i, p) ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i, p))
+          const done = doneOn(i, p)
+          if (date !== undefined) command('Complete task', i.title, () => checkSuggestion(i, date))
+          else if (p && isRoutine(p) && !i.done && (p.finished || !done))
+            command(done ? 'Reopen Day entry' : 'Complete Day entry', i.title + ' · ' + when(p.day), () =>
+              o.complete(i, p),
+            )
+          else command(done ? 'Reopen task' : 'Complete task', i.title, () => o.complete(i, p))
           if (skipTo(i) !== undefined) command('Skip missed dates', i.title, () => o.skip(i))
           if (i.completions.length) command('Completion history', i.title, () => o.history(i))
           if (!i.done) {
-            command('Schedule', i.title, () => o.schedule(i, p))
-            const entry = todaysEntry(i)
-            if (!entry) command('Add to Today', i.title, () => o.today(i))
-            else command('Remove from Today', i.title, () => o.remove(i, entry))
-            const candidate =
-              p ??
-              upcomingPlans(i)
-                .filter((x) => !x.finished)
-                .sort(planOrder)[0]
-            if (candidate) command('Defer', i.title, () => o.open(i, candidate))
+            command('Schedule', i.title, () => o.schedule(i, p, planningDay))
+            if (planningDay !== undefined) {
+              if (!dayBlockReason({ i, p }, planningDay))
+                command((p ? 'Move to ' : 'Add to ') + when(planningDay), i.title, () =>
+                  o.offer([{ i, p }], planningDay),
+                )
+              command('Reschedule…', i.title, () => {
+                close()
+                o.reschedule({ i, p, planningDay })
+              })
+            } else {
+              const entry = todaysEntry(i)
+              if (!entry) command('Add to Today', i.title, () => o.today(i))
+              else command('Remove from Today', i.title, () => o.remove(i, entry))
+              const candidate =
+                p ??
+                upcomingPlans(i)
+                  .filter((x) => !x.finished && !isRoutine(x))
+                  .sort(planOrder)[0]
+              if (candidate && !isRoutine(candidate)) command('Defer', i.title, () => o.open(i, candidate))
+            }
           }
           if (p && p.start !== null) {
-            command('Unschedule', i.title, () => o.remove(i, p))
+            command('Unschedule', i.title, () =>
+              planningDay === undefined ? o.remove(i, p) : o.removeFromRow(i, p),
+            )
             command(p.finished ? 'Reopen session' : 'Finish session', i.title, () => o.finish(i, p))
           }
         }
@@ -280,11 +310,17 @@ export function Finder({
         .map(({ i, p }) => ({
           text: i.title,
           kind: 'Calendar',
-          hint: [i.list, when(p.day), p.start === null ? 'Day list' : range(p.start, p.minutes, p.day), p.repeat]
+          hint: [
+            i.list,
+            when(p.day),
+            p.start === null ? 'Day list' : range(p.start, p.minutes, p.day),
+            p.repeat,
+            isRoutine(p) && doneOn(i, p) && 'Completed',
+          ]
             .filter(Boolean)
             .join(' · '),
           keywords:
-            keywords(i, p.day) +
+            keywords(i, p) +
             ' ' +
             name(p.day) +
             ' ' +
@@ -349,6 +385,7 @@ export function Finder({
   }, [
     o,
     selection,
+    checkSuggestion,
     settings.zone,
     alarms,
     keptLists,

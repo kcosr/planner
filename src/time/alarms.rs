@@ -28,6 +28,17 @@ pub struct Alarm {
     pub revision: i64,
 }
 
+impl Alarm {
+    /// A new local day retires an old routine card. An explicit snooze can
+    /// move its delivery onto a later day, including on an offline phone.
+    fn routine_expired(&self, item: &Item, at: i64, start_of_today: i64) -> bool {
+        at < start_of_today
+            && self
+                .plan_id
+                .is_some_and(|id| item.plans.iter().any(|p| p.id == id && p.routine()))
+    }
+}
+
 pub fn due_minute(data: &Data) -> i32 {
     data.settings
         .get("due_time")
@@ -249,14 +260,86 @@ impl AlarmKey {
         })?;
         Some((plan, trigger))
     }
+
+    // Reordering one date of a routine gives it a separate plan ID. A
+    // snooze or dismissal follows this switch, including in reverse on Undo.
+    // Never transfer it to an existing entry moved in from a different day.
+    fn rekey_routine(
+        &self,
+        previous: &Data,
+        old: &Item,
+        data: &Data,
+        new: &Item,
+    ) -> Option<String> {
+        let (Some(from), trigger) = self.source(previous, old)? else {
+            return None;
+        };
+        let to = new.plans.iter().find(|p| p.on_day_list(self.day))?;
+        if !from.routine()
+            || !to.routine()
+            || from.routine == to.routine
+            || from.id == to.id
+            || from.routine && new.plans.iter().any(|p| p.id == from.id)
+            || to.routine && old.plans.iter().any(|p| p.id == to.id)
+        {
+            return None;
+        }
+        let moved = Self {
+            plan_id: Some(to.id),
+            ..*self
+        };
+        // Both the local clock and the original instant must still match.
+        (moved.source(data, new)?.1 == trigger)
+            .then(|| build(new, Some(to), self.day, self.instant, trigger).id)
+    }
+}
+
+/// Match a pending offline reminder action to a reordered Day occurrence.
+pub fn rekey_routine(id: &str, previous: &Data, next: &Data) -> Option<String> {
+    let key = AlarmKey::parse(id)?;
+    let old = previous.items.iter().find(|i| i.id == key.item_id)?;
+    let new = next.items.iter().find(|i| i.id == key.item_id)?;
+    key.rekey_routine(previous, old, next, new)
 }
 
 /// Reconstruct a trigger directly from the current records. Stale IDs for
 /// moved or deleted occurrences never revive reminders by themselves.
 pub fn alarm(data: &Data, id: &str) -> Option<Alarm> {
+    alarm_with_item(data, id).map(|(alarm, _)| alarm)
+}
+
+fn alarm_with_item<'a>(data: &'a Data, id: &str) -> Option<(Alarm, &'a Item)> {
     let key = AlarmKey::parse(id)?;
     let item = data.items.iter().find(|i| i.id == key.item_id)?;
-    lookup(data, id, key, item)
+    Some((lookup(data, id, key, item)?, item))
+}
+
+/// A newly requested snooze cannot revive a retired routine clock. Replaying
+/// a choice already made offline uses the original command without this check.
+pub(crate) fn check_new_snooze(data: &Data, id: &str, now: DateTime<Utc>) -> Result<()> {
+    if let Some((alarm, item)) = alarm_with_item(data, id)
+        && alarm.routine_expired(
+            item,
+            alarm.at,
+            resolve(data.zone(), data.today(now), 0).timestamp_millis(),
+        )
+    {
+        return Err(stale_alert());
+    }
+    Ok(())
+}
+
+/// Apply the same cutoff to a button still on screen when the day changes.
+/// A locally delivered snooze can have a later time than the stored reminder.
+pub(crate) fn displayed_alarm<'a>(
+    data: &'a Data,
+    id: &str,
+    at: i64,
+    now: DateTime<Utc>,
+) -> Option<(Alarm, &'a Item)> {
+    let (alert, item) = alarm_with_item(data, id)?;
+    let today = resolve(data.zone(), data.today(now), 0);
+    (!alert.routine_expired(item, at, today.timestamp_millis())).then_some((alert, item))
 }
 
 fn lookup(data: &Data, id: &str, key: AlarmKey, item: &Item) -> Option<Alarm> {
@@ -390,6 +473,7 @@ fn prune(previous: Option<&Data>, data: &mut Data, now: DateTime<Utc>) -> Map<St
         return Map::new();
     };
     let mut removed = Map::new();
+    let mut moved = Map::new();
     let cutoff = override_cutoff(now);
     let items: HashMap<_, _> = data.items.iter().map(|i| (i.id, i)).collect();
     let prior = previous.map(|d| d.items.iter().map(|i| (i.id, i)).collect::<HashMap<_, _>>());
@@ -418,11 +502,21 @@ fn prune(previous: Option<&Data>, data: &mut Data, now: DateTime<Utc>) -> Map<St
                             .is_some_and(|old| !old.completions.iter().any(|c| c.id == last.id))
                 });
         if newly_settled || current.and_then(|i| key.source(data, i)).is_none() {
-            removed.insert(id.clone(), value.take());
+            if let Some(previous) = previous
+                && let Some(old) = prior.as_ref().and_then(|items| items.get(&key.item_id))
+                && let Some(current) = current
+                && let Some(new_id) = key.rekey_routine(previous, old, data, current)
+            {
+                moved.insert(new_id, value.take());
+            } else {
+                removed.insert(id.clone(), value.take());
+            }
             return false;
         }
         true
     });
+    // Prefer the live action even if Undo also supplied the old override.
+    records.extend(moved);
     if !records.is_empty() {
         data.settings
             .insert(OVERRIDES.into(), Value::Object(records));
@@ -450,22 +544,27 @@ pub fn restore_overrides(data: &mut Data, removed: Map<String, Value>) {
 /// Expand the agenda of alerts independently of the global delivery switch.
 /// Disabled devices still need to review their schedules. Never post when
 /// data.enabled() is false. Both endpoints are inclusive.
-pub fn alarms(data: &Data, now: DateTime<Utc>, through: DateTime<Utc>) -> Vec<Alarm> {
-    alarms_with_active(data, now, through, &[])
+pub fn alarms(data: &Data, from: DateTime<Utc>, through: DateTime<Utc>) -> Vec<Alarm> {
+    // A historical query covers the full range, including earlier routines.
+    alarms_with_active(data, from, through, &[], from)
 }
 
 /// Revalidate any cards still open before the start of the delivery window.
 /// Never widen recurrence expansion or redeliver other past occurrences.
 pub fn alarms_with_active(
     data: &Data,
-    now: DateTime<Utc>,
+    from: DateTime<Utc>,
     through: DateTime<Utc>,
     active: &[String],
+    now: DateTime<Utc>,
 ) -> Vec<Alarm> {
-    if through < now {
+    if through < from {
         return vec![];
     }
     let zone = data.zone();
+    // The grace window can start on the previous date. Today's routines
+    // start fresh even if the client last refreshed before midnight.
+    let today = resolve(zone, data.today(now), 0);
     let overrides = data.settings.get(OVERRIDES).and_then(Value::as_object);
     // Collapse a retained clock and a relative reminder if they fire at the
     // same instant on one occurrence. Keep simultaneous commitments separate.
@@ -477,7 +576,7 @@ pub fn alarms_with_active(
     };
     for item in data.items.iter().filter(|i| !i.done) {
         let mut expand = |plan: Option<&Plan>, trigger: Trigger| {
-            let (first, last) = trigger.days(now, through);
+            let (first, last) = trigger.days(from, through);
             let dates = match plan {
                 Some(p) => occurrences(p, first, last),
                 None => due_dates(item, first, last),
@@ -486,7 +585,10 @@ pub fn alarms_with_active(
                 let Some(instant) = trigger.instant(zone, day, plan.and_then(|p| p.start)) else {
                     continue;
                 };
-                if instant < now || instant > through || plan.is_some_and(|p| quiet(item, p, day)) {
+                if instant < from
+                    || instant > through
+                    || plan.is_some_and(|p| p.routine() && instant < today || quiet(item, p, day))
+                {
                     continue;
                 }
                 let alert = build(item, plan, day, instant.timestamp_millis(), trigger);
@@ -512,6 +614,7 @@ pub fn alarms_with_active(
         let key = AlarmKey::parse(id)?;
         let item = items.get(&key.item_id)?;
         lookup(data, id, key, item)
+            .filter(|a| !a.routine_expired(item, a.at, today.timestamp_millis()))
     };
     // A snoozed trigger may originally have been outside this query window.
     if let Some(overrides) = overrides {
@@ -520,7 +623,7 @@ pub fn alarms_with_active(
                 .get("at")
                 .and_then(Value::as_i64)
                 .and_then(DateTime::from_timestamp_millis)
-                && (now..=through).contains(&at)
+                && (from..=through).contains(&at)
                 && let Some(alert) = indexed(id)
             {
                 emit(alert);
@@ -529,7 +632,7 @@ pub fn alarms_with_active(
     }
     for id in active {
         if let Some(alert) = indexed(id)
-            && alert.at < now.timestamp_millis()
+            && alert.at < from.timestamp_millis()
         {
             emit(alert);
         }

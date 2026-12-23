@@ -66,6 +66,10 @@ impl State {
         }
         if kind == "batch" {
             self.require_alert(&mut body, now)?;
+        } else if kind == "snooze_reminder"
+            && let Some(trigger) = body["id"].as_str()
+        {
+            time::check_new_snooze(&self.working, trigger, now)?;
         }
         self.commit(id, input, &kind, body, now)
     }

@@ -37,6 +37,8 @@ import { Dialog, IconButton } from './app/ui'
 import {
   at,
   clockZone,
+  dayEntry,
+  isRoutine,
   nextMonth,
   plansFor,
   planOrder,
@@ -77,7 +79,7 @@ import { ChooseTag } from './views'
 import './organizer.css'
 
 export type Destination = 'Lists' | 'Day' | 'Calendar'
-export const todaysEntry = (i: Item) => i.plans.find((p) => p.day === today && p.start === null)
+export const todaysEntry = (i: Item) => dayEntry(i, today)
 export const tagNames = (items: Item[]) => [...new Set(items.flatMap((x) => x.tags))].sort()
 export const listMatch = (i: Item, list: string) =>
   !i.event &&
@@ -144,11 +146,12 @@ export type Organize = {
   duplicate: (i: Item) => void
   deleteTask: (i: Item) => void
   openView: (v?: View) => void
-  reschedule: (entry: { i: Item; p: Plan }) => void
+  reschedule: (entry: { i: Item; p?: Plan; planningDay?: number }) => void
+  offer: (entries: { i: Item; p?: Plan }[], day: number) => void
   defer: (i: Item, p: Plan | undefined, week: boolean) => void
   save: (i: Item, message: string, show?: Plan) => void
   today: (i: Item) => void
-  schedule: (i: Item, p?: Plan) => void
+  schedule: (i: Item, p?: Plan, planningDay?: number) => void
   remove: (i: Item, p: Plan) => void
   removalDisabled: (p: Plan) => boolean
   removeFromRow: (i: Item, p: Plan) => void
@@ -396,7 +399,7 @@ function preventRepeatedEnter(e: React.KeyboardEvent) {
   if (e.repeat && e.key === 'Enter') e.preventDefault()
 }
 
-function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
+export function CheckTask({ o, i, p, check }: { o: Organize; i: Item; p?: Plan; check?: () => void }) {
   const done = doneOn(i, p)
   const action = done ? 'Reopen' : 'Complete'
   return (
@@ -407,28 +410,33 @@ function CheckTask({ o, i, p }: { o: Organize; i: Item; p?: Plan }) {
       style={o.group.busy ? { opacity: 0.55, cursor: 'wait' } : undefined}
       onKeyDown={preventRepeatedEnter}
       onClick={() => {
-        if (!o.group.busy) o.complete(i, p)
+        if (!o.group.busy) {
+          if (check) check()
+          else o.complete(i, p)
+        }
       }}
     >
       {done ? <CheckCircle2 /> : <Circle />}
     </IconButton>
   )
 }
-function RowTitle({
+export function RowTitle({
   o,
   i,
   placement,
   onKeyDown,
   selected,
+  planning,
 }: {
   o: Organize
   i: Item
+  planning?: boolean
   placement?: Plan
   onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>
   /** Set only while choosing several tasks. */
   selected?: boolean
 }) {
-  const timed = placement?.start != null
+  const timed = !planning && placement?.start != null
   return (
     <button
       className={timed ? 'agendaTitle' : 'listTitle'}
@@ -437,7 +445,7 @@ function RowTitle({
       aria-description={i.focus ? 'Starred' : undefined}
       onKeyDownCapture={preventRepeatedEnter}
       onKeyDown={onKeyDown}
-      onClick={() => o.open(i, placement, { showPlan: timed })}
+      onClick={() => o.open(i, placement, { showPlan: planning ? !!placement : timed })}
     >
       {i.event && <Users />}
       {i.title}
@@ -465,7 +473,7 @@ function RowAction({
     </IconButton>
   )
 }
-function Source({ o, i }: { o: Organize; i: Item }) {
+export function Source({ o, i }: { o: Organize; i: Item }) {
   return (
     <button
       className="sourceLink"
@@ -477,7 +485,7 @@ function Source({ o, i }: { o: Organize; i: Item }) {
     </button>
   )
 }
-function TaskTags({ o, i }: { o: Organize; i: Item }) {
+export function TaskTags({ o, i }: { o: Organize; i: Item }) {
   const { device } = usePreferences()
   const [expanded, expand] = useState(false)
   const more = device === 'phone' ? i.tags.length - 2 : 0
@@ -519,7 +527,9 @@ function MoreActions({ o, i, placement }: { o: Organize; i: Item; placement?: Pl
   )
 }
 function Placements({ o, i, kept }: { o: Organize; i: Item; kept: boolean }) {
-  const entries = upcomingPlans(i).sort((x, y) => x.day - y.day || (x.start ?? -1) - (y.start ?? -1))
+  const entries = upcomingPlans(i)
+    .filter((p) => !p.routine || p.day >= today)
+    .sort((x, y) => x.day - y.day || (x.start ?? -1) - (y.start ?? -1))
   return (
     <div className="placements">
       {!entries.length && <span className="idle">{kept ? 'Kept on list' : 'Unscheduled'}</span>}
@@ -536,7 +546,7 @@ function Placements({ o, i, kept }: { o: Organize; i: Item; kept: boolean }) {
             }
           >
             <button title={'Show ' + name(p.day) + ' on calendar'} onClick={() => o.calendar(i, p)}>
-              {daily ? <Sun /> : p.repeat ? <Repeat /> : <Clock3 />}
+              {p.repeat ? <Repeat /> : daily ? <Sun /> : <Clock3 />}
               {text}
             </button>
             <IconButton
@@ -1212,7 +1222,7 @@ function DayPicker({ date, choose }: { date: number; choose: (day: number) => vo
   )
 }
 
-function DayDetails({ i, entry }: { i: Item; entry?: Plan }) {
+function DayDetails({ i, entry, date }: { i: Item; entry?: Plan; date: number }) {
   return (
     <>
       {entry?.alert && (
@@ -1221,7 +1231,13 @@ function DayDetails({ i, entry }: { i: Item; entry?: Plan }) {
           {clockLabel(entry.alert)}
         </span>
       )}
-      <DueDate i={i} />
+      {entry && isRoutine(entry) && (
+        <span className="routineMark">
+          <Repeat />
+          {entry.repeat ? entry.repeat[0].toUpperCase() + entry.repeat.slice(1) : 'Routine'}
+        </span>
+      )}
+      <DueDate i={i} date={date} />
     </>
   )
 }
@@ -1233,7 +1249,7 @@ export function DayAgenda({
   showSource,
   taskFilter,
   setTaskFilter,
-  attention,
+  planning,
 }: {
   o: Organize
   date: number
@@ -1241,7 +1257,7 @@ export function DayAgenda({
   showSource: boolean
   taskFilter: TaskFilter
   setTaskFilter: (next: TaskFilter) => void
-  attention: ReactNode
+  planning: ReactNode
 }) {
   const entries = useRows('.agendaTask', '.listTitle')
   const agenda = useRows('.agendaRow', '.agendaTitle')
@@ -1256,13 +1272,19 @@ export function DayAgenda({
     .filter((x) => x.p.start !== null)
     .map(({ i, p }) => ({ i, p, at: instantAt(clockZone, p.day, p.start!) }))
     .sort((a, b) => a.at - b.at || planOrder(a.p, b.p))
-  const blocks = timed.filter(({ i, p }) => matchesTask(i, p))
   // Keep the stored Day list intact. Only a session visible on this date
   // takes its task out of the untimed section of the agenda.
   const firstSession = new Map<string, Plan>()
   for (const { i, p } of timed) if (!firstSession.has(i.id)) firstSession.set(i.id, p)
   const untimed = all.filter((x) => x.p.start === null)
   const dayEntries = new Map(untimed.map(({ i, p }) => [i.id, p]))
+  // A session takes the place of the Day row, including its checkoff.
+  // Finishing the timed block is still a separate session action.
+  function checkTarget(i: Item, p: Plan) {
+    const entry = dayEntries.get(i.id)
+    return entry && isRoutine(entry) ? entry : p
+  }
+  const blocks = timed.filter(({ i, p }) => matchesTask(i, checkTarget(i, p)))
   const standalone = untimed.filter(({ i }) => !firstSession.has(i.id))
   const doneCount = standalone.filter(({ i, p }) => doneOn(i, p)).length
   const daily = standalone
@@ -1270,7 +1292,7 @@ export function DayAgenda({
     .sort((a, b) => Number(doneOn(a.i, a.p)) - Number(doneOn(b.i, b.p)) || planOrder(a.p, b.p))
   const rows = daily.map(({ i }) => i)
   const completing = useTaskFocus(entries.ref, rows, o.selection.active)
-  const isDone = (i: Item) => doneOn(i, { day: date })
+  const isDone = (i: Item) => doneOn(i, dayEntries.get(i.id))
   const active = rows.filter((i) => !isDone(i))
   const completed = rows.filter(isDone)
   const group = (i: Item) => (isDone(i) ? completed : active)
@@ -1312,8 +1334,8 @@ export function DayAgenda({
         <div className="pageBody dayPage">
           <div className="row wrap catalogHead">
             <DayPicker date={date} choose={chooseDay} />
-            {attention}
           </div>
+          {!selecting && planning}
           <div className="dayLayout">
             <div {...entries} {...selectable}>
               <header className="row groupTitle">
@@ -1326,6 +1348,8 @@ export function DayAgenda({
               <QuickEntry key={o.capture.key} capture={o.capture} />
               <TaskFilters value={taskFilter} change={setTaskFilter} />
               <div
+                data-day={date}
+                data-drop="list"
                 className={'dayEntries' + (selecting ? ' selecting' : '')}
                 onPointerDown={(e) => !o.group.busy && drag(e, rows, o.order)}
                 onClickCapture={(e) => {
@@ -1339,6 +1363,7 @@ export function DayAgenda({
                     key={p.id}
                     data-owner={i.id}
                     data-placement={p.id}
+                    data-before={p.id}
                     data-day-entry={i.id}
                     data-source={i.list}
                     data-selected={selecting ? o.selection.ids.has(i.id) : undefined}
@@ -1368,6 +1393,7 @@ export function DayAgenda({
                       </LinkedTitle>
                       {(showSource ||
                         (showTags && i.tags.length > 0) ||
+                        isRoutine(p) ||
                         p.alert ||
                         i.due !== null ||
                         i.checklist.length > 0) && (
@@ -1375,7 +1401,7 @@ export function DayAgenda({
                           <ChecklistLink i={i} open={() => o.checklist(i)} />
                           {showSource && <Source o={o} i={i} />}
                           {showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
-                          <DayDetails i={i} entry={p} />
+                          <DayDetails date={date} i={i} entry={p} />
                         </div>
                       )}
                     </div>
@@ -1424,11 +1450,11 @@ export function DayAgenda({
                     className={
                       'agendaRow ' +
                       (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') +
-                      (doneOn(i, p) ? ' checked' : '')
+                      (doneOn(i, checkTarget(i, p)) ? ' checked' : '')
                     }
                   >
                     <div className="row sessionHeading">
-                      {!i.event && <CheckTask o={o} i={i} p={p} />}
+                      {!i.event && <CheckTask o={o} i={i} p={checkTarget(i, p)} />}
                       <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
                       <ItemLink item={i} />
                       {!i.event && <MoreActions o={o} i={i} placement={p} />}
@@ -1442,7 +1468,7 @@ export function DayAgenda({
                       {!i.event && <ChecklistLink i={i} open={() => o.checklist(i)} />}
                       {!i.event && showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
                       {!i.event && firstSession.get(i.id) === p && (
-                        <DayDetails i={i} entry={dayEntries.get(i.id)} />
+                        <DayDetails date={date} i={i} entry={dayEntries.get(i.id)} />
                       )}
                       <span className="sessionActions">
                         {!i.event && (

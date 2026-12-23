@@ -195,12 +195,7 @@ fn finish(
     if let Some(day) = day {
         let mut missing = 0;
         for row in &mut rows {
-            if let Some(p) = row
-                .item
-                .plans
-                .iter()
-                .find(|p| p.day == day && p.start.is_none())
-            {
+            if let Some(p) = row.item.plans.iter().find(|p| p.on_day_list(day)) {
                 row.day_entry = Some((p.id, p.revision));
             } else {
                 missing += 1;
@@ -210,7 +205,7 @@ fn finish(
             .items
             .iter()
             .flat_map(|i| &i.plans)
-            .filter(|p| p.day == day && p.start.is_none())
+            .filter(|p| p.on_day_list(day))
             .map(|p| p.order);
         let positions = orders(existing, top, missing)?;
         let new = rows

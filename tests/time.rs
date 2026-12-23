@@ -453,7 +453,7 @@ fn visible_cards_outlive_the_delivery_window_without_replaying_past_alerts() {
     let card = alarms(&d, start, through).remove(0);
     let active = vec![card.id.clone(), "bad-id".into(), card.id.clone()];
     let later = utc("2027-02-02T11:40:00Z");
-    let refresh = |data: &Data| time::alarms_with_active(data, through, later, &active);
+    let refresh = |data: &Data| time::alarms_with_active(data, through, later, &active, through);
     assert_eq!(refresh(&d), vec![card.clone()]);
     set_override(&mut d, &card.id, Some(later), 43).unwrap();
     let changed = refresh(&d);

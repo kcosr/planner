@@ -208,7 +208,7 @@ test('moving a deadline and correcting its completion together keeps the settled
     completions: [{ completed_on: iso(today() - 13), next_due: iso(today() + 3) }],
   })
   await go(page, 'Day')
-  await expect(page.locator('.attentionButton')).toHaveCount(0)
+  await expect(page.locator('.planningToggle')).toHaveCount(0)
 })
 
 test('undoing or removing a completion in the form are different choices', async ({ page, planner }) => {
@@ -282,12 +282,13 @@ test('missed fixed dates are skipped only on request and stay out of the history
   await toast(page, 'Completed · Still due')
   await expect.poll(async () => (await photos()).due).toBe(iso(today() - 13))
   await go(page, 'Day')
-  await page.locator('.attentionButton').click()
-  const group = (name: string) => dialog(page).getByRole('group', { name })
-  await expect(group('Change filter').getByRole('button', { name: /^Skip missed/ })).toHaveCount(0)
-  await group('Back up photos')
-    .getByRole('button', { name: /^Skip missed/ })
-    .click()
+  await button(page, 'Overdue (2)').click()
+  await button(page, 'Actions for Change filter').click()
+  await expect(page.getByRole('menu', { name: 'Task actions' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: /^Skip to/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await button(page, 'Actions for Back up photos').click()
+  await page.getByRole('menuitem', { name: /^Skip to/ }).click()
   await toast(page, 'Skipped missed dates')
   expect((await photos()).due).toBe(iso(today() + 1))
   expect((await photos()).completions).toHaveLength(1)

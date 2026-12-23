@@ -27,6 +27,41 @@ For example, a scheduled session takes these arguments.
 
 Use real IDs from your plan. A new task can also include a `session` object with the date, start and minutes for its first block. The task and block commit together. Additional actions need their own permissions, including `schedule_session`, `attach_tag`, `set_due_date` and `set_recurrence` when used.
 
+## Repeat an untimed Day entry
+
+For **Replace cat water** every morning, create one task and call `add_to_day_list` with its ID. A repeating Day entry is a **routine**. Each date has its own check mark. It leaves the calendar free and needs no deadline. An unchecked date stays on its original day and never joins **Missed**. For a bill that should stay overdue until paid, use a [repeating deadline](#repeating-deadlines).
+
+```json
+{
+  "operation_id": "9b55459d-0862-4413-84ea-b140bd740de6",
+  "task_id": "367665a9-b611-4ab0-8bfd-372401f9d036",
+  "day": "2027-01-11",
+  "repeat": "daily"
+}
+```
+
+Creating the series requires both `add_to_day_list` and `set_recurrence`. Choose `daily`, `weekly` or `monthly`, with an optional inclusive `until`. A monthly series starting January 31 uses February’s last day and returns to March 31. For a morning reminder, call `set_reminder` on the returned plan with `source: "plan"`, `clock: "08:00"`, `occurrence: "2027-01-11"` and `scope: "all"`. Use the new revision for the next edit.
+
+To check off January 12, read [that day's row](queries.md#read-a-day-routine) with `get_day_list`. Call `finish_day_entry` using `schedule.plan_id`, `schedule.plan_revision` and `schedule.day` from the row.
+
+```json
+{
+  "operation_id": "806450cb-3dd4-4eab-a025-ee1fb968422b",
+  "id": "7d1f1579-a52a-4ac3-bd79-27a9ee940f55",
+  "expected_revision": 12,
+  "occurrence": "2027-01-12"
+}
+```
+
+The receipt’s `id` and `revision` identify the checked date, now a separate entry. Pass them as `id` and `expected_revision` to `reopen_day_entry` to uncheck it. Omit `occurrence` when checking that detached entry again. Each tool has its own write grant. The task revision advances, while its status, deadline, completion history and other dates stay the same. Use `complete_task` for a regular one-time Day entry or to complete the parent task.
+
+| Change | How to target it |
+| --- | --- |
+| Move, remove or change the reminder | On the series, give `move_day_entry`, `remove_from_day_list`, `set_reminder` or `delete_reminder` the original `occurrence` and a `scope` of `once`, `future` or `all`. Detached dates keep their own IDs. Reopen a checked entry before moving it. |
+| Convert to a time block | Pass `schedule_day_entry` the original `occurrence` and a `scope` of `once` or `future`. Only the original start date also accepts `all`. Earlier dates stay untimed. Reopen a checked entry before converting it. |
+| Reorder or defer | `reorder_day_entry` and `defer_plan` take `occurrence` on a series and affect that date only. Omit `scope`. For `before` or `after`, use the neighbor’s `schedule.plan_id` on that date. |
+| Change or end a series | `set_recurrence` can start a series on an existing Day entry. For an existing series, pass an original `occurrence` and `scope` of `future` or `all`. To preserve earlier dates and stop after a given day, set `until`. `delete_recurrence` on the plan keeps just the first remaining date as an ordinary Day entry. |
+
 ## Add to an existing note
 
 Use `append_note` to add text to a task or appointment without resending its notes. Planner puts the text after the current notes, separated by a blank line. The title, link, list, dates and completion stay the same.
@@ -74,7 +109,7 @@ Call `duplicate_task` with the source's `id` and `expected_revision`. The copy i
 
 For a reviewed schedule, send `expected_day` as the calendar date when you checked the plans, in Planner’s zone. If today changes before the copy is made, Planner returns `conflict`. Review the new dates before sending a fresh request.
 
-Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A repeating session continues from its next open occurrence and skips later dates already completed. Completion history, finished sessions, plans already dealt with, and snoozed or dismissed alerts are never copied. Copying a schedule needs `list_sessions`, `get_day_list`, `list_reminders` and `list_completions`. The last grant lets Planner skip dates already settled. Copying also needs permission to create each kind of data. See the [permission rules](../design/mcp.md#tool-matrix).
+Set `include_schedule: true` to also copy the deadline with its repeat and reminders, and unfinished plans from today on. A routine or repeating session continues from its next open occurrence and skips later dates already completed. Completion history, checked dates, finished sessions and snoozed or dismissed alerts are never copied. Copying a schedule needs `list_sessions`, `get_day_list`, `list_reminders` and `list_completions`. The last grant lets Planner skip dates already settled. Copying also needs permission to create each kind of data, including `set_recurrence` for a routine or a detached routine entry. See the [permission rules](../design/mcp.md#tool-matrix).
 
 ## Manage lists and saved views
 
@@ -151,6 +186,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 8 adds [repeating Day entries](#repeat-an-untimed-day-entry) and the separate `finish_day_entry` and `reopen_day_entry` permissions. Custom agents need each tool granted explicitly.
 - Catalog version 7 adds [checklists](#work-through-a-checklist): six step tools, `checklist` on `create_task`, a `checklist` filter, and `checklist` and `checklist_progress` in results. `delete_step` needs an explicit grant.
 - Catalog version 7 adds `set_keep_on_list` and `set_list_keep_on_list` as separate write permissions. Use `"keep_on_list": true` on a task, or on a list for all of its current and future tasks, to leave them out of Calendar's **Unscheduled** sidebar and its count. They remain in their lists, search and saved views, and scheduling works as usual. The task setting survives a change to the list. Appointments have no such setting.
 - Catalog version 7 also adds conditions to saved views, the `starred` and `created` sorts, the `keep_on_list` filter and `created_at` on tasks and appointments. `create_task` and `create_event` accept an optional `created_at` for work captured earlier. Omit it to use the current time, or send `null` when nobody knows when the work was captured. A later time becomes the current time. No command changes it afterwards.
@@ -162,8 +198,8 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 - Catalog version 3 adds an optional `url` to `create_task`, `create_event`, `update_task` and `update_event`. Use an absolute HTTP or HTTPS URL. The link belongs to the task or appointment and applies to all its placements. Omit `url` on update to keep it or send `"url": ""` to clear it.
 - `update_task` changes the title, full notes or URL. `append_note` adds to the notes. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task`, `set_starred` and the [step tools](#work-through-a-checklist) for separate actions.
 - Use `reorder_task` with task IDs to change the order in a source list. Use `reorder_day_entry` with untimed placement IDs for one date. Day and Calendar share that date’s order. Day groups open tasks first. Each tool has its own grant. Supply the moved record’s `id` and `expected_revision`, and a neighbor’s ID as `before` or `after`. Omit both to move to the end. `reorder_list` uses the same convention for the lists themselves.
-- A Day list entry is unique per task and date. Adding the same task again returns the existing entry. Moving an entry onto an existing one returns `day_entry_exists` and preserves both.
-- To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.
+- Each task can have one untimed entry per date. Adding the same task again returns the existing entry, including a routine occurrence. Requesting a different repeat or end date there returns `day_entry_exists`. A move or new series that overlaps another untimed date for the same task also fails, even if the first overlap is months away.
+- To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. For a [repeating Day entry](#repeat-an-untimed-day-entry), include the occurrence and scope. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. It creates a one-time entry. For a repeating session, send the original `occurrence` and omit `scope`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.
 - Use `create_event` to create an appointment with a source list. `update_event` edits the title, notes, URL or source list. `reschedule_event` takes the **plan ID and plan revision**. `delete_event` takes the **event ID and event revision**. To remove one recurring time, include its `plan_id`, `occurrence` and `scope`. To delete the entire repeating event including detached exceptions, use `scope: "all"` and omit `plan_id`.
 - For rescheduling or removing a repeating session, use the plan ID, revision and original `occurrence` date with `scope` set to `once`, `future` or `all`. Independent exceptions keep their own IDs. `finish_session` takes the original date for one occurrence. It leaves the task open. Use the returned exception ID to reopen that session.
 - A change to one occurrence or a future portion of a series creates a separate plan. Supply an optional new UUID as `exception_id` to choose that plan’s ID. Omit it for edits to the whole series or edits with no effect. The returned `id` and `revision` identify the changed plan. Use `series_id` and `series_revision` to edit the original series again. If all original dates have been detached, `series_removed` is true and `series_revision` is null.
@@ -205,7 +241,7 @@ Catalog version 7 replaces the monthly deadline flag with `due_repeat`. Existing
 
 **Overlap.** Planner allows overlapping blocks. A write to scheduled time reports overlaps for the requested date when the caller has both `list_sessions` and `list_events`. A null result means the check wasn't applicable or the caller lacks access. An empty array means no matches. `duplicate_task` reports overlaps for every session it copies, including the source's own session at the same time.
 
-**Deadline.** A plan extending past the task's deadline returns `deadline_warning` without saving. Explain the conflict. If the owner chooses to go ahead, add `error.details.confirm_past_due` as `confirm_past_due` and submit the revised request with a new operation ID. The warning binds the task revision, due date and proposed time. An existing task requires `get_task` or `list_tasks` to resolve that decision. The deadline stays in place. For `create_tasks`, `update_tasks` and `duplicate_task`, `confirm_past_due` is a list with one decision per affected plan. A new task is identified by `row`, its position in `tasks` starting at 0. A copied plan is identified by `source_plan_id`. Return only the decisions the owner accepted. Anything missing is reported again and nothing is saved.
+**Deadline.** A plan extending past the task's deadline returns `deadline_warning` without saving. This includes a routine starting before the deadline with any occurrence after it. Explain the conflict. If the owner chooses to go ahead, add `error.details.confirm_past_due` as `confirm_past_due` and submit the revised request with a new operation ID. The warning binds the task revision, due date, proposed schedule, repeat and end date. An existing task requires `get_task` or `list_tasks` to resolve that decision. The deadline stays in place. For `create_tasks`, `update_tasks` and `duplicate_task`, `confirm_past_due` is a list with one decision per affected plan. A new task is identified by `row`, its position in `tasks` starting at 0. A copied plan is identified by `source_plan_id`. Return only the decisions the owner accepted. Anything missing is reported again and nothing is saved.
 
 **Defer.** `defer_plan` requires the appropriate move permission. `later_today` finds a free start in 15-minute increments between 09:00 and 17:00. This requires access to both collections. If none fits, `no_opening` invites manual scheduling. For an untimed entry, this shortcut keeps it untimed and sets a clock reminder two hours ahead, capped at 23:59. That action requires `set_reminder`. `next_week` preserves the weekday, any start and duration.
 
@@ -219,6 +255,8 @@ Catalog version 7 replaces the monthly deadline flag with `due_repeat`. Existing
 | `carried_clock` | Timed plan ID and revision | Fixed local `clock` retained on conversion |
 
 A generated alert has its own opaque ID and revision. Pass them to `dismiss_reminder` or `snooze_reminder`. These change one alert and leave the schedule, deadline and global delivery switch alone.
+
+An alert for a repeating Day entry expires at midnight after its effective delivery in Planner’s zone. A new snooze after it expires returns `stale_alert`. An offline snooze chosen earlier can still sync and carry the alert to a later day.
 
 A dismissal outside the 30-day reminder history returns `stale_alert`. A snooze needs one future time later than the alert’s current time. Send a UTC millisecond timestamp as `until`, or a local date and time in Planner’s calendar zone:
 
@@ -238,6 +276,7 @@ To act on the work behind an alert, read `item_id`, `plan_id` and `day` from the
 
 | Request | Command |
 | --- | --- |
+| Check off this Day routine | `finish_day_entry` with the plan ID and revision. For a series, use the reminder’s original `day` as `occurrence`, even if it was snoozed to a later day. |
 | Finish this work session | `finish_session` with the plan ID and revision. Add the reminder’s `day` as `occurrence` if the plan repeats. |
 | Complete the task | `complete_task` with the task ID and revision. For a repeating task, also pass the current `due` you read as `occurrence` and the actual date as `completed_on`. That records one completion and moves the deadline to its next date. |
 | Move this session | `reschedule_session` with the plan ID and revision. Add `occurrence` and `scope: "once"` if the plan repeats. |
@@ -247,7 +286,7 @@ A finished, moved or completed source removes its old alert, so a later call wit
 
 ## Change time and recurrence together
 
-Use `reschedule_session` or `reschedule_event` to move one time and change its repeat rule in a single operation. Include `"rule":{"action":"set","repeat":"weekly","until":"2027-04-30"}` with `set_recurrence` permission or `"rule":{"action":"remove"}` with `delete_recurrence` permission. Omit the rule to keep the existing pattern. When editing a series, supply its original `occurrence`, then choose `scope` of `future` or `all` for a rule change. An edit with `scope` of `once` detaches only one occurrence.
+Use `move_day_entry`, `schedule_day_entry`, `reschedule_session` or `reschedule_event` to move a placement and change its repeat rule in a single operation. Include `"rule":{"action":"set","repeat":"weekly","until":"2027-04-30"}` with `set_recurrence` permission or `"rule":{"action":"remove"}` with `delete_recurrence` permission. Omit the rule to keep the existing pattern. When editing a series, supply its original `occurrence`, then choose `scope` of `future` or `all` for a rule change. When converting a later Day occurrence to a timed series, use `future`. An edit with `scope` of `once` detaches only one occurrence.
 
 ## A complete exchange
 

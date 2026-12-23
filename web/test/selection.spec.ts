@@ -240,15 +240,19 @@ test('an edit elsewhere is reviewed before anything in the group is saved', asyn
   await listRows(page).first().focus()
   await page.keyboard.press('x')
   await page.keyboard.press('Control+a')
-  await page.route(
-    '**/api/batch',
-    async (route) => {
+  // Keep routing installed through recovery. Removing a one-shot handler
+  // while Chromium starts the pull after the conflict can stall that pull.
+  let first = true
+  await page.route('**/api/batch', async (route) => {
+    if (first) {
+      first = false
       await planner.op('set_starred', { id: gamma.id, expected_revision: gamma.revision, starred: true })
-      await route.continue()
-    },
-    { times: 1 },
-  )
+    }
+    await route.continue()
+  })
+  const conflict = page.waitForResponse('**/api/batch')
   await button(bar(page), 'Complete').click()
+  expect((await conflict).status()).toBe(409)
   const review = dialog(page, 'Complete tasks')
   await expect(review.getByRole('alert')).toContainText('nothing was saved')
   expect((await planner.state()).items.some((i) => i.done)).toBe(false)

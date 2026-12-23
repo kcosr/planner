@@ -95,8 +95,16 @@ fn reorders<'a>(body: &'a Value, command: &str) -> impl Iterator<Item = (Uuid, &
         .filter(move |s| s["name"] == command)
         .filter_map(|s| {
             let args = &s["arguments"];
-            Some((uuid(&args["id"]).ok()?, args))
+            Some((reorder_target(args)?, args))
         })
+}
+
+// Reordering one date of a routine detaches just that date. Its new
+// position belongs to the exception, not the series it came from.
+fn reorder_target(args: &Value) -> Option<Uuid> {
+    uuid(&args["exception_id"])
+        .or_else(|_| uuid(&args["id"]))
+        .ok()
 }
 
 fn positioned(mut rows: Vec<(i64, Uuid)>, target: (i64, Uuid), args: &Value) -> bool {
@@ -378,6 +386,7 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
         }
         return Ok(());
     }
+    let mut added_series = BTreeSet::new();
     for step in steps.iter_mut() {
         let name = step["name"].as_str().unwrap_or("").to_owned();
         let args = &mut step["arguments"];
@@ -422,14 +431,32 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
         if !args["occurrence"].is_null()
             && args["scope"] != "all"
             && args["exception_id"].is_null()
-            && !matches!(name.as_str(), "delete_event" | "unschedule_session")
-            && data
-                .items
-                .iter()
-                .flat_map(|i| &i.plans)
-                .any(|p| p.repeat.is_some() && args["id"] == json!(p.id))
+            && !matches!(
+                name.as_str(),
+                "delete_event" | "unschedule_session" | "remove_from_day_list"
+            )
+            && let Ok(id) = uuid(&args["id"])
+            && (added_series.contains(&id)
+                || data
+                    .items
+                    .iter()
+                    .flat_map(|i| &i.plans)
+                    .any(|p| p.repeat.is_some() && p.id == id))
         {
             args["exception_id"] = json!(Uuid::new_v4());
+        }
+        // A later step can check one date of a series added in this
+        // transaction. Replay must produce the same ID as the first save.
+        let rule = &args["rule"]["action"];
+        if rule == "set"
+            || (args["scope"] == "future" && rule != "remove")
+            || (args["repeat"].is_string()
+                && matches!(
+                    name.as_str(),
+                    "add_to_day_list" | "schedule_session" | "set_recurrence"
+                ))
+        {
+            added_series.insert(uuid(&args["exception_id"]).or_else(|_| uuid(&args["id"]))?);
         }
     }
     completions::capture(steps, data, now);
@@ -585,7 +612,7 @@ impl Action {
             s["name"]
                 .as_str()?
                 .starts_with("reorder_")
-                .then(|| uuid(&s["arguments"]["id"]).ok())?
+                .then(|| reorder_target(&s["arguments"]))?
         })
     }
 
@@ -989,7 +1016,7 @@ impl Action {
                 .items
                 .iter()
                 .flat_map(|i| &i.plans)
-                .filter(|p| p.start.is_none() && p.day == plan.day)
+                .filter(|p| p.on_day_list(plan.day))
                 .map(|p| (p.order, p.id))
                 .collect();
             if !positioned(rows, (plan.order, id), args) {
@@ -1438,7 +1465,7 @@ impl Action {
                 .items
                 .iter()
                 .flat_map(|i| &i.plans)
-                .filter(|p| p.start.is_none() && p.day == day)
+                .filter(|p| p.on_day_list(day))
                 .collect::<Vec<_>>();
             existing.sort_unstable_by_key(|p| (p.order, p.id));
             if top {
@@ -1487,7 +1514,77 @@ impl Action {
         Ok(())
     }
 
-    // Coalesce the two domain identities that are unique independent of their
+    // A check from a Day row or notification is a single step. Detaching
+    // other dates changes the same series' skip list, but not this check.
+    // Concurrent checks of this date can produce two IDs for the same row.
+    fn rebase_day_check(&mut self, current: &Data, map: &mut Aliases) -> Result<()> {
+        let [step] = steps(&self.body) else {
+            return Ok(());
+        };
+        let args = &step["arguments"];
+        if step["name"] != "finish_day_entry" || args["exception_id"].is_null() {
+            return Ok(());
+        }
+        let root = uuid(&args["id"])?;
+        let child = uuid(&args["exception_id"])?;
+        let day = parse(args["occurrence"].clone())?;
+        let Some((task, old)) = self
+            .before
+            .items
+            .iter_mut()
+            .find_map(|i| Some((i.id, i.plans.iter_mut().find(|p| p.id == root)?)))
+        else {
+            return Ok(());
+        };
+        let (Some(live), Some(mine)) = (
+            current.items.iter().find(|i| i.id == task),
+            self.proposed.items.iter_mut().find(|i| i.id == task),
+        ) else {
+            return Ok(());
+        };
+        if let Some(series) = live.plans.iter().find(|p| p.id == root) {
+            if series.skip == old.skip {
+                return Ok(());
+            }
+            // Do not hide a rule, clock or other change to the series.
+            let mut same = series.clone();
+            same.revision = old.revision;
+            same.skip.clone_from(&old.skip);
+            let skipped: BTreeSet<_> = series.skip.iter().copied().collect();
+            if same != *old || old.skip.iter().any(|d| !skipped.contains(d)) {
+                return Ok(());
+            }
+            old.skip.clone_from(&series.skip);
+            old.skip.retain(|&d| d != day);
+            if let Some(next) = mine.plans.iter_mut().find(|p| p.id == root) {
+                next.skip.clone_from(&old.skip);
+                next.skip.push(day);
+                next.skip.sort_unstable();
+            }
+            if series.on_day_list(day) {
+                return Ok(());
+            }
+        }
+        // A removed or rescheduled date must stay in review. Only adopt an
+        // equivalent detached check so a later reopen targets the right row.
+        if let Some(checked) = live.plans.iter().find(|p| p.on_day_list(day))
+            && let Some(local) = mine.plans.iter().find(|p| p.id == child)
+        {
+            let mut same = checked.clone();
+            same.id = child;
+            same.revision = local.revision;
+            same.order = local.order;
+            if same == *local {
+                let mut adopted = Aliases::default();
+                adopted.records.insert(child, checked.id);
+                self.remap(&adopted);
+                map.extend(adopted);
+            }
+        }
+        Ok(())
+    }
+
+    // Coalesce the domain identities that are unique independent of their
     // UUID. Never rewrite arbitrary text, e.g. notes containing a UUID.
     pub(super) fn aliases(
         &mut self,
@@ -1498,6 +1595,7 @@ impl Action {
         if self.action != "batch" {
             return Ok(());
         }
+        self.rebase_day_check(current, map)?;
         if reviewed {
             let restored = checklist::replacements(steps(&self.body), &self.before, current);
             self.remap(&restored);
@@ -1522,11 +1620,8 @@ impl Action {
             let Some(item) = current.items.iter().find(|i| i.id == task) else {
                 continue;
             };
-            let Some(canonical) = item
-                .plans
-                .iter()
-                .find(|p| p.start.is_none() && json!(p.day) == a["day"])
-            else {
+            let day = parse(a["day"].clone())?;
+            let Some(canonical) = item.plans.iter().find(|p| p.on_day_list(day)) else {
                 continue;
             };
             let id = uuid(&a["id"])?;
@@ -1543,6 +1638,15 @@ impl Action {
             p.id = canonical.id;
             p.revision = canonical.revision;
             p.order = canonical.order;
+            if p != *canonical && (p.routine() || canonical.routine()) {
+                // An occurrence is not interchangeable with a whole series,
+                // even after the owner reviews it. Replacing an entry in this
+                // case could silently lose the remaining dates or their checks.
+                return Err(Error::new(
+                    "day_entry_exists",
+                    "This date already has a Day entry. Keep the server version or save a copy to preserve both schedules.",
+                ));
+            }
             if !reviewed && p != *canonical {
                 return Err(conflict(
                     "This day already has a different order or reminder for the task.",

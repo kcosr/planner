@@ -8,10 +8,9 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Earlier replicas and servers reject the repeating deadlines, completion
-// history, view conditions, creation times, keep-on-list flags, checklists,
-// added notes and copied tasks carried by protocol 3 records and commands.
-pub(crate) const SYNC_PROTOCOL: i64 = 3;
+// Protocol 4 adds untimed series, their dated exceptions and commands.
+// Older clients must not mistake these for one-off Day list entries.
+pub(crate) const SYNC_PROTOCOL: i64 = 4;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -129,7 +128,7 @@ impl<'de> Deserialize<'de> for Item {
 }
 
 impl Item {
-    /// A repeating deadline or any repeating session or appointment.
+    /// A repeating deadline, Day entry, work session or appointment.
     pub fn recurring(&self) -> bool {
         self.due_repeat.is_some() || self.plans.iter().any(|p| p.repeat.is_some())
     }
@@ -143,8 +142,21 @@ record!(Step {
 record!(Plan {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,
     #[serde(default)]pub order:i64,#[serde(default)]pub finished:bool,#[serde(default)]pub alert:String,pub carry:Option<String>,
+    /// A single occurrence detached from an untimed series. It still has
+    /// its own check mark and never becomes part of the missed backlog.
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub routine:bool,
     pub repeat:Option<String>,pub month_anchor:Option<u32>,pub until:Option<NaiveDate>,#[serde(default)]pub skip:Vec<NaiveDate>,
 });
+impl Plan {
+    pub fn routine(&self) -> bool {
+        self.start.is_none() && (self.repeat.is_some() || self.routine)
+    }
+
+    pub fn on_day_list(&self, day: NaiveDate) -> bool {
+        self.start.is_none() && crate::time::occurs(self, day)
+    }
+}
 record!(Data {
     pub lists:Vec<List>,pub tags:Vec<Tag>,pub views:Vec<View>,pub items:Vec<Item>,
     pub settings:BTreeMap<String, Value>,

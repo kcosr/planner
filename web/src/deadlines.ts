@@ -198,7 +198,8 @@ export function reopenedOn(i: Item, day: number) {
   const next = i.dueRepeat ? revert(i) : forget(i, last.id)
   return settled(next, day) ? undefined : next
 }
-export const doneOn = (i: Item, p?: Pick<Plan, 'day'>) => i.done || (!!p && !i.event && settled(i, p.day))
+export const doneOn = (i: Item, p?: Pick<Plan, 'day'> & Partial<Pick<Plan, 'start' | 'finished'>>) =>
+  i.done || (!!p && !i.event && ((p.start === null && !!p.finished) || settled(i, p.day)))
 
 export const recurring = (i: Item) => !!i.dueRepeat || i.plans.some((p) => p.repeat)
 

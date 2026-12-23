@@ -255,6 +255,7 @@ impl State {
             return Ok(());
         }
         for a in &mut self.queue {
+            a.rekey_routine(&prior, &next);
             if a.conflict.is_some() || a.blocked_by.is_some() {
                 checklist::remember_order(a, &prior, &next);
             }
@@ -310,9 +311,15 @@ impl State {
                     .map(|(i, _)| self.queue[*i].id)
                     .or_else(|| shared.map(|prior| prior.id));
             }
-            if removed || a.snooze_conflict() {
+            if removed
+                || a.snooze_conflict()
+                || a.conflict
+                    .as_ref()
+                    .is_some_and(|e| e.code == "day_entry_exists")
+            {
                 // Recheck against the latest trigger. A matching time, a
                 // dismissal or a removed source leaves nothing to review.
+                // A competing Day entry may also have moved off this date.
                 a.conflict = None;
             }
             if a.blocked_by.is_none() && a.conflict.is_none() {

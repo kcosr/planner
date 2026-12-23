@@ -24,6 +24,7 @@ import './sync.css'
 type Data = Pick<Snapshot, 'items' | 'lists' | 'views' | 'tags' | 'settings'>
 type Conflict = {
   id: string
+  code: string
   action: string
   title: string
   reason: string
@@ -99,7 +100,7 @@ function validData(data: Data) {
 function validConflict(c: Conflict) {
   return (
     c &&
-    strings([c.id, c.action, c.title, c.reason]) &&
+    strings([c.id, c.code, c.action, c.title, c.reason]) &&
     !!c.id &&
     !!c.action &&
     strings(c.fields) &&
@@ -697,7 +698,7 @@ function Review({
   const lostTag = !isImport && c.phone.items.some((i) => i.tags.some((id) => !knownTags.has(id)))
   const deletedOnServer = removed(c.original, c.server) && !deletes
   const canCopy = isImport || !!c.phone.items.length || !!named.length
-  const canApply = !deletedOnServer && !c.limit && !c.later_snooze
+  const canApply = !deletedOnServer && !c.limit && !c.later_snooze && c.code !== 'day_entry_exists'
   const canEdit = canApply && (!!item || name !== undefined)
   const mayMove =
     item && (!c.original.items.some((i) => i.id === item.id) || c.fields.some((f) => f.endsWith('/list')))

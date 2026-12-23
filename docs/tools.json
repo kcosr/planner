@@ -450,7 +450,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -636,6 +636,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -683,6 +684,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -736,6 +741,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -1401,6 +1407,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -1448,6 +1455,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -1501,6 +1512,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -1832,7 +1844,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -2450,7 +2462,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -2636,6 +2648,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -2683,6 +2696,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -2736,6 +2753,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -3401,6 +3419,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -3448,6 +3467,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -3501,6 +3524,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -3832,7 +3856,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -4450,7 +4474,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -4636,6 +4660,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -4683,6 +4708,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -4736,6 +4765,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -5401,6 +5431,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -5448,6 +5479,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -5501,6 +5536,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -5832,7 +5868,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -6195,7 +6231,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -6278,7 +6314,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -6760,7 +6796,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -6946,6 +6982,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -6993,6 +7030,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -7046,6 +7087,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -7711,6 +7753,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -7758,6 +7801,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -7811,6 +7858,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -8142,7 +8190,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -8505,7 +8553,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -8588,7 +8636,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -9070,7 +9118,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -9256,6 +9304,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -9303,6 +9352,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -9356,6 +9409,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -9655,7 +9709,7 @@
       }
     },
     {
-      "description": "Read untimed entries for a date (default today) or inclusive range in manual order.",
+      "description": "Read untimed entries for a date (default today) or inclusive range in manual order. Repeating Day entries expand into individual dates, each with its own finished status.",
       "input_schema": {
         "$defs": {
           "ChecklistState": {
@@ -9849,7 +9903,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -9932,7 +9986,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -10414,7 +10468,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -10600,6 +10654,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -10647,6 +10702,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -10700,6 +10759,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -10999,7 +11059,7 @@
       }
     },
     {
-      "description": "Read an untimed placement by UUID and identify its home task.",
+      "description": "Read an untimed placement or series by UUID, or one date by occurrence_id. Identify its home task and check the schedule's routine and finished fields.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -11365,6 +11425,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -11412,6 +11473,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -11465,6 +11530,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -11796,7 +11862,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -12159,7 +12225,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -12242,7 +12308,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -12724,7 +12790,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -12910,6 +12976,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -12957,6 +13024,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -13010,6 +13081,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -13675,6 +13747,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -13722,6 +13795,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -13775,6 +13852,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -14106,7 +14184,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -14469,7 +14547,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -14552,7 +14630,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -15034,7 +15112,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -15220,6 +15298,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -15267,6 +15346,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -15320,6 +15403,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -15985,6 +16069,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -16032,6 +16117,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -16085,6 +16174,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -16416,7 +16506,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -16779,7 +16869,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -16862,7 +16952,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -17344,7 +17434,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -17530,6 +17620,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -17577,6 +17668,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -17630,6 +17725,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -18295,6 +18391,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -18342,6 +18439,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -18395,6 +18496,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -18726,7 +18828,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -19089,7 +19191,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -19172,7 +19274,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -19654,7 +19756,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -19840,6 +19942,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -19887,6 +19990,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -19940,6 +20047,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -20433,7 +20541,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -20516,7 +20624,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -20998,7 +21106,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -21184,6 +21292,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -21231,6 +21340,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -21284,6 +21397,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -21777,7 +21891,7 @@
             ]
           },
           "missed": {
-            "description": "Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.",
+            "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
               "boolean",
               "null"
@@ -21860,7 +21974,7 @@
                 "type": "null"
               }
             ],
-            "description": "Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date."
+            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
           },
           "tags_all": {
             "default": [],
@@ -22342,7 +22456,7 @@
                 ]
               },
               "id": {
-                "description": "Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.",
+                "description": "Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.",
                 "type": "string"
               },
               "item_id": {
@@ -22528,6 +22642,7 @@
                 ]
               },
               "finished": {
+                "description": "This timed work session or Day routine occurrence was finished independently of the task.",
                 "type": "boolean"
               },
               "minutes": {
@@ -22575,6 +22690,10 @@
                   "string",
                   "null"
                 ]
+              },
+              "routine": {
+                "description": "A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.",
+                "type": "boolean"
               },
               "series_start": {
                 "description": "Original civil start of a repeating schedule, also available for each occurrence.",
@@ -22628,6 +22747,7 @@
               "plan_revision",
               "day",
               "order",
+              "routine",
               "finished",
               "skip"
             ],
@@ -23325,7 +23445,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -23595,7 +23715,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -23866,7 +23986,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24137,7 +24257,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24419,7 +24539,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24687,7 +24807,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -24955,7 +25075,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -25225,7 +25345,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -25497,7 +25617,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -25769,7 +25889,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -26037,7 +26157,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -26186,7 +26306,7 @@
           },
           "recurring": {
             "default": false,
-            "description": "Match items with a repeating session, appointment or deadline.",
+            "description": "Match items with a repeating Day entry, work session, appointment or deadline.",
             "type": "boolean"
           },
           "tags_all": {
@@ -26388,7 +26508,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -26658,7 +26778,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -26805,7 +26925,7 @@
           },
           "recurring": {
             "default": false,
-            "description": "Match items with a repeating session, appointment or deadline.",
+            "description": "Match items with a repeating Day entry, work session, appointment or deadline.",
             "type": "boolean"
           },
           "tags_all": {
@@ -27008,7 +27128,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -27276,7 +27396,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -27890,7 +28010,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -28176,7 +28296,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -28459,7 +28579,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -28730,7 +28850,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29012,7 +29132,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29282,7 +29402,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29554,7 +29674,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -29938,7 +30058,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -30206,7 +30326,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -30497,7 +30617,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -30765,7 +30885,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -31045,7 +31165,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -31319,7 +31439,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -32120,7 +32240,7 @@
           },
           "include_schedule": {
             "default": false,
-            "description": "Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating session continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list, list_reminders and list_completions, and the write permission for each kind of plan present.",
+            "description": "Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating plan continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list, list_reminders and list_completions, and the write permission for each kind of plan present.",
             "type": "boolean"
           },
           "include_tags": {
@@ -32324,7 +32444,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -32592,7 +32712,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -32883,7 +33003,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -33156,7 +33276,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -33424,7 +33544,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -33692,7 +33812,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -33974,7 +34094,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -34242,7 +34362,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -34322,7 +34442,7 @@
       }
     },
     {
-      "description": "Add a task to a day's untimed list, defaulting to Today. Returns the same entry if already present. Never books time.",
+      "description": "Add a task to a day’s untimed list, defaulting to Today. Optionally repeat daily, weekly or monthly. Returns the same entry if already present. Never books time.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -34398,6 +34518,14 @@
               "day"
             ],
             "type": "object"
+          },
+          "Frequency": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "type": "string"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -34438,9 +34566,28 @@
             "format": "uuid",
             "type": "string"
           },
+          "repeat": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Frequency"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Make a repeating Day entry. Requires set_recurrence."
+          },
           "task_id": {
             "format": "uuid",
             "type": "string"
+          },
+          "until": {
+            "description": "Inclusive last repeat date.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -34609,7 +34756,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -34689,7 +34836,7 @@
       }
     },
     {
-      "description": "Move one untimed entry to a new date. Keeps its clock reminder. A duplicate destination leaves both entries untouched.",
+      "description": "Move an untimed entry. For a series specify occurrence and scope. Keeps its clock reminder. A duplicate destination leaves both entries untouched.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -34765,6 +34912,77 @@
               "day"
             ],
             "type": "object"
+          },
+          "Frequency": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "type": "string"
+          },
+          "RuleEdit": {
+            "description": "A simultaneous time and repeat change must use one series split.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Requires set_recurrence.",
+                "properties": {
+                  "action": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "repeat": {
+                    "$ref": "#/$defs/Frequency"
+                  },
+                  "until": {
+                    "format": "date",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "repeat"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Requires delete_recurrence.",
+                "properties": {
+                  "action": {
+                    "const": "remove",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "Scope": {
+            "oneOf": [
+              {
+                "const": "once",
+                "description": "Change only the selected occurrence. An exception becomes an independent plan.",
+                "type": "string"
+              },
+              {
+                "const": "future",
+                "description": "Keep earlier occurrences and change the selected occurrence and all later ones.",
+                "type": "string"
+              },
+              {
+                "const": "all",
+                "description": "Apply the change from the first occurrence of this series.",
+                "type": "string"
+              }
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -34784,6 +35002,14 @@
             "format": "date",
             "type": "string"
           },
+          "exception_id": {
+            "description": "New UUID for a single occurrence or future split.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
@@ -34793,10 +35019,40 @@
             "format": "uuid",
             "type": "string"
           },
+          "occurrence": {
+            "description": "Original occurrence date. Required with a series.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "operation_id": {
             "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
             "format": "uuid",
             "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RuleEdit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optionally change the repeat rule at the same time (future or all)."
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a series."
           }
         },
         "required": [
@@ -34967,7 +35223,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -35047,7 +35303,7 @@
       }
     },
     {
-      "description": "Reorder an untimed Day list entry relative to another entry on its date.",
+      "description": "Reorder an untimed Day entry on one date. For a series specify occurrence. Use the neighbor’s underlying plan ID.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -35068,6 +35324,14 @@
               "null"
             ]
           },
+          "exception_id": {
+            "description": "New plan ID for the detached occurrence of a repeating Day entry.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
@@ -35075,6 +35339,14 @@
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "occurrence": {
+            "description": "Original Day entry date. Required for a series.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "operation_id": {
             "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
@@ -35087,7 +35359,7 @@
           "expected_revision",
           "operation_id"
         ],
-        "title": "Position",
+        "title": "DayPosition",
         "type": "object"
       },
       "kind": "write",
@@ -35249,7 +35521,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -35329,25 +35601,63 @@
       }
     },
     {
-      "description": "Remove only this untimed entry, retaining its task, deadline and all timed sessions.",
+      "description": "Remove an untimed entry, occurrence or series, retaining its task, deadline and all timed sessions.",
       "input_schema": {
+        "$defs": {
+          "Scope": {
+            "oneOf": [
+              {
+                "const": "once",
+                "description": "Change only the selected occurrence. An exception becomes an independent plan.",
+                "type": "string"
+              },
+              {
+                "const": "future",
+                "description": "Keep earlier occurrences and change the selected occurrence and all later ones.",
+                "type": "string"
+              },
+              {
+                "const": "all",
+                "description": "Apply the change from the first occurrence of this series.",
+                "type": "string"
+              }
+            ]
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
           "expected_revision": {
-            "description": "Current revision of that record. Re-read after a conflict.",
             "format": "int64",
             "type": "integer"
           },
           "id": {
-            "description": "Stable ID of the record being changed.",
             "format": "uuid",
             "type": "string"
+          },
+          "occurrence": {
+            "description": "Original local date. Required for a series.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "operation_id": {
             "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
             "format": "uuid",
             "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a series."
           }
         },
         "required": [
@@ -35355,7 +35665,7 @@
           "expected_revision",
           "operation_id"
         ],
-        "title": "Edit",
+        "title": "RemovePlan",
         "type": "object"
       },
       "kind": "write",
@@ -35517,7 +35827,571 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Check off one occurrence of a repeating Day entry. Pass occurrence on the series. The task and its deadline stay unchanged.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "exception_id": {
+            "description": "Optional new UUID for an exception or future split of a repeating plan.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurrence": {
+            "description": "Original local date. Required for a series.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "operation_id"
+        ],
+        "title": "Finish",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "finish_day_entry",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "completion_id": {
+                "description": "The affected entry in a repeating task's history.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due": {
+                "description": "Deadline after setting it, completing or reopening a repeating task, or correcting its history.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For placements, the ID of the resulting single plan or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Uncheck a completed Day list occurrence by its detached plan ID. Keeps the task and its deadline unchanged.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "exception_id": {
+            "description": "Optional new UUID for an exception or future split of a repeating plan.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurrence": {
+            "description": "Original local date. Required for a series.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "operation_id"
+        ],
+        "title": "Finish",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "reopen_day_entry",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "completion_id": {
+                "description": "The affected entry in a repeating task's history.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due": {
+                "description": "Deadline after setting it, completing or reopening a repeating task, or correcting its history.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -35919,7 +36793,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -35999,7 +36873,7 @@
       }
     },
     {
-      "description": "Convert one Day entry to a timed session. Its clock reminder follows it. To keep both placements use schedule_session.",
+      "description": "Convert a Day entry to a timed session. For a series specify occurrence and scope. Its clock reminder follows it. To keep both placements use schedule_session.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -36075,6 +36949,77 @@
               "day"
             ],
             "type": "object"
+          },
+          "Frequency": {
+            "enum": [
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "type": "string"
+          },
+          "RuleEdit": {
+            "description": "A simultaneous time and repeat change must use one series split.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Requires set_recurrence.",
+                "properties": {
+                  "action": {
+                    "const": "set",
+                    "type": "string"
+                  },
+                  "repeat": {
+                    "$ref": "#/$defs/Frequency"
+                  },
+                  "until": {
+                    "format": "date",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "repeat"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "description": "Requires delete_recurrence.",
+                "properties": {
+                  "action": {
+                    "const": "remove",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "Scope": {
+            "oneOf": [
+              {
+                "const": "once",
+                "description": "Change only the selected occurrence. An exception becomes an independent plan.",
+                "type": "string"
+              },
+              {
+                "const": "future",
+                "description": "Keep earlier occurrences and change the selected occurrence and all later ones.",
+                "type": "string"
+              },
+              {
+                "const": "all",
+                "description": "Apply the change from the first occurrence of this series.",
+                "type": "string"
+              }
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -36098,12 +37043,20 @@
               "null"
             ]
           },
+          "exception_id": {
+            "description": "New UUID for a single occurrence or future split.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
           },
           "id": {
-            "description": "Day entry to convert. The plan keeps its ID.",
+            "description": "Day entry to convert.",
             "format": "uuid",
             "type": "string"
           },
@@ -36117,10 +37070,40 @@
               "null"
             ]
           },
+          "occurrence": {
+            "description": "Original occurrence date. Required with a series.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "operation_id": {
             "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
             "format": "uuid",
             "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RuleEdit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optionally change the repeat rule at the same time (future or all)."
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required for a series. Use once or future after the original start date\nto keep earlier Day entries untimed. Only the start date allows all."
           },
           "start": {
             "description": "Local start (HH:MM).",
@@ -36295,7 +37278,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -36684,7 +37667,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -37169,7 +38152,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -37451,7 +38434,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -37733,7 +38716,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -37877,7 +38860,7 @@
           "expected_revision",
           "operation_id"
         ],
-        "title": "RemoveSession",
+        "title": "RemovePlan",
         "type": "object"
       },
       "kind": "write",
@@ -38039,7 +39022,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -38419,7 +39402,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -38776,7 +39759,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -39069,7 +40052,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -39554,7 +40537,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -39869,7 +40852,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -39992,7 +40975,7 @@
               },
               {
                 "const": "plan",
-                "description": "One Day entry with clock, or timed plan with minutes_before or off.",
+                "description": "Day entry with a local clock, or timed plan with minutes_before or off. For a series, specify occurrence and scope.",
                 "type": "string"
               },
               {
@@ -40255,7 +41238,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -40371,7 +41354,7 @@
               },
               {
                 "const": "plan",
-                "description": "One Day entry with clock, or timed plan with minutes_before or off.",
+                "description": "Day entry with a local clock, or timed plan with minutes_before or off. For a series, specify occurrence and scope.",
                 "type": "string"
               },
               {
@@ -40597,7 +41580,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -40864,7 +41847,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -41153,7 +42136,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -41233,7 +42216,7 @@
       }
     },
     {
-      "description": "Add or edit a daily, weekly or monthly repeat on a timed plan. Use set_due_date to repeat a deadline. Set an inclusive end date to stop, or omit it to resume indefinitely.",
+      "description": "Add or edit a daily, weekly or monthly repeat on a Day entry, session or appointment. Use set_due_date to repeat a deadline. Set an inclusive end date to stop, or omit it to resume indefinitely.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -41364,7 +42347,7 @@
             "type": "integer"
           },
           "id": {
-            "description": "Timed plan ID and revision.",
+            "description": "Day entry, session or appointment plan ID and revision.",
             "format": "uuid",
             "type": "string"
           },
@@ -41572,7 +42555,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -41652,7 +42635,7 @@
       }
     },
     {
-      "description": "Remove the repeat rule from a timed plan or a task's deadline. Keeps the first available occurrence, or the current due date and completion history.",
+      "description": "Remove the repeat rule from a Day entry, session, appointment or task deadline. Keeps the first available occurrence, or the current due date and completion history.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -41662,7 +42645,7 @@
             "type": "integer"
           },
           "id": {
-            "description": "Plan ID for timed recurrence or task ID for a repeating deadline.",
+            "description": "Plan ID for a repeating plan or task ID for a repeating deadline.",
             "format": "uuid",
             "type": "string"
           },
@@ -41839,7 +42822,7 @@
                 ]
               },
               "plan_id": {
-                "description": "For timed occurrences, the ID of the resulting single block or series.",
+                "description": "For placements, the ID of the resulting single plan or series.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -41919,5 +42902,5 @@
       }
     }
   ],
-  "version": 7
+  "version": 8
 }

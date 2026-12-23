@@ -1,23 +1,33 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect, type Planner } from './fixture'
+import { test, expect, planMultipleTasks, type Planner } from './fixture'
 import { iso, fromISO } from '../src/calendar'
 
 const day = (offset = 0) => iso(fromISO('2030-02-01') + offset) // Friday
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const dialog = (page: Page) => page.getByRole('dialog').last()
 const row = (page: Page, title: string) => page.getByRole('group', { name: title, exact: true })
-const more = (page: Page, title: string) => button(row(page, title), 'More').click()
+async function reschedule(page: Page, title: string) {
+  await page.getByRole('button', { name: 'Actions for ' + title }).click()
+  await page.getByRole('menuitem', { name: 'Reschedule…' }).click()
+  await expect(dialog(page)).toHaveAccessibleName('Reschedule')
+}
+const dayChoice = (page: Page, label: 'Today' | 'Tomorrow') =>
+  dialog(page)
+    .locator('.dayOptions')
+    .getByRole('button', { name: new RegExp('^' + label) })
 const plan = async (planner: Planner, id: string) => (await planner.state()).items.find((i) => i.id === id)!.plans
 async function task(planner: Planner, title: string, due?: string) {
   const list_id = (await planner.state()).lists[0].id
   return (await planner.op('create_task', { list_id, title, due })).id as string
 }
-async function open(page: Page, at = '10:01') {
+async function showDay(page: Page, at = '10:01') {
   await page.clock.setFixedTime(new Date(day() + 'T' + at + ':00Z'))
   await page.reload()
   await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
-  await page.locator('.attentionButton').click()
-  await expect(dialog(page)).toHaveAccessibleName('Needs attention')
+}
+async function openMissed(page: Page, at?: string) {
+  await showDay(page, at)
+  await button(page, 'Missed (1)').click()
 }
 test('an overdue task can go to a Day list without borrowing its future session or changing its deadline', async ({
   page,
@@ -38,12 +48,14 @@ test('an overdue task can go to a Day list without borrowing its future session 
     },
   })
   const [future] = await plan(planner, id)
-  await open(page)
-  await button(row(page, 'Call studio'), 'Today').click()
+  await showDay(page)
+  await button(page, 'Overdue (1)').click()
+  await reschedule(page, 'Call studio')
+  await dayChoice(page, 'Today').click()
   await expect(dialog(page)).toContainText('Work falls after the deadline')
   await button(dialog(page), 'Cancel').click()
   expect(await plan(planner, id)).toEqual([future])
-  await button(row(page, 'Call studio'), 'Tomorrow').click()
+  await dayChoice(page, 'Tomorrow').click()
   await button(dialog(page), 'Keep deadline and continue').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.agendaTask .listTitle')).toHaveText('Call studio')
@@ -65,12 +77,25 @@ test('a missed session from this morning can become an untimed entry without cre
     source: 'plan',
     minutes_before: [15],
   })
-  await open(page)
-  await button(row(page, 'Write brief'), 'Today').click()
-  await expect(page.locator('.attentionButton')).toHaveCount(0)
+  await showDay(page)
+  // The session is already visible in today's agenda. Its own menu can move it.
+  const slot = page.locator('.agendaRow').filter({ hasText: 'Write brief' })
+  await expect(slot).toContainText('Missed')
+  await expect(page.locator('.planningToggle')).toHaveCount(0)
+  await reschedule(page, 'Write brief')
+  await expect(dialog(page).getByText('Move to Day list · Remove session alerts')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await plan(planner, id)).toMatchObject([{ day: day(), start: 480, alert: '15' }])
+  await reschedule(page, 'Write brief')
+  await dayChoice(page, 'Today').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText('Write brief')
+  await expect(slot).toHaveCount(0)
+  await expect(page.locator('.planningToggle')).toHaveCount(0)
   expect(await plan(planner, id)).toMatchObject([{ day: day(), start: null, alert: '' }])
   await button(page, 'Undo last change').click()
-  await expect(page.locator('.attentionButton')).toBeVisible()
+  await expect(slot).toContainText('Missed')
   expect(await plan(planner, id)).toMatchObject([{ day: day(), start: 480, alert: '15' }])
 })
 
@@ -96,11 +121,11 @@ test('phone choices preview openings, retain duration, and change only the selec
     start: '10:00',
     minutes: 45,
   })
-  await open(page)
+  await openMissed(page)
   const work = row(page, 'Book train')
   await expect(work).toContainText('1 older plan')
-  await page.screenshot({ animations: 'disabled', path: info.outputPath('attention.png') })
-  await more(page, 'Book train')
+  await page.screenshot({ animations: 'disabled', path: info.outputPath('missed.png') })
+  await reschedule(page, 'Book train')
   const panel = dialog(page)
   await expect(panel).toContainText('10:45 – 11:30 AM')
   await expect(panel).toContainText('Tomorrow at 8 AM')
@@ -113,9 +138,14 @@ test('phone choices preview openings, retain duration, and change only the selec
   expect(plans).toHaveLength(2)
   expect(plans.find((p) => p.repeat)).toMatchObject({ day: day(-8), skip: [day(-1)] })
   expect(plans.find((p) => !p.repeat)).toMatchObject({ day: day(), start: 645, minutes: 45 })
-  await page.locator('.attentionButton').click()
-  await expect(button(work, 'Today')).toBeDisabled()
-  await more(page, 'Book train')
+  // With a session now on today's calendar, the task leaves the suggestions.
+  // Its older missed date can still be rescheduled from the original day.
+  await expect(work).toHaveCount(0)
+  await page.getByRole('button', { name: /^Choose date/ }).click()
+  await dialog(page).getByLabel('Go to date').fill(day(-8))
+  await button(dialog(page), 'Go').click()
+  await reschedule(page, 'Book train')
+  await expect(dayChoice(page, 'Today')).toBeDisabled()
   await dialog(page)
     .getByRole('button', { name: /Tomorrow at 8 AM/ })
     .click()
@@ -142,13 +172,14 @@ test('date picks refuse past and occupied days, and a converted session recovers
     minutes: 60,
   })
   await planner.op('add_to_day_list', { task_id: id, day: day(1) })
-  await open(page, '18:01')
-  await expect(button(row(page, 'Purchase order'), 'Tomorrow')).toBeDisabled()
-  await expect(button(row(page, 'Purchase order'), 'Today')).toHaveAccessibleDescription(
-    /3:20 PM reminder already passed today/,
-  )
-  await expect(row(page, 'Purchase order')).toContainText('3:20 PM reminder already passed today')
-  await more(page, 'Purchase order')
+  await openMissed(page, '18:01')
+  await button(row(page, 'Purchase order'), 'Purchase order').click()
+  await button(dialog(page), 'More options').click()
+  await expect(button(dialog(page), 'Tomorrow')).toBeDisabled()
+  await expect(button(dialog(page), 'Today')).toHaveAccessibleDescription(/3:20 PM reminder already passed today/)
+  await expect(dialog(page)).toContainText('3:20 PM reminder already passed today')
+  await button(dialog(page), 'More').click()
+  await expect(dialog(page).getByText('Move to Day list · Remove session alerts')).toBeVisible()
   await expect(dialog(page).getByRole('button', { name: /Later today/ })).toBeDisabled()
   const date = dialog(page).getByLabel('Pick a date')
   await date.fill(day(-2))
@@ -183,9 +214,7 @@ test('bulk review changes destination, keeps exclusions and moves a recurring se
   await page.getByLabel('Add to top', { exact: true }).check()
   await page.keyboard.press('Escape')
   await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
-  await page.locator('.attentionButton').click()
-  await button(dialog(page), 'Plan multiple tasks').click()
-  const picker = dialog(page)
+  const picker = await planMultipleTasks(page, 'Overdue (1)')
   const destination = picker.getByLabel('Day list destination')
   await destination.selectOption('custom')
   await picker.getByLabel('Day list date').fill(day(-1))
@@ -217,7 +246,7 @@ test('an older missed Day entry can be scheduled manually and keeps its original
   const old = await planner.op('add_to_day_list', { task_id: id, day: day(-4) })
   await planner.op('set_reminder', { id: old.id, expected_revision: old.revision, source: 'plan', clock: '15:00' })
   const latest = await planner.op('add_to_day_list', { task_id: id, day: day(-1) })
-  await open(page)
+  await openMissed(page)
   const work = row(page, 'Packing')
   await work.getByText('1 older plan').click()
   await work.getByRole('button', { name: /Jan 28/ }).click()
@@ -242,8 +271,8 @@ test('a preview rechecks its opening at the quarter hour and shows the replaceme
 }) => {
   const id = await task(planner, 'Print tickets')
   await planner.op('schedule_session', { task_id: id, day: day(-1), start: '07:00', minutes: 30 })
-  await open(page, '10:14')
-  await more(page, 'Print tickets')
+  await openMissed(page, '10:14')
+  await reschedule(page, 'Print tickets')
   const later = dialog(page).getByRole('button', { name: /Later today/ })
   await expect(later).toContainText('10:15')
   await page.clock.setFixedTime(new Date(day() + 'T10:15:00Z'))
@@ -261,7 +290,7 @@ test('the missed editor moves an untimed entry to next Monday and sets a reminde
 }) => {
   const id = await task(planner, 'Expenses')
   await planner.op('add_to_day_list', { task_id: id, day: day(-2) })
-  await open(page)
+  await openMissed(page)
   await button(row(page, 'Expenses'), 'Expenses').click()
   await button(dialog(page), 'More').click()
   await dialog(page)
@@ -270,8 +299,9 @@ test('the missed editor moves an untimed entry to next Monday and sets a reminde
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await plan(planner, id)).toMatchObject([{ day: day(3), start: null, alert: '' }])
   await button(page, 'Undo last change').click()
-  await page.locator('.attentionButton').click()
-  await more(page, 'Expenses')
+  await button(page, 'Jump to today').click()
+  await expect(button(page, 'Missed (1)')).toHaveAttribute('aria-expanded', 'true')
+  await reschedule(page, 'Expenses')
   await dialog(page)
     .getByRole('button', { name: /Remind me today/ })
     .click()
@@ -285,7 +315,7 @@ test('Schedule from an open Day entry editor starts a timed draft and leaves the
 }) => {
   const id = await task(planner, 'Post letters')
   await planner.op('add_to_day_list', { task_id: id, day: day(-1) })
-  await open(page)
+  await openMissed(page)
   await button(row(page, 'Post letters'), 'Post letters').click()
   await button(dialog(page), 'More').click()
   await dialog(page)
@@ -299,8 +329,7 @@ test('Schedule from an open Day entry editor starts a timed draft and leaves the
   expect(await plan(planner, id)).toMatchObject([{ day: day(-1), start: null }])
   await button(dialog(page), 'Cancel').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.locator('.attentionButton').click()
-  await more(page, 'Post letters')
+  await reschedule(page, 'Post letters')
   await dialog(page)
     .getByRole('button', { name: /Schedule…/ })
     .click()
@@ -333,7 +362,7 @@ test('a reminder from an open editor leaves an unrelated weekly series untouched
   await planner.op('schedule_session', { task_id: id, day: day(-10), start: '14:00', repeat: 'weekly' })
   await planner.op('add_to_day_list', { task_id: id, day: day(-1) })
   const series = (await plan(planner, id)).find((p) => p.repeat)
-  await open(page)
+  await openMissed(page)
   await button(row(page, 'Learn French'), 'Learn French').click()
   await button(dialog(page), 'More').click()
   await dialog(page)
@@ -348,7 +377,7 @@ test('a reminder from an open editor leaves an unrelated weekly series untouched
 test('Retry of a missed work shortcut preserves newer edits in the task editor', async ({ page, planner }) => {
   const id = await task(planner, 'Expenses')
   await planner.op('add_to_day_list', { task_id: id, day: day(-2) })
-  await open(page)
+  await openMissed(page)
   await button(row(page, 'Expenses'), 'Expenses').click()
   const title = dialog(page).getByLabel('Title', { exact: true })
   await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
@@ -373,7 +402,7 @@ test('Retry preserves an overlapping schedule draft without applying it to the m
 }) => {
   const id = await task(planner, 'Expenses')
   await planner.op('add_to_day_list', { task_id: id, day: day(-2) })
-  await open(page)
+  await openMissed(page)
   await button(row(page, 'Expenses'), 'Expenses').click()
   let attempts = 0
   await page.route('**/api/batch', (route) => (++attempts <= 2 ? route.abort() : route.continue()))
@@ -389,6 +418,21 @@ test('Retry preserves an overlapping schedule draft without applying it to the m
   await expect(page.getByText(/changed elsewhere/)).toBeVisible()
   expect(attempts).toBe(3)
   expect(await plan(planner, id)).toMatchObject([{ day: day(1) }])
+})
+
+test('Later today sets a reminder on an existing Day entry without reordering it', async ({ page, planner }) => {
+  const id = await task(planner, 'Call studio')
+  await planner.op('add_to_day_list', { task_id: id, day: day() })
+  await planner.op('add_to_day_list', { task_id: await task(planner, 'Pay invoice'), day: day() })
+  await showDay(page)
+  const titles = page.locator('.agendaTask .listTitle')
+  await expect(titles).toHaveText(['Call studio', 'Pay invoice'])
+  await titles.first().click()
+  await button(dialog(page), 'More options').click()
+  await button(dialog(page), 'Later today').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(titles).toHaveText(['Call studio', 'Pay invoice'])
+  expect(await plan(planner, id)).toMatchObject([{ day: day(), start: null, alert: '12:01' }])
 })
 
 test('confirming Next week cannot resend a failed Later today on the same draft', async ({ page, planner }) => {
@@ -410,7 +454,7 @@ test('confirming Next week cannot resend a failed Later today on the same draft'
   expect((await planner.state()).items[0].due).toBe(day(2))
 })
 
-test('attention excludes settled Day dates but keeps session times and Edit available', async ({
+test('missed work excludes settled Day dates but keeps session times and Edit available', async ({
   page,
   planner,
 }) => {
@@ -444,20 +488,23 @@ test('attention excludes settled Day dates but keeps session times and Edit avai
   }
   await page.reload()
   await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
-  await page.locator('.attentionButton').click()
+  await button(page, 'Missed (2)').click()
   for (const title of ['Walk', 'Run']) {
-    const choice = button(row(page, title), 'Tomorrow')
+    await button(row(page, title), title).click()
+    if (title === 'Run') await button(dialog(page), 'More options').click()
+    const choice = button(dialog(page), 'Tomorrow')
     await expect(choice).toBeDisabled()
     await expect(choice).toHaveAccessibleDescription(/Already completed/)
-    await expect(button(row(page, title), 'Today')).toBeEnabled()
+    await expect(button(dialog(page), 'Today')).toBeEnabled()
+    await button(dialog(page), 'Cancel').click()
   }
-  await button(dialog(page), 'Plan multiple tasks').click()
+  await button(page, 'Plan multiple tasks').click()
   await dialog(page).getByLabel('Day list destination').selectOption(tomorrow)
   await expect(dialog(page).getByRole('checkbox', { name: 'Walk' })).toBeDisabled()
   await expect(dialog(page).getByRole('checkbox', { name: 'Run' })).toBeDisabled()
   await expect(button(dialog(page), 'Bring 0 to Tomorrow')).toBeDisabled()
   await button(dialog(page), 'Cancel').click()
-  await more(page, 'Run')
+  await reschedule(page, 'Run')
   const panel = dialog(page)
   await panel.getByLabel('Pick a date').fill(tomorrow)
   await expect(button(panel, 'Already completed')).toBeDisabled()

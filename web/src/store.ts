@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
-import { uid } from './calendar'
+import { readClock, uid } from './calendar'
+import { instantAt } from './zoneTime'
 import { bundled, onChange, request } from './offline'
 import { Coordinator, PlannerUpdated, applyPull, phoneSnapshot, syncProtocol, type Feed, type Pull } from './feed'
 import { commandsFor, type Library, type SaveOptions, type SaveOutcome, type Snapshot } from './records'
@@ -663,6 +664,15 @@ export async function refreshNotificationPlan() {
   if (current === epoch) fail(Error('Could not open this notification. Check the plan and try again.'))
   return false
 }
+// A cached schedule can span midnight. Match the server's live delivery
+// cutoff using the effective instant, since a snooze can cross the date.
+export function routineExpired(a: Alarm, now = Date.now()) {
+  if (a.kind !== 'day' || a.at >= now) return false
+  const plan = feed.byId.get(a.item_id)?.plans.find((p) => p.id === a.plan_id)
+  if (plan?.start !== null || !(plan.repeat || plan.routine)) return false
+  const zone = typeof state.settings.zone === 'string' ? state.settings.zone : 'UTC'
+  return a.at < instantAt(zone, readClock(zone, new Date(now)).day, 0)
+}
 // Confirm that an alert still exists as it was shown. One that arrived through
 // a notification can be missing from the loaded schedule, so ask for it by ID.
 export async function findAlarm(id: string, at: number, notification = false) {
@@ -677,13 +687,18 @@ export async function findAlarm(id: string, at: number, notification = false) {
     if (notification && !(await refreshNotificationPlan())) return
     await loadingAlarms?.task
     let alarm = find()
-    if (alarm || current !== epoch) return alarm
-    const before = state.alarms
-    extendAt = 0
-    await checkAlarms()
-    alarm = find()
-    // A failed refresh reports itself and proves nothing about this alert.
-    if (!alarm && current === epoch && !state.alarmPending && state.alarms !== before) alertChanged()
+    if (!alarm && current === epoch) {
+      const before = state.alarms
+      extendAt = 0
+      await checkAlarms()
+      alarm = find()
+      // A failed refresh reports itself and proves nothing about this alert.
+      if (!alarm && current === epoch && !state.alarmPending && state.alarms !== before) alertChanged()
+    }
+    if (alarm && routineExpired(alarm)) {
+      alertChanged()
+      return
+    }
     return alarm
   } finally {
     release()

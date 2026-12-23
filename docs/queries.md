@@ -27,11 +27,11 @@ One task can have several search hits. A task result opens the source. Each sess
 | `list_tags` | `get_tag` | Cross-list labels, including unused tags |
 | `list_views` | `get_view` | Built-in views and saved filters |
 | `list_tasks` | `get_task` | One record per task with full notes, checklist, URL, deadlines and permitted schedules |
-| `get_day_list` | `get_day_entry` | Untimed references on a date, defaulting to today |
+| `get_day_list` | `get_day_entry` | Untimed entries, including each routine occurrence on the requested dates. Defaults to today. |
 | `list_sessions` | `get_session` | Timed task work, including finished sessions |
 | `list_events` | `get_event` | Meetings and appointments with their own notes, URL and schedules |
 | `list_reminders` | `get_reminder` | Alert triggers, including those paused by the global switch |
-| `list_completions` | `get_task` | History of repeating tasks, one row per completion |
+| `list_completions` | `get_task` | Repeating deadline history, one row per completion |
 
 Detail tools take `{"id":"…"}`. Use the returned ID for precision. Lists, tags, views, tasks and events also accept a unique exact name, ignoring case. If titles collide, `ambiguous_name` returns the permitted candidate IDs. Day entries and sessions accept their plan UUID or the `occurrence_id` from an expanded schedule. Pass an alert ID unchanged to `get_reminder`.
 
@@ -50,13 +50,38 @@ Supply a built-in or saved view name or ID in `view`. Everything includes all li
 | `calendar` | Today’s Day list in manual order and timed commitments by start |
 | `day_list` | Just today’s untimed entries |
 | `overdue` | Open tasks past their deadline, earliest deadline first, then in list and task order |
-| `missed` | Unfinished earlier Day list entries and sessions that ended unfinished, through today |
+| `missed` | Unfinished one-time Day entries on earlier dates and sessions that ended unfinished, through today. Routines are excluded. |
 
 To match **Day → All** for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. For **Open** or **Done**, keep all event rows and the task placements whose `done` value is `false` or `true`, respectively. Reading the parent task’s status requires `list_tasks`. Passing `status` directly returns only task rows and placements, excluding appointments. The UI’s status and text selections stay in that window.
 
-When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
+When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. With `get_day_list`, the agenda also reflects a checked Day routine on that date in the matching session’s `done` value and status filter. The session’s own `schedule.finished` is independent. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
 
 Omitting `layout` selects tasks. Supplying dates changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
+
+## Find tasks to plan
+
+The expandable sections in Day and Calendar suggest work. A deadline alone creates no placement. Use `get_day_list` for the actual untimed entries or `get_calendar` to include timed work. To reconstruct the suggestions, apply the same `view` and `list` to each call and read all pages.
+
+| Section | Source |
+| --- | --- |
+| Due on the selected date | `list_tasks` with `{"status":"open","due_from":"tomorrow","due_to":"tomorrow"}`. Replace both bounds with the selected date. A `date` filter on tasks tests placements. |
+| Overdue, today only | `query_view` with `{"layout":"overdue"}` |
+| Missed, today only | `query_view` with `{"layout":"missed"}`. Group by `item_id`, using the latest missed occurrence and keeping the older ones available. |
+
+Match tasks by ID. For today, **Missed** takes precedence over **Overdue**, then **Due today**. A recurring bill can have an overdue deadline and another projected date today. Show it once. Leave out tasks already settled for the selected date or already on it in either form. If the Open filter hides a checked Day routine, show its outstanding deadline without offering a duplicate Day entry. For example, `get_calendar` with `{"date":"today","kinds":["day_entry","session"]}` returns the task placements to check by `item_id`. A session missed this morning still appears in today’s agenda. The raw missed and overdue queries include work already scheduled on the selected day.
+
+## Read a Day routine
+
+Use `get_day_list` with `recurring: true` to see each date of a repeating untimed entry, including dates changed individually. For example, to review one week or just its completed rows, run either query.
+
+```sh
+planner call get_day_list '{"date":"last_week","recurring":true}'
+planner call get_day_list '{"date":"last_week","recurring":true,"status":"completed"}'
+```
+
+- `schedule.routine` identifies a routine even when a single date has been detached and `schedule.repeat` is null. An unchecked date remains readable on its original day and never becomes missed work.
+- `schedule.finished` records a check on this date. The row’s `done` also counts a closed parent task or a date settled by [deadline history](#repeating-deadlines-and-history). Reading `done` or filtering by `status` requires `list_tasks`. To count explicit routine checks, count rows with `schedule.finished: true`. The task can stay open throughout.
+- Use `get_day_entry` with `{"id":"…"}` and the returned `schedule.occurrence_id` to read that date, or `schedule.plan_id` to read its source. To [check or move it](commands.md#repeat-an-untimed-day-entry), use the plan UUID and revision. A detached date has a new plan ID. Use the receipt or query the date again.
 
 ## Narrow the result
 
@@ -68,12 +93,12 @@ Use `text` for case-insensitive, Unicode-normalized word matching. All words mus
 | `tags_all`, `tags_any`, `tags_none`, `untagged` | Arrays of tag names or IDs for all, any or excluded matches. Use the boolean `untagged` to test for no labels. |
 | `url` | The complete address of the item’s link. See [Check for a saved link](#check-for-a-saved-link). |
 | `item_id`, `plan_id` | Restrict to the task or event UUID, or to one placement or series UUID. |
-| `starred`, `status`, `session_status` | A boolean star, task state `open` or `completed`, and independent work state `planned` or `finished`. Session filters apply to the same occurrence as date and time filters. |
+| `starred`, `status`, `session_status` | A boolean star, task or dated row state `open` or `completed`, and independent timed session state `planned` or `finished`. Session filters apply to the same occurrence as date and time filters. |
 | `keep_on_list` | `true` selects tasks kept on their list, either individually or through a list that keeps every task. `false` selects the rest. |
 | `checklist` | `none` selects tasks without steps and `any` those with at least one. `incomplete` has an unchecked step. `complete` has steps, all checked. Independent of `status`. Excludes events. |
 | `placement` | `none` means no placements at all. `day`, `session` and `both` filter by placement type. `upcoming` includes in-progress work. `no_upcoming` also includes tasks with only past or finished plans. |
 | `has_due`, `due_from`, `due_to`, `overdue` | Deadline presence, inclusive deadline bounds and whether the open task is past due. Daily, weekly, monthly and yearly deadlines can match a later occurrence. A deadline that repeats after completion only has its current date. |
-| `missed`, `recurring` | Test unfinished past placements or repeating schedules. On tasks without placement filters, recurring includes a repeating deadline. On completion rows it tests whether the parent task currently repeats. Testing `missed` requires `list_tasks`. |
+| `missed`, `recurring` | `missed` requires `list_tasks` and excludes routines from missed work. On placements, `recurring` includes repeating plans and detached routine entries. On tasks without placement filters and on completion rows, it tests whether the task currently has a repeating plan or deadline. |
 | `date`, or `from` and `to` | One date or inclusive occurrence range. Use YYYY-MM-DD, today, yesterday or tomorrow. `date` also accepts `this_week`, `last_week` and `next_week` starting Monday. |
 | `start`, `end` | Local HH:MM interval with an inclusive start and exclusive end. Blocks match when they overlap the interval. Reminder filters use the trigger instant. |
 | `sort`, `descending` | Override order with `manual`, `title`, `due`, `starred`, `created`, `time` or `kind`. See [sorting](#sort-a-list). |
@@ -136,6 +161,8 @@ A task or event includes its source `schedules`. A calendar entry has one `sched
 Use `starts_at` and `ends_at` for UTC instants and `day`, `start`, `end` and `end_day` for the local calendar. A late-night interval can cross a clock change. See [time rules](time.md).
 
 `timing` on a schedule gives the alert source, configured value and effective minutes from local midnight. A negative minute is on an earlier date. `list_reminders` defaults to today through the next 29 days, including when searching reminders without a range. The trigger’s `at` is the effective delivery instant, including any snooze. The `day` under `reminder` identifies the original scheduled occurrence or due date. Check `delivery_enabled` independently.
+
+A routine can have one local clock reminder per date. Checking that date silences its reminder. Live delivery retires old routine alerts at local midnight, except for an explicit snooze into a later day. A historical reminder query can still include earlier unchecked dates.
 
 Use the returned `revision` to edit the record. An occurrence also supplies `schedule.plan_revision` and its source `item_revision`. See [editing from an agent](commands.md).
 

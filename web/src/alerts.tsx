@@ -5,6 +5,7 @@ import {
   clock,
   dateLabel,
   fromISO,
+  isRoutine,
   iso,
   lastDate,
   name,
@@ -12,13 +13,14 @@ import {
   range,
   readClock,
   time,
+  today,
   type Item,
   type Plan,
 } from './calendar'
 import { finished, sameRule, settled } from './deadlines'
 import { bundled, onAlarm } from './offline'
 import { choiceLabels, resolve, snoozeChoices, suggestSnooze } from './snooze'
-import { actOnAlarm, trackAlerts, useStore, type Alarm } from './store'
+import { actOnAlarm, routineExpired, trackAlerts, useStore, type Alarm } from './store'
 
 export type AlertRequest = Pick<Alarm, 'id' | 'at'> & { view?: 'snooze' | 'reschedule' }
 export type AlertActions = {
@@ -26,7 +28,7 @@ export type AlertActions = {
   busy: boolean
   open: (alarm: Alarm) => void
   /**
-   * Finish this occurrence of a session, or complete the whole task. Pass the
+   * Finish this occurrence of a session or Day routine, or complete the whole task. Pass the
    * work as described on screen unless the alarm's own text described it.
    */
   finish: (alarm: Alarm, choice?: { whole?: boolean; described?: AlertWork }) => Promise<void>
@@ -43,13 +45,16 @@ export function alertWork(items: Item[], alarm: Alarm) {
   const p: Plan | undefined = root && occurrences(root, day, day)[0]
   // The current deadline comes first. A later one needs its details, and so
   // does a planned day that an older occurrence would leave open.
-  const after = i.event ? undefined : finished(i)
+  const routine = !!p && isRoutine(p)
+  const after = i.event || routine ? undefined : finished(i)
   const completes =
-    alarm.kind === 'due' ? i.due === day : alarm.kind === 'day' && !!after && (after.done || settled(after, day))
+    alarm.kind === 'due'
+      ? i.due === day
+      : alarm.kind === 'day' && (routine || (!!after && (after.done || settled(after, day))))
   const primary =
     alarm.kind === 'session' ? (p ? 'Finish session' : undefined) : completes ? 'Complete' : undefined
   const nextDue = after && !after.done ? after.due : null
-  return { i, p, day, primary, nextDue }
+  return { i, p, day, primary, nextDue, routine }
 }
 export type AlertWork = NonNullable<ReturnType<typeof alertWork>>
 /**
@@ -58,6 +63,7 @@ export type AlertWork = NonNullable<ReturnType<typeof alertWork>>
  * completion can return to the same date. Only finish work as it was shown.
  */
 export const sameWork = (a: AlertWork, b: AlertWork) =>
+  a.routine === b.routine &&
   a.p?.start === b.p?.start &&
   a.p?.minutes === b.p?.minutes &&
   a.i.due === b.i.due &&
@@ -71,6 +77,7 @@ export const sameWork = (a: AlertWork, b: AlertWork) =>
 const lateWindow = 30 * 60 * 1000
 const seen = new Map<string, number>()
 function firstDelivery(a: Alarm, now: number) {
+  if (routineExpired(a, now)) return false
   // Multiple leads can snooze to the same instant. Their representative
   // trigger ID can change when another device handles one of those leads.
   const key = [a.item_id, a.plan_id, a.day, a.at].join('|')
@@ -107,7 +114,15 @@ export function Alerts({ items, busy, open, finish, more }: AlertActions) {
     }
   }
   const hide = (a: Alarm) => show((active) => active.filter((v) => v.id !== a.id || v.at !== a.at))
-  useLayoutEffect(() => trackAlerts(visible), [visible])
+  useLayoutEffect(() => {
+    // The calendar clock ticks on each local day change and on waking a tab,
+    // even when there has been no edit to refresh the reminder schedule.
+    if (visible.some((a) => routineExpired(a))) {
+      show((active) => active.filter((a) => !routineExpired(a)))
+      return
+    }
+    return trackAlerts(visible)
+  }, [visible, today, settings.zone])
   useEffect(() => {
     if (bundled)
       return onAlarm((a) => {
@@ -273,7 +288,9 @@ export function AlertOptions({
   }, [])
   const work = alertWork(items, alarm)
   const stale =
-    !work || (!!alarms && !alarmPending && !alarms.alarms.some((a) => a.id === alarm.id && a.at === alarm.at))
+    !work ||
+    routineExpired(alarm, now) ||
+    (!!alarms && !alarmPending && !alarms.alarms.some((a) => a.id === alarm.id && a.at === alarm.at))
   const label = (at: number) => {
     const c = readClock(zone, new Date(at))
     const day = c.day === today ? '' : c.day === today + 1 ? 'Tomorrow, ' : name(c.day) + ', '
@@ -286,7 +303,7 @@ export function AlertOptions({
     setSaving(false)
     if (saved) snoozed(label(until))
   }
-  const { i, p, nextDue = null } = work ?? {}
+  const { i, p, routine, nextDue = null } = work ?? {}
   // Beyond this schedule we cannot rule out an existing start alert.
   const start =
     p?.start != null && alarms && resolve(zone, p.day, p.start) <= alarms.through
@@ -391,18 +408,18 @@ export function AlertOptions({
               {i!.event ? 'Appointment' : 'Work'}
             </h3>
             <div className="timeOptions">
-              {alarm.kind === 'session' && p && (
+              {(alarm.kind === 'session' || routine) && p && (
                 <button
                   type="button"
                   className="border"
                   disabled={locked}
                   onClick={() => finish(alarm, { described: work })}
                 >
-                  <span>Finish session</span>
-                  <small>{p.repeat ? 'Only this one · Task stays open' : 'Task stays open'}</small>
+                  <span>{routine ? 'Complete Day entry' : 'Finish session'}</span>
+                  <small>{routine || p.repeat ? 'Only this one · Task stays open' : 'Task stays open'}</small>
                 </button>
               )}
-              {!i!.event && (
+              {!i!.event && !routine && (
                 <button
                   type="button"
                   className="border"

@@ -25,6 +25,8 @@ import { useFormDraft, useLibrary } from './store'
 import { progress } from './checklist'
 import {
   datedLabel,
+  dayEntry,
+  isRoutine,
   isMissed,
   name,
   planOrder,
@@ -37,9 +39,11 @@ import {
 import { doneOn, skipTo } from './deadlines'
 import { keepAction, useKeptLists } from './keepOnList'
 import { todaysEntry, type Organize } from './organizer'
+import { dayBlockReason } from './reschedule'
 import { usePreferences } from './preferences'
 
 export type MenuContext = {
+  planningDay?: number
   anchor?: HTMLElement
   placement?: Plan
   moveOnly?: boolean
@@ -137,6 +141,7 @@ export function TaskActions({
   anchor,
   moveOnly,
   canSelect,
+  planningDay,
 }: MenuContext & { o: Organize; i: Item; close: () => void }) {
   const [panel, show] = useState<'actions' | 'move' | 'plans'>(moveOnly ? 'move' : 'actions')
   const { busy, catalog } = useLibrary()
@@ -146,7 +151,8 @@ export function TaskActions({
   const showKeys = usePreferences().device === 'desktop'
   const selector = useRef<HTMLSelectElement>(null)
   const next = skipTo(i)
-  const entry = placement && i.plans.find((p) => p.start === null && p.day === placement.day)
+  const entry = placement && dayEntry(i, placement.day)
+  const plans = upcomingPlans(i).filter((p) => !p.routine || p.day >= today || p.id === placement?.id)
   const keep = keepAction(i, useKeptLists())
   function back() {
     draft.discard()
@@ -207,18 +213,16 @@ export function TaskActions({
       <Dialog key="plans" title="Planned work" close={close} onBack={back} dismissOnBackdrop>
         <div className="stack taskPlans">
           <b>{i.title}</b>
-          {upcomingPlans(i)
-            .sort(planOrder)
-            .map((p) => (
-              <div className="row wrap" key={p.id}>
-                <button className="grow" onClick={() => o.open(i, p)} title="Reschedule or defer">
-                  {dayLabel(p)} · {p.start === null ? 'Day list' : time(p.start)} <Pencil />
-                </button>
-                <button className="border" onClick={() => o.remove(i, p)}>
-                  <CalendarMinus /> {p.start === null ? 'Remove from ' + dayLabel(p) : 'Unschedule'}
-                </button>
-              </div>
-            ))}
+          {plans.sort(planOrder).map((p) => (
+            <div className="row wrap" key={p.id}>
+              <button className="grow" onClick={() => o.open(i, p)} title="Reschedule or defer">
+                {dayLabel(p)} · {p.start === null ? 'Day list' : time(p.start)} <Pencil />
+              </button>
+              <button className="border" onClick={() => o.remove(i, p)}>
+                <CalendarMinus /> {p.start === null ? 'Remove from ' + dayLabel(p) : 'Unschedule'}
+              </button>
+            </div>
+          ))}
           <small>Removing a plan keeps the task in {i.list}.</small>
         </div>
       </Dialog>
@@ -249,21 +253,37 @@ export function TaskActions({
             {placement.finished ? 'Reopen this session' : 'Finish this session'}
           </button>
         )}
-        {placement && isMissed(i, placement) && (
-          <button role="menuitem" onClick={() => o.reschedule({ i, p: placement })}>
+        {entry && isRoutine(entry) && !i.done && (
+          <button role="menuitem" onClick={() => o.complete(i)}>
+            <Check /> Complete task
+          </button>
+        )}
+        {(planningDay !== undefined || (placement && isMissed(i, placement))) && (
+          <button role="menuitem" onClick={() => o.reschedule({ i, p: placement, planningDay })}>
             <CalendarClock />
             Reschedule…
           </button>
         )}
-        {!i.done && !todaysEntry(i) && (
-          <button role="menuitem" onClick={() => o.today(i)}>
-            <Sun /> Add to Today {showKeys && <kbd aria-hidden="true">T</kbd>}
-          </button>
-        )}
+        {planningDay !== undefined
+          ? !dayBlockReason({ i, p: placement }, planningDay) && (
+              <button role="menuitem" onClick={() => o.offer([{ i, p: placement }], planningDay)}>
+                <Sun />
+                {placement ? 'Move to ' : 'Add to '}
+                {planningDay === today ? 'Today' : name(planningDay)}
+              </button>
+            )
+          : !i.done &&
+            !todaysEntry(i) && (
+              <button role="menuitem" onClick={() => o.today(i)}>
+                <Sun /> Add to Today {showKeys && <kbd aria-hidden="true">T</kbd>}
+              </button>
+            )}
         {!i.done && (
-          <button role="menuitem" onClick={() => o.schedule(i, placement)}>
-            <CalendarClock /> {placement?.start != null ? 'Add session' : 'Schedule'}
-            {showKeys && placement?.start == null && <kbd aria-hidden="true">S</kbd>}
+          <button role="menuitem" onClick={() => o.schedule(i, placement, planningDay)}>
+            <CalendarClock /> {placement?.start != null && planningDay === undefined ? 'Add session' : 'Schedule'}
+            {showKeys && (placement?.start == null || planningDay !== undefined) && (
+              <kbd aria-hidden="true">S</kbd>
+            )}
           </button>
         )}
         {placement?.start != null && entry && (
@@ -281,9 +301,9 @@ export function TaskActions({
             <History /> Completion history ({i.completions.length})
           </button>
         )}
-        {i.plans.length > 0 && (
+        {plans.length > 0 && (
           <button role="menuitem" onClick={() => show('plans')}>
-            <CalendarDays /> Planned work ({i.plans.length}) <ChevronRight />
+            <CalendarDays /> Planned work ({plans.length}) <ChevronRight />
           </button>
         )}
         {placement && (

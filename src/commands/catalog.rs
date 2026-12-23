@@ -110,7 +110,7 @@ struct ViewFilter {
     /// Match items without tags. Leave tags_all and tags_any empty.
     #[serde(default)]
     untagged: bool,
-    /// Match items with a repeating session, appointment or deadline.
+    /// Match items with a repeating Day entry, work session, appointment or deadline.
     #[serde(default)]
     recurring: bool,
 }
@@ -482,35 +482,152 @@ pub(super) fn reorder_task(a: Position, data: &mut Data, ctx: &Context) -> Resul
     ))
 }
 
-pub(super) fn reorder_day_entry(a: Position, data: &mut Data, ctx: &Context) -> Result<Change> {
-    let (i, j) = plan_index(data, a.id)?;
-    let p = &data.items[i].plans[j];
-    if p.start.is_some() {
-        return Err(not_found());
-    }
-    check_revision(p.revision, a.expected_revision)?;
-    let keys = reordered(
-        &a,
-        data.items
-            .iter()
-            .flat_map(|x| &x.plans)
-            .filter(|x| x.day == p.day && x.start.is_none())
-            .map(|x| (x.order, x.id))
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DayPosition {
+    #[serde(flatten)]
+    position: Position,
+    /// Original Day entry date. Required for a series.
+    occurrence: Option<NaiveDate>,
+    /// New plan ID for the detached occurrence of a repeating Day entry.
+    exception_id: Option<Uuid>,
+}
+
+// A projected neighbor's key controls its position across many days. If
+// there is no integer gap, shift the smaller run of adjacent keys in their
+// common order, stopping at the first gap. This keeps the relative order on
+// every other date and avoids splitting or renumbering the whole calendar.
+fn day_gap(mut all: Vec<(i64, Uuid)>, a: &Position, old: i64) -> Result<(i64, HashMap<Uuid, i64>)> {
+    all.sort_unstable();
+    let pos = if let Some(neighbor) = a.before.or(a.after) {
+        all.iter()
+            .position(|&(_, id)| id == neighbor)
+            .ok_or_else(not_found)?
+            + usize::from(a.after.is_some())
+    } else {
+        all.len()
+    };
+    let (left, right) = all.split_at(pos);
+    let shift = |step: i64| {
+        let mut slot = if step > 0 {
+            left.last().map_or(Some(i64::MIN), |r| r.0.checked_add(1))?
+        } else {
+            right
+                .first()
+                .map_or(Some(i64::MAX), |r| r.0.checked_sub(1))?
+        };
+        if old == slot {
+            slot = slot.checked_add(step)?;
+        }
+        let mut keys = HashMap::new();
+        let mut bound = slot;
+        let mut previous = None;
+        let side = if step > 0 { right } else { left };
+        for n in 0..side.len() {
+            let (order, id) = side[if step > 0 { n } else { side.len() - 1 - n }];
+            if (step > 0 && order > bound) || (step < 0 && order < bound) {
+                break;
+            }
+            if previous != Some(order) {
+                bound = bound.checked_add(step)?;
+                previous = Some(order);
+            }
+            keys.insert(id, bound);
+        }
+        Some((slot, keys))
+    };
+    [shift(1), shift(-1)]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(_, keys)| keys.len())
+        .ok_or_else(|| Error::invalid("Order key out of range."))
+}
+
+fn day_position(
+    data: &Data,
+    original: &Plan,
+    p: &mut Plan,
+    a: &Position,
+) -> Result<HashMap<Uuid, i64>> {
+    let plans = || data.items.iter().flat_map(|x| &x.plans);
+    let mut keys = reordered(
+        a,
+        plans()
+            .filter(|x| x.on_day_list(p.day))
+            .map(|x| (x.order, if x.id == original.id { a.id } else { x.id }))
             .collect(),
     )?;
-    let moved = keys.get(&a.id).is_some_and(|&k| k != p.order);
-    for x in &mut data.items {
-        for p in &mut x.plans {
-            if let Some(&k) = keys.get(&p.id) {
-                p.order = k;
+    if let Some(order) = keys.remove(&a.id) {
+        p.order = order;
+        if !keys.is_empty() && plans().any(|x| x.repeat.is_some() && keys.contains_key(&x.id)) {
+            let all = plans()
+                .filter(|x| x.start.is_none() && (x.id != a.id || x.repeat.is_some()))
+                .map(|x| (x.order, x.id))
+                .collect();
+            (p.order, keys) = day_gap(all, a, original.order)?;
+        }
+    }
+    Ok(keys)
+}
+
+// Equal numeric positions are ordered by ID. Preserve the place of a
+// detached occurrence when its new ID would put it across a tied neighbor.
+pub(super) fn keep_day_position(
+    data: &Data,
+    old: &Plan,
+    new: &mut Plan,
+) -> Result<HashMap<Uuid, i64>> {
+    let forward = old.id < new.id;
+    let crossed = data
+        .items
+        .iter()
+        .flat_map(|i| &i.plans)
+        .filter(|p| p.order == old.order && p.on_day_list(old.day))
+        .map(|p| p.id)
+        .filter(|&id| old.id.min(new.id) < id && id < old.id.max(new.id));
+    let Some(neighbor) = (if forward {
+        crossed.min()
+    } else {
+        crossed.max()
+    }) else {
+        return Ok(HashMap::new());
+    };
+    let pos = Position {
+        id: new.id,
+        expected_revision: new.revision,
+        before: forward.then_some(neighbor),
+        after: (!forward).then_some(neighbor),
+    };
+    day_position(data, old, new, &pos)
+}
+
+pub(super) fn apply_day_keys(data: &mut Data, keys: HashMap<Uuid, i64>) {
+    if !keys.is_empty() {
+        for plan in data.items.iter_mut().flat_map(|x| &mut x.plans) {
+            if let Some(&key) = keys.get(&plan.id) {
+                plan.order = key;
             }
         }
     }
-    let mut out = Change::plan(
-        &data.items[i],
-        &data.items[i].plans[j],
-        changed(a.expected_revision, moved, ctx),
-    );
-    out.item_revision = Some(changed(data.items[i].revision, moved, ctx));
+}
+
+pub(super) fn reorder_day_entry(
+    args: DayPosition,
+    data: &mut Data,
+    ctx: &Context,
+) -> Result<Change> {
+    let a = args.position;
+    let target = schedule::Target::day_entry(
+        data,
+        a.id,
+        a.expected_revision,
+        args.occurrence,
+        Some(Scope::Once),
+        args.exception_id,
+    )?;
+    let mut p = target.current();
+    let keys = day_position(data, &target.plan, &mut p, &a)?;
+    let out = target.update(data, ctx, p)?;
+    apply_day_keys(data, keys);
     Ok(out)
 }

@@ -939,7 +939,7 @@ fn layout(pinned: Value) -> Value {
 
 fn upgraded_server(seq: i64, phone: Value) -> Value {
     let mut full = feed(None, seq, json!([item("Trip", "", 40)]));
-    full["format"] = json!(9);
+    full["format"] = json!(11);
     for key in ["shared", "desktop"] {
         full["settings"][key] = layout(json!(["notes"]));
     }
@@ -984,7 +984,7 @@ fn an_attempt_saved_by_the_previous_app_keeps_its_bytes_and_then_uses_the_new_la
     let retry = attempt(&mut s);
     assert_eq!(
         (&retry["protocol"], &retry["format"]),
-        (&json!(3), &json!(9))
+        (&json!(4), &json!(11))
     );
     assert_ne!(retry["operation_id"], sent["operation_id"]);
     assert_eq!(retry["body"]["previous"], layout(json!(["notes"])));

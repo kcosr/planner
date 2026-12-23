@@ -185,7 +185,10 @@ public final class AlertActivity extends Activity {
             int hint = details.getBoolean("repeat") ? R.string.alert_finish_one : R.string.alert_finish_hint;
             row(R.string.alert_finish, getString(hint), null, () -> save(AlertAction.request(shown, "finish")));
         }
-        if (!event) {
+        if (details.getJSONObject("basis").getBoolean("routine")) {
+            row(R.string.alert_complete_day, getString(R.string.alert_finish_one), null,
+                    () -> save(AlertAction.request(shown, "complete")));
+        } else if (!event) {
             String hint = null;
             if (!details.isNull("next_due")) {
                 hint = getString(R.string.alert_complete_next, due, text.day(details.getString("next_due")));

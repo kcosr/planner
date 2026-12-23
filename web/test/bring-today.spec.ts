@@ -1,17 +1,11 @@
 import type { Locator, Page } from '@playwright/test'
 import { iso } from '../src/calendar'
-import { chooseScheduleList, chooseView, expect, test } from './fixture'
+import { chooseScheduleList, chooseView, expect, planMultipleTasks, test } from './fixture'
 
 const day = (offset = 0) => iso(Math.floor(Date.now() / 86400000) + offset)
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const tab = (p: Page, name: string) => button(p.getByRole('navigation', { name: 'Main' }), name)
 const task = (picker: Locator, name: string) => picker.getByRole('checkbox', { name, exact: true })
-
-async function openPicker(page: Page) {
-  await page.locator('.attentionButton').click()
-  await button(page.getByRole('dialog', { name: 'Needs attention' }), 'Plan multiple tasks').click()
-  return page.getByRole('dialog', { name: 'Plan multiple tasks', exact: true })
-}
 
 test('Day brings each eligible task once, converts missed sessions and keeps future plans, and undoes the whole group', async ({
   page,
@@ -57,7 +51,10 @@ test('Day brings each eligible task once, converts missed sessions and keeps fut
   await page.keyboard.press('Escape')
   await tab(page, 'Day').click()
   await button(page, 'Next day').click()
-  const picker = await openPicker(page)
+  await expect(page.locator('.planningToggle')).toHaveCount(0)
+  await button(page, 'Jump to today').click()
+  await expect(button(page, 'Missed (2)')).toBeVisible()
+  const picker = await planMultipleTasks(page, 'Overdue (1)')
   await expect(picker.getByRole('checkbox', { disabled: false })).toHaveCount(3)
   for (const title of ['Already listed', 'Already scheduled', 'Daily work'])
     await expect(task(picker, title)).toBeDisabled()
@@ -121,7 +118,9 @@ test('phone Calendar brings one checked task from the active saved view and list
   await chooseView(page, 'Priority')
   await chooseScheduleList(page, 'Inbox')
   await button(page, 'Next week').click()
-  const picker = await openPicker(page)
+  await expect(page.locator('.planningToggle')).toHaveCount(0)
+  await button(page, 'Jump to today').click()
+  const picker = await planMultipleTasks(page, 'Overdue (2)')
   await expect(picker.getByRole('checkbox')).toHaveCount(2)
   await expect(task(picker, 'Print tickets')).toBeChecked()
   await task(picker, 'Read notes').uncheck()
@@ -145,7 +144,7 @@ test('an edit elsewhere blocks the stale selection and Cancel leaves both tasks 
   await planner.op('create_task', { title: 'Email', list_id, due: day(-1) })
   await page.reload()
   await tab(page, 'Day').click()
-  const picker = await openPicker(page)
+  const picker = await planMultipleTasks(page, 'Overdue (1)')
   const save = button(picker, 'Bring 2 to Today')
   await expect(save).toBeEnabled()
   await planner.op('add_to_day_list', { task_id: id, day: day() })
@@ -163,7 +162,7 @@ test('a confirmation just after midnight cannot schedule work on yesterday', asy
   await page.clock.setFixedTime(new Date(day() + 'T23:59:45Z'))
   await page.reload()
   await tab(page, 'Day').click()
-  const picker = await openPicker(page)
+  const picker = await planMultipleTasks(page, 'Overdue (1)')
   const save = button(picker, 'Bring 1 to Today')
   await expect(save).toBeEnabled()
   await page.clock.setFixedTime(new Date(day(1) + 'T00:00:01Z'))

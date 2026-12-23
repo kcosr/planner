@@ -1,0 +1,109 @@
+.planningShelf {
+  min-width: 0;
+  margin-bottom: 14px;
+  border-block: 1px solid var(--line);
+}
+.planningSection + .planningSection {
+  border-top: 1px solid var(--line);
+}
+button.planningToggle {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 40px;
+  gap: 8px;
+  padding: 6px 3px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.planningToggle .count {
+  font-size: 13px;
+  color: var(--sub);
+  font-weight: 450;
+}
+.planningToggle svg.lucide {
+  width: 16px;
+  height: 16px;
+  color: var(--sub);
+}
+.planningToggle svg.planningIcon {
+  color: var(--accent);
+}
+.overdue .planningToggle svg.planningIcon {
+  color: var(--overdue);
+}
+.missed .planningToggle svg.planningIcon,
+.planningRow .missedDate {
+  color: var(--missed);
+}
+.planningRow {
+  overflow-wrap: anywhere;
+}
+.planningRow .itemMeta:empty {
+  display: none;
+}
+.planningRow details {
+  color: var(--sub);
+  font-size: 12px;
+}
+.planningRow summary {
+  cursor: pointer;
+  padding-block: 4px;
+}
+.planningRow details[open] {
+  flex-basis: 100%;
+}
+.planningRow details button {
+  color: var(--accent);
+  display: flex;
+}
+.planningFooter {
+  display: flex;
+  gap: 5px;
+  padding-block: 6px;
+}
+.planningFooter button {
+  color: var(--accent);
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  min-height: 36px;
+  font-size: 13px;
+}
+.planningFooter button:first-child {
+  flex: 1;
+}
+.planningFooter button:hover {
+  background: var(--sel);
+}
+.planningFooter svg.lucide,
+.routineMark svg.lucide {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.routineMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.planner > .planningShelf {
+  overflow-y: auto;
+  flex: none;
+  max-height: 32%;
+  margin: 0 12px;
+}
+.dayEntries:empty {
+  min-height: 54px;
+}
+/* Overlay scrollbars disappear on phones. A local cover hides each edge
+   shadow as soon as that end of the planning panel is reached. */
+.planner > .planningShelf,
+.weekPlanning {
+  --scroll-edge: color-mix(in srgb, var(--ink) 14%, transparent);
+  background:
+    linear-gradient(var(--paper) 50%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--paper) 50%) bottom / 100% 24px no-repeat local,
+    linear-gradient(var(--scroll-edge), transparent) top / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, var(--scroll-edge)) bottom / 100% 10px no-repeat scroll;
+}

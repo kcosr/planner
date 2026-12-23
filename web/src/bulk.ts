@@ -1,6 +1,19 @@
 import { nameKey } from './catalogNames.ts'
 import { compareIds, type Batch, type Build, type RawItem, type Snapshot, type Step } from './records.ts'
-import { at, iso, item, nextOpen, occurrences, today, uid, type Item, type Plan } from './calendar.ts'
+import {
+  at,
+  dayEntry,
+  iso,
+  isRoutine,
+  item,
+  nextOpen,
+  occurrences,
+  seriesKey,
+  today,
+  uid,
+  type Item,
+  type Plan,
+} from './calendar.ts'
 import { deadlineSteps, doneOn, finished, reopenedOn, settled } from './deadlines.ts'
 
 // Group actions send one single-task step per task in one batch. The phone can
@@ -15,11 +28,16 @@ function current(state: Snapshot, tasks: Item[], index?: ReadonlyMap<string, Raw
   })
 }
 function batch(rows: Current[], steps: Step[]): Batch {
-  // A task that already matches has no step and needs no guard.
+  // Guard the task even when the command addresses its Day entry. A task
+  // that already matches has no step and needs no guard.
   const touched = new Set(steps.map((s) => s.arguments.id))
   return {
     steps,
-    guard: rows.flatMap(({ task }) => (touched.has(task.id) ? { id: task.id, revision: task.revision } : [])),
+    guard: rows.flatMap(({ task }) =>
+      touched.has(task.id) || task.plans.some((p) => touched.has(p.id))
+        ? { id: task.id, revision: task.revision }
+        : [],
+    ),
   }
 }
 function named(rows: { id: string; name: string }[], name: string, message: string) {
@@ -76,6 +94,16 @@ export function tagTasks(
   }
 }
 
+/** Match the circle on the selected row. In Lists this always acts on the
+ * whole task. A Day entry can have its own check, or be done because its
+ * task or a repeating deadline was completed. */
+export function selectionStatus(i: Item, day?: number) {
+  const p = day === undefined ? undefined : dayEntry(i, day)
+  const done = doneOn(i, p ?? (day === undefined ? undefined : { day }))
+  const entry = !i.done && p && isRoutine(p) && (p.finished || !done) ? p : undefined
+  return { done, entry, review: !entry && !i.done && (done || !!i.dueRepeat) }
+}
+
 /** One task once it is completed or reopened, or nothing when that changes
  * nothing. On a date, a repeating task counts as done once a completion
  * settled that date, so completing never moves its deadline a second time and
@@ -93,6 +121,20 @@ export function finishTasks(tasks: Item[], done: boolean, day?: number, newId = 
       rows,
       rows.flatMap(({ ref }, n): Step[] => {
         const i = tasks[n]
+        const { entry } = selectionStatus(i, day)
+        if (entry) {
+          if (entry.finished === done) return []
+          return [
+            {
+              name: done ? 'finish_day_entry' : 'reopen_day_entry',
+              arguments: {
+                id: seriesKey(entry),
+                expected_revision: entry.revision,
+                ...(entry.repeat && { occurrence: iso(entry.day), exception_id: newId() }),
+              },
+            },
+          ]
+        }
         const next = finishedAs(i, done, day, newId())
         if (!next) return []
         if (next.done !== i.done) return [{ name: done ? 'complete_task' : 'reopen_task', arguments: ref }]

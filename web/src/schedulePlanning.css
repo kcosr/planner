@@ -1,0 +1,158 @@
+/* Keep date navigation and planning separate, with all dates on the same
+   baseline even when only a few of the days have tasks to plan. */
+.weekHead {
+  display: contents;
+}
+.weekPlanHead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding-bottom: 3px;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--muted-line);
+}
+.weekPlanHead:has(.today) {
+  background: var(--today-bg);
+}
+.manyDays .weekPlanHead .dayHead {
+  align-self: stretch;
+  border: 0;
+  padding: 1px 0;
+  outline-offset: -3px;
+}
+.weekPlanHead .weekPlanToggle {
+  min-height: 27px;
+  padding: 2px 8px;
+  gap: 4px;
+  border-radius: var(--radius);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  outline-offset: 0;
+}
+.weekPlanHead .weekPlanToggle:is(:hover, [aria-expanded='true']) {
+  background: var(--sel);
+}
+.weekPlanToggle svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.weekPlanToggle[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.weekPlanning {
+  flex: none;
+  max-height: 32%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+}
+.weekPlanning .planningShelf {
+  margin: 0 12px;
+}
+.planner:has(.schedule) .taskInfo .planningGrip {
+  margin-left: 0;
+}
+.timeGrid .eventTitle .lateFlag {
+  color: var(--overdue);
+}
+.dayItems .task[data-insert]::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.dayItems .task[data-insert='before']::after {
+  top: 0;
+}
+.dayItems .task[data-insert='after']::after {
+  bottom: 0;
+}
+@media (hover: none) {
+  .weekPlanHead .weekPlanToggle {
+    min-height: 32px;
+    padding-inline: 12px;
+  }
+}
+@media (max-height: 490px) {
+  .planner:has(.schedule) > .planningShelf {
+    max-height: 16vh;
+  }
+  .planner .planningShelf .planningToggle {
+    gap: 4px;
+    min-height: 32px;
+    padding-block: 4px;
+  }
+  .schedule.oneDay .listViewport:has(.task) {
+    min-height: 41px;
+  }
+  @container layout (min-width: 460px) {
+    /* A short landscape window has room beside the grid for planning, but
+       would only fit part of a task above it. Keep both drop targets usable. */
+    .planner > .planningShelf:not(:has([aria-expanded='true'])) {
+      display: flex;
+      justify-content: space-around;
+    }
+    .planner > .planningShelf:not(:has([aria-expanded='true'])) .planningSection {
+      border: 0;
+    }
+    .planner:has(> .planningShelf [aria-expanded='true']) {
+      display: grid;
+      grid-template-columns: min(46%, 350px) minmax(0, 1fr);
+      grid-template-rows: auto auto auto minmax(0, 1fr);
+    }
+    .planner:has(> .planningShelf) .period {
+      grid-column: 1 / -1;
+    }
+    .planner > .planningShelf:has([aria-expanded='true']) {
+      grid-area: 4 / 1;
+      max-height: none;
+      margin: 0 6px;
+    }
+    .planner:has(> .planningShelf) .schedule {
+      grid-column: 2;
+    }
+    .schedule.manyDays:has(.weekPlanning) {
+      position: relative;
+      padding-left: min(46%, 350px);
+    }
+    .schedule .weekPlanning {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: min(46%, 350px);
+      max-height: none;
+    }
+    .weekPlanning .planningShelf {
+      margin: 0 6px;
+    }
+  }
+  /* Leave the right edge open for the column's add button in landscape. */
+  .manyDays .weekPlanHead {
+    flex-direction: row;
+    justify-content: center;
+    padding-bottom: 0;
+  }
+  .manyDays:not([data-pane='Schedule']) .weekPlanHead {
+    padding-right: 32px;
+  }
+  .schedule.manyDays .weekPlanHead .dayHead {
+    flex: 1;
+    gap: 2px;
+    padding-right: 0;
+  }
+  .manyDays .weekPlanHead .weekPlanToggle {
+    min-width: 30px;
+    max-width: 46%;
+    padding-inline: 3px;
+    gap: 1px;
+  }
+  .weekPlanToggle svg:first-child {
+    display: none;
+  }
+}

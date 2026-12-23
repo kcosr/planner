@@ -1,8 +1,10 @@
 import { useRows } from './rows'
+import './schedulePlanning.css'
 import { progress } from './checklist'
 import { ItemLink } from './itemLink'
 import { flushSync } from 'react-dom'
 import {
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -10,6 +12,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type MouseEvent as ReactMouseEvent,
   type CSSProperties,
+  type ReactNode,
 } from 'react'
 import {
   AlarmClock,
@@ -36,9 +39,9 @@ import {
   at,
   alertTimes,
   blockTimes,
-  dateLabel,
   firstDate,
   isMissed,
+  isRoutine,
   lastDate,
   monday,
   name,
@@ -50,10 +53,12 @@ import {
   time,
   today,
   weekday,
+  type Entry,
   type Item,
   type Plan,
 } from './calendar'
-import { doneOn } from './deadlines'
+import { doneOn, nextDue } from './deadlines'
+import { dueLabel } from './planning'
 import { isKept, useKeptLists } from './keepOnList'
 import { Origin } from './listMarker'
 
@@ -153,7 +158,35 @@ function edgeScroller(axis: 'scrollTop' | 'scrollLeft') {
     return pane[axis] !== before
   }
 }
-function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, actions: Interact) {
+// A suggested task has no source slot on the selected day. Dropping a
+// missed session onto the date puts it in the untimed list. A time cell is
+// the only target that should book hours for a suggestion.
+export function dragPlanning(
+  e: ReactPointerEvent<HTMLElement>,
+  { i, p }: Entry,
+  drop: (day: number, start: number | null, before?: string) => void,
+  preview?: (day: number, start: number | null) => string,
+) {
+  if (!e.currentTarget.matches('.handleGrip')) return
+  drag(
+    e,
+    i,
+    p,
+    {
+      move: (_, __, day, start, before) => drop(day, start, before),
+      preview: (_, __, day, start) => preview?.(day, start) ?? '',
+    },
+    true,
+  )
+}
+
+function drag(
+  e: ReactPointerEvent<HTMLElement>,
+  i: Item,
+  p: Plan | undefined,
+  actions: Pick<Interact, 'move' | 'preview'>,
+  planning = false,
+) {
   if (
     e.button !== 0 ||
     !e.isPrimary ||
@@ -164,8 +197,10 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
   const el = e.currentTarget,
     x = e.clientX,
     y = e.clientY,
-    activeDay = p?.day
+    activeDay = p?.day,
+    catalog = el.closest<HTMLElement>('.scroll.catalog')
   let target: HTMLElement | null = null,
+    insert: HTMLElement | undefined,
     ghost: HTMLElement | undefined,
     day: number,
     start: number | null,
@@ -180,7 +215,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
     if (!overEvent) return
     if (!el.isConnected) return cancel()
     const timed = document.querySelector<HTMLElement>('.timeViewport:not([hidden])')
-    const surface = timed ?? document.querySelector<HTMLElement>('.listViewport')
+    const surface = catalog ?? timed ?? document.querySelector<HTMLElement>('.listViewport')
     if (surface) {
       const r = surface.getBoundingClientRect(),
         y = overEvent.clientY
@@ -200,11 +235,16 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
         const edge = inside.getBoundingClientRect()
         scroll = y < edge.top + 18 ? -4 : y > edge.bottom - 18 ? 4 : 0
       }
-      const movedY = vertical(inside ?? timed, scroll, timestamp)
+      const movedY = vertical(inside ?? catalog ?? timed, scroll, timestamp)
       const movedX = horizontal(surface, across, timestamp)
       if (movedY || movedX) over(overEvent)
     }
     animation = requestAnimationFrame(pan)
+  }
+  function clearTarget() {
+    target?.classList.remove('dragTarget')
+    if (insert) delete insert.dataset.insert
+    insert = undefined
   }
   function over(ev: PointerEvent) {
     if (ev.pointerId !== e.pointerId) return
@@ -222,7 +262,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
     }
     ghost.style.left = Math.min(innerWidth - 185, Math.max(2, ev.clientX + 12)) + 'px'
     ghost.style.top = Math.max(2, ev.clientY - 45) + 'px'
-    target?.classList.remove('dragTarget')
+    clearTarget()
     const atPoint = document.elementsFromPoint(ev.clientX, ev.clientY)
     target =
       (atPoint.find((node) => node instanceof HTMLElement && node.hasAttribute('data-drop')) as HTMLElement) ||
@@ -234,12 +274,31 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
       target = null
       return
     }
-    before =
-      kind === 'list'
-        ? (atPoint
-            .find((node) => node instanceof HTMLElement && node.hasAttribute('data-before'))
-            ?.getAttribute('data-before') ?? undefined)
-        : undefined
+    before = undefined
+    if (kind === 'list') {
+      const row = atPoint.find(
+        (node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute('data-before'),
+      )
+      before = row?.dataset.before
+      if (planning && row?.matches('.agendaTask.checked')) {
+        // Day groups completed rows below open tasks, regardless of stored
+        // order. An open task can only drop at the end of the open group.
+        insert = target.querySelector<HTMLElement>('.agendaTask.checked') ?? row
+        insert.dataset.insert = 'before'
+        before = undefined
+      } else if (planning && row) {
+        const bounds = row.getBoundingClientRect()
+        const after = ev.clientY > bounds.top + bounds.height / 2
+        insert = row
+        insert.dataset.insert = after ? 'after' : 'before'
+        if (after) {
+          const next = row.nextElementSibling
+          before = next?.matches('.agendaTask.checked')
+            ? undefined
+            : (next?.getAttribute('data-before') ?? undefined)
+        }
+      }
+    }
     if (kind === 'time') {
       const rect = target.getBoundingClientRect()
       const minute = Math.max(
@@ -250,7 +309,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
       target.style.setProperty('--dest-y', (minute / 1440) * 100 + '%')
       target.style.setProperty('--dest-h', ((p?.minutes ?? 60) / 1440) * 100 + '%')
       target.dataset.caption = time(minute)
-    } else start = kind === 'date' ? (p?.start ?? null) : null
+    } else start = !planning && kind === 'date' ? (p?.start ?? null) : null
     const key = day + '/' + start
     if (key !== lastKey) {
       lastKey = key
@@ -277,7 +336,7 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
     ghost.remove()
     el.classList.remove('dragging')
     document.body.classList.remove('moving')
-    target?.classList.remove('dragTarget')
+    clearTarget()
     window.dispatchEvent(new Event('planner:drop'))
     if (ev.type !== 'pointerup' || !el.isConnected) return
     // Only swallow the synthetic click from this drag. A new tap or keyboard
@@ -296,9 +355,9 @@ function drag(e: ReactPointerEvent<HTMLElement>, i: Item, p: Plan | undefined, a
     )
     setTimeout(() => guard.abort(), 100)
     if (
-      target &&
+      target?.isConnected &&
       ev.type === 'pointerup' &&
-      (activeDay !== day || start !== p?.start || (target.dataset.drop === 'list' && before !== p?.id))
+      (planning || activeDay !== day || start !== p?.start || (target.dataset.drop === 'list' && before !== p?.id))
     ) {
       const drop = () => {
         if (el.isConnected) actions.move(i, p, day, start, before)
@@ -410,9 +469,17 @@ export function Backlog({
   )
 }
 
+function calendarDue(i: Item, p?: Plan) {
+  if (i.done || i.due === null) return
+  if (overdue(i)) return dueLabel(i.due)
+  if (p && nextDue(i, p.day) === p.day) return dueLabel(p.day)
+}
+
 function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Interact; full?: boolean }) {
   const late = overdue(i)
   const done = doneOn(i, p)
+  const due = calendarDue(i, p)
+  const routine = p && isRoutine(p)
   const { settings } = usePreferences()
   return (
     <div
@@ -426,6 +493,9 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
       <button
         className="checkTask"
         aria-label={(done ? 'Reopen ' : 'Complete ') + i.title}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && e.repeat) e.preventDefault()
+        }}
         onClick={() => actions.complete(i, p)}
       >
         {done ? <CheckCircle2 /> : <Circle />}
@@ -463,18 +533,19 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
         title={i.title + ' · ' + i.list + (late ? ' · Overdue' : '')}
       >
         <span className="clip">{i.title}</span>
-        {late ? (
-          <span className="dueFlag">
+        {due && (
+          <span className="dueFlag" role="img" title={due} aria-label={due}>
             <Flag />
-            {full && 'Due ' + dateLabel(i.due!)}
+            {full && due}
           </span>
-        ) : i.dueRepeat ? (
-          <Repeat />
-        ) : p?.alert ? (
+        )}
+        {routine || i.dueRepeat ? (
+          <Repeat role="img" aria-label={routine ? 'Repeating Day entry' : 'Repeating deadline'} />
+        ) : p?.alert && !due ? (
           <Bell />
         ) : null}
         {full && i.checklist.length > 0 && <span className="stepCount">{progress(i.checklist)}</span>}
-        {full && !late && <Origin list={i.list} />}
+        {full && !due && <Origin list={i.list} />}
       </button>
       {p && (
         <IconButton
@@ -544,6 +615,8 @@ function TimeBlock({
   full: boolean
 }) {
   const missed = isMissed(i, p)
+  const due = calendarDue(i, p)
+  const dueId = useId()
   const { settings } = usePreferences()
   const timed = i.plans.filter((x) => x.start !== null).sort((a, b) => a.day - b.day || a.start! - b.start!)
   const summary = p.minutes < 60,
@@ -566,7 +639,8 @@ function TimeBlock({
       data-lane={lane}
       tabIndex={-1}
       aria-label={i.title + ', ' + range(p.start!, p.minutes, p.day)}
-      title={i.title + ' · ' + range(p.start!, p.minutes, p.day) + ' · ' + i.list}
+      aria-describedby={due ? dueId : undefined}
+      title={i.title + ' · ' + range(p.start!, p.minutes, p.day) + ' · ' + i.list + (due ? ' · ' + due : '')}
       className={[
         'blockItem',
         n > 1 ? 'overlapping' : '',
@@ -584,6 +658,7 @@ function TimeBlock({
       <span className="eventTitle">
         {ended ? <Check /> : missed ? <AlarmClock /> : i.event ? <Users /> : <Timer />}
         <span className="clip">{i.title}</span>
+        {due && p.minutes < 75 && <Flag className={overdue(i) ? 'lateFlag' : ''} />}
         {p.repeat ? (
           <Repeat className="ring" />
         ) : p.carry || (p.alert && alertTimes(p, i, settings.defaults).length > 0) ? (
@@ -616,7 +691,7 @@ function TimeBlock({
       {i.due !== null && p.minutes >= 75 && (
         <span className="eventDue">
           <Flag />
-          Due {weekday(i.due)}
+          {due ?? 'Due ' + weekday(i.due)}
         </span>
       )}
       <span className="handleGrip" title="Drag to another day or time">
@@ -627,6 +702,11 @@ function TimeBlock({
   return (
     <div className="linkedBlock" style={bounds}>
       {block}
+      {due && (
+        <span id={dueId} hidden>
+          {due}
+        </span>
+      )}
       <ItemLink item={i} />
       <IconButton
         className="icon calendarMore"
@@ -678,6 +758,7 @@ export function Schedule({
   moveDay,
   anchor,
   mobile,
+  planning,
 }: {
   pane: CalendarPane
   setPane: (pane: CalendarPane) => void
@@ -689,12 +770,31 @@ export function Schedule({
   moveDay: (n: number) => void
   anchor: { d: number; t: number } | null
   mobile: boolean
+  planning: { count: (day: number) => number; panel: (day: number) => ReactNode }
 }) {
   const viewport = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLDivElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const full = days.length === 1
+  const counts = full ? [] : days.map(planning.count)
+  const headers = counts.some(Boolean)
+  const [planningDay, setPlanningDay] = useState<number | null>(null)
+  const panelDay = planningDay !== null && counts[days.indexOf(planningDay)] ? planningDay : null
+  const panelId = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const focusPanel = useRef(false)
+  const gridDay = useRef(active)
+  useLayoutEffect(() => {
+    // A landscape panel narrows the grid. Align the newly visible area
+    // with the date being planned, even when the selected date is elsewhere.
+    gridDay.current = panelDay ?? active
+    // Paging, switching to one day or planning the last task dismisses
+    // the panel. Returning to the week should not reopen an old choice.
+    if (panelDay === null) setPlanningDay(null)
+    else if (focusPanel.current) panel.current?.focus({ preventScroll: true })
+    focusPanel.current = false
+  }, [panelDay, active])
   const listOnly = pane === 'Day list'
   const showList = pane !== 'Schedule'
   const {
@@ -793,7 +893,9 @@ export function Schedule({
       if (width === rect.clientWidth) return
       width = rect.clientWidth
       const gutter = grid.querySelector<HTMLElement>('.gutter')!.offsetWidth
-      rect.scrollLeft = full ? 0 : (Math.max(0, days.indexOf(active)) * (grid.offsetWidth - gutter)) / days.length
+      rect.scrollLeft = full
+        ? 0
+        : (Math.max(0, days.indexOf(gridDay.current)) * (grid.offsetWidth - gutter)) / days.length
       if (!listOnly) top.current!.scrollLeft = rect.scrollLeft
     }
     alignDate()
@@ -883,6 +985,25 @@ export function Schedule({
             moveDay(s.x > t.clientX ? 1 : -1)
         }}
       >
+        {panelDay !== null && (
+          <div
+            ref={panel}
+            key={panelDay}
+            role="region"
+            id={panelId}
+            aria-label={'Planning for ' + name(panelDay)}
+            className="weekPlanning"
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || e.defaultPrevented || document.body.classList.contains('moving')) return
+              e.stopPropagation()
+              setPlanningDay(null)
+              top.current?.querySelector<HTMLButtonElement>('.weekPlanToggle[aria-expanded="true"]')?.focus()
+            }}
+          >
+            {planning.panel(panelDay)}
+          </div>
+        )}
         <div
           className="listViewport"
           data-remember-scroll={'header-' + scrollKey}
@@ -901,18 +1022,37 @@ export function Schedule({
             {!full && (
               <>
                 <span className="gutter rulerTop" />
-                {days.map((d) => (
-                  <button
-                    aria-label={'Open ' + name(d)}
-                    data-day={d}
-                    data-drop="date"
-                    key={d}
-                    onClick={() => select(d)}
-                    className={'dayHead ' + (d === today ? 'today ' : '') + (active === d ? 'selected' : '')}
-                  >
-                    <span>{weekday(d)}</span>
-                    <strong>{at(d).getUTCDate()}</strong>
-                  </button>
+                {days.map((d, index) => (
+                  <div key={d} className={headers ? 'weekPlanHead' : 'weekHead'}>
+                    <button
+                      aria-label={'Open ' + name(d)}
+                      data-day={d}
+                      data-drop="date"
+                      onClick={() => select(d)}
+                      className={'dayHead ' + (d === today ? 'today ' : '') + (active === d ? 'selected' : '')}
+                    >
+                      <span>{weekday(d)}</span>
+                      <strong>{at(d).getUTCDate()}</strong>
+                    </button>
+                    {counts[index] > 0 && (
+                      <button
+                        className="weekPlanToggle"
+                        aria-expanded={panelDay === d}
+                        aria-controls={panelDay === d ? panelId : undefined}
+                        aria-label={
+                          counts[index] + (counts[index] === 1 ? ' task' : ' tasks') + ' to plan for ' + name(d)
+                        }
+                        onClick={(e) => {
+                          focusPanel.current = e.detail === 0
+                          setPlanningDay(panelDay === d ? null : d)
+                        }}
+                      >
+                        <Flag />
+                        {counts[index]}
+                        <ChevronDown />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </>
             )}

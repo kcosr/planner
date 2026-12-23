@@ -9,7 +9,7 @@ pub(super) enum Source {
     Deadline,
     /// The task or appointment's default timing, with minutes_before or off.
     Item,
-    /// One Day entry with clock, or timed plan with minutes_before or off.
+    /// Day entry with a local clock, or timed plan with minutes_before or off. For a series, specify occurrence and scope.
     Plan,
     /// A fixed clock reminder carried into a session from a Day list.
     CarriedClock,

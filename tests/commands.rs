@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 #[path = "commands/checklist.rs"]
 mod checklist;
+#[path = "commands/day_routines.rs"]
+mod day_routines;
 
 struct Harness {
     _dir: tempfile::TempDir,

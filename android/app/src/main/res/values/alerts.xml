@@ -2,6 +2,7 @@
     <string name="alert_choices">Reminder choices</string>
     <string name="alert_finish">Finish session</string>
     <string name="alert_complete">Complete</string>
+    <string name="alert_complete_day">Complete Day entry</string>
     <string name="alert_snooze">Snooze 10 min</string>
     <string name="alert_start">When it starts</string>
     <string name="alert_more">More…</string>
@@ -34,6 +35,7 @@
     <string name="alert_dismissed">Reminder dismissed</string>
     <string name="alert_finished">Session finished</string>
     <string name="alert_completed">Task completed</string>
+    <string name="alert_day_completed">Day entry completed</string>
     <string name="alert_advanced">Completed. Next due %1$s</string>
 
     <style name="AlertTheme" parent="android:style/Theme.Material.Light.Dialog.NoActionBar.MinWidth">

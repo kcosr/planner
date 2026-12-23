@@ -100,7 +100,7 @@ test('conditions combine with other filters, preview live and match agent querie
   await agree(page, planner, 'Deadlines', ['Late report', 'Renew pass', 'Pay rent'])
 })
 
-test('a view of unplanned work follows planning, drives attention and says what it hides', async ({
+test('a view of unplanned work follows planning, filters the Day sections and says what it hides', async ({
   page,
   planner,
 }, info) => {
@@ -124,10 +124,10 @@ test('a view of unplanned work follows planning, drives attention and says what 
   await expect(page.locator('.toast')).toHaveText('Task completed')
   await tab(page, 'Day').click()
   await expect(page.locator('.entryHint')).toHaveText('Will be hidden by To plan because it has a plan.')
-  await button(page, '1 overdue 1 unfinished').click()
-  await expect(page.getByRole('dialog')).toContainText('Late report')
-  await expect(page.getByRole('dialog')).toContainText('Slipped')
-  await page.keyboard.press('Escape')
+  await button(page, 'Overdue (1)').click()
+  await expect(page.locator('.planningRow .listTitle')).toHaveText(['Late report'])
+  await button(page, 'Missed (1)').click()
+  await expect(page.locator('.planningRow .listTitle')).toHaveText(['Late report', 'Slipped'])
   await tab(page, 'Calendar').click()
   await expect(page.getByRole('button', { name: /^Unscheduled \d+$/ })).toHaveText('Unscheduled3')
   await page.screenshot({ path: info.outputPath('to-plan-calendar.png'), animations: 'disabled' })

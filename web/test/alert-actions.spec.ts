@@ -103,6 +103,124 @@ test('Finish on a card ends one occurrence and keeps the series and its deadline
   expect((await overrides(page, planner)).map((a) => a.day)).toEqual([day(2), day(3), day(4)])
 })
 
+test('a repeating Day reminder completes only that date and leaves the task open', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Replace cat water' })
+  const entry = await planner.op('add_to_day_list', {
+    task_id: work.id,
+    day: day(1),
+    repeat: 'daily',
+    until: day(3),
+  })
+  await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: entry.revision,
+    source: 'plan',
+    clock: '08:00',
+    occurrence: day(1),
+    scope: 'all',
+  })
+  await deliver(page, at(1, '08:00'))
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  await expect(options(page).getByRole('button', { name: /^Complete task/ })).toHaveCount(0)
+  await expect(options(page).getByRole('button', { name: /^Complete Day entry/ })).toContainText('Task stays open')
+  await page.keyboard.press('Escape')
+  await cards(page).getByRole('button', { name: 'Complete', exact: true }).click()
+  await expect(cards(page)).toHaveCount(0)
+  const saved = await work.read()
+  expect(saved.done).toBe(false)
+  expect(saved.plans.find((p) => p.repeat)).toMatchObject({ skip: [day(1)], finished: false })
+  expect(saved.plans.find((p) => !p.repeat)).toMatchObject({ day: day(1), finished: true, routine: true })
+  expect((await overrides(page, planner)).map((a) => a.day)).toEqual([day(2), day(3)])
+})
+
+test('a routine reminder can change its clock without offering a move onto the same Day list', async ({
+  page,
+  planner,
+}) => {
+  const work = await task(planner, { title: 'Morning routine' })
+  const entry = await planner.op('add_to_day_list', { task_id: work.id, day: day(1), repeat: 'weekly' })
+  await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: entry.revision,
+    source: 'plan',
+    clock: '08:00',
+    occurrence: day(1),
+    scope: 'all',
+  })
+  await deliver(page, at(1, '08:00'))
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  await options(page)
+    .getByRole('button', { name: /^Reschedule/ })
+    .click()
+  const move = page.getByRole('dialog', { name: 'Reschedule', exact: true })
+  await expect(move.getByRole('button', { name: /^Today/ })).toBeDisabled()
+  await expect(move.getByRole('button', { name: /^Tomorrow/ })).toBeEnabled()
+  await move.getByLabel('Pick a date').fill(day(1))
+  await expect(move.getByRole('button', { name: 'Already planned', exact: true })).toBeDisabled()
+  expect((await work.read()).plans).toHaveLength(1)
+  await move.getByRole('button', { name: /^Remind me today/ }).click()
+  await expect(move).toHaveCount(0)
+  const saved = await work.read()
+  expect(saved.plans.find((p) => p.repeat)).toMatchObject({ skip: [day(1)], alert: '08:00' })
+  expect(saved.plans.find((p) => p.routine)).toMatchObject({ day: day(1), alert: '10:00' })
+})
+
+test('Planner midnight retires routine cards and their actions but keeps an explicit snooze', async ({
+  page,
+  planner,
+}) => {
+  const { settings } = await planner.state()
+  await page.request.post(planner.origin + '/api/preference', {
+    headers: { 'X-Planner': '1' },
+    data: { operation_id: randomUUID(), key: 'zone', previous: settings.zone, value: 'Asia/Tokyo' },
+  })
+  async function add(title: string, clock: string, routine = true) {
+    const work = await task(planner, { title })
+    const entry = await planner.op('add_to_day_list', {
+      task_id: work.id,
+      day: day(1),
+      ...(routine && { repeat: 'daily', until: day(3) }),
+    })
+    await planner.op('set_reminder', {
+      id: entry.id,
+      expected_revision: entry.revision,
+      source: 'plan',
+      clock,
+      ...(routine && { occurrence: day(1), scope: 'all' }),
+    })
+    return work
+  }
+  const snoozed = await add('Snoozed', '23:53')
+  await add('One time', '23:54', false)
+  const water = await add('Cat water', '23:55')
+  await add('Delayed timer', '23:58')
+  // Midnight in Tokyo is 15:00 UTC. Keep the loaded schedule across that boundary.
+  const alert = (await overrides(page, planner)).find((a) => a.at === at(1, '14:55'))!
+  await deliver(page, at(1, '14:53'))
+  await cards(page).getByRole('button', { name: 'Snooze 10 min' }).click()
+  await expect(cards(page)).toHaveCount(0)
+  await page.clock.fastForward(2 * 60000)
+  await expect(cards(page)).toHaveCount(2)
+  const card = (title: string) => cards(page).filter({ hasText: title })
+  await card('Cat water').getByRole('button', { name: 'More…' }).click()
+  await expect(options(page).getByRole('button', { name: /^Complete Day entry/ })).toBeVisible()
+  // The timer for 23:58 wakes after midnight, inside the normal delivery grace period.
+  await page.clock.fastForward(6 * 60000)
+  await expect(options(page).getByRole('alert')).toContainText('This reminder changed')
+  await expect(options(page).getByRole('button', { name: /^Complete Day entry/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(cards(page)).toHaveCount(1)
+  await expect(card('One time')).toBeVisible()
+  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent('planner:alert', { detail })), alert)
+  await expect(page.locator('.plannerFault')).toContainText('This reminder changed')
+  await expect(options(page)).toHaveCount(0)
+  expect((await water.read()).plans).toMatchObject([{ finished: false, skip: [] }])
+  await page.clock.fastForward(2 * 60000)
+  await card('Snoozed').getByRole('button', { name: 'Complete', exact: true }).click()
+  await expect(card('Snoozed')).toHaveCount(0)
+  expect((await snoozed.read()).plans.find((p) => p.routine)).toMatchObject({ day: day(1), finished: true })
+})
+
 test('Complete on a monthly deadline advances it once and names the next date', async ({ page, planner }) => {
   const when = await remindNow(page, planner)
   const rent = await task(planner, { title: 'Rent' })

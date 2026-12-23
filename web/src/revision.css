@@ -363,9 +363,6 @@ button.noteIcon svg.lucide {
   .planner:has(.manyDays) .periodTitle {
     gap: 5px;
   }
-  .planner:has(.manyDays) .attentionMobile {
-    padding-block: 1px;
-  }
   .planner:has(.manyDays) .weekArrows .icon {
     padding: 0;
     width: 27px;

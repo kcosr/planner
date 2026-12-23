@@ -2,9 +2,18 @@ import { useId, useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { Dialog } from './app/ui'
 import { useAttempt, type Sent } from './attempt'
-import { finishedAs, finishTasks, moveTasks, tagKey, tagName, tagTasks, type NewTag } from './bulk'
-import { datedLabel, dateLabel, iso, readClock, today, uid, type Entry, type Item } from './calendar'
-import { doneOn, recorded } from './deadlines'
+import {
+  finishedAs,
+  finishTasks,
+  moveTasks,
+  selectionStatus,
+  tagKey,
+  tagName,
+  tagTasks,
+  type NewTag,
+} from './bulk'
+import { datedLabel, dateLabel, dayEntry, iso, readClock, today, uid, type Entry, type Item } from './calendar'
+import { recorded } from './deadlines'
 import { usePreferences } from './preferences'
 import type { SaveOptions } from './records'
 import { DateChoice, dayBlockReason, dayEffect, destination, validDay } from './reschedule'
@@ -12,6 +21,15 @@ import { useLibrary } from './store'
 
 export type SaveGroup = (message: string, options: SaveOptions, sent: Sent) => void
 export const counted = (n: number) => (n === 1 ? '1 task' : n + ' tasks')
+export function completionMessage(tasks: Item[], done: boolean, day?: number) {
+  const entries = tasks.filter((i) => selectionStatus(i, day).entry).length
+  const count = tasks.length - entries
+  return (
+    [count && counted(count), entries && (entries === 1 ? '1 Day entry' : entries + ' Day entries')]
+      .filter(Boolean)
+      .join(' and ') + (done ? ' completed' : ' reopened')
+  )
+}
 /** The tasks are the selected ones shown right now, which can change under an open review. */
 type Shared = { tasks: Item[]; busy: boolean; close: () => void; save: SaveGroup }
 type Effect = { text: string; change: boolean }
@@ -172,12 +190,13 @@ export function PlanTasks({ day: shown, zone, ...shared }: Shared & { day?: numb
   const day = validDay(date)
   const entry = (i: Item): Entry => ({
     i,
-    p: moving ? i.plans.find((p) => p.start === null && p.day === shown) : undefined,
+    p: moving && shown !== undefined ? dayEntry(i, shown) : undefined,
   })
   function effect(i: Item): Effect {
     if (i.done) return { text: 'Completed · No changes', change: false }
     if (day === undefined) return { text: 'Choose a date', change: true }
     const e = entry(i)
+    if (e.p?.finished) return { text: 'Reopen this Day entry before moving it', change: false }
     const reason = dayBlockReason(e, day) ?? (e.p?.day === day ? 'Already planned' : undefined)
     if (reason) return { text: reason + ' · No changes', change: false }
     const late = i.due !== null && i.due < day
@@ -446,10 +465,16 @@ export function CompleteTasks({
 }: Shared & { done: boolean; day?: number; changed: boolean }) {
   const review = useReview(shared, done, changed)
   function effect(i: Item): Effect {
-    if (doneOn(i, day === undefined ? undefined : { day }) === done)
+    const status = selectionStatus(i, day)
+    if (status.done === done)
       return {
         text: !done ? 'Already open' : i.done ? 'Already completed' : 'Already completed for ' + dateLabel(day!),
         change: false,
+      }
+    if (status.entry)
+      return {
+        text: (done ? 'Complete' : 'Reopen') + ' only the ' + datedLabel(status.entry.day) + ' Day entry',
+        change: true,
       }
     const next = finishedAs(i, done, day)
     if (!done) {
@@ -486,7 +511,7 @@ export function CompleteTasks({
       busy={shared.busy}
       close={shared.close}
       note={
-        tasks.some((i) => i.dueRepeat && !i.done) &&
+        tasks.some((i) => i.dueRepeat && selectionStatus(i, day).review) &&
         (done
           ? 'Repeating tasks stay open with their next deadline.'
           : 'Earlier completions stay in each task’s history.')
@@ -494,7 +519,7 @@ export function CompleteTasks({
       ready={tasks.length > 0}
       action={(done ? 'Complete ' : 'Reopen ') + tasks.length}
       submit={() =>
-        review.submit(counted(tasks.length) + (done ? ' completed' : ' reopened'), tasks, [done, day], {
+        review.submit(completionMessage(tasks, done, day), tasks, [done, day], {
           build: finishTasks(tasks, done, day),
         })
       }

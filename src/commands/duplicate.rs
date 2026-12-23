@@ -29,7 +29,7 @@ pub(super) struct Duplicate {
     /// Copy the tags. Requires list_tags, and attach_tag if there are any.
     #[serde(default = "yes")]
     include_tags: bool,
-    /// Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating session continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list, list_reminders and list_completions, and the write permission for each kind of plan present.
+    /// Also copy the deadline with its repeat, reminders and unfinished plans from today on. A repeating plan continues from its next occurrence that no completion has dealt with. Requires list_sessions, get_day_list, list_reminders and list_completions, and the write permission for each kind of plan present.
     #[serde(default)]
     include_schedule: bool,
     /// Insert the copy first in its list and on any copied Day lists.
@@ -98,6 +98,7 @@ fn copy_plan(
         minutes,
         order: _,
         finished: _,
+        routine,
         alert,
         carry,
         repeat,
@@ -113,6 +114,7 @@ fn copy_plan(
         minutes,
         order: 0,
         finished: false,
+        routine,
         alert,
         carry,
         repeat,
@@ -223,7 +225,7 @@ fn authorize(copy: &Item, ctx: &Context) -> Result<()> {
         ("set_due_date", copy.due.is_some()),
         (
             "set_recurrence",
-            copy.due_repeat.is_some() || any(|p| p.repeat.is_some()),
+            copy.due_repeat.is_some() || any(|p| p.repeat.is_some() || p.routine),
         ),
         ("add_to_day_list", any(|p| p.start.is_none())),
         ("schedule_session", any(|p| p.start.is_some())),
@@ -308,13 +310,22 @@ fn insert(mut copy: Item, at_top: bool, data: &mut Data, ctx: &Context) -> Resul
             .flat_map(|i| &i.plans)
             .filter(|p| p.start.is_none())
         {
-            if let Some(edge) = edges.get_mut(&p.day) {
+            let update = |edge: &mut Option<i64>| {
                 let old = edge.unwrap_or(p.order);
                 *edge = Some(if at_top {
                     old.min(p.order)
                 } else {
                     old.max(p.order)
                 });
+            };
+            if p.repeat.is_some() {
+                for (day, edge) in &mut edges {
+                    if time::occurs(p, *day) {
+                        update(edge);
+                    }
+                }
+            } else if let Some(edge) = edges.get_mut(&p.day) {
+                update(edge);
             }
         }
         for plan in copy.plans.iter_mut().filter(|p| p.start.is_none()) {

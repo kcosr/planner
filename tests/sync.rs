@@ -89,7 +89,7 @@ impl Plan {
         }
     }
     fn attempt(&self, after: i64, action: &str, body: Value) -> Value {
-        json!({"epoch":self.epoch,"protocol":3,"format":self.format,"operation_id":Uuid::new_v4(),
+        json!({"epoch":self.epoch,"protocol":4,"format":self.format,"operation_id":Uuid::new_v4(),
             "after":after,"action":action,"body":body})
     }
     fn batch(&self, after: i64, name: &str, arguments: Value) -> Value {
@@ -225,8 +225,8 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
     }
     for (field, value, code) in [
         ("format", p.format + 1, "wrong_format"),
-        ("protocol", 2, "wrong_format"),
-        ("protocol", 4, "wrong_format"),
+        ("protocol", 3, "wrong_format"),
+        ("protocol", 5, "wrong_format"),
         ("after", 2, "rollback"),
     ] {
         let mut bad = p.task(1, Uuid::new_v4());
@@ -238,7 +238,7 @@ async fn authentication_and_binding_are_checked_even_after_a_success() {
             assert!(
                 rejection
                     .message
-                    .contains(if value == 2 { "phone" } else { "server" })
+                    .contains(if value == 3 { "phone" } else { "server" })
             );
         }
         if code == "wrong_format" {
@@ -552,6 +552,44 @@ async fn stale_undo_after_validation_failure_does_not_consume_the_receipt() {
     assert_eq!(p.push(&first).await.unwrap_err().code, "conflict");
     assert_eq!(p.push(&undo(4)).await.unwrap()["seq"], 5);
     assert_eq!(p.snapshot().await.data.lists.len(), 1);
+}
+
+#[tokio::test]
+async fn an_expired_routine_rejects_a_new_snooze_but_keeps_an_offline_choice() {
+    let p = Plan::new().await;
+    let (desktop, _) = pair(&p.db, false).await;
+    let task = Uuid::new_v4();
+    let plan = Uuid::new_v4();
+    let yesterday = Utc::now().date_naive().pred_opt().unwrap();
+    p.push(&p.task(1, task)).await.unwrap();
+    p.push(&p.batch(
+        2,
+        "add_to_day_list",
+        json!({
+            "id":plan,"task_id":task,"day":yesterday,"repeat":"daily"
+        }),
+    ))
+    .await
+    .unwrap();
+    p.push(&p.batch(3,"set_reminder",json!({
+        "id":plan,"expected_revision":3,"source":"plan","occurrence":yesterday,"scope":"all","clock":"08:00"
+    }))).await.unwrap();
+    let at = yesterday.and_hms_opt(8, 0, 0).unwrap().and_utc();
+    let alert = planner::time::alarms(&p.snapshot().await.data, at, at).remove(0);
+    let until = (Utc::now() + chrono::Duration::hours(2)).timestamp_millis();
+    let mut args = json!({"id":alert.id,"expected_revision":alert.revision,"until":until});
+    let waiting = p.attempt(4, "snooze_reminder", args.clone());
+    args["operation_id"] = json!(Uuid::new_v4());
+    let error = operations::run(&p.db, &desktop, "snooze_reminder", args)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "stale_alert");
+    p.push(&waiting).await.unwrap();
+    let carried = planner::time::alarm(&p.snapshot().await.data, &alert.id).unwrap();
+    assert_eq!(carried.at, until);
+    operations::run(&p.db,&desktop,"snooze_reminder",json!({
+        "operation_id":Uuid::new_v4(),"id":alert.id,"expected_revision":carried.revision,"until": until+60000
+    })).await.unwrap();
 }
 
 #[tokio::test]

@@ -38,6 +38,23 @@ test('a group waiting for review can go to a surviving list without a deleted ta
   for (const item of items) expect(item).toMatchObject({ list: inbox.id, tags: [] })
 })
 
+test('a conflicting Day entry cannot replace a routine during review', async ({ phone, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { title: 'Replace cat water', list_id })
+  await phone.open(true)
+  phone.edit('add_to_day_list', { task_id, day: '2030-02-03' })
+  await planner.op('add_to_day_list', { task_id, day: '2030-02-02', repeat: 'daily' })
+  await phone.pull()
+  const dialog = await review(phone.page)
+  await expect(dialog).toContainText('This date already has a Day entry')
+  await expect(dialog.getByRole('radio', { name: /Use this phone/ })).toHaveCount(0)
+  await expect(dialog.getByRole('radio', { name: /Save a copy/ })).toBeEnabled()
+  await dialog.getByRole('radio', { name: /Use server/ }).check()
+  await dialog.getByRole('button', { name: 'Discard phone change' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(phone.snapshot.items[0].plans).toMatchObject([{ day: '2030-02-02', repeat: 'daily', skip: [] }])
+})
+
 test('applying a step deletion names the changed step and asks explicitly', async ({ phone, planner }) => {
   const list_id = (await planner.state()).lists[0].id
   await planner.op('create_task', { title: 'Trip', list_id, checklist: [{ title: 'Book' }] })

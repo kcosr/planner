@@ -82,8 +82,12 @@ record AlertAction(String name, int label, boolean unlock, JSONObject request) {
                     text.when(result.optString("until_local"), result.optString("today")));
             case "dismiss" -> app.getString(R.string.alert_dismissed);
             case "finish" -> app.getString(R.string.alert_finished);
-            default -> result.isNull("next_due") ? app.getString(R.string.alert_completed)
-                    : app.getString(R.string.alert_advanced, text.day(result.optString("next_due")));
+            default -> {
+                var basis = request.optJSONObject("basis");
+                if (basis != null && basis.optBoolean("routine")) yield app.getString(R.string.alert_day_completed);
+                yield result.isNull("next_due") ? app.getString(R.string.alert_completed)
+                        : app.getString(R.string.alert_advanced, text.day(result.optString("next_due")));
+            }
         };
     }
 }
