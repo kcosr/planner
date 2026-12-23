@@ -230,7 +230,8 @@ pub(super) struct ConvertDay {
     expected_revision: i64,
     /// Original occurrence date. Required with a series.
     occurrence: Option<NaiveDate>,
-    /// Required for a series.
+    /// Required for a series. Use once or future after the original start date
+    /// to keep earlier Day entries untimed. Only the start date allows all.
     scope: Option<Scope>,
     /// New UUID for a single occurrence or future split.
     exception_id: Option<Uuid>,

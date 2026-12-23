@@ -157,6 +157,13 @@ pub fn split_series(
     let Some(mut next) = change else {
         return Ok(out);
     };
+    // An unchecked routine leaves no backlog. Converting from a later
+    // occurrence must not turn earlier dates into missed timed sessions.
+    if scope == Scope::All && root.routine() && day > root.day && next.start.is_some() {
+        return Err(Error::invalid(
+            "To keep earlier Day entries untimed, schedule this occurrence or this and future occurrences.",
+        ));
+    }
     let shift = next.day - day;
     let advance = |d: NaiveDate| {
         d.checked_add_signed(shift)

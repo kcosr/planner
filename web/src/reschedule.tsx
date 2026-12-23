@@ -39,7 +39,13 @@ import type { Group } from './planning'
 
 // A settled Day entry would open under Done with its clock reminder silent.
 // Timed sessions remain independent work and can still be moved to this date.
-export function dayBlockReason({ i, p }: Entry, d: number) {
+export function dayBlockReason(entry: Entry, d: number) {
+  // Moving an untimed occurrence in place would detach it for no change.
+  if (entry.p?.start === null && entry.p.day === d) return 'Already planned'
+  return reminderBlockReason(entry, d)
+}
+
+function reminderBlockReason({ i, p }: Entry, d: number) {
   if (settled(i, d)) return 'Already completed'
   // A missed block from this morning can itself become today's Day entry.
   if (i.plans.some((other) => occurrences(other, d, d).some((x) => x.id !== p?.id))) return 'Already planned'
@@ -346,7 +352,7 @@ export function Reschedule({
   const nextWeek = p ? nextMonday + p.day - monday(p.day) : undefined
   const chosen = validDay(date)
   const pickReason = chosen === undefined ? undefined : dayBlockReason(entry, chosen)
-  const todayReason = dayBlockReason(entry, today)
+  const todayReason = reminderBlockReason(entry, today)
   const takenAt = (d: number) =>
     i.plans.some((other) => occurrences(other, d, d).some((x) => x.id !== p?.id && x.start === p?.start))
   const later = opening(Math.max(minute, now))

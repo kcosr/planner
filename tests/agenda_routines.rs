@@ -163,6 +163,98 @@ fn one_check_marks_one_untimed_row_without_closing_the_task() {
 }
 
 #[test]
+fn agenda_sessions_stand_in_for_checked_routines_only_with_day_access() {
+    let (mut data, ctx) = fixture();
+    data.items[0].plans.push(Plan {
+        id: id(103),
+        day: date(13),
+        repeat: Some("daily".into()),
+        revision: 1,
+        minutes: 60,
+        start: Some(600),
+        ..Plan::default()
+    });
+    commands::run(
+        "finish_day_entry",
+        json!({
+            "id":id(102),"expected_revision":1,"occurrence":date(14),"exception_id":id(104)
+        }),
+        &mut data,
+        &ctx,
+    )
+    .unwrap();
+    changes::validate(&data).unwrap();
+    let agenda = |c: &Context, args| read(&data, c, "query_view", args)["rows"].clone();
+    let today = agenda(&ctx, json!({"layout":"agenda"}));
+    assert_eq!(today.as_array().unwrap().len(), 1);
+    assert_eq!(today[0]["kind"], "session");
+    assert_eq!(today[0]["done"], true);
+    assert_eq!(today[0]["schedule"]["finished"], false);
+    assert_eq!(
+        agenda(
+            &ctx,
+            json!({"from":date(13),"to":date(15),"status":"completed","text":"done"})
+        ),
+        today
+    );
+    assert_eq!(
+        agenda(&ctx, json!({"layout":"agenda","status":"open"})),
+        json!([])
+    );
+    assert_eq!(
+        agenda(&ctx, json!({"layout":"agenda","text":"open"})),
+        json!([])
+    );
+    assert_eq!(agenda(&ctx, json!({"date":"tomorrow"}))[0]["done"], false);
+    let sessions = json!({"date":"today","kinds":["session"]});
+    let calendar = read(&data, &ctx, "get_calendar", sessions.clone());
+    assert_eq!(calendar["rows"][0]["done"], false);
+    assert_eq!(
+        read(&data, &ctx, "list_sessions", sessions.clone())["rows"],
+        calendar["rows"]
+    );
+    let mut limited = Context {
+        grants: Some(
+            ["list_tasks", "list_sessions", "query_view"]
+                .map(str::to_owned)
+                .into(),
+        ),
+        ..ctx
+    };
+    let unprivileged = agenda(&limited, sessions.clone());
+    assert_eq!(unprivileged[0]["done"], false);
+    assert_eq!(
+        agenda(
+            &limited,
+            json!({"date":"today","kinds":["session"],"status":"completed"})
+        ),
+        json!([])
+    );
+    assert_eq!(
+        agenda(
+            &limited,
+            json!({"date":"today","kinds":["session"],"text":"completed"})
+        ),
+        json!([])
+    );
+    assert_eq!(
+        agenda(
+            &limited,
+            json!({"date":"today","kinds":["session"],"status":"open"})
+        ),
+        unprivileged
+    );
+    limited
+        .grants
+        .as_mut()
+        .unwrap()
+        .insert("get_day_list".into());
+    assert_eq!(agenda(&limited, sessions.clone())[0]["done"], true);
+    limited.grants.as_mut().unwrap().remove("list_tasks");
+    assert!(agenda(&limited, sessions)[0].get("done").is_none());
+}
+
+#[test]
 fn unchecked_routines_even_after_clock_edits_are_history_not_backlog() {
     let (mut data, c) = fixture();
     let root = &mut data.items[0].plans[0];

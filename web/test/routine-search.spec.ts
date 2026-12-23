@@ -97,3 +97,84 @@ test('a past detached reminder does not replace the next date in a search result
   await search.getByRole('combobox').fill('Water')
   await expect(search.getByRole('option')).toContainText('Inbox · Today · Day list')
 })
+
+test('a projected deadline in Search keeps its date and completion warning until the suggestion changes', async ({
+  page,
+  planner,
+}) => {
+  const today = Math.floor(Date.now() / 86400000)
+  const [{ id: list_id }] = (await planner.state()).lists
+  const { id, revision } = await planner.op('create_task', {
+    list_id,
+    title: 'Return form',
+    due: iso(today),
+    due_repeat: { every: 'daily' },
+  })
+  await tab(page, 'Day').click()
+  await button(page, 'Next day').click()
+  await button(page, 'Due tomorrow (1)').click()
+  await page.locator('.planningRow .listTitle').press('Control+k')
+  const search = finder(page)
+  await expect(search.getByRole('option', { name: /^Add to Tomorrow/ })).toBeVisible()
+  await expect(search.getByRole('option', { name: /^Select tasks/ })).toHaveCount(0)
+  await search.getByRole('option', { name: /^Complete task/ }).click()
+  const warning = page.getByRole('dialog', { name: 'Complete the current deadline?' })
+  await button(warning, 'Cancel').click()
+  expect((await planner.state()).items[0].due).toBe(iso(today))
+  await planner.op('set_due_date', { id, expected_revision: revision, due: iso(today + 2) })
+  await expect(page.locator('.planningRow')).toHaveCount(0)
+  await expect(search).toBeVisible()
+  await expect(search.getByRole('option', { name: /^Complete task|^Add to Tomorrow/ })).toHaveCount(0)
+})
+
+test('Search moves only the suggested missed Day entry instead of adding another', async ({ page, planner }) => {
+  const today = Math.floor(Date.now() / 86400000)
+  const [{ id: list_id }] = (await planner.state()).lists
+  const { id: task_id } = await planner.op('create_task', { list_id, title: 'Sweep' })
+  const { id } = await planner.op('add_to_day_list', { task_id, day: iso(today - 1) })
+  await planner.op('add_to_day_list', { task_id, day: iso(today - 3) })
+  await tab(page, 'Day').click()
+  await button(page, 'Missed (1)').click()
+  await page.locator('.planningRow .listTitle').press('Control+k')
+  const search = finder(page)
+  await expect(search.getByRole('option', { name: /^Reschedule/ })).toBeVisible()
+  await expect(search.getByRole('option', { name: /^Add to Today/ })).toHaveCount(0)
+  await search.getByRole('option', { name: /^Move to Today/ }).click()
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText('Sweep')
+  const plans = (await planner.state()).items[0].plans
+  expect(plans).toHaveLength(2)
+  expect(plans.find((p) => p.id === id)?.day).toBe(iso(today))
+  expect(plans.find((p) => p.id !== id)?.day).toBe(iso(today - 3))
+})
+
+test('a past deadline suggests Today, while a checked routine leaves only the deadline to complete', async ({
+  page,
+  planner,
+}) => {
+  const today = Math.floor(Date.now() / 86400000)
+  const [{ id: list_id }] = (await planner.state()).lists
+  const due = iso(today - 1)
+  const task = await planner.op('create_task', { list_id, title: 'Check mailbox', due })
+  await tab(page, 'Day').click()
+  await button(page, 'Previous day').click()
+  await button(page, 'Due yesterday (1)').click()
+  const row = page.locator('.planningRow .listTitle')
+  const search = finder(page)
+  await row.press('Control+k')
+  await expect(search.getByRole('option', { name: /^Add to Today/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  const { id, revision } = await planner.op('add_to_day_list', {
+    task_id: task.id,
+    day: iso(today),
+    repeat: 'daily',
+    confirm_past_due: { task_id: task.id, revision: task.revision, due, day: iso(today), repeat: 'daily' },
+  })
+  await planner.op('finish_day_entry', { id, expected_revision: revision, occurrence: iso(today) })
+  await button(page, 'Next day').click()
+  await button(page, 'Overdue (1)').click()
+  await row.press('Control+k')
+  await expect(search.getByRole('option', { name: /^Complete task/ })).toBeVisible()
+  await expect(
+    search.getByRole('option', { name: /^(Add to Today|Remove from Today|Reopen Day entry)/ }),
+  ).toHaveCount(0)
+})

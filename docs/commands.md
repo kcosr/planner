@@ -57,7 +57,8 @@ The receipt’s `id` and `revision` identify the checked date, now a separate en
 
 | Change | How to target it |
 | --- | --- |
-| Move, convert to a time block, remove or change the reminder | On the series, give `move_day_entry`, `schedule_day_entry`, `remove_from_day_list`, `set_reminder` or `delete_reminder` the original `occurrence` and a `scope` of `once`, `future` or `all`. Detached dates keep their own IDs. Reopen a checked entry before moving or converting it. |
+| Move, remove or change the reminder | On the series, give `move_day_entry`, `remove_from_day_list`, `set_reminder` or `delete_reminder` the original `occurrence` and a `scope` of `once`, `future` or `all`. Detached dates keep their own IDs. Reopen a checked entry before moving it. |
+| Convert to a time block | Pass `schedule_day_entry` the original `occurrence` and a `scope` of `once` or `future`. Only the original start date also accepts `all`. Earlier dates stay untimed. Reopen a checked entry before converting it. |
 | Reorder or defer | `reorder_day_entry` and `defer_plan` take `occurrence` on a series and affect that date only. Omit `scope`. For `before` or `after`, use the neighbor’s `schedule.plan_id` on that date. |
 | Change or end a series | `set_recurrence` can start a series on an existing Day entry. For an existing series, pass an original `occurrence` and `scope` of `future` or `all`. To preserve earlier dates and stop after a given day, set `until`. `delete_recurrence` on the plan keeps just the first remaining date as an ordinary Day entry. |
 
@@ -198,7 +199,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 - `update_task` changes the title, full notes or URL. `append_note` adds to the notes. Use `move_task_to_list`, `set_due_date`, `clear_due_date`, `complete_task`, `reopen_task`, `set_starred` and the [step tools](#work-through-a-checklist) for separate actions.
 - Use `reorder_task` with task IDs to change the order in a source list. Use `reorder_day_entry` with untimed placement IDs for one date. Day and Calendar share that date’s order. Day groups open tasks first. Each tool has its own grant. Supply the moved record’s `id` and `expected_revision`, and a neighbor’s ID as `before` or `after`. Omit both to move to the end. `reorder_list` uses the same convention for the lists themselves.
 - Each task can have one untimed entry per date. Adding the same task again returns the existing entry, including a routine occurrence. Requesting a different repeat or end date there returns `day_entry_exists`. A move or new series that overlaps another untimed date for the same task also fails, even if the first overlap is months away.
-- To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. It creates a one-time entry. For a repeating session, send the original `occurrence` and omit `scope`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.
+- To convert a Day entry into time, call `schedule_day_entry` with its ID and revision. For a [repeating Day entry](#repeat-an-untimed-day-entry), include the occurrence and scope. This needs `remove_from_day_list` and `schedule_session` too. The fixed reminder clock carries over. The reverse operation `move_session_to_day_list` needs `unschedule_session` and `add_to_day_list`. It creates a one-time entry. For a repeating session, send the original `occurrence` and omit `scope`. Replacing a clock needs `set_reminder`. Clearing a custom timed alert on conversion needs `clear_timed_alert: true` and `delete_reminder`.
 - Use `create_event` to create an appointment with a source list. `update_event` edits the title, notes, URL or source list. `reschedule_event` takes the **plan ID and plan revision**. `delete_event` takes the **event ID and event revision**. To remove one recurring time, include its `plan_id`, `occurrence` and `scope`. To delete the entire repeating event including detached exceptions, use `scope: "all"` and omit `plan_id`.
 - For rescheduling or removing a repeating session, use the plan ID, revision and original `occurrence` date with `scope` set to `once`, `future` or `all`. Independent exceptions keep their own IDs. `finish_session` takes the original date for one occurrence. It leaves the task open. Use the returned exception ID to reopen that session.
 - A change to one occurrence or a future portion of a series creates a separate plan. Supply an optional new UUID as `exception_id` to choose that plan’s ID. Omit it for edits to the whole series or edits with no effect. The returned `id` and `revision` identify the changed plan. Use `series_id` and `series_revision` to edit the original series again. If all original dates have been detached, `series_removed` is true and `series_revision` is null.
@@ -255,6 +256,8 @@ Catalog version 7 replaces the monthly deadline flag with `due_repeat`. Existing
 
 A generated alert has its own opaque ID and revision. Pass them to `dismiss_reminder` or `snooze_reminder`. These change one alert and leave the schedule, deadline and global delivery switch alone.
 
+An alert for a repeating Day entry expires at midnight after its effective delivery in Planner’s zone. A new snooze after it expires returns `stale_alert`. An offline snooze chosen earlier can still sync and carry the alert to a later day.
+
 A dismissal outside the 30-day reminder history returns `stale_alert`. A snooze needs one future time later than the alert’s current time. Send a UTC millisecond timestamp as `until`, or a local date and time in Planner’s calendar zone:
 
 ```json
@@ -283,7 +286,7 @@ A finished, moved or completed source removes its old alert, so a later call wit
 
 ## Change time and recurrence together
 
-Use `move_day_entry`, `schedule_day_entry`, `reschedule_session` or `reschedule_event` to move a placement and change its repeat rule in a single operation. Include `"rule":{"action":"set","repeat":"weekly","until":"2027-04-30"}` with `set_recurrence` permission or `"rule":{"action":"remove"}` with `delete_recurrence` permission. Omit the rule to keep the existing pattern. When editing a series, supply its original `occurrence`, then choose `scope` of `future` or `all` for a rule change. An edit with `scope` of `once` detaches only one occurrence.
+Use `move_day_entry`, `schedule_day_entry`, `reschedule_session` or `reschedule_event` to move a placement and change its repeat rule in a single operation. Include `"rule":{"action":"set","repeat":"weekly","until":"2027-04-30"}` with `set_recurrence` permission or `"rule":{"action":"remove"}` with `delete_recurrence` permission. Omit the rule to keep the existing pattern. When editing a series, supply its original `occurrence`, then choose `scope` of `future` or `all` for a rule change. When converting a later Day occurrence to a timed series, use `future`. An edit with `scope` of `once` detaches only one occurrence.
 
 ## A complete exchange
 

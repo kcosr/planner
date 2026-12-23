@@ -40,10 +40,21 @@ impl Catalog<'_> {
         i.done || self.history(i).is_some_and(|h| h.contains(day))
     }
 
-    // A checked routine completes this Day row. Finishing a timed session
-    // leaves its task and that task's other placements open.
-    pub fn placement_done(&self, i: &Item, p: &Plan, day: NaiveDate) -> bool {
-        p.routine() && p.finished || self.done_on(i, day)
+    // On Agenda a session stands in for the same date's hidden Day row.
+    // Its task check follows that routine, independently of session.finished.
+    pub fn placement_done(
+        &self,
+        i: &Item,
+        p: &Plan,
+        day: NaiveDate,
+        layout: Option<Layout>,
+    ) -> bool {
+        p.routine() && p.finished
+            || self.done_on(i, day)
+            || (layout == Some(Layout::Agenda)
+                && !i.event
+                && p.start.is_some()
+                && self.routine_checked(i.id, day))
     }
 
     pub fn next_unsettled(&self, i: &Item, from: NaiveDate) -> Option<NaiveDate> {

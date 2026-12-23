@@ -13,13 +13,14 @@ import {
   range,
   readClock,
   time,
+  today,
   type Item,
   type Plan,
 } from './calendar'
 import { finished, sameRule, settled } from './deadlines'
 import { bundled, onAlarm } from './offline'
 import { choiceLabels, resolve, snoozeChoices, suggestSnooze } from './snooze'
-import { actOnAlarm, trackAlerts, useStore, type Alarm } from './store'
+import { actOnAlarm, routineExpired, trackAlerts, useStore, type Alarm } from './store'
 
 export type AlertRequest = Pick<Alarm, 'id' | 'at'> & { view?: 'snooze' | 'reschedule' }
 export type AlertActions = {
@@ -76,6 +77,7 @@ export const sameWork = (a: AlertWork, b: AlertWork) =>
 const lateWindow = 30 * 60 * 1000
 const seen = new Map<string, number>()
 function firstDelivery(a: Alarm, now: number) {
+  if (routineExpired(a, now)) return false
   // Multiple leads can snooze to the same instant. Their representative
   // trigger ID can change when another device handles one of those leads.
   const key = [a.item_id, a.plan_id, a.day, a.at].join('|')
@@ -112,7 +114,15 @@ export function Alerts({ items, busy, open, finish, more }: AlertActions) {
     }
   }
   const hide = (a: Alarm) => show((active) => active.filter((v) => v.id !== a.id || v.at !== a.at))
-  useLayoutEffect(() => trackAlerts(visible), [visible])
+  useLayoutEffect(() => {
+    // The calendar clock ticks on each local day change and on waking a tab,
+    // even when there has been no edit to refresh the reminder schedule.
+    if (visible.some((a) => routineExpired(a))) {
+      show((active) => active.filter((a) => !routineExpired(a)))
+      return
+    }
+    return trackAlerts(visible)
+  }, [visible, today, settings.zone])
   useEffect(() => {
     if (bundled)
       return onAlarm((a) => {
@@ -278,7 +288,9 @@ export function AlertOptions({
   }, [])
   const work = alertWork(items, alarm)
   const stale =
-    !work || (!!alarms && !alarmPending && !alarms.alarms.some((a) => a.id === alarm.id && a.at === alarm.at))
+    !work ||
+    routineExpired(alarm, now) ||
+    (!!alarms && !alarmPending && !alarms.alarms.some((a) => a.id === alarm.id && a.at === alarm.at))
   const label = (at: number) => {
     const c = readClock(zone, new Date(at))
     const day = c.day === today ? '' : c.day === today + 1 ? 'Tomorrow, ' : name(c.day) + ', '

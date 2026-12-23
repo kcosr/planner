@@ -282,6 +282,7 @@ fn a_new_day_retires_yesterdays_routine_alert_but_keeps_an_explicit_snooze() {
     )]))]));
     let yesterday = rows(&mut s, NOW)[0].clone();
     let next_day = NOW + DAY;
+    assert_eq!(yesterday["expires_at"], next_day);
     let mut snoozed = s.clone();
     let request = |shown: &Value| json!({"from":next_day - 30 * MINUTE, "active":[{"id":shown["id"],"at":shown["at"]}]});
     let response = at(&mut s, next_day, "alarms", request(&yesterday)).unwrap();
@@ -303,9 +304,41 @@ fn a_new_day_retires_yesterdays_routine_alert_but_keeps_an_explicit_snooze() {
     let moved = &response["alarms"][0];
     assert_eq!(moved["id"], yesterday["id"]);
     assert_eq!(moved["at"], until);
+    assert_eq!(moved["expires_at"], next_day + DAY);
     at(&mut snoozed, until, "alert_action", tap(moved, "complete")).unwrap();
     assert_eq!(rows(&mut snoozed, until)[0]["day"], "2027-01-02");
     assert_eq!(get(&mut snoozed, "snapshot")["items"][0]["done"], false);
+}
+
+#[test]
+fn routine_expiry_uses_the_calendar_zone_across_short_and_long_days() {
+    for (date, utc_start, hours) in [
+        ("2027-03-14", "2027-03-14T05:00:00Z", 23),
+        ("2027-11-07", "2027-11-07T04:00:00Z", 25),
+    ] {
+        let start = utc_start
+            .parse::<DateTime<Utc>>()
+            .unwrap()
+            .timestamp_millis();
+        let entry = plan(json!({"day":date,"start":null,"routine":true,"alert":"00:00"}));
+        let mut initial = feed(None, 40, json!([task(json!([entry]))]));
+        initial["settings"]["zone"] = json!("America/New_York");
+        let mut s = Value::Null;
+        at(&mut s, start - MINUTE, "pull", initial).unwrap();
+        let row = &rows(&mut s, start - MINUTE)[0];
+        assert_eq!(row["at"], start);
+        let end = start + hours * 60 * MINUTE;
+        assert_eq!(row["expires_at"], end);
+        let request = json!({"active":[{"id":row["id"],"at":row["at"]}]});
+        assert_eq!(
+            at(&mut s, end - 1, "alarms", request.clone()).unwrap()["alarms"][0]["id"],
+            row["id"]
+        );
+        assert_eq!(
+            at(&mut s, end, "alarms", request).unwrap()["alarms"],
+            json!([])
+        );
+    }
 }
 
 #[test]
@@ -342,6 +375,7 @@ fn a_day_reminder_cannot_complete_a_newer_monthly_deadline() {
     let mut s = paired(json!([base]));
     let row = rows(&mut s, NOW)[0].clone();
     assert_eq!(row["kind"], "day");
+    assert!(row.get("expires_at").is_none());
     let mut next = base.clone();
     next["revision"] = json!(41);
     next["due"] = json!("2027-02-05");

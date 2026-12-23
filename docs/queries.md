@@ -54,7 +54,7 @@ Supply a built-in or saved view name or ID in `view`. Everything includes all li
 
 To match **Day → All** for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. For **Open** or **Done**, keep all event rows and the task placements whose `done` value is `false` or `true`, respectively. Reading the parent task’s status requires `list_tasks`. Passing `status` directly returns only task rows and placements, excluding appointments. The UI’s status and text selections stay in that window.
 
-When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
+When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. With `get_day_list`, the agenda also reflects a checked Day routine on that date in the matching session’s `done` value and status filter. The session’s own `schedule.finished` is independent. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
 
 Omitting `layout` selects tasks. Supplying dates changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
 
@@ -68,7 +68,7 @@ The expandable sections in Day and Calendar suggest work. A deadline alone creat
 | Overdue, today only | `query_view` with `{"layout":"overdue"}` |
 | Missed, today only | `query_view` with `{"layout":"missed"}`. Group by `item_id`, using the latest missed occurrence and keeping the older ones available. |
 
-Match tasks by ID. For today, **Missed** takes precedence over **Overdue**, then **Due today**. A recurring bill can have an overdue deadline and another projected date today. Show it once. Leave out tasks already settled for the selected date or already on it in either form. For example, `get_calendar` with `{"date":"today","kinds":["day_entry","session"]}` returns the task placements to check by `item_id`. A session missed this morning still appears in today’s agenda. The raw missed and overdue queries include work already scheduled on the selected day.
+Match tasks by ID. For today, **Missed** takes precedence over **Overdue**, then **Due today**. A recurring bill can have an overdue deadline and another projected date today. Show it once. Leave out tasks already settled for the selected date or already on it in either form. If the Open filter hides a checked Day routine, show its outstanding deadline without offering a duplicate Day entry. For example, `get_calendar` with `{"date":"today","kinds":["day_entry","session"]}` returns the task placements to check by `item_id`. A session missed this morning still appears in today’s agenda. The raw missed and overdue queries include work already scheduled on the selected day.
 
 ## Read a Day routine
 

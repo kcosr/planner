@@ -84,6 +84,7 @@ import {
   overdue,
   plan,
   range,
+  reviseSeries,
   suggestSession,
   time,
   today,
@@ -307,7 +308,8 @@ type Props = {
   shared?: boolean
   duplicates?: DuplicateActions
   newSession?: Plan
-  suggestTime?: boolean
+  /** Date to propose a time block for an existing untimed entry. */
+  suggestTime?: number
   shortcuts: Shortcuts
   showPlan?: boolean
   /** Start in this field, whether or not it is pinned. */
@@ -371,13 +373,15 @@ export function Details({
   )
   const [quick, setQuick] = useState(!!newSession)
   const [proposal, resetProposal] = useState(() => {
-    if (!suggestTime) return initial
-    const { start } = suggestSession(items, today)
+    if (suggestTime === undefined) return initial
     return {
       ...initial,
-      plans: initial.plans.map((p) =>
-        p.id === selected ? { ...p, day: today, start, minutes: 30, carry: p.alert, alert: '' } : p,
-      ),
+      plans: initial.plans.map((p) => {
+        if (p.id !== selected) return p
+        const { day, start, minutes } = suggestSession(items, suggestTime, p)
+        if (p.start !== null) return { ...p, day, start }
+        return { ...p, day, start, minutes, carry: p.alert, alert: '' }
+      }),
     }
   })
   const [draft, setDraft] = useState(proposal)
@@ -531,7 +535,8 @@ export function Details({
   const dirty =
     guard.unconfirmed ||
     !!duplicateLinks.warning ||
-    (touched && (!suggestTime || history.changed || JSON.stringify(proposal) !== JSON.stringify(draft)))
+    (touched &&
+      (suggestTime === undefined || history.changed || JSON.stringify(proposal) !== JSON.stringify(draft)))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -598,8 +603,19 @@ export function Details({
   // Its original series may share a start with a detached first occurrence.
   const duplicate = !existingMode && dayEntries.length !== occupied.size
   const clash = schedule.plans
-    .filter((x) => x.repeat && !stored.get(x.id)?.repeat)
-    .map((series) => dayCollision(series, schedule.plans))
+    .filter((x) => x.start === null && x.repeat)
+    .map((series) => {
+      const root = stored.get(series.id)
+      if (!root?.repeat) return dayCollision(series, schedule.plans)
+      const at = projected.get(series.id)?.day
+      if (at === undefined || (series.repeat === root.repeat && series.until === root.until)) return
+      // Rule edits can start at the displayed occurrence or at the stored
+      // start. Preserve skips and allow Save if either scope is still valid.
+      const whole = reviseSeries(root, at, series, 'all').at(-1)!
+      if (dayCollision(whole, schedule.plans) === undefined) return
+      const future = reviseSeries(root, at, series, 'future').at(-1)!
+      return dayCollision({ ...future, id: root.id }, schedule.plans)
+    })
     .find((date) => date !== undefined)
   const invalid =
     duplicate ||

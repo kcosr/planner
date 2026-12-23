@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  canEditEntireSeries,
   dayCollision,
   dayEntry,
   fromISO,
@@ -77,6 +78,22 @@ test('shifting a Day series still skips the date already checked rather than the
   assert.deepEqual(later.skip, [today - 2])
   assert.equal(dayCollision(later, [later, checked]), undefined)
   assert.equal(dayEntry({ plans: [later, checked] }, today - 1)?.series, root.id)
-  const [timed] = reviseSeries(root, today, { ...root, day: today + 1, start: 570 }, 'all')
+  const [timed] = reviseSeries(root, root.day, { ...root, day: root.day + 1, start: 570 }, 'all')
   assert.deepEqual(timed.skip, [today - 1])
+})
+
+test('scheduling a later Day entry leaves earlier dates untimed and out of Missed', () => {
+  const root: Plan = { ...plan(today - 1000), repeat: 'daily' }
+  const change = { ...root, day: today, start: 570 }
+  assert.equal(canEditEntireSeries(root, today, change), false)
+  assert.throws(() => reviseSeries(root, today, change, 'all'), /earlier Day entries/)
+  assert.equal(canEditEntireSeries(root, root.day, change), true)
+  assert.equal(canEditEntireSeries(root, today, { ...root, alert: '08:00' }), true)
+  assert.equal(canEditEntireSeries(root, today, undefined), true)
+  const plans = reviseSeries(root, today, change, 'future')
+  const task = item('Change water', 'Home', plans)
+  assert.equal(dayEntry(task, today - 1)?.start, null)
+  assert.equal(plans[1].day, today)
+  assert.equal(plans[1].start, 570)
+  assert.deepEqual(missedBetween([task], root.day, today - 1), [])
 })

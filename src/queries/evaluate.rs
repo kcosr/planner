@@ -368,7 +368,7 @@ impl<'a> Catalog<'a> {
             // A reminder always identifies an actual occurrence, even in
             // a mixed search without an explicit date range.
             || !q.status(if is_trigger || q.expanded() || p.repeat.is_none() {
-                self.placement_done(i, p, d)
+                self.placement_done(i, p, d, f.layout)
             } else {
                 i.done
             })
@@ -466,7 +466,7 @@ impl<'a> Catalog<'a> {
             fields.extend([i.notes.clone(), i.url.clone()]);
             fields.extend(i.checklist.iter().map(|s| s.title.clone()));
             let done = match (p, d) {
-                (Some(p), Some(day)) => self.placement_done(i, p, day),
+                (Some(p), Some(day)) => self.placement_done(i, p, day, q.f.layout),
                 _ => i.done,
             };
             fields.push(if done { "done completed" } else { "open" }.into());
@@ -677,7 +677,7 @@ impl<'a> Catalog<'a> {
             self.excluded(),
             |hit| match hit {
                 Hit::Item(i) => self.item(i),
-                Hit::Plan(i, p, d) => self.placement(i, p, d),
+                Hit::Plan(i, p, d) => self.placement(i, p, d, q.f.layout),
                 Hit::Completion(i, c) => self.completion(i, c),
                 Hit::Alarm(_, r) | Hit::Other(r) => *r,
             },
@@ -941,7 +941,7 @@ impl Hit<'_> {
                         },
                         p.start.is_none()
                             && q.open_first
-                            && item.is_some_and(|i| c.placement_done(i, p, day)),
+                            && item.is_some_and(|i| c.placement_done(i, p, day, q.f.layout)),
                         p.order,
                     )
                 } else {

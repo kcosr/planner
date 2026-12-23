@@ -37103,7 +37103,7 @@
                 "type": "null"
               }
             ],
-            "description": "Required for a series."
+            "description": "Required for a series. Use once or future after the original start date\nto keep earlier Day entries untimed. Only the start date allows all."
           },
           "start": {
             "description": "Local start (HH:MM).",

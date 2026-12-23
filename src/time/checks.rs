@@ -115,7 +115,7 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
             }
             if super::next_occurrence(plan, plan.day).is_none() {
                 return Err(Error::invalid(
-                    "A series must have at least one occurrence.",
+                    "No dates remain in this series. Each matching date was completed, moved or skipped. Choose another repeat or a later end date.",
                 ));
             }
         }

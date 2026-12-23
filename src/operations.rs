@@ -374,6 +374,11 @@ async fn apply(
     let mut action = name.to_owned();
     let mut presentation_only = false;
     let mut result = if let Some(t) = tool {
+        if t.name == "snooze_reminder"
+            && let Some(id) = args["id"].as_str()
+        {
+            crate::time::check_new_snooze(&data, id, ctx.now)?;
+        }
         let (value, used) = registry::with_grants(|| commands::run(t.name, args, &mut data, &ctx))?;
         required = used;
         t.validate_output(&value)?;

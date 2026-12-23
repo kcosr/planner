@@ -105,6 +105,7 @@ import {
   type Entry,
   readClock,
   isRoutine,
+  canEditEntireSeries,
   dayEntry,
   alertTimes,
   plansFor,
@@ -160,7 +161,7 @@ type Editing = {
   alert?: SaveOptions['alert']
   shared?: boolean
   newSession?: Plan
-  suggestTime?: boolean
+  suggestTime?: number
   showPlan?: boolean
   field?: Field
   showHistory?: boolean
@@ -488,9 +489,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     [olderMissed, tasks, zone, moment],
   )
   const planningDays = main === 'Calendar' ? days : main === 'Day' ? [agendaDay] : []
+  const hideChecked = main === 'Day' && dayFilter.status === 'Open'
   const planning = useMemo(
-    () => new Map(planningDays.map((d) => [d, suggestions(tasks, missed, d)])),
-    [tasks, missed, planningDays[0], planningDays.length, today],
+    () => new Map(planningDays.map((d) => [d, suggestions(tasks, missed, d, hideChecked)])),
+    [tasks, missed, planningDays[0], planningDays.length, today, hideChecked],
   )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
@@ -801,6 +803,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     showChecklist(i.id)
   }
   function schedule(i: Item, p?: Plan, planningDay?: number) {
+    // Scheduling a Missed suggestion moves the named occurrence. A separate
+    // Add session action on a regular calendar row still creates a new block.
+    if (planningDay !== undefined && p) return open(i, p, { suggestTime: planningDay })
     const date = planningDay ?? p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
     open(i, p, { newSession: suggestSession(items, date, p) })
   }
@@ -948,8 +953,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         return accept('once')
       const goingToDay = root.start !== null && change?.start === null
       const isRule = change && (change.repeat !== root.repeat || change.until !== root.until)
-      const all =
-        change?.repeat && change.repeat !== root.repeat ? reviseSeries(root, at, change, 'all').at(-1) : undefined
+      const entire = canEditEntireSeries(root, at, change)
+      const covered =
+        change &&
+        root.start === null &&
+        change.start === null &&
+        change.day !== at &&
+        !!dayEntry(before!, change.day)
+      const all = entire && change?.repeat && isRule ? reviseSeries(root, at, change, 'all').at(-1) : undefined
       const first = all && nextOccurrence(all)?.day
       ask(
         <Dialog
@@ -984,13 +995,34 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                 Entire series starts {name(first)}. Choose This and future occurrences to start {name(change.day)}.
               </small>
             )}
-            {(!isRule || goingToDay || (root.start === null && change?.start != null)) && (
-              <SeriesChoice choose={() => accept('once')}>This occurrence</SeriesChoice>
-            )}
+            {(!isRule || goingToDay || (root.start === null && change?.start != null)) &&
+              (covered ? (
+                <>
+                  <button className="border" disabled>
+                    This occurrence
+                  </button>
+                  <small>Already on the Day list for {name(change.day)}.</small>
+                </>
+              ) : (
+                <SeriesChoice choose={() => accept('once')}>This occurrence</SeriesChoice>
+              ))}
             {!goingToDay && (
               <>
                 <SeriesChoice choose={() => accept('future')}>This and future occurrences</SeriesChoice>
-                <SeriesChoice choose={() => accept('all')}>Entire series</SeriesChoice>
+                {all && first === undefined ? (
+                  <>
+                    <button className="border" disabled>
+                      Entire series
+                    </button>
+                    <small>
+                      No dates remain for this repeat and end date. Choose a different repeat or a later end date.
+                    </small>
+                  </>
+                ) : entire ? (
+                  <SeriesChoice choose={() => accept('all')}>Entire series</SeriesChoice>
+                ) : (
+                  <small>Earlier dates stay on the Day list without a time.</small>
+                )}
               </>
             )}
             <small>
@@ -1011,15 +1043,37 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const { i } = update
     const old = items.find((x) => x.id === i.id)
     const deadline = i.due
+    const originals = new Map(old?.plans.map((p) => [p.id, p]))
+    // Splitting a series for a reminder leaves the work on the same dates.
+    // Neither the shortened original nor the new ID is a late move.
+    const retained = new Set<string>()
+    if (old?.due === deadline)
+      for (const { id, day, scope, change, exceptionId } of update.series) {
+        if (scope === 'all') continue
+        retained.add(id)
+        const root = originals.get(id)
+        if (
+          root &&
+          change &&
+          exceptionId &&
+          change.day === day &&
+          change.start === root.start &&
+          change.minutes === root.minutes &&
+          change.repeat === root.repeat &&
+          change.until === root.until
+        )
+          retained.add(exceptionId)
+      }
     // Completing or reversing an occurrence moves the deadline around existing plans.
     const conflict =
       deadline == null || i.done || (old && historyChanged(i, old))
         ? undefined
         : i.plans
             .flatMap((p) => {
-              const other = old?.plans.find((x) => x.id === p.id)
+              const other = originals.get(p.id)
               if (
                 p.finished ||
+                retained.has(p.id) ||
                 (old?.due === deadline &&
                   other &&
                   p.day === other.day &&
@@ -1057,6 +1111,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const next = completeOccurrence(i, uid(), today)
     if (!next) return notify('The next deadline is outside the supported dates.')
     save(next, completedMessage(next), undefined, { alert })
+  }
+  function checkSuggestion(i: Item, d: number) {
+    if (i.dueRepeat && i.due !== null && d > i.due && d !== today) {
+      confirm({
+        title: 'Complete the current deadline?',
+        action: 'Complete ' + datedLabel(i.due),
+        body: (
+          <p>
+            {i.title} still has a deadline on {name(i.due)}. This check completes that date first.
+          </p>
+        ),
+        accept: () => complete(i),
+      })
+    } else complete(i)
   }
   function history(i: Item) {
     open(i, undefined, { showHistory: true })
@@ -1232,6 +1300,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     // the shortcut. The compact rows, drag and footer need their own warning.
     if (!late.length && (previewed || !alerts.length)) return accept()
     const one = entries.length === 1 ? entries[0].i : undefined
+    const pendingRepeat = late.some(({ i }) => !!i.dueRepeat)
     confirm({
       title: late.length ? 'Work falls after the deadline' : 'Move to Day list?',
       action: late.length ? 'Keep deadline and continue' : 'Move to Day list',
@@ -1241,11 +1310,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             <p>
               {one ? (
                 <>
-                  <b>{one.title}</b> is due {name(one.due!)}.
+                  <b>{one.title}</b> {pendingRepeat ? 'still has an open deadline on' : 'is due'} {name(one.due!)}.
                 </>
               ) : (
                 <>
-                  {late.length} of {entries.length} tasks will be planned after their deadlines.
+                  {late.length} of {entries.length} tasks will be planned after their{' '}
+                  {pendingRepeat ? 'current open ' : ''}deadlines.
                 </>
               )}{' '}
               Deadlines and due reminders will stay the same.
@@ -1405,9 +1475,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const row = document.activeElement?.closest<HTMLElement>('[data-task],[data-owner]')
     const id = row?.dataset.task ?? row?.dataset.owner
     const selectable = !!row?.matches('.listTask, [data-day-entry]')
-    selectCommand(id ? { id, placement: row?.dataset.placement, selectable } : null)
+    const planningDay = row?.dataset.planningDay ? Number(row.dataset.planningDay) : undefined
+    selectCommand(id ? { id, placement: row?.dataset.placement, selectable, planningDay } : null)
     close()
     popup('search')
+  }
+  function currentCommand() {
+    const target = commandTarget
+    if (target?.planningDay === undefined) return target
+    // A sync or midnight can remove a suggestion while Search is open.
+    return planning
+      .get(target.planningDay)
+      ?.sections.some(({ rows }) => rows.some(({ i, p }) => i.id === target.id && p?.id === target.placement))
+      ? target
+      : null
   }
   // A pending save blocks a direct removal, but the next prompt can open.
   function promptsForRemoval(p: Plan) {
@@ -1857,7 +1938,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <Finder
         o={{ ...organizer, items, lists }}
-        selection={commandTarget}
+        selection={currentCommand()}
+        checkSuggestion={checkSuggestion}
         several={main === 'Calendar' ? undefined : () => enterSeveral('')}
         undo={
           canUndo
@@ -2048,7 +2130,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <Details
         ref={editor}
-        key={edit.item.id + (edit.suggestTime ? ':schedule' : '')}
+        key={edit.item.id + (edit.suggestTime !== undefined ? ':schedule' : '')}
         {...edit}
         duplicates={edit.shared ? { open, append: appendNote } : undefined}
         items={items}
@@ -2098,20 +2180,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             : ''
           : actions.preview(i, p, d, t)
       }
-      check={(i, d) => {
-        if (i.dueRepeat && i.due !== null && d > i.due && d !== today) {
-          confirm({
-            title: 'Complete the current deadline?',
-            action: 'Complete ' + datedLabel(i.due),
-            body: (
-              <p>
-                {i.title} still has a deadline on {name(i.due)}. This check completes that date first.
-              </p>
-            ),
-            accept: () => complete(i),
-          })
-        } else complete(i)
-      }}
+      check={checkSuggestion}
     />
   )
   const label =
@@ -2354,7 +2423,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               )}
               {layout === 'Day' && shelf(day)}
               <Schedule
-                planning={{ count: (d) => planning.get(d)?.count ?? 0, panel: (d) => shelf(d, true) }}
+                planning={{
+                  count: (d) => (d < today ? 0 : (planning.get(d)?.count ?? 0)),
+                  panel: (d) => shelf(d, true),
+                }}
                 pane={calendarPane}
                 setPane={(calendarPane) => {
                   setShowBoth(false)
@@ -2421,7 +2493,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               i,
               p,
               p
-                ? { suggestTime: p.start === null }
+                ? { suggestTime: p.start === null ? (rescheduling.planningDay ?? today) : undefined }
                 : { newSession: suggestSession(items, rescheduling.planningDay ?? today) },
             )
           }}

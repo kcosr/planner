@@ -96,3 +96,14 @@ button.planningToggle {
 .dayEntries:empty {
   min-height: 54px;
 }
+/* Overlay scrollbars disappear on phones. A local cover hides each edge
+   shadow as soon as that end of the planning panel is reached. */
+.planner > .planningShelf,
+.weekPlanning {
+  --scroll-edge: color-mix(in srgb, var(--ink) 14%, transparent);
+  background:
+    linear-gradient(var(--paper) 50%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--paper) 50%) bottom / 100% 24px no-repeat local,
+    linear-gradient(var(--scroll-edge), transparent) top / 100% 10px no-repeat scroll,
+    linear-gradient(transparent, var(--scroll-edge)) bottom / 100% 10px no-repeat scroll;
+}

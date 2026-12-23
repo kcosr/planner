@@ -288,7 +288,16 @@ export function editingAt(i: Item, p?: Plan) {
   return { ...i, plans: i.plans.map((x) => (x.id === p.series ? { ...x, day: p.day } : x)) }
 }
 export type Scope = 'once' | 'future' | 'all'
+// Converting later Day entries to timed sessions must leave earlier dates
+// untimed, otherwise an unchecked routine would suddenly count as Missed.
+export function canEditEntireSeries(root: Plan, atDay: number, change: Plan | undefined) {
+  return !(isRoutine(root) && atDay > root.day && change?.start != null)
+}
 export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined, scope: Scope): Plan[] {
+  if (scope === 'all' && !canEditEntireSeries(root, atDay, change))
+    throw new Error(
+      'To keep earlier Day entries untimed, schedule this occurrence or this and future occurrences.',
+    )
   const retained: Plan[] = []
   if (scope !== 'all' && (scope === 'once' || atDay > root.day)) {
     const before: Plan =

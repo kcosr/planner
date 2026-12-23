@@ -177,6 +177,13 @@ impl State {
                     let on = self.working.today(rings.max(now));
                     let basis = Basis::new(item, &alarm);
                     row["primary"] = json!(primary(item, &alarm, on, basis.routine));
+                    if basis.routine {
+                        // A snooze can ring on a later date. Keep the notification
+                        // through that local day, even across a clock change.
+                        let day = self.working.today(rings);
+                        row["expires_at"] =
+                            json!(time::resolve(self.working.zone(), day, 1440).timestamp_millis());
+                    }
                     row["basis"] = json!(basis);
                     // An appointment has no completion, which leaves room for
                     // one more quick snooze.

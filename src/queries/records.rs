@@ -4,7 +4,10 @@ use crate::{
     time::{self, Alarm},
 };
 use serde_json::json;
-use std::{cell::OnceCell, collections::HashMap};
+use std::{
+    cell::OnceCell,
+    collections::{HashMap, HashSet},
+};
 use uuid::Uuid;
 use window::clock;
 
@@ -106,6 +109,7 @@ pub(super) struct Catalog<'a> {
     pub items: HashMap<Uuid, &'a Item>,
     // Index only requested tasks, once even for years of occurrences.
     history: HashMap<Uuid, OnceCell<time::Settled>>,
+    routine_checks: OnceCell<HashSet<(Uuid, NaiveDate)>>,
     views: Vec<ContextView>,
 }
 impl<'a> Catalog<'a> {
@@ -146,6 +150,7 @@ impl<'a> Catalog<'a> {
                 .filter(|i| !i.completions.is_empty())
                 .map(|i| (i.id, OnceCell::new()))
                 .collect(),
+            routine_checks: OnceCell::new(),
             views,
         }
     }
@@ -153,6 +158,26 @@ impl<'a> Catalog<'a> {
         self.history
             .get(&i.id)
             .map(|entry| entry.get_or_init(|| time::Settled::new(i)))
+    }
+    // Only detached occurrences carry a check. Index them once for all
+    // projected sessions in an Agenda range, even across many dates.
+    pub fn routine_checked(&self, item: Uuid, day: NaiveDate) -> bool {
+        self.ctx.can("get_day_list")
+            && self
+                .routine_checks
+                .get_or_init(|| {
+                    self.data
+                        .items
+                        .iter()
+                        .flat_map(|i| {
+                            i.plans
+                                .iter()
+                                .filter(|p| p.finished && p.routine())
+                                .map(|p| (i.id, p.day))
+                        })
+                        .collect()
+                })
+                .contains(&(item, day))
     }
     pub fn excluded(&self) -> Vec<Kind> {
         Kind::ALL
@@ -330,7 +355,7 @@ impl<'a> Catalog<'a> {
                         if day.is_some_and(|d| !time::occurs(p, d)) {
                             return Err(not_found());
                         }
-                        return Ok(self.placement(i, p, day));
+                        return Ok(self.placement(i, p, day, None));
                     }
                 }
                 Err(not_found())
@@ -497,7 +522,13 @@ impl<'a> Catalog<'a> {
             carry: p.carry.clone().filter(|_| show_timing),
         }
     }
-    pub fn placement(&self, i: &Item, p: &Plan, occurrence: Option<NaiveDate>) -> Row {
+    pub fn placement(
+        &self,
+        i: &Item,
+        p: &Plan,
+        occurrence: Option<NaiveDate>,
+        layout: Option<Layout>,
+    ) -> Row {
         let mut r = if i.event {
             let mut row = Row::new(Kind::Event, i.id, &i.title, i.revision);
             row.created_at = i.created_at;
@@ -509,7 +540,7 @@ impl<'a> Catalog<'a> {
         };
         self.source(&mut r, i);
         if r.done.is_some() && (occurrence.is_some() || p.repeat.is_none()) {
-            r.done = Some(self.placement_done(i, p, occurrence.unwrap_or(p.day)));
+            r.done = Some(self.placement_done(i, p, occurrence.unwrap_or(p.day), layout));
         }
         r.schedule = Some(self.schedule(i, p, occurrence));
         r

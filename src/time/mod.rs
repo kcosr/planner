@@ -8,12 +8,12 @@ mod deadlines;
 mod series;
 mod snooze;
 
-pub(crate) use alarms::displayed_alarm;
 pub use alarms::{
     Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, override_cutoff,
     prune_overrides, prune_overrides_after, rekey_routine, reminder_times, restore_overrides,
     set_override, stale_alert,
 };
+pub(crate) use alarms::{check_new_snooze, displayed_alarm};
 pub use checks::{clock, validate_item, validate_plan, validate_settings};
 pub use deadlines::{
     Completion, DueRepeat, Settled, complete, correct, due_dates, next_due, recorded, revert,

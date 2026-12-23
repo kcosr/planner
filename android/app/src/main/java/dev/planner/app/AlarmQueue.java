@@ -28,13 +28,14 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
      * What a notification can offer for this kind of alert. Only the offline
      * engine provides it. A queue saved before that upgrade has none.
      */
-    record Work(String kind, String day, UUID plan, String primary, long start, String basis) {
+    record Work(String kind, String day, UUID plan, String primary, long start, long expiresAt, String basis) {
         static Work read(JSONObject row) throws JSONException {
             if (!row.has("basis")) return null;
             return new Work(string(row, "kind"), string(row, "day"),
                     row.isNull("plan_id") ? null : UUID.fromString(string(row, "plan_id")),
                     row.isNull("primary") ? null : string(row, "primary"),
                     row.isNull("at_start") ? 0 : number(row, "at_start"),
+                    row.isNull("expires_at") ? 0 : number(row, "expires_at"),
                     row.getJSONObject("basis").toString());
         }
 
@@ -42,6 +43,7 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
             row.put("kind", kind).put("day", day).put("plan_id", plan == null ? JSONObject.NULL : plan.toString())
                     .put("primary", primary == null ? JSONObject.NULL : primary)
                     .put("at_start", start == 0 ? JSONObject.NULL : start).put("basis", new JSONObject(basis));
+            if (expiresAt != 0) row.put("expires_at", expiresAt);
         }
     }
 
@@ -60,6 +62,10 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         /** Snoozing until the start is on offer only while that is ahead. */
         boolean ahead(long now) {
             return work != null && work.start > now;
+        }
+
+        boolean expired(long now) {
+            return work != null && work.expiresAt != 0 && work.expiresAt <= now;
         }
 
         // An open notification needs an update only when something it shows
@@ -171,10 +177,16 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
         return alerts;
     }
 
-    /** When one of these open notifications next has to drop a choice, or 0. */
+    /** Next change to an open notification. An appointment loses its start
+     * choice and a Day routine retires at midnight in Planner's zone. */
     long expiry(Set<Key> open, long now) {
-        return pending.stream().filter(alert -> open.contains(alert.key()) && alert.ahead(now))
-                .mapToLong(alert -> alert.work.start).min().orElse(0);
+        long next = 0;
+        for (var alert : pending) {
+            if (alert.work == null || !open.contains(alert.key())) continue;
+            long at = alert.ahead(now) ? alert.work.start : alert.work.expiresAt;
+            if (at > now && (next == 0 || at < next)) next = at;
+        }
+        return next;
     }
 
     /** One durable namespace. Due entries stay pending until Android has accepted
@@ -248,7 +260,8 @@ record AlarmQueue(boolean enabled, long refreshed, long through, List<Alert> pen
             var pending = new ArrayList<Alert>();
             if (current.enabled) {
                 for (Alert alert : current.pending) {
-                    if (alert.at < floor || alert.at < now - LATE_WINDOW_MS || retained.contains(alert.key())) continue;
+                    if (alert.at < floor || alert.at < now - LATE_WINDOW_MS || alert.expired(now)
+                            || retained.contains(alert.key())) continue;
                     // A new edit can introduce past times. Within the prior
                     // horizon only a previously pending trigger can be late.
                     if (alert.at < started && alert.at <= queue.through && !expected.contains(alert.key())) continue;

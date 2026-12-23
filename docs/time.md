@@ -84,7 +84,7 @@ The **Calendar** link inside Day opens that date. On Android, the bottom Calenda
 
 ## Repeat work without a time block
 
-For **Replace cat water**, open the task, choose **Planned work → Day list**, pick the first date and set **Repeat on Day list** to daily. You can also choose weekly or monthly and set a last date. Set **Day list reminder** to 8 AM if you want a morning alert. Leave it empty if you only want the task on the list.
+For **Replace cat water**, open the task, choose **Planned work → Day list**, pick the first date and set **Repeat on Day list** to daily. You can also choose weekly or monthly and set a last date. Set **Day list reminder** to 8 AM if you want a morning alert. Leave it empty if you only want the task on the list. An alert for this routine clears at midnight in Planner’s time zone. Snoozing into tomorrow carries it over and keeps it tied to the original date.
 
 Check the circle in Day or Calendar to finish that date. A reminder’s **Complete** does the same. Tomorrow’s entry stays open. If you miss a date, that entry stays on its original day without adding to **Missed**. Visit the date and use **All** to see or change the check mark. In **Lists** the circle still acts on the whole task. To stop future dates without completing the task, remove the next entry and choose **This and future occurrences**.
 
@@ -119,13 +119,13 @@ Choose **Include schedule details** to copy the deadline, its repeat and unfinis
 
 ## Reschedule missed work
 
-Day and Calendar show expandable suggestions above the Day list. In **Week** or **5 days**, choose the count under a date. Empty sections disappear. The active list and saved view apply throughout.
+Day and Calendar show expandable suggestions above the Day list. In **Week** or **5 days**, choose the count under today or a future date. Empty sections disappear. The active list and saved view apply throughout.
 
-- **Due** shows tasks due on the selected date, including future dates of a fixed repeat. A task already planned for that date shows its deadline on the actual row.
+- **Due** shows tasks due on the selected date, including future dates of a fixed repeat. A task already planned for that date shows its deadline on the actual row. When **Open** hides a checked routine, its unpaid deadline stays visible. **Day entry complete** means the routine is done and the task still has its deadline.
 - **Overdue** shows open tasks past their deadline, oldest first, on today’s screen only.
 - **Missed** shows the latest unfinished session or one-time Day entry per task, on today’s screen only. Expand **older plans** to choose a different date. When the task is also due or overdue, its deadline appears here.
 
-Drag into the Day list or the Calendar grid, or use **⋯** on the task. The action below the expanded rows adds all deadlines in that section to the Day list or moves the displayed missed occurrences there. Earlier and future plans stay in place. Check the prompt before dropping session alerts or planning beyond a deadline. One **Undo** reverses the group.
+Drag into the Day list or the Calendar grid, or use **⋯** on the task. Past dates show deadlines for reference. The action below the expanded rows adds eligible tasks with deadlines in that section to the Day list or moves the displayed missed occurrences there. Earlier and future plans stay in place. On a **Missed** row, use **Schedule** or press **S** to give the missed entry a time or move the missed session to a new slot. Check the prompt before dropping session alerts or planning beyond a deadline. One **Undo** reverses the group.
 
 Choose **⋯ → Reschedule…** for more dates and times.
 
@@ -148,6 +148,8 @@ A task can have several independent schedules. Each schedule can repeat daily, w
 | This occurrence | Skip just that date in the series. For an edit or completion, keep the changed block as its own plan. |
 | This and future occurrences | End the original series immediately before that date. For an edit, start the revised schedule as a new series. |
 | Entire series | Change the series from its first occurrence. Previously detached edits and finished occurrences remain independent. |
+
+When converting a repeating Day entry into a time block after its original start date, choose **This occurrence** or **This and future occurrences**. Earlier dates stay untimed, so unchecked entries on those dates stay out of **Missed**.
 
 When changing the repeat frequency, a skipped date that belongs to the revised series stays skipped. A moved or completed occurrence therefore keeps its own history.
 

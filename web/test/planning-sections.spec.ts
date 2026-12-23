@@ -121,6 +121,7 @@ test('Only the selected date’s deadlines appear away from Today, including cal
   await expect(page.locator('.planningToggle')).toHaveCount(1)
   await button(page, 'Due tomorrow (1)').click()
   await button(page, 'Add to tomorrow').click()
+  await expect(page.getByRole('dialog')).toContainText('still has an open deadline on')
   await button(page, 'Keep deadline and continue').click()
   await expect(page.locator('.agendaTask')).toContainText('Return form')
   expect((await planner.state()).items.find((i) => i.id === id)).toMatchObject({
@@ -153,4 +154,75 @@ test('the footer explains a task leaving a saved view after it gains a plan', as
   await button(page, 'Add to today').click()
   await expect(page.getByText(/Hidden by To plan because it has a plan/)).toBeVisible()
   await expect(page.locator('.planningToggle')).toHaveCount(0)
+})
+
+test('an unpaid deadline survives checking a routine and only eligible rows are added', async ({
+  page,
+  planner,
+}) => {
+  for (const [title, due] of [
+    ['Meter', -1],
+    ['Water', 0],
+  ] as const) {
+    const task_id = await create(planner, title)
+    await planner.op('add_to_day_list', { task_id, day: day(-2), repeat: 'daily' })
+    const task = (await planner.state()).items.find((i) => i.id === task_id)!
+    await planner.op('set_due_date', { id: task_id, expected_revision: task.revision, due: day(due) })
+  }
+  await create(planner, 'Receipt', 0)
+  await dayTab(page)
+  await button(page, 'Complete Meter').click()
+  await button(page, 'Overdue (1)').click()
+  const overdue = page.locator('.planningSection.overdue')
+  await expect(overdue).toContainText('Day entry complete')
+  await expect(overdue.locator('.planningGrip, .planningFooter')).toHaveCount(0)
+  await button(page, 'Complete Water').click()
+  await button(page, 'Due today (2)').click()
+  const due = page.locator('.planningSection.due')
+  await expect(due.locator('.planningGrip')).toHaveCount(1)
+  await button(due, 'Add to today').click()
+  await expect(button(page, 'Due today (1)')).toBeVisible()
+  await expect(due.locator('.listTitle')).toHaveText('Water')
+  await expect(due.locator('.planningFooter')).toHaveCount(0)
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText('Receipt')
+  await button(page.locator('.dayPage'), 'All').click()
+  await expect(page.locator('.planningSection')).toHaveCount(0)
+  await expect(page.locator('.agendaTask')).toHaveCount(3)
+  const state = (await planner.state()).items
+  for (const title of ['Water', 'Meter']) {
+    const item = state.find((i) => i.title === title)!
+    expect(item.done).toBe(false)
+    expect(item.due).toBe(day(title === 'Meter' ? -1 : 0))
+    expect(item.plans.filter((p) => p.day === day())).toMatchObject([{ finished: true }])
+  }
+})
+
+test('keyboard focus follows remaining suggestions and returns to the date after the last one', async ({
+  page,
+  planner,
+}) => {
+  await create(planner, 'First', 0)
+  await create(planner, 'Second', 0)
+  await planner.op('add_to_day_list', { task_id: await create(planner, 'Move me'), day: day(-1) })
+  await dayTab(page)
+  await button(page, 'Due today (2)').click()
+  const titles = page.locator('.planningRow .listTitle')
+  await titles.first().press('Space')
+  await expect(titles).toHaveCount(1)
+  await expect(titles).toBeFocused()
+  await button(page, 'Add to today').press('Enter')
+  const missed = button(page, 'Missed (1)')
+  await expect(missed).toBeFocused()
+  await missed.press('Enter')
+  await button(page, 'Move to today').press('Enter')
+  await expect(page.locator('.dayStepper h1 button')).toBeFocused()
+})
+
+test('historical deadlines can be inspected without planning work in the past', async ({ page, planner }) => {
+  await create(planner, 'Receipt', -1)
+  await dayTab(page)
+  await button(page, 'Previous day').click()
+  await button(page, 'Due yesterday (1)').click()
+  await expect(page.locator('.planningRow')).toHaveCount(1)
+  await expect(page.locator('.planningGrip,.planningFooter')).toHaveCount(0)
 })

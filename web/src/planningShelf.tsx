@@ -19,7 +19,7 @@ import { CheckTask, RowTitle, Source, TaskTags, type Organize } from './organize
 import { dueLabel, type Group, type Section } from './planning'
 import { usePreferences } from './preferences'
 import { DueDate } from './recurrence'
-import { OlderPlans, type Shortcuts } from './reschedule'
+import { dayBlockReason, OlderPlans, type Shortcuts } from './reschedule'
 import { useRows } from './rows'
 import { dragPlanning } from './schedule'
 import { readStorage, writeStorage } from './workbench'
@@ -39,9 +39,36 @@ type PlanningProps = {
 }
 
 export function PlanningShelf({ sections, ...props }: PlanningProps & { sections: Section[] }) {
+  // Menu, keyboard and footer actions can remove a row or the entire panel.
+  // Leave focus alone if the user, or a newly opened dialog, has taken it.
+  const recover = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => () => {
+    const restore = recover.current
+    if (restore) queueMicrotask(restore)
+  })
+  function remember(target: HTMLElement, shelf: HTMLElement) {
+    const section = target.closest<HTMLElement>('.planningSection')
+    if (!section) return
+    const row = target.closest<HTMLElement>('.planningRow')
+    const index = row ? Array.from(section.querySelectorAll('.planningRow')).indexOf(row) : -1
+    const position = Array.from(shelf.children).indexOf(section)
+    const date = shelf
+      .closest('.dayPage, .planner')
+      ?.querySelector<HTMLElement>('.dayStepper h1 button, .todayBtn')
+    recover.current = () => {
+      if (target.isConnected || document.activeElement !== document.body || document.querySelector('dialog[open]'))
+        return
+      recover.current = null
+      const titles = section.isConnected && index >= 0 ? section.querySelectorAll<HTMLElement>('.listTitle') : []
+      const next = shelf.children[Math.min(position, shelf.children.length - 1)]
+      const toggle = next?.querySelector<HTMLElement>('.planningToggle')
+      const fallback = titles[Math.min(index, titles.length - 1)] ?? toggle
+      ;(fallback?.isConnected ? fallback : date)?.focus()
+    }
+  }
   if (!sections.length) return null
   return (
-    <div className="planningShelf">
+    <div className="planningShelf" onFocusCapture={(e) => remember(e.target, e.currentTarget)}>
       {sections.map((section) => (
         <PlanningSection {...props} {...section} single={sections.length === 1} key={section.kind} />
       ))}
@@ -73,9 +100,10 @@ function PlanningSection(props: PlanningProps & Section & { single: boolean }) {
   const label = kind === 'overdue' ? 'Overdue' : kind === 'missed' ? 'Missed' : dueLabel(date)
   const Symbol = kind === 'overdue' ? TriangleAlert : kind === 'missed' ? AlarmClock : Flag
   const moving = kind === 'missed'
+  const eligible = date < today ? [] : rows.filter((row) => !row.checkedRoutine)
   const text =
     (moving ? 'Move' : 'Add') +
-    (rows.length > 1 ? ' all' : '') +
+    (eligible.length > 1 ? ' all' : '') +
     ' to ' +
     (date === today ? 'today' : date === today + 1 ? 'tomorrow' : name(date))
   return (
@@ -104,17 +132,19 @@ function PlanningSection(props: PlanningProps & Section & { single: boolean }) {
                 <PlanningRow key={row.i.id} {...props} entry={row} />
               ))}
             </div>
-            <div className="planningFooter">
-              <button disabled={shortcuts.busy} onClick={() => o.offer(rows, date)}>
-                {moving ? <ArrowDown /> : <Plus />}
-                {text}
-              </button>
-              {date === today && (
-                <IconButton label="Plan multiple tasks" onClick={review} disabled={shortcuts.busy}>
-                  <ListChecks />
-                </IconButton>
-              )}
-            </div>
+            {eligible.length > 0 && (
+              <div className="planningFooter">
+                <button disabled={shortcuts.busy} onClick={() => o.offer(eligible, date)}>
+                  {moving ? <ArrowDown /> : <Plus />}
+                  {text}
+                </button>
+                {date === today && (
+                  <IconButton label="Plan multiple tasks" onClick={review} disabled={shortcuts.busy}>
+                    <ListChecks />
+                  </IconButton>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -134,11 +164,14 @@ function PlanningRow({
 }: PlanningProps & { entry: Group }) {
   const { i, p, older } = entry
   const { settings } = usePreferences()
-  const menu = (anchor: HTMLElement) => o.more(i, { placement: p, anchor, planningDay: date })
+  const menu = (anchor: HTMLElement) => o.more(i, { placement: p, anchor, planningDay: Math.max(date, today) })
   const complete = () => check(i, date)
   return (
     <div
       className="planningRow"
+      data-owner={i.id}
+      data-placement={p?.id}
+      data-planning-day={date}
       role="group"
       aria-label={i.title}
       onContextMenu={(e) => {
@@ -149,21 +182,23 @@ function PlanningRow({
       }}
     >
       <div className="taskInfo">
-        <span
-          className="planningGrip reorder handleGrip"
-          title="Drag to plan this task"
-          onPointerDown={(e) =>
-            !shortcuts.busy &&
-            dragPlanning(
-              e,
-              entry,
-              (day, start, before) => drop(entry, day, start, before),
-              (day, start) => preview(i, p, day, start),
-            )
-          }
-        >
-          <GripVertical />
-        </span>
+        {!entry.checkedRoutine && date >= today && (
+          <span
+            className="planningGrip reorder handleGrip"
+            title="Drag to plan this task"
+            onPointerDown={(e) =>
+              !shortcuts.busy &&
+              dragPlanning(
+                e,
+                entry,
+                (day, start, before) => drop(entry, day, start, before),
+                (day, start) => preview(i, p, day, start),
+              )
+            }
+          >
+            <GripVertical />
+          </span>
+        )}
         <CheckTask o={o} i={i} check={complete} />
       </div>
       <div className="agendaSummary">
@@ -185,8 +220,9 @@ function PlanningRow({
               e.preventDefault()
               if (e.repeat || shortcuts.busy) return
               if (key === ' ') complete()
-              else if (key === 't') o.offer([entry], today)
-              else if (key === 's') o.schedule(i, p, date)
+              else if (key === 't') {
+                if (!dayBlockReason(entry, today)) o.offer([entry], today)
+              } else if (key === 's') o.schedule(i, p, Math.max(date, today))
               else menu(e.currentTarget)
             }}
           />
@@ -201,6 +237,7 @@ function PlanningRow({
               {p.start !== null && ' · ' + range(p.start, p.minutes, p.day)}
             </small>
           )}
+          {entry.checkedRoutine && <small>Day entry complete</small>}
           {(p || (date === today && i.due !== null && i.due < date)) && <DueDate i={i} date={date} />}
           {older.length > 0 && <OlderPlans i={i} older={older} actions={shortcuts} />}
         </div>

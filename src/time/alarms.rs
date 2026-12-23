@@ -314,6 +314,21 @@ fn alarm_with_item<'a>(data: &'a Data, id: &str) -> Option<(Alarm, &'a Item)> {
     Some((lookup(data, id, key, item)?, item))
 }
 
+/// A newly requested snooze cannot revive a retired routine clock. Replaying
+/// a choice already made offline uses the original command without this check.
+pub(crate) fn check_new_snooze(data: &Data, id: &str, now: DateTime<Utc>) -> Result<()> {
+    if let Some((alarm, item)) = alarm_with_item(data, id)
+        && alarm.routine_expired(
+            item,
+            alarm.at,
+            resolve(data.zone(), data.today(now), 0).timestamp_millis(),
+        )
+    {
+        return Err(stale_alert());
+    }
+    Ok(())
+}
+
 /// Apply the same cutoff to a button still on screen when the day changes.
 /// A locally delivered snooze can have a later time than the stored reminder.
 pub(crate) fn displayed_alarm<'a>(

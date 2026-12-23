@@ -39,6 +39,7 @@ import {
 import { doneOn, skipTo } from './deadlines'
 import { keepAction, useKeptLists } from './keepOnList'
 import { todaysEntry, type Organize } from './organizer'
+import { dayBlockReason } from './reschedule'
 import { usePreferences } from './preferences'
 
 export type MenuContext = {
@@ -263,24 +264,26 @@ export function TaskActions({
             Reschedule…
           </button>
         )}
-        {planningDay !== undefined ? (
-          <button role="menuitem" onClick={() => o.offer([{ i, p: placement }], planningDay)}>
-            <Sun />
-            {placement ? 'Move to ' : 'Add to '}
-            {planningDay === today ? 'Today' : name(planningDay)}
-          </button>
-        ) : (
-          !i.done &&
-          !todaysEntry(i) && (
-            <button role="menuitem" onClick={() => o.today(i)}>
-              <Sun /> Add to Today {showKeys && <kbd aria-hidden="true">T</kbd>}
-            </button>
-          )
-        )}
+        {planningDay !== undefined
+          ? !dayBlockReason({ i, p: placement }, planningDay) && (
+              <button role="menuitem" onClick={() => o.offer([{ i, p: placement }], planningDay)}>
+                <Sun />
+                {placement ? 'Move to ' : 'Add to '}
+                {planningDay === today ? 'Today' : name(planningDay)}
+              </button>
+            )
+          : !i.done &&
+            !todaysEntry(i) && (
+              <button role="menuitem" onClick={() => o.today(i)}>
+                <Sun /> Add to Today {showKeys && <kbd aria-hidden="true">T</kbd>}
+              </button>
+            )}
         {!i.done && (
           <button role="menuitem" onClick={() => o.schedule(i, placement, planningDay)}>
-            <CalendarClock /> {placement?.start != null ? 'Add session' : 'Schedule'}
-            {showKeys && placement?.start == null && <kbd aria-hidden="true">S</kbd>}
+            <CalendarClock /> {placement?.start != null && planningDay === undefined ? 'Add session' : 'Schedule'}
+            {showKeys && (placement?.start == null || planningDay !== undefined) && (
+              <kbd aria-hidden="true">S</kbd>
+            )}
           </button>
         )}
         {placement?.start != null && entry && (

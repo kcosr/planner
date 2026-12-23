@@ -119,7 +119,7 @@ public final class AlertActionTest {
         for (var name : List.of("finish", "snooze")) stale(button(alert, name));
     }
 
-    @Test public void completeOnARepeatingDayReminderChecksJustTheDateShown() throws Exception {
+    private LocalDateTime routine() throws Exception {
         var when = minute(30);
         String day = when.toLocalDate().toString();
         command("create_task", new JSONObject().put("id", item).put("list_id", list).put("title", "Replace cat water"));
@@ -129,6 +129,11 @@ public final class AlertActionTest {
         command("set_reminder", new JSONObject().put("source", "plan").put("id", plan)
                 .put("expected_revision", root.getLong("revision")).put("clock", when.toLocalTime().toString())
                 .put("occurrence", day).put("scope", "all"));
+        return when;
+    }
+
+    @Test public void completeOnARepeatingDayReminderChecksJustTheDateShown() throws Exception {
+        String day = routine().toLocalDate().toString();
         var before = alerts();
         var alert = before.get(0);
         assertEquals(day, alert.work().day());
@@ -142,6 +147,31 @@ public final class AlertActionTest {
         assertEquals(2, item().getJSONArray("plans").length());
         assertEquals(before.get(1).key(), alerts().get(0).key());
         stale(button(alert, "complete"));
+    }
+
+    @Test public void openDayReminderWakesAtMidnightAfterItsEffectiveDate() throws Exception {
+        long end = routine().toLocalDate().plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
+        var schedule = queue(System.currentTimeMillis());
+        var ledger = AlarmQueue.Ledger.read(AlarmQueue.Ledger.start("plan", schedule).encode());
+        var alert = ledger.queue().pending().get(0);
+        var open = Set.of(alert.key());
+        assertEquals(end, ledger.queue().expiry(open, alert.at()));
+        assertEquals(0, schedule.expiry(Set.of(), alert.at()));
+        assertFalse(alert.expired(end - 1));
+        assertTrue(alert.expired(end));
+        assertEquals(0, schedule.expiry(open, end));
+        var shown = ledger.evaluate(schedule, alert.at(), alert.at(), 0);
+        assertEquals(end, shown.wake(false, schedule.expiry(open, alert.at())));
+        // A response arriving just after midnight must not post yesterday's reminder.
+        var late = AlarmQueue.read(new JSONObject().put("enabled", true).put("through", schedule.through())
+                .put("alarms", new JSONArray().put(alert.json().put("at", end - MINUTE))), end - MINUTE);
+        assertTrue(AlarmQueue.Ledger.start("plan", late).evaluate(late, end - MINUTE, end, 0).change().due().isEmpty());
+        var snooze = button(alert, "snooze");
+        snooze.remove("minutes");
+        apply("alert_action", snooze.put("until", end + 5 * MINUTE));
+        var moved = queue(System.currentTimeMillis());
+        var key = new AlarmQueue.Key(alert.id(), end + 5 * MINUTE);
+        assertEquals(end + TimeUnit.DAYS.toMillis(1), moved.expiry(Set.of(key), key.at()));
     }
 
     @Test public void snoozeCountsFromTheTapAndChangesNothingElse() throws Exception {

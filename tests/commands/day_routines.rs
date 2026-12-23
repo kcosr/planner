@@ -192,6 +192,138 @@ async fn one_occurrence_can_move_change_reminder_become_timed_or_be_removed() {
 }
 
 #[tokio::test]
+async fn converting_a_later_day_occurrence_never_turns_history_into_missed_sessions() {
+    let mut h = Harness::new().await;
+    let task = h.task("Water plants").await;
+    let root = h.day_plan(task, "2020-01-01", Some("daily")).await;
+    let args = h.reference(
+        root,
+        json!({
+            "occurrence":"2027-01-13","scope":"all","start":"12:00"
+        }),
+    );
+    h.reject("schedule_day_entry", args.clone(), "invalid_input");
+    let mut weekly = args.clone();
+    weekly["rule"] = json!({"action":"set","repeat":"weekly"});
+    h.reject("schedule_day_entry", weekly, "invalid_input");
+    let mut future = args;
+    future["scope"] = json!("future");
+    let timed = id(&h.call("schedule_day_entry", future).await);
+    assert_eq!(h.plan(timed).day, date("2027-01-13"));
+    assert_eq!(h.plan(timed).start, Some(720));
+    assert_eq!(h.plan(timed).repeat.as_deref(), Some("daily"));
+    assert!(h.plan(root).routine());
+    assert_eq!(h.plan(root).until, Some(date("2027-01-12")));
+    assert_eq!(h.day_order("2027-01-12"), [task]);
+    assert!(!time::missed(
+        &h.data,
+        h.item(task),
+        h.plan(root),
+        date("2027-01-12"),
+        h.ctx.now
+    ));
+    // Starting from the series' original date can still convert every date.
+    let next = h.day_plan(task, "2027-01-14", Some("weekly")).await;
+    h.call(
+        "schedule_day_entry",
+        h.reference(
+            next,
+            json!({
+                "occurrence":"2027-01-14","scope":"all","start":"15:00"
+            }),
+        ),
+    )
+    .await;
+    assert_eq!(h.plan(next).start, Some(900));
+    assert_eq!(h.plan(next).repeat.as_deref(), Some("weekly"));
+}
+
+#[tokio::test]
+async fn a_narrower_repeat_explains_when_all_its_dates_were_already_skipped() {
+    let mut h = Harness::new().await;
+    let task = h.task("Replace cat water").await;
+    let root = id(&h
+        .call(
+            "add_to_day_list",
+            json!({
+                "task_id":task,"day":"2026-12-14","repeat":"daily","until":"2026-12-20"
+            }),
+        )
+        .await);
+    let checked = id(&h
+        .call(
+            "finish_day_entry",
+            h.reference(root, json!({"occurrence":"2026-12-14"})),
+        )
+        .await);
+    let mut rule = h.reference(
+        root,
+        json!({
+            "occurrence":"2026-12-15","scope":"all","repeat":"weekly","until":"2026-12-20"
+        }),
+    );
+    let movement = h.reference(
+        root,
+        json!({
+            "occurrence":"2026-12-15","scope":"all","day":"2026-12-15",
+            "rule":{"action":"set","repeat":"weekly","until":"2026-12-20"}
+        }),
+    );
+    for (command, args) in [
+        ("set_recurrence", rule.clone()),
+        ("move_day_entry", movement),
+    ] {
+        let problem = h.reject(command, args, "invalid_input");
+        assert!(
+            problem.message.contains("No dates remain"),
+            "{}",
+            problem.message
+        );
+    }
+    // Starting on the selected date instead leaves the earlier check intact.
+    rule["scope"] = json!("future");
+    let weekly = id(&h.call("set_recurrence", rule).await);
+    assert!(h.plan(checked).finished);
+    assert!(h.plan(weekly).on_day_list(date("2026-12-15")));
+    assert!(h.day_order("2026-12-16").is_empty());
+}
+
+#[tokio::test]
+async fn adjusting_a_day_clock_after_the_deadline_never_requires_a_schedule_decision() {
+    let mut h = Harness::new().await;
+    let task = h.task("Water plants").await;
+    let root = h.day_plan(task, "2027-01-12", Some("daily")).await;
+    h.call(
+        "set_due_date",
+        json!({
+            "id":task,"expected_revision":h.item(task).revision,"due":"2027-01-12"
+        }),
+    )
+    .await;
+    for (scope, day) in [
+        ("all", "2027-01-13"),
+        ("once", "2027-01-14"),
+        ("future", "2027-01-15"),
+    ] {
+        let clock = if scope == "all" { "08:00" } else { "09:00" };
+        let id = id(&h
+            .call(
+                "set_reminder",
+                h.reference(
+                    root,
+                    json!({
+                        "source":"plan","clock":clock,"occurrence":day,"scope":scope
+                    }),
+                ),
+            )
+            .await);
+        assert_eq!(h.plan(id).alert, clock);
+        assert!(h.plan(id).on_day_list(date(day)));
+    }
+    assert_eq!(h.item(task).due, Some(date("2027-01-12")));
+}
+
+#[tokio::test]
 async fn series_grants_deadline_decisions_and_atomic_date_and_rule_changes() {
     let mut h = Harness::new().await;
     let task = h.task("Pay a bill").await;
