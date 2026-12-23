@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import { iso, name } from '../src/calendar'
 import { chooseView, expect, sidebarButton, test, type Planner } from './fixture'
 
@@ -21,16 +21,18 @@ const content = (items: Awaited<ReturnType<Planner['state']>>['items']) =>
   items.map(({ revision, plans, ...task }) => ({ ...task, plans: plans.map(({ revision, ...p }) => p) }))
 const named = async (planner: Planner, title: string) =>
   (await planner.state()).items.find((i) => i.title === title)!
+// Keep interception installed through recovery. Removing a one-shot route
+// while Chromium starts the sync pull after a conflict can stall that pull.
+async function interceptBatches(page: Page, count: number, handle: (route: Route) => Promise<void>) {
+  await page.route('**/api/batch', (route) => (count-- > 0 ? handle(route) : route.fallback()))
+}
+
 // The server saves both sends of the next request, but neither reply arrives.
 async function loseReplies(page: Page) {
-  await page.route(
-    '**/api/batch',
-    async (route) => {
-      await route.fetch()
-      await route.abort()
-    },
-    { times: 2 },
-  )
+  await interceptBatches(page, 2, async (route) => {
+    await route.fetch()
+    await route.abort()
+  })
 }
 
 test('keyboard selection moves a group in order, keeps every plan and undoes in one step', async ({
@@ -240,14 +242,8 @@ test('an edit elsewhere is reviewed before anything in the group is saved', asyn
   await listRows(page).first().focus()
   await page.keyboard.press('x')
   await page.keyboard.press('Control+a')
-  // Keep routing installed through recovery. Removing a one-shot handler
-  // while Chromium starts the pull after the conflict can stall that pull.
-  let first = true
-  await page.route('**/api/batch', async (route) => {
-    if (first) {
-      first = false
-      await planner.op('set_starred', { id: gamma.id, expected_revision: gamma.revision, starred: true })
-    }
+  await interceptBatches(page, 1, async (route) => {
+    await planner.op('set_starred', { id: gamma.id, expected_revision: gamma.revision, starred: true })
     await route.continue()
   })
   const conflict = page.waitForResponse('**/api/batch')
@@ -284,14 +280,10 @@ test('chosen tags and lists follow a rename on another device', async ({ page, p
   await expect(tags.getByRole('checkbox', { name: '#shopping' })).toBeChecked()
   await expect(tags.getByRole('checkbox', { name: /^#/ })).toHaveCount(1)
   // A second rename reaches the server just before this change does.
-  await page.route(
-    '**/api/batch',
-    async (route) => {
-      await planner.op('rename_tag', { id: errands.id, expected_revision: shopping.revision, name: 'shops' })
-      await route.continue()
-    },
-    { times: 1 },
-  )
+  await interceptBatches(page, 1, async (route) => {
+    await planner.op('rename_tag', { id: errands.id, expected_revision: shopping.revision, name: 'shops' })
+    await route.continue()
+  })
   await button(tags, 'Update 2 tasks').click()
   await expect(bar(page)).toHaveCount(0)
   let state = await planner.state()
@@ -422,24 +414,20 @@ test('a conflict found by Retry is reported without replacing a newer review', a
   const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
   const [alpha] = await seed(planner, ['Alpha', 'Beta'])
   await planner.op('create_tag', { name: 'home' })
-  // The request never reaches the server, where a task then changes.
+  let { revision } = alpha
   async function fail() {
-    await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+    await interceptBatches(page, 2, (route) => route.abort())
     await button(bar(page), 'Complete').click()
     await expect(retry).toBeVisible()
   }
-  let { revision } = alpha
-  // This window hears of the change only from the refused Retry.
-  async function star(starred: boolean) {
-    await page.route(
-      '**/api/batch',
-      async (route) => {
-        revision = (await planner.op('set_starred', { id: alpha.id, expected_revision: revision, starred }))
-          .revision
-        await route.continue()
-      },
-      { times: 1 },
-    )
+  async function retryAfterStar(starred: boolean) {
+    await interceptBatches(page, 1, async (route) => {
+      revision = (await planner.op('set_starred', { id: alpha.id, expected_revision: revision, starred })).revision
+      await route.continue()
+    })
+    const conflict = page.waitForResponse('**/api/batch')
+    await retry.click()
+    expect((await conflict).status()).toBe(409)
   }
   await listRows(page).first().focus()
   await page.keyboard.press('x')
@@ -450,8 +438,7 @@ test('a conflict found by Retry is reported without replacing a newer review', a
   await tags.getByRole('checkbox', { name: '#home' }).check()
   // The existing notice must follow the top dialog without a server update.
   await expect(tags.locator('.plannerFault')).toBeVisible()
-  await star(true)
-  await retry.click()
+  await retryAfterStar(true)
   await expect(page.locator('.toast')).toHaveText(
     'Something changed elsewhere, so the earlier change wasn’t saved.',
   )
@@ -461,8 +448,7 @@ test('a conflict found by Retry is reported without replacing a newer review', a
 
   // With nothing newer on screen, the review opens as it does the first time.
   await fail()
-  await star(false)
-  await retry.click()
+  await retryAfterStar(false)
   const review = dialog(page, 'Complete tasks')
   await expect(review.getByRole('alert')).toContainText('nothing was saved')
   await button(review, 'Complete 2').click()
@@ -495,7 +481,7 @@ test('an open review follows a view that stops showing a task', async ({ page, p
   await chooseHome()
   // Neither send reaches the server. A manual Retry must check the view
   // transactionally even though the tasks themselves don't change.
-  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await interceptBatches(page, 2, (route) => route.abort())
   await button(tags, 'Update 3 tasks').click()
   await expect(retry).toBeVisible()
   const narrowed = await planner.op('update_view', {
@@ -820,7 +806,7 @@ test('a group Retry lasts until selection ends, then the empty list keeps keyboa
   await button(bar(page), 'Move').click()
   const move = dialog(page, 'Move tasks')
   await move.getByLabel('Move to list').selectOption('Work')
-  await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
+  await interceptBatches(page, 2, (route) => route.abort())
   await button(move, 'Move 1 to Work').click()
   const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })
   await expect(retry).toBeVisible()
@@ -915,14 +901,10 @@ for (const source of ['tag', 'list'] as const) {
       await page.keyboard.press('x')
       await page.keyboard.press('Control+a')
       await expect(bar(page)).toContainText('2 selected')
-      await page.route(
-        '**/api/batch',
-        async (route) => {
-          await planner.op('rename_' + source, { id: label.id, expected_revision: label.revision, name: 'Later' })
-          await route.continue()
-        },
-        { times: 1 },
-      )
+      await interceptBatches(page, 1, async (route) => {
+        await planner.op('rename_' + source, { id: label.id, expected_revision: label.revision, name: 'Later' })
+        await route.continue()
+      })
       const response = page.waitForResponse('**/api/batch')
       await button(bar(page), 'Complete').click()
       expect((await response).status()).toBe(409)
