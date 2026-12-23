@@ -299,6 +299,12 @@ fn a_new_day_retires_yesterdays_routine_alert_but_keeps_an_explicit_snooze() {
         "stale_alert"
     );
     let until = next_day + 10 * MINUTE;
+    let stale = json!({"operation_id":Uuid::new_v4(),"action":"snooze_reminder",
+        "body":{"id":yesterday["id"],"expected_revision":yesterday["revision"],"until":until}});
+    assert_eq!(
+        at(&mut s, next_day, "edit", stale).unwrap_err().code,
+        "stale_alert"
+    );
     call(&mut snoozed, "alert_action", snooze(&yesterday, until)).unwrap();
     let response = at(&mut snoozed, next_day, "alarms", request(&yesterday)).unwrap();
     let moved = &response["alarms"][0];
