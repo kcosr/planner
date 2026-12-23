@@ -18,7 +18,14 @@ import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
-import type { Confirmation, List, SaveOptions } from './records'
+import {
+  customRules,
+  localFilter,
+  type Confirmation,
+  type List,
+  type RawFilter,
+  type SaveOptions,
+} from './records'
 import {
   complete as completeOccurrence,
   completedMessage,
@@ -83,6 +90,7 @@ import {
   Pencil,
   Plus,
   ShieldCheck,
+  SlidersHorizontal,
   Search,
   Sun,
   SunMoon,
@@ -97,7 +105,16 @@ import { Preferences, usePreferences, Notifications, FieldSettings, type Field }
 import './revision.css'
 import './workspace.css'
 import { ViewEditor } from './views'
-import { excludesTag, hiddenBecause, initialTags, matches, missedCondition, viewLists } from './viewRules'
+import {
+  customLabel,
+  viewSummary,
+  excludesTag,
+  hiddenBecause,
+  initialTags,
+  matches,
+  missedCondition,
+  viewLists,
+} from './viewRules'
 import { useMatching } from './viewMatches'
 import { isKept, useKeptLists } from './keepOnList'
 import { Details, toClock, type EditorDraft } from './editor'
@@ -154,6 +171,7 @@ type Popup =
   | 'search'
   | 'reminders'
   | 'view'
+  | 'custom'
   | 'settings'
   | 'access'
   | 'appearance'
@@ -236,6 +254,20 @@ function SeriesChoice({ choose, reason, children }: { choose: () => void; reason
       {reason && <small>{reason}</small>}
     </>
   )
+}
+
+// An agent and the editor can supply the same rules in a different order.
+// Reapplying them must not reset quick entry or the current selection.
+function viewChoice(value: string | RawFilter) {
+  const key =
+    typeof value === 'string'
+      ? value
+      : JSON.stringify(
+          Object.entries(value)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([key, v]) => [key, Array.isArray(v) ? v.slice().sort() : v]),
+        )
+  return { value, key }
 }
 
 const narrow = window.matchMedia('(max-width: 760px)')
@@ -401,11 +433,22 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     !!original && !catalog.lists.some((l) => l.id === original.id && l.revision === original.revision)
   const [commandTarget, selectCommand] = useState<Parameters<typeof Finder>[0]['selection']>(null)
   const [menu, options] = useState<({ i: Item; alert?: SaveOptions['alert'] } & MenuContext) | null>(null)
-  // The active saved view is independent of the Lists destination. Resolve
-  // stable IDs every render so remote renames keep the same selection.
-  const [viewId, setViewId] = useState(start.route.viewId)
-  const scope = views.find((v) => (v.id ?? v.name) === viewId) ?? views[0]!
-  const activeId = scope.id ?? scope.name
+  // A custom filter is a window-local alternative to a saved view. Use
+  // the IDs for draft/selection identity, so a rename keeps the same scope.
+  const [{ value: choice, key: draftView }, selectView] = useState(() =>
+    viewChoice(start.route.custom ?? start.route.viewId),
+  )
+  const setChoice = (value: string | RawFilter) => selectView(viewChoice(value))
+  const lastCustom = useRef(start.route.custom)
+  const lastRequest = useRef<RawFilter>(undefined)
+  const local = useMemo(
+    () => (typeof choice === 'string' ? undefined : localFilter(choice, catalog)),
+    [choice, catalog.lists, catalog.tags],
+  )
+  const custom = local?.rules
+  const resolved = local?.view
+  const scope = resolved ?? views.find((v) => (v.id ?? v.name) === choice) ?? views[0]!
+  const activeId = resolved ? draftView : (scope.id ?? scope.name)
   const tag = excludesTag(scope, tagFilter) ? '' : tagFilter
   const visibleLists = viewLists(scope, lists)
   const allowedIds = catalog.lists.filter((l) => visibleLists.includes(l.name)).map((l) => l.id)
@@ -415,9 +458,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const activeList = shortcuts.includes(selectedId) ? undefined : selected
   useEffect(() => {
     if (!tag && filterId) selectTag(undefined)
-    if (activeId !== viewId) setViewId(activeId)
+    if (typeof choice !== 'string' && custom !== choice) {
+      // Losing a referenced label isn't a deliberate switch. Keep the
+      // field mounted so an unsent title in this list survives.
+      selectView({ value: custom ?? 'Everything', key: draftView })
+      if (lastCustom.current === choice) lastCustom.current = custom
+      if (lastRequest.current === choice) lastRequest.current = custom
+      if (!custom) notify('Custom filter cleared because a list or tag is no longer available.')
+    } else if (!custom && activeId !== choice) selectView(viewChoice(activeId))
     if (selectedId !== listId) selectList(selectedId)
-  }, [tag, filterId, activeId, viewId, selectedId, listId])
+  }, [tag, filterId, activeId, choice, custom, resolved, draftView, selectedId, listId])
   const [dayFilter, setDayFilter] = useState(start.route.dayFilter)
   // A null date follows midnight and zone changes. Browsing Calendar has its own cursor.
   const [agendaDate, setAgendaDate] = useState(start.route.agendaDate)
@@ -480,7 +530,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     currentCatalog.current = catalog
   })
   const [anchor, scrollTo] = useState<{ d: number; t: number } | null>(null)
-  const [builder, configure] = useState<View | null>(null)
+  const [seed, configure] = useState<View | null>(null)
+  const builder = screen === 'view' ? seed : null
   const keptLists = useKeptLists()
   const matching = useMatching(items, scope)
   const tasks = useMemo(
@@ -531,8 +582,27 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function chooseView(v: View) {
     close()
-    setViewId(v.id ?? v.name)
+    setChoice(v.id ?? v.name)
     setTag('')
+    reveal(undefined)
+  }
+  function clearCustom() {
+    close()
+    setChoice('Everything')
+    reveal(undefined)
+  }
+  function openCustom() {
+    // Prefer the owner's last hand-built filter over an agent's suggestion.
+    const previous = activeId === 'Everything' && (lastCustom.current ?? lastRequest.current)
+    configure((previous && localFilter(previous, catalog)?.view) || scope)
+    popup('custom')
+  }
+  function applyCustom(v: View) {
+    close()
+    const rules = customLabel(v) ? customRules(v, catalog) : undefined
+    lastCustom.current = rules
+    lastRequest.current = undefined
+    if (!custom || !rules || viewChoice(custom).key !== viewChoice(rules).key) setChoice(rules ?? 'Everything')
     reveal(undefined)
   }
   function selectSource(list?: string) {
@@ -559,7 +629,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       else listState.current.sort = undefined
     }
     if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || excludesTag(scope, filter)) {
-      setViewId('Everything')
+      setChoice('Everything')
       notify('Showing Everything · ' + (filter ? '#' + filter : list) + ' is outside ' + scope.name)
     }
     selectList(listIdFor(list) ?? list)
@@ -645,7 +715,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           draft,
           () => {
             browse('All tasks')
-            notify('List deleted')
+            const remaining = catalog.lists.filter((l) => l.id !== original.id)
+            notify(
+              custom && !localFilter(custom, { lists: remaining, tags: catalog.tags })
+                ? 'List deleted · Custom filter cleared'
+                : 'List deleted',
+            )
           },
           'delete',
         ),
@@ -722,7 +797,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   // An unrelated save can replace the error notice. Keep outstanding
   // quick entries available from both Lists and Day with their original destinations.
   const listKey = JSON.stringify([selectedId, tag && filterId])
-  const captureKey = JSON.stringify([main, activeId, main === 'Day' ? activeList && selectedId : listKey])
+  const captureKey = JSON.stringify([main, draftView, main === 'Day' ? activeList && selectedId : listKey])
   const entryScope = JSON.stringify([captureKey, main === 'Day' && agendaDay])
   const quickSaves = useQuickSaves()
   const [pendingEntries, hold] = useState<SentEntry[]>([])
@@ -1267,10 +1342,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       message,
       {
         dayList: { day, tasks, insert },
-        group:
-          scope.id && tasks.every(({ i }) => matches(i, scope))
-            ? { view: { id: scope.id, revision: scope.revision! }, text: '' }
-            : undefined,
+        group: tasks.every(({ i }) => matches(i, scope)) ? { view: scope, text: '' } : undefined,
         alert: tasks.length === 1 ? sourceAlert(tasks[0].i) : undefined,
         addToTop: settings.addToTop && !dropped ? 'day_entry' : undefined,
       },
@@ -1469,9 +1541,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   /** Save one change to a group. It has a single Undo and ends the selection
    * with its review. Anything else opened before a Retry stays open. */
   function saveGroup(message: string, options: SaveOptions, sent: Sent) {
-    const view = scope.id ? { id: scope.id, revision: scope.revision! } : undefined
     const text = nameKey((main === 'Day' ? dayFilter : listState.current).query)
-    saveDraft(message, { ...options, group: { view, text } }, sent, selection.clear)
+    saveDraft(message, { ...options, group: { view: scope, text } }, sent, selection.clear)
   }
   // Rows that a menu or command can start selecting from. A timed session on
   // Day isn't in the Day list, and a filter can hide the task altogether.
@@ -1571,6 +1642,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const organizer: Organize = {
     views,
     active: scope,
+    activeId,
+    custom: !!resolved,
+    openCustom,
+    hiddenLists: lists.length - visibleLists.length,
     chooseView,
     items: matching,
     listKey,
@@ -1741,7 +1816,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     main,
     listFilter: selectedId,
     tag,
-    viewId: activeId,
+    viewId: resolved ? 'Everything' : activeId,
+    custom: resolved ? custom : undefined,
     dayFilter,
     agendaDate,
     calendarDate,
@@ -1765,7 +1841,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     (r, restoreView) => {
       close()
       selectMain(r.main)
-      if (restoreView) setViewId(r.viewId)
+      if (restoreView) setChoice(r.custom ?? r.viewId)
       selectList(r.listFilter)
       setTag(r.tag)
       reveal(undefined)
@@ -1787,6 +1863,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     } else {
       const place = displayPlace(target, route, catalog, views, mobile)
       if (!place) return false
+      if (place.route.custom) lastRequest.current = place.route.custom
       display(place.route, place.filter)
       requestSection(target.section)
     }
@@ -2053,7 +2130,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             } else browse(i.list, '', i.id)
             // Global search can open an editor outside the active view.
             if (!matches(i, scope)) {
-              setViewId('Everything')
+              setChoice('Everything')
               notify('Showing Everything · ' + i.title + ' is outside ' + scope.name)
             }
           }}
@@ -2117,10 +2194,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   if (screen === 'reminders')
     modal = <Notifications items={items} open={open} close={close} zone={zone} more={alertActions.more} />
   if (screen === 'fields') modal = <FieldSettings close={close} />
-  if (screen === 'view')
+  if (screen === 'view' || screen === 'custom')
     modal = (
       <ViewEditor
-        current={builder}
+        current={seed}
+        apply={screen === 'custom' ? applyCustom : undefined}
+        source={activeList ? selectedId : undefined}
         close={close}
         remove={
           builder
@@ -2243,17 +2322,34 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {!mobile && destinations}
         {filtered && (
           <div className="activeFilters">
-            {activeId !== 'Everything' && (
-              <button
-                className="activeView"
-                aria-label={'Clear saved view · ' + scope.name}
-                title={'Clear saved view · ' + scope.name}
-                onClick={() => chooseView(views[0]!)}
-              >
-                <Layers />
-                <span className="clip">{scope.name}</span>
-                <X />
-              </button>
+            {resolved ? (
+              <div className="activeView customBadge">
+                <button
+                  aria-label={'Edit custom filter · ' + customLabel(resolved)}
+                  title={viewSummary(resolved)}
+                  aria-haspopup="dialog"
+                  onClick={openCustom}
+                >
+                  <SlidersHorizontal />
+                  <span className="clip">{customLabel(resolved)}</span>
+                </button>
+                <button aria-label="Clear custom filter" title="Clear custom filter" onClick={clearCustom}>
+                  <X />
+                </button>
+              </div>
+            ) : (
+              activeId !== 'Everything' && (
+                <button
+                  className="activeView"
+                  aria-label={'Clear saved view · ' + scope.name}
+                  title={'Clear saved view · ' + scope.name}
+                  onClick={() => chooseView(views[0]!)}
+                >
+                  <Layers />
+                  <span className="clip">{scope.name}</span>
+                  <X />
+                </button>
+              )
             )}
             {activeList && (
               <button
@@ -2512,6 +2608,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         </main>
       </div>
       <DisplayRequests
+        catalog={catalog}
         busy={busy || !!screen || sidebar.dragging || selection.active || quickSaves.drafts.length > 0}
         visit={visit}
         open={showRequest}

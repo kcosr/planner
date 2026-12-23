@@ -414,7 +414,7 @@ export async function displayAction(
 
 function connect() {
   if (bundled || source || reconnect != null || suspended()) return
-  const stream = new EventSource(document.hidden ? '/api/sync/events' : '/api/sync/events?display=1')
+  const stream = new EventSource(document.hidden ? '/api/sync/events' : '/api/sync/events?display=2')
   source = stream
   stream.addEventListener('display', (event) => {
     if (source === stream) display((event as MessageEvent<string>).data)

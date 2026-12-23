@@ -4,7 +4,10 @@ use crate::{
     auth::{self, Channel, Key},
     db::{self, Database},
     model::{Error, Result},
-    queries::{display::Show, fold},
+    queries::{
+        display::{Show, Target},
+        fold,
+    },
     registry::{self, Context, Tool},
 };
 use chrono::Utc;
@@ -94,7 +97,7 @@ struct Pending {
     device: Uuid,
     window: watch::Sender<Uuid>,
     agent: Key,
-    target: Value,
+    target: Arc<Target>,
     opening: bool,
 }
 struct Receipt {
@@ -182,7 +185,7 @@ impl Hub {
         devices: Vec<Device>,
         name: Option<&str>,
         agent: &Key,
-        target: Value,
+        target: Target,
     ) -> (Reply, Option<Pending>) {
         // Two tabs with the same pairing count once. Only the most recently
         // connected visible tab of the chosen device receives the hint.
@@ -231,7 +234,7 @@ impl Hub {
                 device,
                 window,
                 agent: agent.clone(),
-                target,
+                target: Arc::new(target),
                 opening: false,
             }),
         )
@@ -292,9 +295,7 @@ pub(crate) async fn show(
         if let Some(previous) = displays.hub().previous(actor.id, operation, &input, &ctx)? {
             return Ok(previous);
         }
-        let (mut target, required) = registry::with_grants(|| show.resolve(&snapshot.data, &ctx))?;
-        // A phone can receive the display hint before the pull that contains the target.
-        target["seq"] = json!(ctx.seq);
+        let (target, required) = registry::with_grants(|| show.resolve(&snapshot.data, &ctx))?;
         let mut hub = displays.hub();
         if let Some(previous) = hub.previous(actor.id, operation, &input, &ctx)? {
             return Ok(previous);
@@ -335,15 +336,22 @@ pub(crate) async fn respond(db: &Database, device: &Key, response: Response) -> 
     let id = device.verify(&mut tx).await?.id;
     let request = response.request_id;
     let empty = json!({"target":null});
-    let agent = {
+    let (agent, target) = {
         let mut hub = db.displays.hub();
         let Some(r) = hub.pending(id, request) else {
             return Ok(empty);
         };
-        r.pending.as_ref().unwrap().agent.clone()
+        let p = r.pending.as_ref().unwrap();
+        (p.agent.clone(), p.target.clone())
     };
     let actor = agent.verify(&mut tx).await;
+    let snapshot = if matches!(response.action, Action::Open | Action::Offer) {
+        Some(db.snapshot(&mut tx).await?)
+    } else {
+        None
+    };
     tx.commit().await?;
+    let stale = snapshot.is_some_and(|s| s.seq != target.seq && !target.available(&s.data));
     let mut hub = db.displays.hub();
     let Some(r) = hub.pending(id, request) else {
         return Ok(empty);
@@ -351,11 +359,11 @@ pub(crate) async fn respond(db: &Database, device: &Key, response: Response) -> 
     let authorized = match actor {
         Ok(actor) => actor
             .grants
-            .is_some_and(|set| set.contains("show_view") && r.required.is_subset(&set)),
+            .is_some_and(|set| set.contains("show_on_device") && r.required.is_subset(&set)),
         Err(e) if e.code == "unauthorized" => false,
         Err(e) => return Err(e),
     };
-    if !authorized {
+    if !authorized || stale {
         r.finish(Status::Unavailable);
         return Ok(empty);
     }
@@ -366,7 +374,8 @@ pub(crate) async fn respond(db: &Database, device: &Key, response: Response) -> 
             if !p.opening {
                 r.reply.send_replace(Reply::new(Status::Offered));
             }
-            return Ok(json!({"target":p.target}));
+            drop(hub);
+            return Ok(json!({"target":target.payload()}));
         }
         Action::Opened if p.opening => r.finish(Status::Opened),
         Action::Opened => return Err(Error::invalid("Open the request before confirming it")),

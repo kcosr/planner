@@ -25,13 +25,22 @@ pub(crate) struct Guard {
     id: Uuid,
     revision: i64,
 }
-/// Only IDs and revisions travel with the selection. A matching list or
-/// tag can be renamed without changing any task or saved view revision.
+/// A matching list or tag can be renamed without changing any task or
+/// saved view revision. A custom filter has no stored revision, so the
+/// client supplies its clock-dependent conditions directly.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Group {
     view: Option<Guard>,
+    conditions: Option<Conditions>,
     labels: Vec<Guard>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Conditions {
+    overdue: bool,
+    due_within_days: Option<u32>,
+    no_upcoming: bool,
 }
 /// The alert that offered this change. A dismissal or snooze elsewhere leaves
 /// the item's revision alone, so its guard cannot notice one.
@@ -82,14 +91,35 @@ fn check_group(data: &Data, ctx: &Context, group: &Group, guard: &[Guard]) -> Re
             return Err(stale());
         }
     }
-    let Some(saved) = &group.view else {
-        return Ok(());
+    let custom;
+    let view = match (&group.view, &group.conditions) {
+        (Some(saved), None) => data
+            .views
+            .iter()
+            .find(|v| v.id == saved.id && v.revision == saved.revision)
+            .ok_or_else(stale)?,
+        (None, Some(filter)) => {
+            if filter
+                .due_within_days
+                .is_some_and(|n| n > View::MAX_DUE_WITHIN)
+            {
+                return Err(Error::invalid(
+                    "Choose 0 to 366 days for upcoming deadlines.",
+                ));
+            }
+            custom = View {
+                overdue: filter.overdue,
+                due_within_days: filter.due_within_days,
+                no_upcoming: filter.no_upcoming,
+                ..View::default()
+            };
+            &custom
+        }
+        (None, None) => return Ok(()),
+        (Some(_), Some(_)) => {
+            return Err(Error::invalid("Choose a saved view or a custom filter."));
+        }
     };
-    let view = data
-        .views
-        .iter()
-        .find(|v| v.id == saved.id && v.revision == saved.revision)
-        .ok_or_else(stale)?;
     if !view.has_deadline() && !view.no_upcoming {
         return Ok(());
     }
@@ -272,13 +302,17 @@ mod tests {
 
     #[test]
     fn group_uses_current_clock_even_when_revisions_are_unchanged() {
-        let mut ctx = Context {
+        let today = Context {
             now: DateTime::<Utc>::UNIX_EPOCH,
             seq: 0,
             epoch: Uuid::nil(),
             grants: None,
         };
-        let day = ctx.now.date_naive();
+        let tomorrow = Context {
+            now: today.now + Duration::days(1),
+            ..today.clone()
+        };
+        let day = today.now.date_naive();
         let mut data = Data {
             items: vec![Item {
                 due: Some(day),
@@ -291,13 +325,23 @@ mod tests {
             ..Data::default()
         };
         let g = json!({"id": Uuid::nil(), "revision": 0});
-        let args = json!({"guard":[g], "group":{"view":g,"labels":[]}, "steps":[]});
-        run(&mut data, &ctx, args.clone()).unwrap();
-        ctx.now += Duration::days(1);
-        assert_eq!(
-            run(&mut data, &ctx, args.clone()).unwrap_err().code,
-            "conflict"
-        );
+        let saved = json!({"guard":[g], "group":{"view":g,"labels":[]}, "steps":[]});
+        let custom = |overdue: bool, due_within_days: Option<u32>, no_upcoming: bool| {
+            json!({
+                "guard":[g], "steps":[],
+                "group":{"labels":[], "conditions":{
+                    "overdue":overdue, "due_within_days":due_within_days, "no_upcoming":no_upcoming
+                }}
+            })
+        };
+        for request in [saved.clone(), custom(false, Some(0), false)] {
+            run(&mut data, &today, request.clone()).unwrap();
+            assert_eq!(
+                run(&mut data, &tomorrow, request).unwrap_err().code,
+                "conflict"
+            );
+        }
+        run(&mut data, &tomorrow, custom(true, Some(0), false)).unwrap();
 
         data.views[0].due_within_days = None;
         data.views[0].no_upcoming = true;
@@ -305,8 +349,12 @@ mod tests {
             day,
             ..Plan::default()
         });
-        run(&mut data, &ctx, args.clone()).unwrap();
-        ctx.now -= Duration::days(1);
-        assert_eq!(run(&mut data, &ctx, args).unwrap_err().code, "conflict");
+        for request in [saved, custom(false, None, true)] {
+            run(&mut data, &tomorrow, request.clone()).unwrap();
+            assert_eq!(
+                run(&mut data, &today, request).unwrap_err().code,
+                "conflict"
+            );
+        }
     }
 }

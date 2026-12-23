@@ -237,7 +237,7 @@ final class PlannerApi {
         }
 
         void listen(URI origin, Identity device, LongConsumer signal, Consumer<String> display) throws IOException {
-            String path = "/api/sync/events" + (display == null ? "" : "?display=1");
+            String path = "/api/sync/events" + (display == null ? "" : "?display=2");
             var call = HttpRoute.connect(origin, path);
             stream = call;
             try {

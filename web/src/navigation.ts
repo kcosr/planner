@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { firstDate, lastDate, uid } from './calendar'
 import { shortcuts } from './catalogNames'
 import { openTasks, type Destination, type Organize, type TaskFilter } from './organizer'
-import type { Snapshot } from './records'
+import type { RawFilter, Snapshot } from './records'
 
 export type Mode = 'Day' | '5 days' | 'Week'
 export type Route = {
@@ -10,6 +10,7 @@ export type Route = {
   listFilter: string
   tag: string
   viewId: string
+  custom?: RawFilter
   dayFilter: TaskFilter
   agendaDate: number | null
   calendarDate: number | null
@@ -21,12 +22,19 @@ type ListState = Organize['listState']['current']
 const emptyList = (): ListState => ({ key: '', query: '', status: 'Open', top: 0, task: '' })
 // The shared browser profile only remembers identifiers and view choices.
 // Each history entry owns its own filter text, focused row and scroll offsets.
-type Saved = Omit<Route, 'dayFilter'> & { device: string; pinned: boolean }
+type Saved = Omit<Route, 'dayFilter' | 'custom'> & { device: string; pinned: boolean }
 type WindowFilters = { list: ListState; dayFilter: TaskFilter }
 type Scroll = Record<string, [number, number]>
 // An explicit display starts a new group of ordinary visits. Only crossing
 // that boundary restores the saved view as well as the list and filters.
-type Entry = WindowFilters & { id: string; saved: Saved; depth: number; group?: string; scroll?: Scroll }
+type Entry = WindowFilters & {
+  custom?: RawFilter
+  id: string
+  saved: Saved
+  depth: number
+  group?: string
+  scroll?: Scroll
+}
 type TabScroll = Partial<Record<Destination, Scroll>>
 type Details = WindowFilters & { id: string; scroll: Scroll; tabs?: TabScroll }
 const key = 'planner-place'
@@ -37,7 +45,7 @@ function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
     pinned,
     listFilter: r.listFilter,
     tag: c.tags.find((x) => x.name === r.tag)?.id ?? '',
-    viewId: r.viewId,
+    viewId: r.custom ? 'Everything' : r.viewId,
     agendaDate: r.agendaDate,
     calendarDate: r.calendarDate,
     mode: r.mode,
@@ -74,6 +82,7 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
     tag,
     dayFilter: details?.dayFilter ?? entry?.dayFilter ?? openTasks,
     viewId: saved?.viewId ?? 'Everything',
+    custom: entry?.custom,
     agendaDate: date(saved?.agendaDate),
     calendarDate: date(saved?.calendarDate),
     mode: saved?.mode === 'Day' || saved?.mode === '5 days' ? saved.mode : 'Week',
@@ -171,10 +180,13 @@ export function useNavigation(
       ((saved.listFilter === 'All tasks' &&
         !shortcuts.includes(prior.saved.listFilter) &&
         !eligible.includes(prior.saved.listFilter)) ||
-        (saved.viewId !== prior.saved.viewId && saved.listFilter === prior.saved.listFilter && !saved.tag))
+        ((saved.viewId !== prior.saved.viewId || route.custom !== prior.custom) &&
+          saved.listFilter === prior.saved.listFilter &&
+          !saved.tag))
     const newGroup = prior?.group !== group
     const change = prior && !returning.current && (newGroup || (!fallback && place(prior.saved) !== place(saved)))
-    const changed = newGroup || !prior || JSON.stringify(saved) !== JSON.stringify(prior.saved)
+    const changed =
+      newGroup || !prior || prior.custom !== route.custom || JSON.stringify(saved) !== JSON.stringify(prior.saved)
     const depth = android
       ? 0
       : returning.current
@@ -183,6 +195,7 @@ export function useNavigation(
     const current: Entry = {
       id: changed || returning.current ? uid() : prior.id,
       saved,
+      custom: route.custom,
       list: { ...list.current },
       dayFilter: route.dayFilter,
       depth,

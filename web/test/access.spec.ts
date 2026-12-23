@@ -67,7 +67,7 @@ test.describe('Phone', () => {
     await expect(mode).toHaveValue('write')
     await mode.selectOption({ label: 'Custom' })
     // A custom grant with all current read and write tools must remain custom.
-    const display = panel.getByRole('checkbox', { name: 'show_view' })
+    const display = panel.getByRole('checkbox', { name: 'show_on_device' })
     await expect(display).not.toBeChecked()
     await panel.getByRole('button', { name: 'Update permissions' }).click()
     await expect(panel.getByText(/tools · Custom/)).toBeVisible()
@@ -121,7 +121,7 @@ test('custom permission groups select current tools independently and confirm de
   await panel.getByRole('combobox', { name: 'Permissions' }).selectOption('custom')
   const checkbox = (name: string) => panel.getByRole('checkbox', { name, exact: true })
   const allDeletes = checkbox('All delete tools')
-  const display = checkbox('show_view')
+  const display = checkbox('show_on_device')
   await expect(checkbox('All read tools')).toBeChecked()
   await expect(allDeletes).not.toBeChecked()
   await expect(display).not.toBeChecked()

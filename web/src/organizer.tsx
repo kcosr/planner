@@ -3,7 +3,7 @@ import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
 import { useFormDraft, useLibrary, useStore, type FormDraft } from './store'
 import { nameIssue, nameKey, shortcuts } from './catalogNames'
-import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowRight,
@@ -28,6 +28,7 @@ import {
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   Star,
   Sun,
   Users,
@@ -98,6 +99,10 @@ export type Organize = {
   listState: { current: TaskFilter & { key: string; top: number; task: string; sort?: Sort } }
   views: View[]
   active: View
+  activeId: string
+  custom: boolean
+  openCustom: () => void
+  hiddenLists: number
   chooseView: (v: View) => void
   items: Item[]
   lists: string[]
@@ -195,8 +200,14 @@ export function Browser({
 }) {
   const [q, set] = useState('')
   const { device } = usePreferences()
-  useEffect(() => set(''), [o.active.id, o.active.name])
+  useEffect(() => set(''), [o.activeId])
   const ref = useRef<HTMLDivElement>(null)
+  // A long list of views can put the current source below the fold on
+  // short phones. Reveal it once on opening, without moving focus.
+  useLayoutEffect(() => {
+    if (ref.current?.closest('#library.overlay'))
+      ref.current.querySelector('.sourceRow[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+  }, [])
   useLayoutEffect(() => {
     const rows = [...ref.current!.querySelectorAll<HTMLButtonElement>('.sourceRow')]
     const focus =
@@ -296,30 +307,45 @@ export function Browser({
         row.focus()
       }}
     >
-      <section className="quick contextShelf" aria-label="Saved views">
+      <section className="quick contextShelf" aria-label="Views">
         <div className="sectionLabel">
-          <b>Saved views</b>
+          <b>Views</b>
           <IconButton label="Save a view" onClick={() => o.openView()}>
             <Plus />
           </IconButton>
         </div>
         {o.views.map((v) => (
-          <div className="sideItem" key={v.id ?? v.name}>
-            <button
-              className="sourceRow grow"
-              aria-pressed={o.active === v}
-              title={viewSummary(v)}
-              onClick={() => o.chooseView(v)}
-            >
-              {v.id ? <ListFilter /> : v.focus ? <Star /> : <Layers />}
-              <span className="grow clip">{v.name}</span>
-            </button>
-            {v.id && (
-              <IconButton label={'Edit ' + v.name + ' view'} onClick={() => o.openView(v)}>
-                <Pencil />
-              </IconButton>
+          <Fragment key={v.id ?? v.name}>
+            <div className="sideItem">
+              <button
+                className="sourceRow grow"
+                aria-pressed={o.active === v}
+                title={viewSummary(v)}
+                onClick={() => o.chooseView(v)}
+              >
+                {v.id ? <ListFilter /> : v.focus ? <Star /> : <Layers />}
+                <span className="grow clip">{v.name}</span>
+              </button>
+              {v.id && (
+                <IconButton label={'Edit ' + v.name + ' view'} onClick={() => o.openView(v)}>
+                  <Pencil />
+                </IconButton>
+              )}
+            </div>
+            {!v.id && v.focus && (
+              <div className="sideItem">
+                <button
+                  className="sourceRow grow"
+                  aria-haspopup="dialog"
+                  aria-pressed={o.custom}
+                  onClick={o.openCustom}
+                >
+                  <SlidersHorizontal />
+                  <span className="grow clip">Custom filter…</span>
+                </button>
+              </div>
             )}
-          </div>
+          </Fragment>
         ))}
       </section>
       {device === 'desktop' && children}
@@ -366,6 +392,12 @@ export function Browser({
           </div>
         ))}
         {!lists.length && <small>No matching lists</small>}
+        {o.hiddenLists > 0 && (
+          <button className="subtle" aria-haspopup="dialog" onClick={o.openCustom}>
+            <SlidersHorizontal />
+            {o.hiddenLists} {o.hiddenLists === 1 ? 'list' : 'lists'} hidden
+          </button>
+        )}
         <button className="subtle" onClick={() => o.newList()}>
           <Plus />
           Create list
@@ -703,7 +735,7 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
   const input = useRef<HTMLInputElement>(null)
   const [text, set] = useState('')
   const [preferred, assign] = useState<{ scope?: string; list: string; explicit?: string }>()
-  const scope = view?.id ?? view?.name
+  const scope = capture.key
   const [choosing, choose] = useState(false)
   const { busy, fault } = useStore()
   // Unanswered saves that have arrived can still be repeated from this

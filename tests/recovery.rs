@@ -5,6 +5,7 @@ use planner::{
     operations,
 };
 use serde_json::json;
+use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{path::Path, process::Command};
 use uuid::Uuid;
 
@@ -162,21 +163,90 @@ async fn wrong_or_incomplete_backup_never_publishes_a_database() {
     assert!(!target.exists());
 }
 
-#[tokio::test]
-async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
-    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("before.sqlite");
+async fn old_database(path: &Path, version: i64) -> SqliteConnection {
     let mut old = SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
-            .filename(&path)
+            .filename(path)
             .create_if_missing(true),
     )
     .await
     .unwrap();
     let mut migrations = sqlx::migrate!("./migrations");
-    migrations.migrations.to_mut().retain(|m| m.version == 1);
+    migrations
+        .migrations
+        .to_mut()
+        .retain(|m| m.version <= version);
     migrations.run(&mut old).await.unwrap();
+    old
+}
+
+#[tokio::test]
+async fn upgrade_renames_only_explicit_display_grants_and_preserves_revocations() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("before.sqlite");
+    let mut old = old_database(&path, 11).await;
+    let custom = |tools: &[&str]| json!({"preset":"custom", "tools":tools});
+    for (name, grants) in [
+        ("guide", custom(&["show_view"])),
+        ("mixed", custom(&["get_task", "show_view", "update_task"])),
+        ("other", custom(&["list_views"])),
+        ("read", json!({"preset":"read"})),
+        ("write", json!({"preset":"write"})),
+        ("revoked", custom(&["show_view"])),
+    ] {
+        sqlx::query(
+            "INSERT INTO devices(id,name,kind,registered,token_hash,grants,revoked)
+             VALUES(?,?,'agent','2026-01-01',?,?,?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(name)
+        .bind(auth::hash(&format!("agent_{name}")))
+        .bind(grants.to_string())
+        .bind((name == "revoked").then_some("2026-02-01"))
+        .execute(&mut old)
+        .await
+        .unwrap();
+    }
+    old.close().await.unwrap();
+
+    let db = Database::open(&path, chrono_tz::UTC).await.unwrap();
+    let mut tx = db.pool.begin().await.unwrap();
+    let key = |name: &str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer agent_{name}").parse().unwrap(),
+        );
+        Key::parse(&headers).unwrap()
+    };
+    for (name, expected) in [
+        ("guide", json!(["show_on_device"])),
+        (
+            "mixed",
+            json!(["get_task", "show_on_device", "update_task"]),
+        ),
+        ("other", json!(["list_views"])),
+    ] {
+        let actor = key(name).verify(&mut tx).await.unwrap();
+        assert_eq!(json!(actor.grants.unwrap()), expected);
+    }
+    for name in ["read", "write"] {
+        let grants = key(name).verify(&mut tx).await.unwrap().grants.unwrap();
+        assert!(!grants.contains("show_on_device"));
+        assert!(grants.contains("get_task"));
+        assert_eq!(grants.contains("update_task"), name == "write");
+    }
+    assert_eq!(
+        key("revoked").verify(&mut tx).await.unwrap_err().code,
+        "unauthorized"
+    );
+}
+
+#[tokio::test]
+async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("before.sqlite");
+    let mut old = old_database(&path, 1).await;
     let (home, tag, view, plain) = (
         Uuid::new_v4(),
         Uuid::new_v4(),

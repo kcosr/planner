@@ -476,7 +476,9 @@ async fn stream(
 ) -> Result<Response> {
     let key = device(&h)?;
     let actor = key.verify(&mut *s.db.pool.acquire().await?).await?;
-    let mut screen = (params.display == Some(1)).then(|| s.db.displays.connect(actor.id));
+    // Only clients that understand custom filters can open a request.
+    // Older clients would ignore the rules and show Everything.
+    let mut screen = (params.display == Some(2)).then(|| s.db.displays.connect(actor.id));
     let mut receiver = s.db.changed.subscribe();
     let events = async_stream::stream! {
         let mut ticker=interval(Duration::from_secs(12));

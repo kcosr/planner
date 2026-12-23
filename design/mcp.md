@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 23 December 2026.** Planner exposes 84 tools in catalog version 9 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 23 December 2026.** Planner exposes 84 tools in catalog version 10 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -50,12 +50,14 @@
 
 ## Show a view on connected devices
 
-Use `show_view` only when the owner asks to see something on a screen. It has a separate **Show on my device** permission in **Custom**, excluded from both presets. `query_view`, ordinary navigation and sync leave other screens alone. See the [command examples](../docs/commands.md#show-on-my-device).
+Use `show_on_device` only when the owner asks to see something on a screen. It has a separate **Show on my device** permission in **Custom**, excluded from both presets. `query_view`, ordinary navigation and sync leave other screens alone. See the [command examples](../docs/commands.md#show-on-my-device).
 
+- Accept a built-in or saved `view`, or inline `filter` rules on Lists, Day and Calendar. Start from Everything if neither is supplied. A custom filter uses stable IDs and the same matching and task defaults as a saved view. Reject unknown, empty or contradictory rules. Require `list_views` for a view lookup, `list_lists` for list references and `list_tags` for tag references or `untagged: true`.
+- Only visible windows subscribed with `display=2` can receive requests. Older clients could silently ignore a custom filter.
 - Resolve the requested pairing by name or UUID. Without a device, select the only connected pairing or return `choose_device` with the eligible names and IDs. Multiple visible windows of a pairing count once. Use its most recently connected visible window. Never broadcast or queue for reconnect.
 - Resolve task, saved view, list and tag identities under the agent's current read grants. Compute dates in Planner's calendar zone. Send only a random request ID over the selected live stream. The paired client requests the selection over the authenticated device API. The agent gets a delivery status, never the screen contents or a device credential.
 - An idle window can open the selection immediately. While a dialog, draft or other action is in progress, show **Open** and **Dismiss**. Keep unfinished work intact. Before opening, recheck both credentials, the relevant grants, the connection and the latest request. A newer request on the same device supersedes an earlier offer. Each offer expires after one minute.
-- Use ordinary browser history for the visit. Android Back closes a dialog or opens the sidebar. No shared navigation history is stored. A display request creates no planning edit, Undo or activity entry.
+- Use ordinary browser history for the visit. Back across the request restores the prior view or custom filter. Android Back closes a dialog or opens the sidebar. No shared navigation history is stored. A display request creates no planning edit, Undo or activity entry.
 
 ## Published tool contracts
 
@@ -79,7 +81,7 @@ Follow the [same record identities, revisions and retry rules as the UI](../DESI
 
 ## Tool matrix
 
-The read/write preset includes the read column. **Custom** can select tools from either column and grant `show_view` independently.
+The read/write preset includes the read column. **Custom** can select tools from either column and grant `show_on_device` independently.
 
 | Area | Read-only tools | Additional read/write tools |
 | --- | --- | --- |

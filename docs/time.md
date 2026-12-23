@@ -4,15 +4,15 @@ Planner uses one calendar time zone across clients. Pick a named zone such as `A
 
 ## Scheduling rules
 
-**Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Back keeps the active saved view during ordinary navigation. Going back across an [agent display request](commands.md#show-on-my-device) in the browser also restores the prior view.
+**Day** starts on the current date. Tap the date to choose one from the month or enter it directly. The arrows step one day at a time. **Today** follows the current date again, including at midnight. A date you choose stays selected when you switch tabs or reload. Browser Back keeps the active view or custom filter during ordinary navigation. Going back across an [agent display request](commands.md#show-on-my-device) in the browser also restores the prior view.
 
 Below quick entry in **Day** and **Lists**, choose **Open**, **Done** or **All**. Type in **Filter tasks** to narrow the results by title, notes, URL, checklist step, list or tag. In Day, the status applies to tasks in both sections. Appointments stay visible across status changes and the text filter searches them too. Quick entry returns to **Open** and clears the text filter so you can see the new task.
 
 Planner remembers the last tab, list, tag, active saved view and dates in this browser or Android app. Calendar remembers its range separately for narrow and wide screens. Each window keeps separate filters for Lists and Day across reloads, along with the scroll position. A fresh window starts on **Open** with no filter text. Finish edits before reloading because open forms and unsaved input are temporary.
 
-In **Day**, choose **New task** in the desktop toolbar or tap the floating **+** on a phone. Choose **Existing task** to add an open task from the current view. The picker skips tasks already on that date’s Day list. Choose **Everything** under **Saved views** and **All lists** under **My lists** to pick from anywhere. **Task** and **Existing task** each start on the date you’re viewing and keep their own changes while you switch between them. **Add** saves only the choice on screen.
+In **Day**, choose **New task** in the desktop toolbar or tap the floating **+** on a phone. Choose **Existing task** to add an open task from the current view. The picker skips tasks already on that date’s Day list. Choose **Everything** under **Views** and **All lists** under **My lists** to pick from anywhere. **Task** and **Existing task** each start on the date you’re viewing and keep their own changes while you switch between them. **Add** saves only the choice on screen.
 
-Selecting a saved view in the sidebar filters tasks, appointments and the schedule across all three tabs. Use **Everything** to clear it. Tap a name under **My lists** to narrow all three tabs to that list. Clear the colored-dot badge to see every list in the saved view. Clear the layers badge to keep the list and remove the saved view’s rules. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
+A saved view or [custom filter](#custom-filters) applies to tasks, appointments and the schedule across all three tabs. Tap a name under **My lists** to narrow all three tabs to that list. Clear the colored-dot badge to see every matching list. Choose **Everything** to keep the selected list and clear the other rules. Use **⋯ → Show in** to open the source list. **×** removes just the Day list entry. In Lists, **Add to Today** always means the actual current date.
 
 In the task editor, open **Planned work** under **More options** to set **Estimated effort**. Choose a preset or **Custom…** for 1 to 1,440 whole minutes. A 30-minute estimate gives a new session a 30-minute duration. You can change that duration for the session. Later estimate edits leave saved times alone. Choose **None** to clear the estimate. To see it on rows in Lists and Day, enable **Settings → This device → Show estimates**. It starts off.
 
@@ -20,7 +20,7 @@ Under **Settings → This device**, **Show list names** and **Show tags** start 
 
 For quick entry, type a title and press **Enter** or tap **Add**. In **Lists** the task starts unscheduled. In **Day** the same action also adds one untimed entry to the date on screen. One **Undo** reverses both changes. The field stays ready for the next title. If a save can’t be confirmed, the title stays in the field and adding it again won’t create a second task.
 
-Quick entry and the new task editor use the selected list. If several lists qualify, they prefer **Inbox** and let you change the destination. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Planner uses the first eligible list in your list order. New tasks inherit required tags and stars from the view. If a view allows several **Any of** tags, choose one when prompted. Dismissing the tag picker keeps the title you typed. In **Lists**, so does adding, duplicating or finding another task in the same list. Opening a different list or saved view clears it.
+Quick entry and the new task editor use the selected list. If several lists qualify, they prefer **Inbox** and let you change the destination. Inbox is a regular list created on first setup. If you rename it, delete it or exclude it from a view, Planner uses the first eligible list in your list order. New tasks inherit required tags and stars from the saved view or custom filter. If several **Any of** tags qualify, choose one when prompted. Dismissing the tag picker keeps the title you typed. In **Lists**, so does adding, duplicating or finding another task in the same list. Changing lists, views or custom rules clears it.
 
 On phones the round **+** stays visible while you scroll. Use it for extra details, appointments or existing tasks.
 
@@ -49,9 +49,17 @@ Calendar’s **Unscheduled** section shows open tasks waiting for a plan. For a 
 
 This changes that Calendar section and its count only. **Lists → Unscheduled** still includes these tasks and labels them **Kept on list**. They also stay in their lists, search, saved views and overdue counts. You can plan them as usual, and their plans, deadlines and reminders appear everywhere. Moving a task out of a kept list ends the list’s effect. A task you kept individually stays kept wherever it goes.
 
+### Custom filters
+
+Choose **Views → Custom filter…** in the sidebar. To see just **Daily** and **Holiday Travel** without errands, choose **Selected lists**, select both lists and add the existing tag `#errands` to **None of**. To hide Work but include new lists automatically, use **Everything except** and select **Work**. Leave at least one list available.
+
+**Apply** changes only this window. If you started with a saved view, its rules stay intact. Your selected list stays active if it still qualifies. Tap the filter summary in the header to edit the rules or **×** to clear them. From **Everything**, reopen **Custom filter…** to reuse your last rules in this window, even after an agent shows a different filter. **Reset** clears the form. Tap **Apply** with no rules to return to **Everything**.
+
+Reloading this window restores only the active filter. A new browser window or a fresh start of the Android app leaves it behind. To reuse the rules across devices, choose **Save as view**, give the view a name and tap **Save view**. A filter follows lists and tags through renames. If an excluded list or tag is deleted, the other rules stay in effect. Planner clears an empty or invalid filter and tells you why.
+
 ### Saved view conditions
 
-Conditions are checked continuously, so a view stays current as dates pass. Dates follow the Planner time zone and roll over at its midnight.
+Custom filters and saved views use the same conditions. Planner checks them continuously as dates pass. Dates follow the Planner time zone and roll over at its midnight.
 
 - **Due within** matches deadlines from today through the chosen number of days. Enter 0 for today only. 7 reaches the same weekday next week. A deadline on a fixed repeat also matches by its next date after today. One that repeats after completion has only its current date.
 - **Overdue** matches open tasks past their deadline. With **Due within** also selected, either deadline matches.
@@ -75,7 +83,7 @@ Open **Customize → Scheduling fields** to choose which controls appear when ed
 
 In **Calendar**, choose **Day list** for just the tasks, **Schedule** for just the time grid, or **Both** to drag from one to the other. This works in Day and Week. In Both, the list grows as needed up to half the space below the controls. Scroll a longer list independently of the hours. On narrow screens, the double-chevron button controls **Hide empty hours**. Planner remembers the two choices separately on each device.
 
-The **Calendar** link inside Day opens that date. On Android, the bottom Calendar tab returns to the date you last viewed there. Both routes keep the current list and saved view. The status and text filters stay in Day. Opening a placement from Lists or Day can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
+The **Calendar** link inside Day opens that date. On Android, the bottom Calendar tab returns to the date you last viewed there. Both routes keep the current list and active filter. The status and text filters stay in Day. Opening a placement from Lists or Day can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
 
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
 - Each date has its own manual order. New entries go to the end. Drag the dotted grip in Day or Calendar’s Day list or press Alt + ↑/↓ on the task. Day groups open tasks first and lets you reorder within each group. Reordering a day leaves other dates and the source list alone.
@@ -111,7 +119,7 @@ To change existing tasks together, start a selection in **Lists** or the **Day l
 - **Tags** adds or removes the tags you change and leaves the rest alone. Type a name to find or create a tag.
 - **Complete** or **Reopen** applies to the selected dates of repeating Day entries in Day and to whole tasks in Lists. If a selected task has a [repeating deadline](#repeating-deadlines), Planner first shows the date each completion settles and the next deadline. Tasks already completed for the date on screen stay as they are.
 
-Uncheck a task in the review to leave it out. The group saves together with one **Undo**. If one of the tasks changes elsewhere or leaves the view before you save, nothing is saved. **Review latest** shows the current versions and leaves out tasks the view no longer shows. Tasks hidden by a filter stay selected but are never changed. Switching the list, date or saved view ends the selection. So does **Escape** or Back.
+Uncheck a task in the review to leave it out. The group saves together with one **Undo**. If one of the tasks changes elsewhere or leaves the view before you save, nothing is saved. **Review latest** shows the current versions and leaves out tasks the view no longer shows. Tasks hidden by a filter stay selected but are never changed. Changing the list, date, view or custom filter ends the selection. So does **Escape** or Back.
 
 ## Duplicate a task
 
@@ -121,7 +129,7 @@ Choose **Include schedule details** to copy the deadline, its repeat and unfinis
 
 ## Reschedule missed work
 
-Day and Calendar show expandable suggestions above the Day list. In **Week** or **5 days**, choose the count under today or a future date. Empty sections disappear. The active list and saved view apply throughout.
+Day and Calendar show expandable suggestions above the Day list. In **Week** or **5 days**, choose the count under today or a future date. Empty sections disappear. The current list and active filter apply throughout.
 
 - **Due** shows tasks due on the selected date, including future dates of a fixed repeat. A task already planned for that date shows its deadline on the actual row. When **Open** hides a checked routine, its unpaid deadline stays visible. **Day entry complete** means the routine is done and the task still has its deadline.
 - **Overdue** shows open tasks past their deadline, oldest first, on today’s screen only.

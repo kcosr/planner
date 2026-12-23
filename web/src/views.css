@@ -115,6 +115,44 @@
   width: 13px;
   height: 13px;
 }
+.filterSummary {
+  background: var(--shade);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+}
+.filterActions {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 14px;
+  background: var(--paper);
+}
+.filterActions button {
+  font-size: 13px;
+  min-height: 36px;
+}
+.filterActions button:first-child {
+  margin-right: auto;
+}
+.filterActions small {
+  max-height: 4.5em;
+  overflow: auto;
+}
+dialog > .customFilterForm {
+  padding-bottom: 0;
+}
+/* Keep the controls within reach, but let the whole form scroll if the
+   on-screen keyboard or a short landscape window leaves little room. */
+@media (min-height: 480px) {
+  .filterActions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
+  .customFilterForm :is(button, input, summary) {
+    scroll-margin-block: 74px 130px;
+  }
+}
 @media (max-width: 440px) {
   .conditionGrid .dueWithin {
     grid-column: 1 / -1;
@@ -126,5 +164,8 @@
   }
   .viewEditor .actions {
     flex-wrap: wrap;
+  }
+  .filterActions button {
+    padding-inline: 8px;
   }
 }

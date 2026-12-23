@@ -5,8 +5,8 @@ import type { View } from './calendar'
 import { nameIssue, nameKey as key } from './catalogNames'
 import { ListDot } from './listMarker'
 import { useFormDraft, useLibrary, type FormDraft } from './store'
-import { ViewConditions, ViewPreview, useConditions } from './viewConditions'
-import { matches } from './viewRules'
+import { ViewConditions, ViewCount, ViewPreview, useConditions } from './viewConditions'
+import { matches, viewLists, viewSummary } from './viewRules'
 import './views.css'
 
 const groups = [
@@ -47,33 +47,64 @@ export function ChooseTag({ choices, choose, close }: TagChoiceProps & { close: 
   )
 }
 
+// Remember which label each choice referred to, including choices that only
+// became available while the form was open. A name can be reused after a rename.
+function useLabels(labels: { id: string; name: string }[]) {
+  const [ids, setIds] = useState(() => new Map(labels.map((l) => [l.name, l.id])))
+  function remember(name: string) {
+    const id = labels.find((l) => l.name === name)?.id
+    if (id && ids.get(name) !== id) setIds(new Map(ids).set(name, id))
+  }
+  function changed(names: string[], allowNew = false) {
+    return names.some((name) => {
+      const id = ids.get(name)
+      return id ? !labels.some((l) => l.id === id && l.name === name) : !allowNew
+    })
+  }
+  return { ids, remember, changed }
+}
+
 export function ViewEditor({
   current,
   close,
   save,
   remove,
+  apply,
+  source,
 }: {
   current: View | null
   close: () => void
   save: (v: View, draft: FormDraft) => void
   remove?: (draft: FormDraft) => void
+  apply?: (v: View) => void
+  source?: string
 }) {
   const {
     busy,
     library: { items, lists },
     catalog,
   } = useLibrary()
-  const [original] = useState(catalog)
-  const [v, set] = useState<View>(current ?? { name: '', lists })
-  const [dynamic, setDynamic] = useState(current?.lists.length === 0)
+  const listLabels = useLabels(catalog.lists)
+  const tagLabels = useLabels(catalog.tags)
+  const [v, set] = useState<View>(() => {
+    if (!apply) return current ?? { name: '', lists }
+    // A saved view can seed a filter, but saving always creates a new view.
+    const { id, revision, ...rules } = current ?? { name: '', lists: [] }
+    return { ...rules, name: '' }
+  })
+  const [dynamic, setDynamic] = useState(v.lists.length === 0)
+  const [naming, setNaming] = useState(false)
   const [picker, pick] = useState<Group>()
   const [search, find] = useState('')
   const opener = useRef<HTMLButtonElement | null>(null)
   const name = v.name.trim()
-  const issue = nameIssue('views', name, catalog, current?.id)
+  const issue = nameIssue('views', name, catalog, apply ? undefined : current?.id)
   const conditions = useConditions(current)
   const draft = useFormDraft(
     JSON.stringify(v),
+    // Re-selecting a reused name after a lost reply targets a different label.
+    listLabels.ids,
+    tagLabels.ids,
     dynamic,
     search,
     conditions.days,
@@ -88,20 +119,14 @@ export function ViewEditor({
     excludeLists: dynamic ? (v.excludeLists ?? []) : [],
   }
   const sources = dynamic ? view.excludeLists : v.lists
-  const missingSource = !dynamic && !sources.length
+  const missingSource = dynamic ? !!apply && sources.length === lists.length : !sources.length
   const chosen = groups.flatMap(([group]) => v[group] ?? [])
   // A renamed/deleted label in another window must not be recreated by saving an old form.
-  const stale =
-    original.tags.some(
-      (tag) => chosen.includes(tag.name) && !catalog.tags.some((t) => t.id === tag.id && t.name === tag.name),
-    ) ||
-    original.lists.some(
-      (list) =>
-        sources.includes(list.name) && !catalog.lists.some((l) => l.id === list.id && l.name === list.name),
-    )
+  const stale = tagLabels.changed(chosen, !apply) || listLabels.changed(sources)
   const needle = search.trim().replace(/^#/, '').trim()
   const pending = !!search.trim()
   const fresh =
+    !apply &&
     needle &&
     !needle.startsWith('#') &&
     !chosen.some((tag) => key(tag) === key(needle)) &&
@@ -113,9 +138,15 @@ export function ViewEditor({
   // An untagged item can never satisfy a required tag.
   const needsTag = !!(v.tagsAll?.length || v.tagsAny?.length)
   const conflict = needsTag && view.untagged
-  const enabled =
-    name && !issue && !stale && !missingSource && !conditions.invalid && !conflict && !pending && !busy
+  const enabled = !stale && !missingSource && !conditions.invalid && !conflict && !pending && !busy
+  const canSave = (name && !issue && enabled) || draft.matches()
   const results = missingSource || stale || conditions.invalid ? [] : items.filter((i) => matches(i, view))
+  const selected = source && catalog.lists.find((l) => l.id === source)?.name
+  const countHint = !selected
+    ? 'Across all dates'
+    : viewLists(view, [selected]).length
+      ? results.filter((item) => item.list === selected).length + ' in ' + selected
+      : selected + ' selection will clear'
   function closePicker() {
     find('')
     pick(undefined)
@@ -131,30 +162,98 @@ export function ViewEditor({
   }
   function toggleTag(group: Group, tag: string) {
     const tags = v[group] ?? []
+    if (!tags.includes(tag)) tagLabels.remember(tag)
     set({ ...v, [group]: tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag] })
     closePicker()
   }
+  function reset() {
+    set({ name: '', lists: [] })
+    setDynamic(true)
+    pick(undefined)
+    find('')
+    conditions.reset()
+  }
+  function saveView() {
+    if (canSave && !draft.retryUnchanged()) save(view, draft)
+  }
+  const viewName = (
+    <>
+      <label>
+        View name
+        <input
+          value={v.name}
+          required
+          placeholder="Design work"
+          autoFocus={naming}
+          onChange={(e) => set({ ...v, name: e.target.value })}
+        />
+      </label>
+      {issue && (
+        <small className="danger" role="alert">
+          {issue}
+        </small>
+      )}
+    </>
+  )
+  const staleWarning = (
+    <small role="alert" className="danger">
+      A selected list or tag changed elsewhere. Reopen this {apply ? 'filter' : 'view'} to see the changes.
+    </small>
+  )
+  const sourceWarning = (
+    <small role="alert" className="danger">
+      {dynamic ? 'Leave at least one list available.' : 'Select at least one list.'}
+    </small>
+  )
+  const saveButton = (
+    <button className="primary" disabled={!canSave}>
+      Save view
+    </button>
+  )
+  if (naming) {
+    const back = () => setNaming(false)
+    return (
+      <Dialog title="Save as view" close={close} onBack={back} locked={busy}>
+        <form
+          className="stack"
+          inert={busy}
+          aria-busy={busy}
+          onSubmit={(e) => {
+            e.preventDefault()
+            saveView()
+          }}
+        >
+          {viewName}
+          <small className="filterSummary">{viewSummary(view)}</small>
+          {stale ? staleWarning : missingSource && sourceWarning}
+          <div className="actions">
+            <button type="button" onClick={back}>
+              Back
+            </button>
+            {saveButton}
+          </div>
+        </form>
+      </Dialog>
+    )
+  }
   return (
-    <Dialog title={current ? 'Edit view' : 'Save a view'} close={close} locked={busy}>
+    <Dialog
+      title={apply ? 'Custom filter' : current ? 'Edit view' : 'Save a view'}
+      close={close}
+      onBack={apply && picker ? closePicker : close}
+      locked={busy}
+    >
       <form
-        className="stack viewEditor"
+        className={'stack viewEditor' + (apply ? ' customFilterForm' : '')}
         inert={busy}
         aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault()
-          if (!draft.retryUnchanged() && enabled) save(view, draft)
+          if (!apply) saveView()
+          else if (enabled) apply({ ...view, name: '' })
         }}
       >
-        <label>
-          View name
-          <input
-            value={v.name}
-            required
-            placeholder="Design work"
-            onChange={(e) => set({ ...v, name: e.target.value })}
-          />
-        </label>
-        {issue && <small className="danger">{issue}</small>}
+        {!apply && viewName}
         <fieldset className="stack compact">
           <legend>Lists</legend>
           <div className="segment">
@@ -180,7 +279,10 @@ export function ViewEditor({
                   type="button"
                   className="border"
                   aria-pressed={active}
-                  onClick={() => set(dynamic ? { ...v, excludeLists: next } : { ...v, lists: next })}
+                  onClick={() => {
+                    if (!active) listLabels.remember(l)
+                    set(dynamic ? { ...v, excludeLists: next } : { ...v, lists: next })
+                  }}
                 >
                   {active ? dynamic ? <X /> : <Check /> : <ListDot list={l} />}
                   {l}
@@ -188,8 +290,8 @@ export function ViewEditor({
               )
             })}
           </div>
-          {missingSource && <small className="danger">Select at least one list.</small>}
-          {dynamic && sources.length === lists.length && <small>Only future lists will match.</small>}
+          {!apply && missingSource && <small className="danger">Select at least one list.</small>}
+          {!apply && dynamic && sources.length === lists.length && <small>Only future lists will match.</small>}
         </fieldset>
         <fieldset>
           <legend>Tags</legend>
@@ -238,7 +340,7 @@ export function ViewEditor({
                   <input
                     autoFocus
                     value={search}
-                    placeholder="Find or create a tag"
+                    placeholder={apply ? 'Find a tag' : 'Find or create a tag'}
                     aria-label={'Find tag for ' + title}
                     onChange={(e) => find(e.target.value)}
                     onKeyDown={(e) => {
@@ -266,7 +368,8 @@ export function ViewEditor({
                         Create #{needle}
                       </button>
                     )}
-                    {pending && !available.length && !fresh && (
+                    {apply && !available.length && <small>No other matching tags.</small>}
+                    {!apply && pending && !available.length && !fresh && (
                       <small>Choose a tag that isn’t already in a group.</small>
                     )}
                   </div>
@@ -281,26 +384,51 @@ export function ViewEditor({
           starred={!!v.focus}
           setStarred={(focus) => set({ ...v, focus })}
         />
-        {stale ? (
-          <small role="alert" className="danger">
-            A selected list or tag changed elsewhere. Reopen this view to see the changes.
-          </small>
+        {!apply && (stale ? staleWarning : <ViewCount results={results} />)}
+        <ViewPreview results={results} />
+        {apply ? (
+          <div className="filterActions">
+            {stale ? (
+              staleWarning
+            ) : missingSource ? (
+              sourceWarning
+            ) : (
+              <ViewCount results={results} hint={countHint} />
+            )}
+            <div className="actions">
+              <button type="button" onClick={reset}>
+                Reset
+              </button>
+              <button
+                type="button"
+                className="border"
+                autoFocus
+                disabled={!enabled}
+                onClick={() => {
+                  pick(undefined)
+                  setNaming(true)
+                }}
+              >
+                Save as view
+              </button>
+              <button className="primary" disabled={!enabled}>
+                Apply
+              </button>
+            </div>
+          </div>
         ) : (
-          <ViewPreview results={results} />
-        )}
-        <div className="actions">
-          {remove && (
-            <button type="button" className="danger" onClick={() => remove(draft)}>
-              Delete view
+          <div className="actions">
+            {remove && (
+              <button type="button" className="danger" onClick={() => remove(draft)}>
+                Delete view
+              </button>
+            )}
+            <button type="button" onClick={close}>
+              Cancel
             </button>
-          )}
-          <button type="button" onClick={close}>
-            Cancel
-          </button>
-          <button className="primary" disabled={!enabled && !draft.matches()}>
-            Save view
-          </button>
-        </div>
+            {saveButton}
+          </div>
+        )}
       </form>
     </Dialog>
   )
