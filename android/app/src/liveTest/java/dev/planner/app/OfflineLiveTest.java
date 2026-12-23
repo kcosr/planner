@@ -62,14 +62,16 @@ public final class OfflineLiveTest {
         return rows.getJSONObject(0);
     }
 
-    private final class Phone {
+    private final class Phone implements SyncSession.Writer {
         final PlannerApi.Identity identity;
         byte[] state;
         JSONObject status;
 
         Phone(PlannerApi.Identity identity) { this.identity = identity; }
 
-        Object apply(String operation, JSONObject arg) throws Exception {
+        @Override public JSONObject status() { return status; }
+
+        @Override public Object apply(String operation, JSONObject arg) throws Exception {
             var transition = Engine.apply(state, operation, arg);
             if (transition.state() != null) {
                 state = transition.state();
@@ -262,6 +264,37 @@ public final class OfflineLiveTest {
             assertEquals(list, studio.getString("id"));
             assertEquals("Studio", studio.getString("name"));
         }
+    }
+
+    @Test(timeout = 60_000) public void anotherVerifiedAddressSettlesAnUploadWithoutDuplicatingIt() throws Exception {
+        phone.pull();
+        phone.create();
+        String bytes = phone.attempt();
+        // The service commits this save. The phone loses the reply and changes address.
+        var receipt = phone.send(bytes, false);
+        assertTrue(phone.status.getBoolean("in_flight"));
+        var route = new HttpRoute();
+        var other = URI.create("http://second-address.invalid");
+        var calls = new java.util.ArrayList<String>();
+        try {
+            var server = new ServerConnection(other, phone.identity);
+            // Both paths terminate on the one disposable service. Keep it bound to loopback.
+            assertTrue(route.run(other, url -> {
+                assertEquals(other.getHost(), url.getHost());
+                calls.add(url.getPath());
+                return (java.net.HttpURLConnection) origin.resolve(url.getFile()).toURL().openConnection();
+            }, () -> server.verified(phone::status, () -> {
+                assertEquals(bytes, phone.attempt());
+                return new SyncSession(other, phone.identity, phone).drain();
+            })));
+        } finally {
+            route.retire(Runnable::run);
+        }
+        assertEquals(java.util.List.of("/api/sync/verify", "/api/sync/push", "/api/sync/pull"), calls);
+        assertEquals(0, phone.status.getInt("pending"));
+        assertEquals(receipt.getLong("seq"), phone.status.getLong("after"));
+        var remote = PlannerApi.pull(origin, phone.identity, null);
+        assertEquals(phone.item().getString("id"), only(remote, "items").getString("id"));
     }
 
     @Test(timeout = 60_000) public void lostReplySurvivesRestartAndSnoozePreservesTabletEdit() throws Exception {

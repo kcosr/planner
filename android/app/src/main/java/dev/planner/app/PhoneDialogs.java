@@ -9,9 +9,12 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -19,10 +22,12 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.net.URI;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -32,6 +37,10 @@ final class PhoneDialogs {
 
     PhoneDialogs(Activity host) {
         this.host = host;
+    }
+
+    boolean showing() {
+        return active != null && active.isShowing();
     }
 
     void close() {
@@ -55,12 +64,13 @@ final class PhoneDialogs {
         return box;
     }
 
-    private void paragraph(LinearLayout box, int format, Object... args) {
+    private TextView paragraph(LinearLayout box, int format, Object... args) {
         var label = new TextView(host);
         label.setText(host.getString(format, args));
         label.setTextSize(16);
         label.setPadding(0, 0, 0, box.getPaddingTop());
         box.addView(label);
+        return label;
     }
 
     private AlertDialog.Builder dialog(int title, LinearLayout box, int action) {
@@ -72,6 +82,163 @@ final class PhoneDialogs {
 
     private void submit(Runnable click) {
         active.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> click.run());
+    }
+
+    String connection(String name) {
+        return host.getString(name.equals("local") ? R.string.address_local : R.string.address_tailscale);
+    }
+
+    private Button action(LinearLayout box, int label, int description, String name, Runnable click) {
+        var button = new Button(host);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setContentDescription(host.getString(description, connection(name)));
+        button.setOnClickListener(v -> click.run());
+        box.addView(button);
+        return button;
+    }
+
+    void addresses(String plan, ServerAddresses saved) {
+        if (!saved.both()) {
+            editAddress(plan, saved, false);
+            return;
+        }
+        var box = fields();
+        paragraph(box, R.string.address_selected, connection(saved.selected()), saved.active()).setTextIsSelectable(true);
+        action(box, R.string.address_change, R.string.address_change_label, saved.selected(),
+                () -> editAddress(plan, saved, true));
+        paragraph(box, R.string.address_other, connection(saved.otherName()), saved.other()).setTextIsSelectable(true);
+        action(box, R.string.address_change, R.string.address_change_label, saved.otherName(),
+                () -> editAddress(plan, saved, false));
+        action(box, R.string.address_remove, R.string.address_remove_label, saved.otherName(),
+                () -> removeAddress(plan, saved));
+        paragraph(box, R.string.address_keep);
+        show(dialog(R.string.addresses, box, android.R.string.ok).setNegativeButton(null, null));
+    }
+
+    private AlertDialog.Builder addressStep(String plan, ServerAddresses saved, LinearLayout box, int action) {
+        DialogInterface.OnCancelListener back = dialog -> {
+            if (active == dialog && !host.isFinishing() && !host.isDestroyed()) addresses(plan, saved);
+        };
+        return dialog(R.string.addresses, box, action)
+                .setNegativeButton(android.R.string.cancel, (dialog, button) -> back.onCancel(dialog))
+                .setOnCancelListener(back);
+    }
+
+    private void removeAddress(String plan, ServerAddresses saved) {
+        var box = fields();
+        paragraph(box, R.string.address_remove_hint, saved.other(), connection(saved.selected()));
+        var notice = notice(box);
+        show(addressStep(plan, saved, box, R.string.address_remove)
+                .setTitle(host.getString(R.string.address_remove_label, connection(saved.otherName()))));
+        submit(() -> saveAddress(plan, saved, saved.edit(saved.otherName(), null), notice, Collections.emptyList()));
+    }
+
+    private void editAddress(String plan, ServerAddresses saved, boolean selected) {
+        boolean adding = !selected && !saved.both();
+        var box = fields();
+        var controls = new ArrayList<View>();
+        var local = new RadioButton(host);
+        var heading = new TextView(host);
+        if (adding) {
+            paragraph(box, R.string.address_current, saved.active()).setTextIsSelectable(true);
+            controls.add(action(box, R.string.address_change, R.string.address_change_label, saved.selected(),
+                    () -> editAddress(plan, saved, true)));
+            paragraph(box, R.string.address_label);
+            var group = new RadioGroup(host);
+            group.setOrientation(LinearLayout.HORIZONTAL);
+            var tailscale = new RadioButton(host);
+            for (var button : new RadioButton[]{local, tailscale}) {
+                button.setId(View.generateViewId());
+                button.setText(button == local ? R.string.address_local : R.string.address_tailscale);
+                button.setMinHeight(Math.round(48 * host.getResources().getDisplayMetrics().density));
+                group.addView(button, new RadioGroup.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                controls.add(button);
+            }
+            group.setOnCheckedChangeListener((v, id) -> heading.setText(host.getString(
+                    R.string.address_url, connection(id == local.getId() ? "tailscale" : "local"))));
+            group.check(saved.selected().equals("local") ? local.getId() : tailscale.getId());
+            box.addView(group);
+        } else {
+            String name = selected ? saved.selected() : saved.otherName();
+            heading.setText(host.getString(R.string.address_url, connection(name)));
+        }
+        var input = new EditText(host);
+        input.setId(View.generateViewId());
+        input.setSingleLine();
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setSaveEnabled(false);
+        input.setHint(R.string.address_hint);
+        if (!adding) input.setText((selected ? saved.active() : saved.other()).toString());
+        heading.setLabelFor(input.getId());
+        box.addView(heading);
+        box.addView(input);
+        controls.add(input);
+        var notice = notice(box);
+        paragraph(box, selected ? R.string.address_switch : R.string.address_check);
+        paragraph(box, R.string.address_http);
+        show(adding ? dialog(R.string.addresses, box, R.string.address_save)
+                : addressStep(plan, saved, box, R.string.address_save));
+        active.setCanceledOnTouchOutside(false);
+        submit(() -> {
+            notice.setVisibility(View.GONE);
+            URI url;
+            try {
+                url = PlannerApi.origin(input.getText().toString());
+            } catch (IllegalArgumentException invalid) {
+                input.setError(host.getString(R.string.invalid_origin));
+                input.requestFocus();
+                return;
+            }
+            if (url.equals(saved.local()) || url.equals(saved.tailscale())) {
+                input.setError(host.getString(R.string.address_distinct));
+                input.requestFocus();
+                return;
+            }
+            var labeled = adding
+                    ? ServerAddresses.single(saved.active(), local.isChecked() ? "local" : "tailscale") : saved;
+            var updated = labeled.edit(selected ? labeled.selected() : labeled.otherName(), url);
+            saveAddress(plan, saved, updated, notice, controls);
+        });
+    }
+
+    private TextView notice(LinearLayout box) {
+        var notice = new TextView(host);
+        notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        notice.setVisibility(View.GONE);
+        notice.setFocusableInTouchMode(true);
+        box.addView(notice);
+        return notice;
+    }
+
+    private void saveAddress(String plan, ServerAddresses saved, ServerAddresses updated,
+                             TextView notice, List<View> controls) {
+        var dialog = active;
+        var save = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        var cancel = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
+        if (!save.isEnabled()) return;
+        var label = save.getText();
+        dialog.setCancelable(false);
+        save.setEnabled(false);
+        save.setText(saved.both() && !updated.both() ? R.string.saving : R.string.address_checking);
+        cancel.setEnabled(false);
+        controls.forEach(control -> control.setEnabled(false));
+        Phone.addresses(host.getApplicationContext(), plan, saved, updated, (result, error) -> {
+            if (active != dialog || !dialog.isShowing()) return;
+            if (error == null) {
+                close();
+                return;
+            }
+            dialog.setCancelable(true);
+            save.setEnabled(true);
+            save.setText(label);
+            cancel.setEnabled(true);
+            controls.forEach(control -> control.setEnabled(true));
+            notice.setText(error);
+            notice.setVisibility(View.VISIBLE);
+            notice.requestFocus();
+        });
     }
 
     void local(Consumer<String> create) {

@@ -186,6 +186,9 @@ impl State {
         json!({
             "mode":if self.base.is_some() {"paired"} else {"local"},
             "device_id":self.device_id, "seq":self.generation,"generation":self.generation,"alarm_seq":self.alarm_generation,
+            // A receipt can confirm a revision newer than the last complete pull.
+            // Keep that lower bound separate from the incremental pull cursor.
+            "confirmed":self.after.max(self.flight.as_ref().and_then(|f| f.accepted.as_ref()).map(|r| r.seq)),
             "after":self.after,"epoch":self.epoch,"format":self.format,"protocol":SYNC_PROTOCOL,
             "pending":self.queue.len(),
             "blocked":self.queue.iter().filter(|a| a.blocked_by.is_some()).count(),

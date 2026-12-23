@@ -48,6 +48,7 @@
                 <Button style="@style/PhoneAction.Primary" android:id="@+id/open" android:text="@string/open" />
                 <Button style="@style/PhoneAction" android:id="@+id/update" android:text="@string/update" />
                 <Button style="@style/PhoneAction" android:id="@+id/refresh" android:text="@string/refresh" />
+                <Button style="@style/PhoneAction" android:id="@+id/addresses" android:text="@string/addresses" />
                 <Button style="@style/PhoneAction" android:id="@+id/join" android:text="@string/connect" />
                 <Button style="@style/PhoneAction" android:id="@+id/cancel_join" android:text="@string/cancel_join" />
                 <Button style="@style/PhoneAction" android:id="@+id/export" android:text="@string/export" />
@@ -63,8 +64,9 @@
                 <TextView style="@style/PhoneHint" android:id="@+id/alarm_hint" android:text="@string/background_hint" />
                 <Button style="@style/PhoneAction" android:id="@+id/notifications" android:text="@string/notification_settings" />
                 <Button style="@style/PhoneAction" android:id="@+id/timing" android:text="@string/timing_settings" />
-                <Button style="@style/PhoneAction" android:id="@+id/unpair" android:text="@string/unpair"
+                <Button style="@style/PhoneAction" android:id="@+id/disconnect" android:text="@string/disconnect"
                     android:layout_marginTop="24dp" />
+                <Button style="@style/PhoneAction" android:id="@+id/unpair" android:text="@string/unpair" />
             </LinearLayout>
             <LinearLayout android:id="@+id/storage" android:orientation="vertical" android:visibility="gone"
                 android:layout_width="match_parent" android:layout_height="wrap_content">

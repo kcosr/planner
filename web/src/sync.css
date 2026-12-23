@@ -76,6 +76,23 @@ button.syncControl {
   padding: 10px;
   text-align: left;
 }
+.syncDetails .segment button {
+  flex: 1;
+  min-height: 40px;
+  padding-inline: 6px;
+  font-size: 14px;
+}
+.syncDetails .segment [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--sel);
+}
+button.addressLink {
+  justify-content: space-between;
+  min-height: 46px;
+  border-block: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--accent);
+}
 .syncVersions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

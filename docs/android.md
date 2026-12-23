@@ -12,15 +12,33 @@ To open **This phone**, go to **Settings → Encrypted backup and phone settings
 
 ## Pair your phone
 
-1. [Run Planner](../README.md#run-locally) on a machine the phone can reach. For example, if its LAN address is `192.168.1.25`, use `planner serve --listen 192.168.1.25:4180`. On the phone, `localhost` means the phone itself. For a DNS name or TLS reverse proxy, configure the server's `--origin` to match the address you enter.
+1. [Run Planner](../README.md#run-locally) on a machine the phone can reach. For one LAN address, use a command like `planner serve --listen 192.168.1.25:4180`. For two addresses, see [LAN and Tailscale](server.md#lan-and-tailscale). On the phone, `localhost` means the phone itself. For a DNS name or TLS reverse proxy, configure the server's `--origin` to match the address you enter.
 2. Issue a code from **Devices and agents** on a paired device, or run `planner pair` with the same database path as the server. The first start of a new server also prints one. Each code works once for five minutes.
 3. Choose **Connect to Planner**. Enter the origin including `http://` or `https://`, without a path, give the phone a recognizable name and enter the six digits. Tap **Pair and open Planner**.
-4. Planner uses your device lock for recovery when available. If prompted, choose a recovery passphrase and keep it safe. **Skip recovery setup** leaves no way to unlock this copy if the server rejects the registration later.
+4. Planner uses your device lock for recovery when available. If prompted, choose a recovery passphrase and keep it safe. If you choose **Skip recovery setup**, you cannot unlock this copy after revocation or [keep a private copy](#keep-a-private-copy) on this installation.
 5. Wait for the plan to open. If the download was interrupted, reconnect and choose **Sync now**. Allow notifications if you want reminders while Planner is closed.
 
 The WebView loads the installed interface. Native code handles the connection and keeps the device credential out of JavaScript. Use plain HTTP only on a trusted network. An observer can read plan data or copy credentials. For HTTPS, use a certificate the phone trusts. See the [server guide](server.md) for network setup.
 
+**Update the server first**, then install the APK over the existing app. Keep your app data and pairing. Even with one saved address, the updated app checks the server before sending the phone’s credential or plan. An older server can lack this check even on sync protocol 5. Sync pauses until verification succeeds and the protocol versions match. You can keep working offline.
+
 **Upgrading from the online-only app** also requires a complete first download. The phone can still deliver previously downloaded reminders while waiting for that first copy. Check both background switches in **This phone** after upgrading.
+
+### Switch between Local and Tailscale
+
+Tap the cloud beside the bell to open **Sync details**. With both addresses saved, tap **Local** or **Tailscale** to switch and sync immediately. The phone remembers your choice for both foreground and background sync. You keep the same plan, drafts, pending edits, differences and reminders.
+
+Both addresses must lead to the same running Planner server. If you’re already paired, keep your pairing. For [two IP addresses](server.md#lan-and-tailscale), leave the server’s `--origin` or `PLANNER_ORIGIN` unset. Setting one hostname there makes that URL the only one Planner accepts, even when the IP addresses reach the same machine.
+
+1. In **Sync details**, tap **Add another address**. You can also open **Settings → This phone → Server addresses**.
+2. Correct the **Local** or **Tailscale** label for your current address if needed. Enter the other URL, including `http://` or `https://` and any nonstandard port. Use HTTP only on a trusted network, regardless of the label.
+3. Tap **Check and save**. Only the new address needs to be reachable. Saving a second address leaves the current one selected.
+
+In **Server addresses**, use **Change address** to replace either URL, including the original. A failed check keeps the old URL. Replacing the selected address starts a sync. To remove an address, first select the one to keep in **Sync details**. Open **Server addresses**, tap **Remove** on the other and confirm. Your pairing and data stay intact.
+
+Planner never switches automatically or starts Tailscale. If the selected address is unavailable, keep working offline. Turn on Tailscale separately if needed, then tap **Sync now** or select the other address.
+
+The MCP URL you can copy from **Devices and agents** follows your selection. Agents you already configured keep their own URLs.
 
 ### Bring a private plan into a shared plan
 
@@ -28,7 +46,7 @@ From **This phone**, tap **Connect to Planner** and pair. You can keep working l
 
 In **Review import**, check the server address, counts and reminder examples. For each conflicting list name, choose the existing list or rename the incoming one. For example, both plans may have an Inbox. Rename a saved view if another saved view has that name. A list and a saved view can share a name. Matching tag names usually share a tag. If a saved view uses the two tags in different filter groups, choose a distinct name for the incoming tag so the view keeps its meaning. A matching task title alone never combines tasks.
 
-When recovering a previous copy, Planner skips identical items. If the server was restored to an earlier point or the copy came from a different server history, compare the versions even for items that had already synced. The phone may have the newer copy. The preview counts include optional copies. Both groups below start unchecked.
+When recovering a previous copy, Planner skips identical items and includes new phone work. If the server was restored to an earlier point or the copy came from a different server history, compare the versions even for items that had already synced. The phone may have the newer copy. The preview counts include optional copies. Both groups below start unchecked.
 
 - **Different versions** shows phone edits to tasks, appointments, lists, tags and saved views. Check the proposed copy names and any changes to names, colors, **Keep on list** or filters. Select the versions you want to import as separate copies. Existing server records stay unchanged.
 - **Missing from the server** shows previously synced tasks, appointments, lists, tags and saved views that the server no longer has. Someone may have deleted them intentionally. Select only the records you want to restore as new copies. Planner also includes any lists and tags needed by imported items and saved views.
@@ -72,14 +90,22 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-[Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can ask to display a task, list, Day or Calendar. Finish any current edit before opening an offer. Dismissing an offer leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
-
-Task estimates use sync protocol 5. Repeating Day entries arrived in protocol 4. Update the server and Android app together. Android 0.3.1 uses protocol 3. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+[Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can ask to display a task, list, Day or Calendar. Finish any current edit before opening an offer. Dismissing an offer or switching addresses clears the offer and leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
-- If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
-- If the server rejects this registration, the server was restored, or the phone loses access to its credential, Planner can lock the local copy and pause reminders. Choose **Recover a private copy** and verify the original device lock or recovery passphrase. Check the recovered work, export a backup and pair again when ready. A new pairing code alone cannot unlock a rejected copy.
-- **Unpair this phone** revokes the registration and removes the local plan, including unsynced changes and any original copy saved during import. Check the counts first. Use **Sync first** or export a backup before proceeding. If the server cannot confirm revocation, **Forget locally** removes the phone copy. Revoke the old registration from another paired device. **Delete local copy** permanently discards a locked copy.
+- If you see **Couldn’t verify this Planner server**, check the URL, the server’s [origin setting](server.md#lan-and-tailscale), server version, HTTPS certificate and both clocks. Tap **Sync now** or [change the address](#switch-between-local-and-tailscale). A failed check alone leaves your copy and local reminders available.
+- If Planner asks for an update, [update the server first](#pair-your-phone), then the app. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
+
+### Keep a private copy
+
+If the old server is gone or [a rebuild](server.md#rebuilding-the-server) requires a new pairing, check whether you can still open your plan.
+
+- **Plan opens.** In **This phone**, choose **Stop syncing and keep a private copy**. Review pending changes and any uploads awaiting confirmation. A sent change may already be on the server. Confirm and verify your original device lock or recovery passphrase. If verification is unavailable, the pairing stays intact. Use **Export backup** to save your work.
+- **Plan locked.** Planner pauses reminders and locks the plan if it verifies a revocation, a new database history or a rollback. Losing the phone credential can also lock the plan. Choose **Recover a private copy** and verify the original device lock or recovery passphrase. A new pairing code alone cannot unlock it.
+
+Both actions keep your saved work and differences for review. They remove the phone’s credential and saved addresses, stop pending uploads and clear Undo. Revoke any remaining old registration from another paired device. Check the private plan, [export a backup](#backups) and [review an import](#bring-a-private-plan-into-a-shared-plan) when ready to reconnect.
+
+**Unpair this phone** revokes the registration and **removes the local plan**, including unsynced changes and any original copy saved during import. Check the counts first. Use **Sync first** or export a backup before proceeding. If the server cannot confirm revocation, **Forget locally** removes the phone copy. Revoke the old registration from another paired device. **Delete local copy** permanently discards a locked copy.
 
 ## Share to Planner
 
@@ -142,7 +168,7 @@ A background notification has up to three buttons. They work offline and use the
 - If you snooze offline and the phone wakes late, the alert still rings within the usual 30 minutes, even if a sync ran first. Dismissing the alert or snoozing it to a later time on another device takes its place. If another device snoozed it to an earlier time, this phone still rings once at the last time you chose here.
 - Dismissing a snooze on this phone before syncing cancels it, even offline. If the snooze is already under review, resolve the difference in **Sync details** first, then dismiss the reminder.
 - If you tap a button just as the alert changes, Planner saves nothing and says that the reminder changed.
-- If the phone's registration is rejected or you replace its plan, Planner removes the notifications. Their buttons can no longer change anything.
+- If Planner locks the phone’s copy or you replace its plan, Planner removes the notifications. Their buttons can no longer change anything.
 - Alerts delivered before the first complete download only open Planner.
 
 ## Build and verify
@@ -187,4 +213,4 @@ adb -s emulator-5554 shell am instrument -w -e plannerDisposableEmulator true \
 
 If a run is interrupted while the PIN is set, discard that emulator.
 
-On a physical test phone, also check an update over 0.2.6 with unsent edits, airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, notification buttons from the lock screen, denied permissions, real LAN sync, changes on two devices and recovery after revocation.
+On a physical test phone, also check an update over 0.2.6 with unsent edits, airplane-mode cold launch, local editing after a restart, share and Back, alarms across reboot, notification buttons from the lock screen, denied permissions, switching between the LAN and Tailscale with Tailscale on and off, changes on two devices and recovery after revocation.

@@ -1602,6 +1602,8 @@ dependencies = [
  "chrono-tz",
  "clap",
  "hex",
+ "hkdf",
+ "hmac",
  "include_dir",
  "jsonschema",
  "mime_guess",

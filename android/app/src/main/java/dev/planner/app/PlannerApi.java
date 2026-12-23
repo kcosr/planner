@@ -20,7 +20,7 @@ import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 
-/** Native calls always go to the paired origin, without following redirects. */
+/** Native calls never follow redirects, even during verification. */
 final class PlannerApi {
     record Identity(String id, String token) {
         @Override public String toString() { return id; }
@@ -76,12 +76,17 @@ final class PlannerApi {
 
     private static Response request(URI origin, String path, String token, String payload, String operation)
             throws IOException {
-        HttpURLConnection call = (HttpURLConnection) origin.resolve(path).toURL().openConnection();
+        boolean probe = path.equals("/api/sync/verify");
+        // The native client uses bearer headers only. Never allow an ambient cookie jar
+        // to add credentials to a check of a previously unknown address.
+        if (probe && (token != null || java.net.CookieHandler.getDefault() != null)) throw new IOException();
+        long started = System.nanoTime();
+        HttpURLConnection call = HttpRoute.connect(origin, path);
         try {
             call.setInstanceFollowRedirects(false);
             call.setUseCaches(false);
-            call.setReadTimeout(12_000);
-            call.setConnectTimeout(8_000);
+            call.setReadTimeout(probe ? 4_000 : 12_000);
+            call.setConnectTimeout(probe ? 4_000 : 8_000);
             call.setRequestProperty("Accept", "application/json");
             if (token != null) call.setRequestProperty("Authorization", "Bearer " + token);
             if (payload != null) {
@@ -98,16 +103,30 @@ final class PlannerApi {
                 try (var out = call.getOutputStream()) { out.write(bytes); }
             }
             int status = call.getResponseCode();
+            if (probe && status != 200) throw new Rejected(status, null);
             if (status < 200 || status >= 300) throw rejected(call, status);
             try (InputStream in = call.getInputStream(); var bytes = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];
                 int size;
-                while ((size = in.read(buffer)) != -1) bytes.write(buffer, 0, size);
+                while ((size = in.read(buffer)) != -1) {
+                    if (probe && (bytes.size() + size > 4096 || System.nanoTime() - started > 8_000_000_000L)) {
+                        throw new AddressProof.Failure("Couldn’t verify this Planner server.");
+                    }
+                    bytes.write(buffer, 0, size);
+                }
                 return new Response(call.getHeaderField("Set-Cookie"), bytes.toString("UTF-8"));
             }
         } finally {
-            call.disconnect();
+            HttpRoute.close(call);
         }
+    }
+
+    static JSONObject addressCheck(URI origin, JSONObject proof) throws IOException, JSONException {
+        String reply = request(origin, "/api/sync/verify", null, proof.toString()).body.trim();
+        // The server returns exactly one flat object containing UUID, hex, integer and boolean.
+        // Keep deeply nested responses away from Android's recursive JSON parser.
+        if (!reply.matches("\\{[^{}\\[\\]]*\\}")) throw new JSONException("Invalid verification response");
+        return new JSONObject(reply);
     }
 
     static Identity pair(URI origin, String name, String code) throws IOException, JSONException {
@@ -219,7 +238,7 @@ final class PlannerApi {
 
         void listen(URI origin, Identity device, LongConsumer signal, Consumer<String> display) throws IOException {
             String path = "/api/sync/events" + (display == null ? "" : "?display=1");
-            var call = (HttpURLConnection) origin.resolve(path).toURL().openConnection();
+            var call = HttpRoute.connect(origin, path);
             stream = call;
             try {
                 if (stopped) return;
@@ -237,7 +256,7 @@ final class PlannerApi {
             } finally {
                 latestDisplay = null;
                 stream = null;
-                call.disconnect();
+                HttpRoute.close(call);
             }
         }
 

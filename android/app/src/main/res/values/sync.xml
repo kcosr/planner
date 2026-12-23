@@ -2,4 +2,33 @@
     <string name="sync_channel">Sync and recovery</string>
     <string name="sync_locked">Planner reminders paused. Open Planner to recover this phone.</string>
     <string name="sync_review">Open Planner to review changes that need your attention.</string>
+
+    <string name="addresses">Server addresses</string>
+    <string name="addresses_unreadable">Could not read the saved addresses. Keep your plan on this phone and export a backup from This phone.</string>
+    <string name="address_local">Local</string>
+    <string name="address_tailscale">Tailscale</string>
+    <string name="address_current">Current address\n%1$s</string>
+    <string name="address_label">Label for the current address</string>
+    <string name="address_selected">Using %1$s\n%2$s</string>
+    <string name="address_other">%1$s\n%2$s</string>
+    <string name="address_url">%1$s URL</string>
+    <string name="address_hint">http:// or https://</string>
+    <string name="address_change">Change address</string>
+    <string name="address_change_label">Change %1$s address</string>
+    <string name="address_remove">Remove</string>
+    <string name="address_remove_label">Remove %1$s</string>
+    <string name="address_remove_hint">Remove this address from this phone?\n\n%1$s\n\nYour plan and pairing stay intact. Planner will keep using %2$s.</string>
+    <string name="address_keep">To remove an address, first select the one to keep in Sync details.</string>
+    <string name="address_save">Check and save</string>
+    <string name="address_checking">Checking server…</string>
+    <string name="address_distinct">Enter a different URL for the same Planner server.</string>
+    <string name="address_check">Only the new address needs to be online. Planner will check that it reaches the same server and keep using your current address.</string>
+    <string name="address_switch">Planner will check that the new address reaches the same server, then switch to it and sync.</string>
+    <string name="address_http">Use HTTP only on a trusted network. Others could read or change your plan and capture your credentials. Choosing the Tailscale label does not start a VPN.</string>
+
+    <string name="disconnect">Stop syncing and keep a private copy</string>
+    <string name="stop_sync">Stop syncing</string>
+    <string name="disconnect_hint">This phone will keep a private copy of your plan, saved edits and differences. Undo and delivery of pending changes will end. A change already sent may be on the server.\n\nThis removes the saved addresses and pairing from this phone. Revoke the old registration separately if it still exists. To sync again, pair and review the import.\n\nConfirm your identity to continue.</string>
+    <string name="disconnect_auth">Verify your device lock to stop syncing and keep a private copy on this phone.</string>
+    <string name="disconnect_unavailable">Could not confirm the original device lock or recovery passphrase. Your pairing and plan are unchanged. You can export an encrypted backup.</string>
 </resources>

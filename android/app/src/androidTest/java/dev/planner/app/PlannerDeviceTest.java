@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -94,6 +95,10 @@ public class PlannerDeviceTest {
     }
 
     private void complete(Consumer<Phone.Done> start) {
+        assertNull(phoneError(start));
+    }
+
+    private String phoneError(Consumer<Phone.Done> start) {
         var finished = new AtomicBoolean();
         var problem = new AtomicReference<String>();
         runner.runOnMainSync(() -> start.accept((result, error) -> {
@@ -101,7 +106,7 @@ public class PlannerDeviceTest {
             finished.set(true);
         }));
         await("phone operation", finished::get);
-        assertNull(problem.get());
+        return problem.get();
     }
 
     private void await(String what, BooleanSupplier test) {
@@ -324,13 +329,25 @@ public class PlannerDeviceTest {
         assertFalse(Reminders.background(app));
     }
 
-    @Test public void nativeCredentialNeverEntersWebViewAndRevocationLocksCopy() throws Exception {
-        String token = "native_" + UUID.randomUUID();
-        String baseline = "{\"device_id\":\"" + registration + "\",\"epoch\":\"" + UUID.randomUUID()
+    private final class PairedPlan {
+        final String token = "native_" + UUID.randomUUID();
+        final String epoch = UUID.randomUUID().toString();
+        final TestServer.Reply pairing = TestServer.Reply.json(
+                "{\"id\":\"" + registration + "\",\"token\":\"" + token + "\"}");
+        final TestServer.Reply baseline = TestServer.Reply.json(
+                "{\"device_id\":\"" + registration + "\",\"epoch\":\"" + epoch
                 + "\",\"seq\":1,\"alarm_seq\":1,\"format\":9,\"protocol\":5,\"complete\":true,"
                 + "\"after\":null,\"settings\":{\"zone\":\"UTC\"},\"items\":[],\"views\":[],\"tags\":[],"
                 + "\"lists\":[{\"id\":\"" + UUID.randomUUID() + "\",\"name\":\"Inbox\",\"revision\":1,\"order\":0}],"
-                + "\"removed\":{\"items\":[],\"lists\":[],\"tags\":[],\"views\":[],\"settings\":[]}}";
+                + "\"removed\":{\"items\":[],\"lists\":[],\"tags\":[],\"views\":[],\"settings\":[]}}");
+
+        TestServer.Reply verify(TestServer.Request request, boolean revoked) {
+            return ProofServer.verified(request, new PlannerApi.Identity(registration, token), epoch, 1, revoked);
+        }
+    }
+
+    @Test public void nativeCredentialNeverEntersWebViewAndRevocationLocksCopy() throws Exception {
+        var plan = new PairedPlan();
         var granted = new AtomicBoolean(true);
         var authorization = new AtomicReference<String>();
         var displayAuthorization = new AtomicReference<String>();
@@ -339,13 +356,14 @@ public class PlannerDeviceTest {
         try (var server = new TestServer(request -> {
             if (request.path().equals("/api/pair")) {
                 form.set(request.body());
-                return TestServer.Reply.json("{\"id\":\"" + registration + "\",\"token\":\"" + token + "\"}");
+                return plan.pairing;
             }
+            if (request.path().equals("/api/sync/verify")) return plan.verify(request, !granted.get());
             if (!granted.get()) return new TestServer.Reply(401, "Content-Type: application/json",
                     "{\"error\":{\"code\":\"unauthorized\",\"message\":\"Pair this device\"}}");
             if (request.path().startsWith("/api/sync/pull")) {
                 authorization.set(request.headers().get("Authorization"));
-                return TestServer.Reply.json(baseline);
+                return plan.baseline;
             }
             if (request.path().equals("/api/sync/events") || request.path().equals("/api/sync/events?display=1")) {
                 if (request.path().endsWith("?display=1")) displayAuthorization.set(request.headers().get("Authorization"));
@@ -359,12 +377,12 @@ public class PlannerDeviceTest {
             launch();
             workspace();
             assertTrue(form.get().contains("031415"));
-            assertEquals("Bearer " + token, authorization.get());
+            assertEquals("Bearer " + plan.token, authorization.get());
             await("visible page subscribed to display requests", () -> displayAuthorization.get() != null);
-            assertEquals("Bearer " + token, displayAuthorization.get());
+            assertEquals("Bearer " + plan.token, displayAuthorization.get());
             assertFalse(requestedUI.get());
-            assertFalse(Device.storage(app).getAll().toString().contains(token));
-            assertEquals(token, Device.current(app).credential(app).token());
+            assertFalse(Device.storage(app).getAll().toString().contains(plan.token));
+            assertEquals(plan.token, Device.current(app).credential(app).token());
             awaitUi("no paired origin cookie", () -> CookieManager.getInstance().getCookie(server.origin() + "/") == null);
             runner.runOnMainSync(() -> Phone.setBackground(app, false));
             assertFalse(Phone.background(app));
@@ -378,9 +396,115 @@ public class PlannerDeviceTest {
             assertNull(Device.current(app));
             assertFalse(Recovery.matches(app, "incorrect phrase"));
             assertTrue(Recovery.matches(app, "disposable recovery test"));
-            complete(done -> Phone.recover(app, done));
+            complete(done -> Phone.recover(app, Phone.status(app).optString("planKey"), done));
             workspace();
             assertEquals("local", Phone.mode(app));
+        }
+    }
+
+    private void assertPendingOn(Device device, String planKey, String connection, TestServer server) throws Exception {
+        var status = request("status", new JSONObject());
+        assertTrue(status.getBoolean("twoAddresses"));
+        assertEquals(connection, status.getString("connection"));
+        assertEquals(server.origin().toString(), status.getString("origin"));
+        assertEquals(planKey, status.getString("planKey"));
+        assertEquals(1, status.getInt("pending"));
+        assertEquals(device, Device.current(app));
+        assertEquals(server.origin(), ServerAddresses.load(app, device).active());
+    }
+
+    @Test public void switchingAddressesRetriesTheSamePendingSaveAndKeepsOnePairing() throws Exception {
+        var plan = new PairedPlan();
+        var pairings = new AtomicInteger();
+        class Address {
+            final AtomicInteger verified = new AtomicInteger();
+            volatile boolean refusing, refused, sentBeforeVerification;
+            volatile TestServer.Request upload;
+
+            TestServer.Reply reply(TestServer.Request request) {
+                if (request.path().equals("/api/pair")) {
+                    pairings.incrementAndGet();
+                    return plan.pairing;
+                }
+                if (request.path().equals("/api/sync/verify")) {
+                    var proof = plan.verify(request, false);
+                    if (refusing) {
+                        refused = true;
+                        return new TestServer.Reply(401, "Content-Type: application/json", "{}");
+                    }
+                    verified.incrementAndGet();
+                    return proof;
+                }
+                if (refusing || verified.get() == 0) sentBeforeVerification = true;
+                if (request.path().startsWith("/api/sync/pull")) return plan.baseline;
+                if (request.path().equals("/api/sync/push")) upload = request;
+                // Leave delivery uncertain so the next address has to retry it.
+                return new TestServer.Reply(503, "Content-Type: text/plain", "");
+            }
+        }
+        var home = new Address();
+        var away = new Address();
+        try (var local = new TestServer(home::reply); var tailscale = new TestServer(away::reply)) {
+            Recovery.setPassphrase(app, "disposable recovery test");
+            complete(done -> Phone.pair(app, local.origin(), "Test phone", "031415", done));
+            await("initial download", () -> Phone.status(app).optLong("lastSync") > 0
+                    && !Phone.status(app).optBoolean("syncing"));
+            var device = Device.current(app);
+            var original = ServerAddresses.load(app, device);
+            var planKey = Phone.status(app).getString("planKey");
+            assertFalse(request("status", new JSONObject()).getBoolean("twoAddresses"));
+
+            home.refusing = true;
+            command("create_task", new JSONObject().put("id", item).put("list_id", list()).put("title", "Offline"));
+            await("unverified 401", () -> home.refused && !Phone.status(app).optBoolean("syncing"));
+            assertEquals("paired", Phone.mode(app));
+            assertNull(home.upload);
+            assertNotNull("An unverified refusal cannot confirm unpairing",
+                    phoneError(done -> Phone.unpair(app, false, done)));
+            var both = original.edit("tailscale", tailscale.origin());
+            away.refusing = true;
+            assertNotNull(phoneError(done -> Phone.addresses(app, planKey, original, both, done)));
+            assertTrue(away.refused);
+            assertEquals(device, Device.current(app));
+            assertEquals(original, ServerAddresses.load(app, device));
+            away.refusing = false;
+            complete(done -> Phone.addresses(app, planKey, original, both, done));
+            assertPendingOn(device, planKey, "local", local);
+            int checks = away.verified.get();
+            assertTrue("Verify before saving", checks > 0);
+            assertNull(away.upload);
+
+            assertTrue(reply("selectAddress", new JSONObject().put("connection", "tailscale")).getBoolean("result"));
+            await("first upload", () -> away.upload != null && !Phone.status(app).optBoolean("syncing"));
+            assertTrue("Verify again for sync", away.verified.get() > checks);
+            assertEquals("Bearer " + plan.token, away.upload.headers().get("Authorization"));
+            assertPendingOn(device, planKey, "tailscale", tailscale);
+            try (var reopened = new PlanStore(app)) {
+                assertTrue(reopened.binding().matches(device));
+                assertEquals(planKey, reopened.binding().key());
+                assertEquals(away.upload.body(), Engine.apply(reopened.read(), "attempt", new JSONObject()).result());
+            }
+
+            checks = home.verified.get();
+            home.refusing = false;
+            assertTrue(reply("selectAddress", new JSONObject().put("connection", "local")).getBoolean("result"));
+            await("retried upload", () -> home.upload != null && !Phone.status(app).optBoolean("syncing"));
+            assertTrue("Verify before retry", home.verified.get() > checks);
+            assertEquals(away.upload.body(), home.upload.body());
+            assertFalse(home.sentBeforeVerification || away.sentBeforeVerification);
+            assertEquals(1, pairings.get());
+            assertPendingOn(device, planKey, "local", local);
+            var items = request("snapshot", new JSONObject()).getJSONArray("items");
+            assertEquals(1, items.length());
+            assertEquals(item, items.getJSONObject(0).getString("id"));
+
+            assertTrue(Recovery.matches(app, "disposable recovery test"));
+            complete(done -> Phone.disconnect(app, planKey, done));
+            assertEquals("local", Phone.mode(app));
+            assertNull(Device.current(app));
+            assertEquals(original, ServerAddresses.load(app, device));
+            var copy = request("snapshot", new JSONObject()).getJSONArray("items");
+            assertEquals("Offline", copy.getJSONObject(0).getString("title"));
         }
     }
 
@@ -428,12 +552,16 @@ public class PlannerDeviceTest {
                 + "\",\"title\":\"Atlas\",\"body\":\"Draft FAQ\"}";
     }
 
-    private JSONObject request(String method, JSONObject body) throws Exception {
+    private JSONObject reply(String method, JSONObject body) {
         var response = new AtomicReference<JSONObject>();
         runner.runOnMainSync(() -> Phone.request(app, method, body, response::set));
         await(method, () -> response.get() != null);
         assertFalse(response.get().toString(), response.get().has("error"));
-        return response.get().getJSONObject("result");
+        return response.get();
+    }
+
+    private JSONObject request(String method, JSONObject body) throws Exception {
+        return reply(method, body).getJSONObject("result");
     }
 
     private void recheck() {

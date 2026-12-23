@@ -142,6 +142,7 @@ export function DisplayRequests({
   }
   useLayoutEffect(() => {
     const stop = onDisplay((id) => {
+      if (id === null) return clear()
       if (document.hidden || active.current?.id === id) return
       clear()
       const request = { id, expires: Date.now() + 60000 }

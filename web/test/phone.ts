@@ -18,6 +18,14 @@ export class Phone {
   private token = ''
   readonly network: string[] = []
   readonly displayActions: string[] = []
+  readonly server = {
+    origin: '',
+    connection: 'local',
+    twoAddresses: false,
+    switching: false,
+    problem: '',
+    syncing: false,
+  }
   refreshes = 0
   private displayStream?: AbortController
   now = Date.parse('2030-02-01T08:00:00Z')
@@ -27,6 +35,7 @@ export class Phone {
   constructor(page: Page, planner: Planner) {
     this.page = page
     this.planner = planner
+    this.server.origin = planner.origin
     this.db.exec('CREATE TABLE plan(id INTEGER PRIMARY KEY, state TEXT)')
     page.on('request', (r) => {
       if (new URL(r.url()).pathname.startsWith('/api/')) this.network.push(r.url())
@@ -76,11 +85,11 @@ export class Phone {
     this.run('edit', { operation_id: randomUUID(), action: 'batch', body: { steps } })
   }
 
-  async notify() {
-    await this.page.evaluate(() => {
+  async notify(event: { event: 'changed' | 'display_clear' } | { display: string } = { event: 'changed' }) {
+    await this.page.evaluate((event) => {
       const port = window.PlannerAndroid as unknown as { onmessage: (e: { data: string }) => void }
-      port.onmessage({ data: JSON.stringify({ event: 'changed' }) })
-    })
+      port.onmessage({ data: JSON.stringify(event) })
+    }, event)
   }
 
   // Forward only display hints. Deliberately hold change signals until the
@@ -101,10 +110,7 @@ export class Phone {
         buffer += Buffer.from(value).toString()
         const id = buffer.match(/event: display\ndata: ([-a-f0-9]+)\n/)?.[1]
         if (!id) continue
-        await this.page.evaluate((display) => {
-          const port = window.PlannerAndroid as unknown as { onmessage: (e: { data: string }) => void }
-          port.onmessage({ data: JSON.stringify({ display }) })
-        }, id)
+        await this.notify({ display: id })
         return
       }
     }
@@ -152,7 +158,7 @@ export class Phone {
     await this.notify()
   }
 
-  async open(paired = false) {
+  async open(paired = false, methods: Record<string, (body: Record<string, unknown>) => object> = {}) {
     if (paired) {
       const registration = await fetch(this.planner.origin + '/api/pair', {
         method: 'POST',
@@ -164,7 +170,8 @@ export class Phone {
       this.run('pull', await this.sync('pull'))
     } else this.run('init', { zone: 'UTC' })
     await this.page.clock.setFixedTime(this.now)
-    await this.page.exposeFunction('phoneRequest', async (method: string, arg: unknown) => {
+    await this.page.exposeFunction('phoneRequest', async (method: string, arg: Record<string, unknown>) => {
+      if (Object.hasOwn(methods, method)) return methods[method](arg)
       if (method === 'requestShare') return { result: true }
       if (method === 'refresh' && this.displayStream) {
         this.refreshes++
@@ -191,6 +198,7 @@ export class Phone {
             lastSync: paired ? this.now : 0,
             problem: '',
             syncing: false,
+            ...(paired && this.server),
             enabled: true,
             through: this.now + 30 * 86400000,
           },

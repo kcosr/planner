@@ -823,6 +823,19 @@ fn invalid_feeds_and_late_receipts_cannot_replace_the_last_complete_generation()
 }
 
 #[test]
+fn address_check_includes_receipts_without_advancing_the_pull_cursor() {
+    let mut state = paired(json!([item("A", "", 40)]));
+    update(&mut state, "B", "");
+    let message = attempt(&mut state);
+    assert_eq!(get(&mut state, "status")["confirmed"], 40);
+    ack(&mut state, &message, 41, true);
+    let status = get(&mut state, "status");
+    assert_eq!(status["after"], 40);
+    assert_eq!(status["confirmed"], 41);
+    assert_eq!(status["awaiting_pull"], true);
+}
+
+#[test]
 fn changed_deadline_needs_a_fresh_decision_before_sync() {
     let mut base = item("A", "", 40);
     let mut s = paired(json!([base]));
