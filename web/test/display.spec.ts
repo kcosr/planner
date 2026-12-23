@@ -471,3 +471,26 @@ phoneTest(
     expect(phone.snapshot.views).toHaveLength(0)
   },
 )
+
+test('a displayed filter leaves the hand-built filter available from Everything', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  await planner.op('create_list', { name: 'Work' })
+  await planner.op('create_list', { name: 'Daily' })
+  await planner.op('create_tag', { name: 'call' })
+  const custom = button(page, 'Custom filter…')
+  await custom.click()
+  const dialog = page.getByRole('dialog', { name: 'Custom filter' })
+  await button(dialog, 'Work').click()
+  await button(dialog, 'Apply').click()
+  await agent.show({ screen: 'lists', filter: { exclude_lists: ['Daily'] }, tag: 'call' })
+  await expect(page.locator('.activeView')).toHaveText('Except Daily')
+  await expect(button(page, 'Clear tag')).toBeVisible()
+  await button(page, 'Everything').click()
+  await expect(button(page, 'Clear tag')).toHaveCount(0)
+  await custom.click()
+  await expect(button(dialog, 'Work')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(dialog, 'Daily')).toHaveAttribute('aria-pressed', 'false')
+})

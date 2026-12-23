@@ -15,7 +15,7 @@ import {
   type Plan,
 } from './calendar.ts'
 import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type RawCompletion } from './deadlines.ts'
-import { openTasksOnly } from './viewRules.ts'
+import { customLabel, openTasksOnly } from './viewRules.ts'
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
@@ -231,6 +231,21 @@ export function customView(v: RawFilter, c: FilterCatalog): View | undefined {
     return
   return { name: 'Custom filter', ...filter }
 }
+// An exclusion for a deleted label can never match. Drop just that rule
+// from an active filter. An incoming agent request must still resolve in full.
+export function localFilter(v: RawFilter, c: FilterCatalog) {
+  const lists = new Set(c.lists.map((l) => l.id))
+  const tags = new Set(c.tags.map((t) => t.id))
+  const exclude_lists = v.exclude_lists.filter((id) => lists.has(id))
+  const tags_none = v.tags_none.filter((id) => tags.has(id))
+  const rules =
+    exclude_lists.length === v.exclude_lists.length && tags_none.length === v.tags_none.length
+      ? v
+      : { ...v, exclude_lists, tags_none }
+  const view = customView(rules, c)
+  if (view && customLabel(view)) return { rules, view }
+}
+
 export function customRules(v: View, c: FilterCatalog): RawFilter {
   const ids = (records: Label[]) => {
     const byName = new Map(records.map((x) => [x.name, x.id]))

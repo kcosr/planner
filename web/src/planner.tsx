@@ -18,7 +18,14 @@ import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
-import { customRules, customView, type Confirmation, type List, type RawFilter, type SaveOptions } from './records'
+import {
+  customRules,
+  localFilter,
+  type Confirmation,
+  type List,
+  type RawFilter,
+  type SaveOptions,
+} from './records'
 import {
   complete as completeOccurrence,
   completedMessage,
@@ -432,9 +439,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     viewChoice(start.route.custom ?? start.route.viewId),
   )
   const setChoice = (value: string | RawFilter) => selectView(viewChoice(value))
-  const lastCustom = useRef<RawFilter>(undefined)
-  const custom = typeof choice === 'string' ? undefined : choice
-  const resolved = useMemo(() => custom && customView(custom, catalog), [custom, catalog.lists, catalog.tags])
+  const lastCustom = useRef(start.route.custom)
+  const lastRequest = useRef<RawFilter>(undefined)
+  const local = useMemo(
+    () => (typeof choice === 'string' ? undefined : localFilter(choice, catalog)),
+    [choice, catalog.lists, catalog.tags],
+  )
+  const custom = local?.rules
+  const resolved = local?.view
   const scope = resolved ?? views.find((v) => (v.id ?? v.name) === choice) ?? views[0]!
   const activeId = resolved ? draftView : (scope.id ?? scope.name)
   const tag = excludesTag(scope, tagFilter) ? '' : tagFilter
@@ -446,15 +458,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const activeList = shortcuts.includes(selectedId) ? undefined : selected
   useEffect(() => {
     if (!tag && filterId) selectTag(undefined)
-    if (custom) {
-      lastCustom.current = resolved ? custom : undefined
-      if (!resolved) {
-        // Losing a referenced label isn't a deliberate switch. Keep the
-        // field mounted so an unsent title in this list survives.
-        selectView({ value: 'Everything', key: draftView })
-        notify('Custom filter cleared because a list or tag is no longer available.')
-      }
-    } else if (activeId !== choice) selectView(viewChoice(activeId))
+    if (typeof choice !== 'string' && custom !== choice) {
+      // Losing a referenced label isn't a deliberate switch. Keep the
+      // field mounted so an unsent title in this list survives.
+      selectView({ value: custom ?? 'Everything', key: draftView })
+      if (lastCustom.current === choice) lastCustom.current = custom
+      if (lastRequest.current === choice) lastRequest.current = custom
+      if (!custom) notify('Custom filter cleared because a list or tag is no longer available.')
+    } else if (!custom && activeId !== choice) selectView(viewChoice(activeId))
     if (selectedId !== listId) selectList(selectedId)
   }, [tag, filterId, activeId, choice, custom, resolved, draftView, selectedId, listId])
   const [dayFilter, setDayFilter] = useState(start.route.dayFilter)
@@ -572,19 +583,26 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function chooseView(v: View) {
     close()
     setChoice(v.id ?? v.name)
-    if (!custom || v !== views[0]) setTag('')
+    setTag('')
+    reveal(undefined)
+  }
+  function clearCustom() {
+    close()
+    setChoice('Everything')
     reveal(undefined)
   }
   function openCustom() {
-    const previous = activeId === 'Everything' && lastCustom.current
-    configure((previous && customView(previous, catalog)) || scope)
+    // Prefer the owner's last hand-built filter over an agent's suggestion.
+    const previous = activeId === 'Everything' && (lastCustom.current ?? lastRequest.current)
+    configure((previous && localFilter(previous, catalog)?.view) || scope)
     popup('custom')
   }
   function applyCustom(v: View) {
     close()
     const rules = customLabel(v) ? customRules(v, catalog) : undefined
     lastCustom.current = rules
-    setChoice(rules ?? 'Everything')
+    lastRequest.current = undefined
+    if (!custom || !rules || viewChoice(custom).key !== viewChoice(rules).key) setChoice(rules ?? 'Everything')
     reveal(undefined)
   }
   function selectSource(list?: string) {
@@ -697,7 +715,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           draft,
           () => {
             browse('All tasks')
-            notify('List deleted')
+            const remaining = catalog.lists.filter((l) => l.id !== original.id)
+            notify(
+              custom && !localFilter(custom, { lists: remaining, tags: catalog.tags })
+                ? 'List deleted · Custom filter cleared'
+                : 'List deleted',
+            )
           },
           'delete',
         ),
@@ -1840,6 +1863,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     } else {
       const place = displayPlace(target, route, catalog, views, mobile)
       if (!place) return false
+      if (place.route.custom) lastRequest.current = place.route.custom
       display(place.route, place.filter)
       requestSection(target.section)
     }
@@ -2309,11 +2333,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                   <SlidersHorizontal />
                   <span className="clip">{customLabel(resolved)}</span>
                 </button>
-                <button
-                  aria-label="Clear custom filter"
-                  title="Clear custom filter"
-                  onClick={() => chooseView(views[0]!)}
-                >
+                <button aria-label="Clear custom filter" title="Clear custom filter" onClick={clearCustom}>
                   <X />
                 </button>
               </div>

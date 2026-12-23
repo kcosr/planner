@@ -53,9 +53,9 @@ This changes that Calendar section and its count only. **Lists → Unscheduled**
 
 Choose **Views → Custom filter…** in the sidebar. To see just **Daily** and **Holiday Travel** without errands, choose **Selected lists**, select both lists and add the existing tag `#errands` to **None of**. To hide Work but include new lists automatically, use **Everything except** and select **Work**. Leave at least one list available.
 
-**Apply** changes only this window. If you started with a saved view, its rules stay intact. Your selected list stays active if it still qualifies. Tap the filter summary in the header to edit the rules or **×** to clear them. From **Everything**, reopen **Custom filter…** to reuse the last rules in this window. **Reset** clears the form. Tap **Apply** with no rules to return to **Everything**.
+**Apply** changes only this window. If you started with a saved view, its rules stay intact. Your selected list stays active if it still qualifies. Tap the filter summary in the header to edit the rules or **×** to clear them. From **Everything**, reopen **Custom filter…** to reuse your last rules in this window, even after an agent shows a different filter. **Reset** clears the form. Tap **Apply** with no rules to return to **Everything**.
 
-The active filter survives a reload in this window. A new browser window or a fresh start of the Android app leaves it behind. To reuse the rules across devices, choose **Save as view**, give the view a name and tap **Save view**. A filter follows lists and tags through renames. If a deletion invalidates it, Planner clears it and tells you why.
+The active filter survives a reload in this window. A new browser window or a fresh start of the Android app leaves it behind. To reuse the rules across devices, choose **Save as view**, give the view a name and tap **Save view**. A filter follows lists and tags through renames. If an excluded list or tag is deleted, the other rules stay in effect. Planner clears an empty or invalid filter and tells you why.
 
 ### Saved view conditions
 
