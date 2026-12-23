@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react'
 import { Dialog, IconButton } from './app/ui'
+import { bundled } from './offline'
 import {
   at,
   clockZone,
@@ -169,7 +170,7 @@ export function Destinations({
   choose: (dest: Destination) => void
 }) {
   return (
-    <nav className="destinations" aria-label="Main">
+    <nav className="destinations" aria-label="Main" data-bundled={bundled || undefined}>
       {tabs.map((d) => (
         <button key={d} aria-current={selected === d ? 'page' : undefined} onClick={() => choose(d)}>
           {d === 'Lists' ? <ListTodo /> : d === 'Day' ? <Sun /> : <CalendarDays />}

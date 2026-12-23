@@ -28,7 +28,17 @@
   color: var(--sub);
   gap: var(--spacing);
 }
-.destinations button[aria-current] {
+/* Touch can leave :hover on the old tab after an agent switches screens. */
+.destinations button:hover:not([aria-current]) {
+  background: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .destinations:not([data-bundled]) button:hover:not([aria-current]) {
+    color: var(--ink);
+  }
+}
+.destinations button[aria-current],
+.destinations button[aria-current]:hover {
   color: var(--accent);
   background: var(--sel);
 }
@@ -946,7 +956,6 @@ dialog .finder {
     min-height: 49px;
   }
   .destinations button[aria-current] {
-    background: none;
     font-weight: 650;
   }
   .destinations button svg.lucide {
