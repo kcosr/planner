@@ -1,4 +1,4 @@
-//! Read a plan saved by 0.2.6. The server migrates its own rows with SQL. This
+//! Upgrade a saved phone plan. The server migrates its own rows with SQL. This
 //! reaches what only the phone holds, its private plans, retained copies and
 //! unsent edits. The saved bytes are the only copy of that work, so convert
 //! every place a record can appear and leave identifiers, receipts and an
@@ -9,6 +9,7 @@ use chrono::{Datelike, NaiveDate};
 
 pub(super) const FROM: i64 = 1;
 
+// Version 1 (0.2.6) needs a JSON conversion before the records can be read.
 pub(super) fn state(state: &mut Value) {
     for key in ["base", "recovery", "working"] {
         data(&mut state[key]);
@@ -19,7 +20,7 @@ pub(super) fn state(state: &mut Value) {
     if state["undo"].is_object() {
         action(&mut state["undo"]["action"]);
     }
-    state["version"] = json!(VERSION);
+    state["version"] = json!(2);
 }
 
 fn data(data: &mut Value) {
@@ -137,4 +138,35 @@ fn action(action: &mut Value) {
     }
     data(&mut action["before"]);
     data(&mut action["proposed"]);
+}
+
+// Version 2 phones gave each dragged routine date a new ID. Later edits,
+// reminders and the saved Undo may already use it. Detach the unchecked
+// date with that same ID, then reorder it in the same batch. Keep the
+// original in-flight bytes until the server settles that delivery.
+pub(super) fn day_reorders(state: &mut State) {
+    let undo = state.undo.iter_mut().map(|u| &mut u.action);
+    for action in state.queue.iter_mut().chain(undo) {
+        if action.action != "batch" {
+            continue;
+        }
+        let Some(steps) = action.body.get_mut("steps").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for mut step in std::mem::take(steps) {
+            if step["name"] == "reorder_day_entry"
+                && let Some(args) = step.get_mut("arguments").and_then(Value::as_object_mut)
+                && let Some(child) = args.remove("exception_id").filter(|v| !v.is_null())
+            {
+                let series = args.insert("id".into(), child.clone());
+                let revision = args.insert("expected_revision".into(), json!(0));
+                let day = args.remove("occurrence");
+                steps.push(json!({"name":"reopen_day_entry","arguments":{
+                    "id":series,"expected_revision":revision,"occurrence":day,"exception_id":child
+                }}));
+            }
+            steps.push(step);
+        }
+    }
+    state.version = 3;
 }

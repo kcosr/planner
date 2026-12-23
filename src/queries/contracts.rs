@@ -327,6 +327,7 @@ pub(super) struct Schedule {
     pub starts_at: Option<DateTime<Utc>>,
     pub ends_at: Option<DateTime<Utc>>,
     pub minutes: Option<i32>,
+    /// Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.
     pub order: i64,
     /// A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.
     pub routine: bool,

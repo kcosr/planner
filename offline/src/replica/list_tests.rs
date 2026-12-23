@@ -332,9 +332,9 @@ fn undo_keeps_a_creation_time_learned_after_the_edit() {
 }
 
 #[test]
-fn only_the_previous_version_is_converted() {
+fn unknown_versions_are_rejected() {
     let mut s = paired(json!([]));
-    for version in [0, 3] {
+    for version in [0, VERSION + 1] {
         s["version"] = json!(version);
         assert_eq!(
             call(&mut s, "snapshot", json!({})).unwrap_err().code,

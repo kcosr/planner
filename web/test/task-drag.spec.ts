@@ -103,7 +103,8 @@ test.describe('Touch task order', () => {
     const { items } = await planner.state()
     for (const title of names) {
       const task_id = items.find((i) => i.title === title)!.id
-      for (const day of [today, tomorrow]) await planner.op('add_to_day_list', { task_id, day })
+      if (title === 'Read') await planner.op('add_to_day_list', { task_id, day: today, repeat: 'daily' })
+      else for (const day of [today, tomorrow]) await planner.op('add_to_day_list', { task_id, day })
     }
     const nav = (name: string) =>
       page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name }).tap()
@@ -123,6 +124,7 @@ test.describe('Touch task order', () => {
       await touch(end)
       await expect(page.locator('.dragGhost,[data-insert],.dragging,dialog')).toHaveCount(0)
       await expect(titles).toHaveText(end === 'touchCancel' ? names : ['Read', ...names.slice(0, 3)])
+      await expect(page.locator('.agendaTask .routineMark')).toHaveText('Daily')
     }
     await nav('Calendar')
     await expect(page.locator('.dayItems .taskName .clip')).toHaveText(['Read', ...names.slice(0, 3)])
@@ -141,6 +143,7 @@ test.describe('Touch task order', () => {
     await expect(titles).toHaveText(['Read', 'Breakfast', 'Treadmill'])
     await filter.clear()
     await expect(titles).toHaveText(['Dishes', 'Read', 'Breakfast', 'Treadmill'])
+    await expect(page.locator('.agendaTask .routineMark')).toHaveText('Daily')
     await page.getByRole('button', { name: 'Undo last change' }).tap()
     await expect(titles).toHaveText(names)
     await touch('touchStart', await center(grips.first()))

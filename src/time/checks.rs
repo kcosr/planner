@@ -59,6 +59,11 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
             "Only a detached Day list occurrence can carry a routine marker.",
         ));
     }
+    if !plan.day_orders.is_empty() && (plan.start.is_some() || plan.repeat.is_none()) {
+        return Err(Error::invalid(
+            "Only a repeating Day entry can have positions for individual dates.",
+        ));
+    }
     if let Some(start) = plan.start {
         if !(0..1440).contains(&start) || !(1..=1440 - start).contains(&plan.minutes) {
             return Err(Error::invalid(
@@ -110,6 +115,14 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
                 if !super::series::matches_rule(plan, *day) || !skipped.insert(*day) {
                     return Err(Error::invalid(
                         "A skipped date must identify a distinct occurrence of this series.",
+                    ));
+                }
+            }
+            for &day in plan.day_orders.keys() {
+                validate_date(day)?;
+                if skipped.contains(&day) || !super::series::matches_rule(plan, day) {
+                    return Err(Error::invalid(
+                        "A Day list position must belong to an occurrence of this series.",
                     ));
                 }
             }

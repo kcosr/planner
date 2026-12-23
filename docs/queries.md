@@ -84,6 +84,7 @@ planner call get_day_list '{"date":"last_week","recurring":true,"status":"comple
 ```
 
 - `schedule.routine` identifies a routine even when a single date has been detached and `schedule.repeat` is null. An unchecked date remains readable on its original day and never becomes missed work.
+- `schedule.order` on a Day entry is the sort key for the requested date. It can differ across dates with the same `schedule.plan_id`. A query returns only the position for each row’s own date. Reordering keeps `schedule.repeat` and `schedule.occurrence_id` intact.
 - `schedule.finished` records a check on this date. The row’s `done` also counts a closed parent task or a date settled by [deadline history](#repeating-deadlines-and-history). Reading `done` or filtering by `status` requires `list_tasks`. To count explicit routine checks, count rows with `schedule.finished: true`. The task can stay open throughout.
 - Use `get_day_entry` with `{"id":"…"}` and the returned `schedule.occurrence_id` to read that date, or `schedule.plan_id` to read its source. To [check or move it](commands.md#repeat-an-untimed-day-entry), use the plan UUID and revision. A detached date has a new plan ID. Use the receipt or query the date again.
 

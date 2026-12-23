@@ -14,7 +14,7 @@ use uuid::Uuid;
 #[path = "sync/combined.rs"]
 mod combined;
 
-const PROTOCOL: i64 = 5;
+const PROTOCOL: i64 = 6;
 
 struct Plan {
     db: Database,
@@ -592,6 +592,69 @@ async fn an_expired_routine_rejects_a_new_snooze_but_keeps_an_offline_choice() {
     operations::run(&p.db,&desktop,"snooze_reminder",json!({
         "operation_id":Uuid::new_v4(),"id":alert.id,"expected_revision":carried.revision,"until": until+60000
     })).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_date_only_reorder_and_undo_leave_the_alarm_cache_and_snooze_intact() {
+    let p = Plan::new().await;
+    let (first, second, plan, neighbor) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    let start = "2099-01-30";
+    let date = "2099-01-31";
+    p.push(&p.task(1, first)).await.unwrap();
+    p.push(&p.task(2, second)).await.unwrap();
+    for (seq, task_id, id) in [(3, first, plan), (4, second, neighbor)] {
+        p.push(&p.batch(
+            seq,
+            "add_to_day_list",
+            json!({
+                "task_id":task_id,"id":id,"day":start,"repeat":"daily"
+            }),
+        ))
+        .await
+        .unwrap();
+    }
+    p.push(&p.batch(5, "set_reminder", json!({
+        "source":"plan","id":plan,"expected_revision":4,"scope":"all","occurrence":date,"clock":"09:00"
+    }))).await.unwrap();
+    let from = "2099-01-31T09:00:00Z".parse().unwrap();
+    let a = planner::time::alarms(&p.snapshot().await.data, from, from).remove(0);
+    p.push(&p.attempt(
+        6,
+        "snooze_reminder",
+        json!({
+            "id":a.id,"expected_revision":6,"until":a.at+60000
+        }),
+    ))
+    .await
+    .unwrap();
+    let drag = p.batch(
+        7,
+        "reorder_day_entry",
+        json!({
+            "id":plan,"expected_revision":6,"occurrence":date,"after":neighbor
+        }),
+    );
+    let undo = p.attempt(8, "undo", json!({"undo_id":drag["operation_id"]}));
+    let snoozed = p.snapshot().await.data.settings["reminder_overrides"].clone();
+    for (step, moved) in [(&drag, true), (&undo, false)] {
+        p.push(step).await.unwrap();
+        let s = p.snapshot().await;
+        assert_eq!(p.alarm_seq().await, 7);
+        assert_eq!(s.data.settings["reminder_overrides"], snoozed);
+        let row = s
+            .data
+            .items
+            .iter()
+            .flat_map(|i| &i.plans)
+            .find(|x| x.id == plan)
+            .unwrap();
+        assert_eq!(row.day_orders.contains_key(&date.parse().unwrap()), moved);
+    }
 }
 
 #[tokio::test]

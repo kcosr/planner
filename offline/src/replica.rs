@@ -22,7 +22,7 @@ mod sync;
 mod tests;
 mod upgrade;
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 const OVERRIDES: &str = "reminder_overrides";
 
 #[derive(Serialize, Deserialize)]
@@ -168,9 +168,11 @@ impl State {
             .iter()
             .filter_map(|a| {
                 let problem = a.conflict.as_ref()?;
-                let current = a.project(self.base.as_ref().unwrap_or(&self.working));
+                let base = self.base.as_ref().unwrap_or(&self.working);
+                let current = a.project(base);
+                let order = a.day_move_summary(base);
                 let fields = a.fields();
-                let later_snooze = a.competing_snooze(self.base.as_ref().unwrap_or(&self.working))
+                let later_snooze = a.competing_snooze(base)
                     .filter(|at| a.body["until"].as_i64().is_some_and(|mine| mine < *at));
                 let limit = match self.base {
                     Some(_) => a.limit,
@@ -179,7 +181,7 @@ impl State {
                 Some(json!({
                     "id":a.id,"action":a.action,"title":a.title(),"reason":problem.message,"code":problem.code,
                     "original":a.before,"phone":a.proposed,"server":current,
-                    "fields":fields,"limit":limit,"later_snooze":later_snooze,"waiting_list":self.waiting_list(),"review_seq":self.generation,
+                    "fields":fields,"order_summary":order,"limit":limit,"later_snooze":later_snooze,"waiting_list":self.waiting_list(),"review_seq":self.generation,
                 }))
             })
             .collect();
@@ -305,6 +307,9 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
         };
         return frame(Value::Null, Some(state));
     };
+    if state.version == 2 {
+        upgrade::day_reorders(&mut state);
+    }
     if state.version != VERSION {
         return Err(Error::new(
             "wrong_format",

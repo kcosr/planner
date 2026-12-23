@@ -212,40 +212,213 @@ fn offline_edits_target_the_same_day_after_replay_and_delivery() {
     assert_eq!(get(&mut s, "status")["pending"], 0);
 }
 
-#[test]
-fn reorder_detaches_just_that_date_and_later_edits_follow_it() {
-    let other = Uuid::new_v4();
-    let mut neighbor = item("Take vitamins", "", 40);
-    neighbor["id"] = json!(OTHER);
-    neighbor["plans"] =
-        json!([{"id":other,"day":FIRST,"minutes":60,"repeat":"daily","order":2048,"revision":40}]);
-    let mut s = paired(json!([routine(), neighbor]));
+const NEIGHBOR: &str = "00000000-0000-4000-8000-000000000007";
+const LAST: &str = "00000000-0000-4000-8000-000000000008";
+
+fn with_neighbors() -> Value {
+    let mut rows = vec![routine()];
+    for (plan, rank) in [(NEIGHBOR, 2048), (LAST, 3072)] {
+        let mut neighbor = item("Take vitamins", "", 40);
+        neighbor["id"] = json!(Uuid::new_v4());
+        neighbor["plans"] = json!([{
+            "id":plan,"day":FIRST,"minutes":60,"repeat":"daily","order":rank,"revision":40
+        }]);
+        rows.push(neighbor);
+    }
+    paired(json!(rows))
+}
+
+fn reorder(s: &mut Value, day: &str, after: &str) -> Value {
+    let plan = on(s, day);
     edit(
-        &mut s,
+        s,
         "reorder_day_entry",
-        json!({"id":PLAN,"expected_revision":40,"occurrence":SECOND,"after":other}),
-    );
-    let detached = on(&s, SECOND);
-    assert_ne!(detached["id"], PLAN);
-    edit(
-        &mut s,
-        "finish_day_entry",
-        json!({"id":detached["id"],"expected_revision":detached["revision"]}),
-    );
+        json!({"id":PLAN,"expected_revision":plan["revision"],"occurrence":day,"after":after}),
+    )
+}
+
+fn task(s: &Value) -> Value {
+    s["working"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == TASK)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_day_reorder_preserves_the_series_and_a_later_check_inherits_its_position() {
+    let mut s = with_neighbors();
+    let alarms = get(&mut s, "status")["alarm_seq"].clone();
+    reorder(&mut s, SECOND, NEIGHBOR);
+    let moved = on(&s, SECOND);
+    assert_eq!(moved["id"], PLAN);
+    assert_eq!(moved["order"], 1024);
+    assert_eq!(moved["day_orders"], json!({SECOND:2560}));
+    assert_eq!(moved["skip"], json!([]));
+    assert_eq!(get(&mut s, "status")["alarm_seq"], alarms);
+    check(&mut s, SECOND);
+    let child = on(&s, SECOND)["id"].clone();
+    assert_ne!(child, PLAN);
     let mut live = routine();
     live["revision"] = json!(41);
     live["focus"] = json!(true);
     pull(&mut s, live);
     assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
-    assert_eq!(
-        accept(&mut s, "reorder_day_entry")["exception_id"],
-        detached["id"]
-    );
-    assert_eq!(accept(&mut s, "finish_day_entry")["id"], detached["id"]);
+    let args = accept(&mut s, "reorder_day_entry");
+    assert!(args.get("exception_id").is_none());
+    assert_eq!(args["id"], PLAN);
+    assert_eq!(args["occurrence"], SECOND);
+    assert_eq!(accept(&mut s, "finish_day_entry")["exception_id"], child);
     assert_eq!(on(&s, SECOND)["finished"], true);
-    assert!(on(&s, SECOND)["order"].as_i64().unwrap() > 2048);
+    assert_eq!(on(&s, SECOND)["order"], 2560);
     assert_eq!(on(&s, THIRD)["order"], 1024);
     assert_eq!(on(&s, THIRD)["finished"], false);
+    assert!(on(&s, THIRD).get("day_orders").is_none());
+}
+
+#[test]
+fn a_reorder_and_a_check_or_reorder_on_independent_dates_merge_in_either_direction() {
+    for (phone_check, desktop_check) in [(false, false), (false, true), (true, false)] {
+        let mut s = with_neighbors();
+        let mut desktop = s.clone();
+        if phone_check {
+            check(&mut s, SECOND);
+        } else {
+            reorder(&mut s, SECOND, LAST);
+        }
+        if desktop_check {
+            check(&mut desktop, THIRD);
+        } else {
+            reorder(&mut desktop, THIRD, NEIGHBOR);
+        }
+        pull(&mut s, task(&desktop));
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        accept(
+            &mut s,
+            if phone_check {
+                "finish_day_entry"
+            } else {
+                "reorder_day_entry"
+            },
+        );
+        assert_eq!(on(&s, SECOND)["finished"], phone_check);
+        assert_eq!(on(&s, THIRD)["finished"], desktop_check);
+        let root = on(&s, FIRST);
+        assert_eq!(
+            root["day_orders"][SECOND],
+            json!((!phone_check).then_some(4096))
+        );
+        assert_eq!(
+            root["day_orders"][THIRD],
+            json!((!desktop_check).then_some(2560))
+        );
+    }
+}
+
+#[test]
+fn a_blocked_position_only_holds_the_same_date_and_its_neighbors() {
+    let mut s = with_neighbors();
+    let mut desktop = s.clone();
+    let disputed = reorder(&mut s, SECOND, NEIGHBOR);
+    reorder(&mut s, THIRD, NEIGHBOR);
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":LAST,"expected_revision":40,"occurrence":SECOND,"before":PLAN}),
+    );
+    check(&mut s, SECOND);
+    reorder(&mut desktop, SECOND, LAST);
+    pull(&mut s, task(&desktop));
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["id"], disputed);
+    assert_eq!(status["blocked"], 2);
+    let msg = attempt(&mut s);
+    assert_eq!(msg["body"]["steps"][0]["arguments"]["occurrence"], THIRD);
+}
+
+#[test]
+fn identical_moves_converge_but_a_displaced_neighbor_or_removed_date_needs_review() {
+    for change in ["same", "neighbor", "removed", "other_date"] {
+        let mut s = with_neighbors();
+        let mut desktop = s.clone();
+        reorder(&mut s, SECOND, NEIGHBOR);
+        if change == "removed" {
+            check(&mut desktop, SECOND);
+        } else {
+            reorder(&mut desktop, SECOND, NEIGHBOR);
+            if change == "other_date" {
+                reorder(&mut desktop, FIRST, LAST);
+            }
+        }
+        let mut rows = vec![task(&desktop)];
+        if change == "neighbor" {
+            let mut extra = item("Interrupt", "", 41);
+            extra["id"] = json!(Uuid::new_v4());
+            extra["plans"] =
+                json!([{"id":Uuid::new_v4(),"day":SECOND,"minutes":60,"order":2200,"revision":41}]);
+            rows.push(extra);
+        }
+        call(&mut s, "pull", feed(Some(40), 42, json!(rows))).unwrap();
+        let status = get(&mut s, "status");
+        assert_eq!(
+            status["conflicts"].as_array().unwrap().len(),
+            usize::from(matches!(change, "neighbor" | "removed")),
+            "{change}"
+        );
+        assert!(get(&mut s, "attempt").is_null());
+    }
+}
+
+#[test]
+fn a_new_routine_with_a_replayed_default_can_still_move_tomorrow() {
+    let mut first = routine();
+    first["id"] = json!(OTHER);
+    first["plans"][0]["id"] = json!(NEIGHBOR);
+    let mut s = paired(json!([first, item("Dishes", "", 40)]));
+    edit(
+        &mut s,
+        "add_to_day_list",
+        json!({"id":PLAN,"task_id":TASK,"day":FIRST,"repeat":"daily"}),
+    );
+    let plan = on(&s, SECOND);
+    assert_eq!(plan["order"], 2048);
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":plan["revision"],"occurrence":SECOND,"before":NEIGHBOR}),
+    );
+    let mut extra = item("One-time errand", "", 41);
+    extra["id"] = json!(Uuid::new_v4());
+    extra["plans"] = json!([{"id":LAST,"day":FIRST,"minutes":60,"order":2048,"revision":41}]);
+    pull(&mut s, extra);
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    accept(&mut s, "add_to_day_list");
+    accept(&mut s, "reorder_day_entry");
+    assert_eq!(on(&s, FIRST)["order"], 3072);
+    assert_eq!(on(&s, FIRST)["day_orders"], json!({SECOND:0}));
+}
+
+#[test]
+fn a_second_reorder_back_to_the_default_still_checks_the_neighbor() {
+    let mut s = with_neighbors();
+    reorder(&mut s, SECOND, NEIGHBOR);
+    let p = on(&s, SECOND);
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":p["revision"],"occurrence":SECOND,"before":NEIGHBOR}),
+    );
+    assert!(on(&s, SECOND).get("day_orders").is_none());
+    let mut changed = routine();
+    changed["revision"] = json!(41);
+    changed["notes"] = json!("From desktop");
+    pull(&mut s, changed);
+    assert_eq!(accept(&mut s, "reorder_day_entry")["after"], NEIGHBOR);
+    assert_eq!(accept(&mut s, "reorder_day_entry")["before"], NEIGHBOR);
+    assert!(on(&s, SECOND).get("day_orders").is_none());
+    assert_eq!(task(&s)["notes"], "From desktop");
 }
 
 #[test]
@@ -336,4 +509,89 @@ fn checking_a_date_removed_or_changed_elsewhere_needs_review() {
             if changed { "10:30" } else { "08:00" }
         );
     }
+}
+
+#[test]
+fn a_series_change_cannot_strand_a_conflicting_reorder_in_the_old_series() {
+    for (scope, start, blocked) in [
+        ("all", FIRST, true),
+        ("future", FIRST, true),
+        ("future", THIRD, false),
+    ] {
+        let mut s = with_neighbors();
+        let mut desktop = s.clone();
+        let disputed = reorder(&mut s, SECOND, NEIGHBOR);
+        let rev = on(&s, start)["revision"].clone();
+        edit(
+            &mut s,
+            "set_reminder",
+            json!({"id":PLAN, "source":"plan","clock":"09:30",
+            "expected_revision":rev,"occurrence":start, "scope":scope}),
+        );
+        reorder(&mut desktop, SECOND, LAST);
+        pull(&mut s, task(&desktop));
+        let status = get(&mut s, "status");
+        assert_eq!(status["conflicts"][0]["id"], disputed);
+        assert_eq!(status["blocked"], i64::from(blocked), "{scope}, {start}");
+        if blocked {
+            assert!(get(&mut s, "attempt").is_null());
+            resolve(&mut s, json!({"choice":"phone"})).unwrap();
+            assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+            assert_eq!(on(&s, SECOND)["day_orders"][SECOND], 2560);
+        } else {
+            assert_eq!(
+                attempt(&mut s)["body"]["steps"][0]["arguments"]["occurrence"],
+                THIRD
+            );
+        }
+    }
+}
+
+#[test]
+fn a_reorder_cannot_overwrite_a_competing_move_when_the_repeat_ends() {
+    let mut s = with_neighbors();
+    let mut desktop = s.clone();
+    let disputed = reorder(&mut s, FIRST, NEIGHBOR);
+    edit(
+        &mut desktop,
+        "move_day_entry",
+        json!({"id":PLAN,"day":FIRST,"expected_revision":40,
+        "occurrence":FIRST,"scope":"all","rule":{"action":"remove"}}),
+    );
+    let rev = on(&desktop, FIRST)["revision"].clone();
+    edit(
+        &mut desktop,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":rev,"after":LAST}),
+    );
+    call(&mut s, "pull", feed(Some(40), 42, json!([task(&desktop)]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"][0]["id"], disputed);
+    assert!(get(&mut s, "attempt").is_null());
+}
+
+#[test]
+fn adopting_an_equivalent_series_does_not_adopt_a_later_competing_drag() {
+    let mut rows = with_neighbors()["base"]["items"]
+        .as_array()
+        .unwrap()
+        .clone();
+    rows.iter_mut().find(|i| i["id"] == TASK).unwrap()["plans"] = json!([]);
+    let mut s = paired(json!(rows));
+    edit(
+        &mut s,
+        "add_to_day_list",
+        json!({"id":PLAN,"task_id":TASK,"day":FIRST,"repeat":"daily"}),
+    );
+    let rev = on(&s, SECOND)["revision"].clone();
+    let disputed = edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":rev,"occurrence":SECOND,"before":NEIGHBOR}),
+    );
+    let mut live = item("Replace cat water", "", 41);
+    live["plans"] = json!([{"id":Uuid::new_v4(), "revision":41,"day":FIRST,"minutes":60,
+        "repeat":"daily","order":4096,"day_orders":{SECOND:2560}}]);
+    pull(&mut s, live);
+    assert_eq!(get(&mut s, "status")["conflicts"][0]["id"], disputed);
+    assert!(get(&mut s, "attempt").is_null());
 }

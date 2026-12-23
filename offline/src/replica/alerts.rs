@@ -121,7 +121,7 @@ fn schedule_changed(before: &Data, after: &Data) -> bool {
             || prior.due_repeat != item.due_repeat
             || prior.completions != item.completions
             || prior.timing != item.timing
-            || prior.plans != item.plans
+            || !prior.same_schedule(item)
         {
             return true;
         }
@@ -380,7 +380,7 @@ impl Action {
             .then(|| self.body["id"].as_str())?
     }
 
-    /// A remote reorder can detach an otherwise unchanged Day occurrence.
+    /// A split, including a pre-upgrade drag, can change the plan ID for one date.
     /// Move the whole chain of local choices to its current reminder ID.
     pub(super) fn rekey_routine(&mut self, previous: &Data, next: &Data) {
         let Some(id) = self.alarm_id() else { return };

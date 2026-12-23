@@ -7,8 +7,11 @@ import {
   fromISO,
   isMissed,
   isRoutine,
+  iso,
   item,
   missedBetween,
+  nextOccurrence,
+  normalizeDayOrder,
   plan,
   reviseSeries,
   seriesKey,
@@ -16,6 +19,54 @@ import {
   type Plan,
 } from '../src/calendar.ts'
 import { doneOn } from '../src/deadlines.ts'
+
+test('a reordered date keeps its own position through a series edit, split or check', () => {
+  const before = iso(today - 1),
+    day = iso(today),
+    later = iso(today + 1)
+  const root: Plan = {
+    ...plan(today - 2),
+    repeat: 'daily',
+    order: 500,
+    dayOrders: { [before]: 100, [day]: 200, [later]: 300 },
+  }
+  const shown = dayEntry({ plans: [root] }, today)!
+  assert.equal(shown.order, 200)
+  assert.equal(nextOccurrence(root, today)?.order, 200)
+  const [whole] = reviseSeries(root, today, { ...shown, alert: '09:00' }, 'all')
+  assert.equal(whole.order, 500)
+  assert.equal(nextOccurrence(whole, today + 2)?.order, 500)
+  const [earlier, future] = reviseSeries(root, today, { ...shown, repeat: 'weekly' }, 'future')
+  assert.deepEqual(earlier.dayOrders, { [before]: 100 })
+  assert.deepEqual(future.dayOrders, { [day]: 200 })
+  assert.equal(future.order, 500)
+  const [remaining, checked] = reviseSeries(root, today, { ...root, day: today, finished: true }, 'once')
+  assert.deepEqual(remaining.dayOrders, { [before]: 100, [later]: 300 })
+  assert.equal(checked.order, 200)
+  assert.equal(checked.dayOrders, undefined)
+  assert.equal(reviseSeries(root, today, { ...shown, start: 540 }, 'future')[1].dayOrders, undefined)
+  assert.deepEqual(root.dayOrders, { [before]: 100, [day]: 200, [later]: 300 })
+})
+
+test('inserting into a tight gap orders the target date and leaves routine defaults alone', () => {
+  const first: Plan = {
+    ...plan(today - 1),
+    order: 4000,
+    repeat: 'daily',
+    dayOrders: { [iso(today)]: 100, [iso(today + 1)]: 50 },
+  }
+  const last = { ...plan(today), order: 101 }
+  const moved = { ...plan(today), order: 100 }
+  const tasks = [first, last, moved].map((p) => item(p.id, 'Home', [p]))
+  const result = normalizeDayOrder(tasks, moved, last.id)
+  assert.deepEqual(
+    result.map((i) => dayEntry(i, today)?.order),
+    [1024, 3072, 2048],
+  )
+  assert.equal(dayEntry(result[0], today - 1)?.order, 4000)
+  assert.equal(dayEntry(result[0], today + 1)?.order, 50)
+  assert.equal(dayEntry(tasks[0], today)?.order, 100)
+})
 
 test('reopening a detached date leaves older routine entries out of Missed and keeps the next occurrence open', () => {
   const root: Plan = { ...plan(today - 100), repeat: 'daily', alert: '08:15' }

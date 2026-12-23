@@ -973,7 +973,7 @@ fn an_attempt_saved_by_the_previous_app_keeps_its_bytes_and_then_uses_the_new_la
         json!({"operation_id":sent["operation_id"],"error":Error::new("wrong_format","Update")}),
     )
     .unwrap();
-    assert_eq!(s["version"], 2);
+    assert_eq!(s["version"], VERSION);
     call(
         &mut s,
         "pull",
@@ -1001,7 +1001,7 @@ fn an_attempt_saved_by_the_previous_app_keeps_its_bytes_and_then_uses_the_new_la
     // follows that receipt, and the attempt stays byte for byte the same.
     let mut s = old.clone();
     update(&mut s, "Trip", "Phone again");
-    assert_eq!(s["version"], 2);
+    assert_eq!(s["version"], VERSION);
     assert_eq!(s["flight"]["bytes"], bytes);
     assert_eq!(get(&mut s, "attempt"), bytes);
     ack(&mut s, &sent, 41, false);
@@ -1020,7 +1020,7 @@ fn an_attempt_saved_by_the_previous_app_keeps_its_bytes_and_then_uses_the_new_la
     assert_eq!(s["flight"]["bytes"], bytes);
     assert_eq!(get(&mut s, "snapshot")["items"][0]["notes"], "");
 
-    s["version"] = json!(3);
+    s["version"] = json!(VERSION + 1);
     assert_eq!(
         call(&mut s, "status", json!({})).unwrap_err().code,
         "wrong_format"
@@ -1042,7 +1042,7 @@ fn a_disconnected_plan_saved_by_the_previous_app_keeps_its_recovery_and_review()
         layout(json!(["list"]))
     );
     resolve(&mut s, "phone");
-    assert_eq!(s["version"], 2);
+    assert_eq!(s["version"], VERSION);
     assert_eq!(s["recovery"]["settings"]["phone"], layout(json!(["list"])));
     assert_eq!(
         get(&mut s, "snapshot")["settings"]["phone"],

@@ -38,6 +38,39 @@ test('a group waiting for review can go to a surviving list without a deleted ta
   for (const item of items) expect(item).toMatchObject({ list: inbox.id, tags: [] })
 })
 
+test('review identifies the date of two competing routine reorders', async ({ phone, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const day = '2030-02-01'
+  const ids = []
+  for (const title of ['Breakfast', 'Dishes', 'Laundry']) {
+    const { id: task_id } = await planner.op('create_task', { list_id, title })
+    ids.push(await planner.op('add_to_day_list', { task_id, day, repeat: 'daily' }))
+  }
+  await phone.open(true)
+  const page = phone.page
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  const titles = page.locator('.agendaTask .listTitle')
+  await expect(titles).toHaveText(['Breakfast', 'Dishes', 'Laundry'])
+  await titles.nth(1).press('Alt+ArrowUp')
+  await expect(titles).toHaveText(['Dishes', 'Breakfast', 'Laundry'])
+  await planner.op('reorder_day_entry', {
+    id: ids[1].id,
+    expected_revision: ids[1].revision,
+    occurrence: day,
+    after: ids[2].id,
+  })
+  await phone.pull()
+  const dialog = await review(page)
+  await expect(dialog).toContainText('Day list order · ' + day)
+  await expect(dialog).toContainText(
+    'This phone moved “Dishes” before “Breakfast”. On the server it is after “Laundry”.',
+  )
+  await dialog.getByRole('radio', { name: /Use server/ }).check()
+  await dialog.getByRole('button', { name: 'Discard phone change' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(titles).toHaveText(['Breakfast', 'Laundry', 'Dishes'])
+})
+
 test('a conflicting Day entry cannot replace a routine during review', async ({ phone, planner }) => {
   const list_id = (await planner.state()).lists[0].id
   const { id: task_id } = await planner.op('create_task', { title: 'Replace cat water', list_id })

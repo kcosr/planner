@@ -209,7 +209,7 @@ fn finish(
             .iter()
             .flat_map(|i| &i.plans)
             .filter(|p| p.on_day_list(day))
-            .map(|p| p.order);
+            .map(|p| p.order_on(day));
         let positions = orders(existing, top, missing)?;
         let new = rows
             .iter_mut()

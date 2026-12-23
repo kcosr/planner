@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 10)
+assert.equal(catalog.version, 11)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
@@ -921,7 +921,22 @@ async function checkDayRoutine({ write, call }, { home }) {
   const scheduled = (await entry(date)).schedule
   assert.equal(scheduled.routine, true)
   assert.deepEqual((await call('get_day_entry', { id: scheduled.occurrence_id })).schedule, scheduled)
-  const args = { ...edit(cycle), occurrence: date, operation_id: randomUUID() }
+  const other = await write('create_task', { title: 'Breakfast', list_id: home.id })
+  const neighbor = await write('add_to_day_list', { task_id: other.id, day: date })
+  const drag = { ...edit(cycle), occurrence: date, after: neighbor.id, operation_id: randomUUID() }
+  const moved = await write('reorder_day_entry', drag)
+  assert.deepEqual(await write('reorder_day_entry', drag), moved)
+  assert.equal(moved.id, cycle.id)
+  assert.equal(moved.day, date)
+  const today = (await entry(date)).schedule
+  assert.equal(today.repeat, 'daily')
+  assert.equal(today.occurrence_id, scheduled.occurrence_id)
+  assert.deepEqual(today.skip, [])
+  assert.equal(today.day_orders, undefined)
+  const anchor = await call('get_day_entry', { id: neighbor.id })
+  assert.ok(today.order > anchor.schedule.order)
+  assert.equal((await entry('2027-01-13')).schedule.order, (await entry('2027-01-11')).schedule.order)
+  const args = { ...edit(moved), occurrence: date, operation_id: randomUUID() }
   const done = await write('finish_day_entry', args)
   assert.deepEqual(await write('finish_day_entry', args), done)
   assert.equal((await entry(date)).done, true)

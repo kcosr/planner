@@ -265,7 +265,7 @@ fn edits_waiting_before_the_upgrade_meet_the_new_fields_without_review() {
     let mut full = feed(None, 41, json!([dated, other]));
     full["format"] = json!(9);
     call(&mut s, "pull", full).unwrap();
-    assert_eq!(s["version"], 2);
+    assert_eq!(s["version"], VERSION);
     let status = get(&mut s, "status");
     assert_eq!(status["conflicts"], json!([]));
     assert_eq!(status["pending"], 3);
@@ -506,7 +506,7 @@ fn a_previous_plan_converts_its_repeat_and_layout_in_one_upgrade() {
     full["format"] = json!(9);
     full["settings"]["phone"] = fields(true, json!([]));
     call(&mut s, "pull", full).unwrap();
-    assert_eq!(s["version"], 2);
+    assert_eq!(s["version"], VERSION);
     let status = get(&mut s, "status");
     assert_eq!(
         (&status["conflicts"], &status["pending"]),
@@ -606,7 +606,7 @@ fn a_previous_phone_keeps_its_layout_repeat_and_undated_captures_together() {
         json!({"id":COPY,"title":"After","list_id":LIST})
     )]));
     call(&mut s, "edit", later).unwrap();
-    assert_eq!(s["version"], 2);
+    assert_eq!(s["version"], VERSION);
     assert_eq!(s["flight"]["bytes"], BYTES);
     assert_eq!(
         s["receipts"][Uuid::from_u128(101).to_string()],

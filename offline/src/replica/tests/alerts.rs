@@ -131,7 +131,15 @@ fn pending_snoozes_and_dismissals_follow_a_routine_reorder_and_its_undo() {
         plan(json!({"start":null,"repeat":"daily","alert":"08:30","skip":["2027-01-01"]})),
         plan(json!({"id":OTHER,"start":null,"routine":true,"alert":"08:30","order":2000}))
     ]));
-    for (start, end, target) in [(&original, &moved, OTHER), (&moved, &original, PLAN)] {
+    let mut ordered = original.clone();
+    ordered["plans"][0]["day_orders"] = json!({"2027-01-01":2000});
+    for (start, end, target) in [
+        (&original, &ordered, PLAN),
+        (&ordered, &original, PLAN),
+        // A pre-upgrade drag can still arrive with a detached ID.
+        (&original, &moved, OTHER),
+        (&moved, &original, PLAN),
+    ] {
         for dismiss in [false, true] {
             let mut s = paired(json!([start]));
             let row = rows(&mut s, NOW)[0].clone();
