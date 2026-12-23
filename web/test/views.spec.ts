@@ -160,7 +160,7 @@ test('a list and a saved view with the same name stay independent in search, sel
   await planner.op('create_task', { title: 'Mail', list_id: inbox })
   await planner.op('create_task', { title: 'Deliver', list_id: street })
   const lists = page.getByRole('region', { name: 'My lists' })
-  const views = page.getByRole('region', { name: 'Saved views' })
+  const views = page.getByRole('region', { name: 'Views' })
   const editor = dialog(page)
   await button(lists, 'Straße').click()
   await button(views, 'Save a view').click()

@@ -43252,7 +43252,7 @@
       }
     },
     {
-      "description": "Ask one visible Planner screen to open Lists, Day, Calendar or a task. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar or a task. Use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
       "input_schema": {
         "$defs": {
           "CalendarMode": {
@@ -43261,6 +43261,86 @@
               "week"
             ],
             "type": "string"
+          },
+          "CustomFilter": {
+            "additionalProperties": false,
+            "properties": {
+              "due_within_days": {
+                "description": "Show open tasks due from today through this many days ahead, including recurring deadlines. Zero means today.",
+                "maximum": 366,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "exclude_lists": {
+                "default": [],
+                "description": "Exclude lists by exact name or UUID. Omit lists and leave at least one eligible list. Requires list_lists.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "focus": {
+                "default": false,
+                "description": "Show only starred items.",
+                "type": "boolean"
+              },
+              "lists": {
+                "description": "Include only these lists by exact name or UUID. Omit for all lists. Requires list_lists.",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              "no_upcoming": {
+                "default": false,
+                "description": "Show open tasks with no unfinished Day entry or work session today or later.",
+                "type": "boolean"
+              },
+              "overdue": {
+                "default": false,
+                "description": "Show open tasks with deadlines before today. When combined with due_within_days, either deadline condition matches.",
+                "type": "boolean"
+              },
+              "recurring": {
+                "default": false,
+                "description": "Show items with a repeating Day entry, session, appointment or deadline.",
+                "type": "boolean"
+              },
+              "tags_all": {
+                "default": [],
+                "description": "Require every tag by exact name or UUID. Use each tag in only one group. Requires list_tags.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tags_any": {
+                "default": [],
+                "description": "Require at least one of these tags by exact name or UUID. Requires list_tags.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "tags_none": {
+                "default": [],
+                "description": "Exclude items with any of these tags by exact name or UUID. Requires list_tags.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "untagged": {
+                "default": false,
+                "description": "Show items without tags. Leave tags_all and tags_any empty. Requires list_tags.",
+                "type": "boolean"
+              }
+            },
+            "type": "object"
           },
           "RowStatus": {
             "enum": [
@@ -43307,8 +43387,19 @@
               "null"
             ]
           },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CustomFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Custom rules for Lists, Day or Calendar. Supply at least one rule and omit view.\nOmitting both view and filter starts from Everything. Repeat the filter on follow-ups."
+          },
           "list": {
-            "description": "Source list name or UUID, optionally inside the view. Requires list_lists.",
+            "description": "Source list name or UUID, optionally inside the view or filter. Requires list_lists.",
             "type": [
               "string",
               "null"
@@ -43381,7 +43472,7 @@
             ]
           },
           "view": {
-            "description": "Saved view name or UUID, Everything (default), Focus, or Unscheduled on Lists. Requires list_views.",
+            "description": "Saved view name or UUID, Everything, Focus, or Unscheduled on Lists. Requires list_views.",
             "type": [
               "string",
               "null"
@@ -43396,7 +43487,7 @@
         "type": "object"
       },
       "kind": "display",
-      "name": "show_view",
+      "name": "show_on_device",
       "output_schema": {
         "$defs": {
           "Device": {
@@ -43490,5 +43581,5 @@
       }
     }
   ],
-  "version": 9
+  "version": 10
 }

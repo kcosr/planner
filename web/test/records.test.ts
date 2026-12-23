@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import type { View } from '../src/calendar.ts'
 import { createdLabel, sortTasks } from '../src/listSort.ts'
 import { commandsFor, library, type Snapshot } from '../src/records.ts'
 
@@ -183,7 +184,7 @@ test('task filters guard only the matching names used by changes, without sendin
   const group = (text: string, rows = guard) =>
     commandsFor(raw, ui, {
       build: () => ({ guard: rows, steps: [] }),
-      group: { text, view },
+      group: { text, view: ui.views.find((v) => v.id === view.id) },
     }).group
   // A title already contains the filter. The tag could change without hiding it.
   assert.deepEqual(group('#urgent', [guard[1]]), { view, labels: [] })
@@ -206,4 +207,23 @@ test('task filters guard only the matching names used by changes, without sendin
   })
   assert.deepEqual(day.group?.labels, [urgent])
   assert.equal(JSON.stringify(day).includes('urgent'), false)
+})
+
+test('a custom filter sends only clock conditions with a group, including Due today', () => {
+  const raw = data()
+  const ui = library(raw)
+  const group = (conditions: Partial<View>) =>
+    commandsFor(raw, ui, {
+      build: () => ({ guard: [{ id: 'first', revision: 5 }], steps: [] }),
+      group: { text: '', view: { name: 'Custom filter', lists: ['Work'], ...conditions } },
+    }).group
+  assert.equal(group({ focus: true }), undefined)
+  assert.deepEqual(group({ dueWithin: 0 }), {
+    labels: [],
+    conditions: { overdue: false, due_within_days: 0, no_upcoming: false },
+  })
+  assert.deepEqual(group({ overdue: true, noUpcoming: true }), {
+    labels: [],
+    conditions: { overdue: true, due_within_days: null, no_upcoming: true },
+  })
 })

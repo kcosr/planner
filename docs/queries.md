@@ -1,6 +1,6 @@
 # Reading Planner from an agent
 
-Use `planner tools` to inspect an agent’s current permissions and `planner schema` to read every tool’s input and output JSON Schemas. The CLI, `POST /api/ops/{tool}` and MCP take the same JSON arguments. Reading a view keeps each device on its own screen.
+Use `planner tools` to inspect an agent’s current permissions and `planner schema` to read every tool’s input and output JSON Schemas. The CLI, `POST /api/ops/{tool}` and MCP take the same JSON arguments. Reading a view keeps each device on its own screen. To open a screen for the owner, use [`show_on_device`](commands.md#show-on-my-device). Its custom filter belongs to one window and appears in `list_views` only if the owner saves it as a view.
 
 ## Find tasks by estimated effort
 

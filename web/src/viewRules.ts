@@ -96,3 +96,23 @@ export function initialTags(view?: View, choice?: string) {
   else if (choice) tags.push(choice)
   return tags
 }
+
+// Keep the list boundary visible even when more conditions are in effect.
+export function customLabel(v: View) {
+  const lists = v.lists.length ? v.lists : (v.excludeLists ?? [])
+  const tags = (t: string[]) => (t.length === 1 ? '#' + t[0] : t.length + ' tags')
+  const rules = [
+    lists.length &&
+      (v.lists.length ? (lists.length === 1 ? 'Only ' : '') : 'Except ') +
+        (lists.length === 1 ? lists[0] : lists.length + ' lists'),
+    v.tagsAll?.length && tags(v.tagsAll),
+    v.tagsAny?.length && 'Any of ' + tags(v.tagsAny),
+    v.tagsNone?.length && 'Except ' + tags(v.tagsNone),
+    v.untagged && 'Untagged',
+    deadlineLabel(v),
+    v.noUpcoming && 'No upcoming plan',
+    v.recurring && 'Recurring',
+    v.focus && 'Starred only',
+  ].filter(Boolean)
+  return rules.length ? rules[0] + (rules.length > 1 ? ' +' + (rules.length - 1) : '') : ''
+}

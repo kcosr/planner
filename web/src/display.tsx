@@ -2,17 +2,19 @@ import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { DialogNotice } from './app/ui'
 import { firstDate, fromISO, lastDate, monday, today, type View } from './calendar'
+import { customView, type RawFilter } from './records'
 import type { Route } from './navigation'
 import type { TaskFilter } from './organizer'
 import type { Section } from './planning'
 import { displayAction, onDisplay, type Snapshot } from './store'
-import { excludesTag, viewLists } from './viewRules'
+import { customLabel, excludesTag, viewLists } from './viewRules'
 import './display.css'
 
 export type DisplayTarget = {
   seq: number
   screen: 'lists' | 'day' | 'calendar' | 'task'
   view_id?: string
+  filter?: RawFilter
   list_id?: string
   tag_id?: string
   query?: string
@@ -33,7 +35,7 @@ export function displayPlace(
   mobile: boolean,
 ) {
   const viewId = target.view_id ?? 'Everything'
-  const scope = views.find((v) => (v.id ?? v.name) === viewId)
+  const scope = target.filter ? customView(target.filter, catalog) : views.find((v) => (v.id ?? v.name) === viewId)
   if (!scope) return
   const listFilter = target.list_id ?? 'All tasks'
   if (target.list_id && target.list_id !== 'Unscheduled') {
@@ -46,7 +48,7 @@ export function displayPlace(
     query: target.query ?? '',
     status: target.status === 'completed' ? 'Done' : target.status === 'all' ? 'All' : 'Open',
   }
-  const route = { ...current, viewId, listFilter, tag }
+  const route = { ...current, viewId, custom: target.filter, listFilter, tag }
   if (target.screen === 'lists') route.main = 'Lists'
   else {
     const day = target.date ? fromISO(target.date) : today
@@ -77,11 +79,13 @@ function report(id: string, action: 'opened' | 'dismiss' | 'unavailable') {
 }
 
 export function DisplayRequests({
+  catalog,
   busy,
   visit,
   open,
   notify,
 }: {
+  catalog: Pick<Snapshot, 'lists' | 'tags'>
   busy: boolean
   visit: RefObject<number>
   open: (target: DisplayTarget) => boolean
@@ -177,6 +181,7 @@ export function DisplayRequests({
   }, [])
 
   if (!offer) return null
+  const preview = offer.target.filter && customView(offer.target.filter, catalog)
   function accept(current: Offer) {
     if (current.request !== active.current) return
     const hint = blocked(true)
@@ -194,6 +199,7 @@ export function DisplayRequests({
       >
         <span>
           Agent request · {screens[offer.target.screen]}
+          {offer.target.filter && <small>{preview ? customLabel(preview) : 'Custom filter'}</small>}
           {offer.hint && <small>{offer.hint}</small>}
         </span>
         <button type="button" className="primary" disabled={offer.opening} onClick={() => accept(offer)}>

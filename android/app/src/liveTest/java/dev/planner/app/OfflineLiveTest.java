@@ -161,7 +161,7 @@ public final class OfflineLiveTest {
         }
     }
 
-    private static String showView(ProcessBuilder command) throws Exception {
+    private static String showOnDevice(ProcessBuilder command) throws Exception {
         var child = command.start();
         try {
             assertTrue(child.waitFor(10, TimeUnit.SECONDS));
@@ -176,10 +176,13 @@ public final class OfflineLiveTest {
     @Test(timeout = 60_000) public void nativeDisplayAcknowledgementDoesNotChangeThePlan() throws Exception {
         phone.pull();
         long cursor = phone.status.getLong("after");
+        var inbox = only(phone.snapshot(), "lists");
         var agent = PlannerApi.admin(origin, phone.identity, "/api/agents", new JSONObject().put("name", "Guide")
-                .put("preset", "custom").put("tools", new JSONArray().put("show_view")));
-        var args = new JSONObject().put("screen", "lists").put("operation_id", UUID.randomUUID().toString());
-        var command = new ProcessBuilder(System.getProperty("planner.binary"), "call", "show_view", args.toString());
+                .put("preset", "custom").put("tools", new JSONArray().put("show_on_device").put("list_lists")));
+        var filter = new JSONObject().put("lists", new JSONArray().put(inbox.getString("name"))).put("focus", true);
+        var args = new JSONObject().put("screen", "lists").put("filter", filter)
+                .put("operation_id", UUID.randomUUID().toString());
+        var command = new ProcessBuilder(System.getProperty("planner.binary"), "call", "show_on_device", args.toString());
         command.environment().put("PLANNER_URL", origin.toString());
         command.environment().put("PLANNER_TOKEN", agent.getString("token"));
         command.redirectError(ProcessBuilder.Redirect.INHERIT);
@@ -194,6 +197,9 @@ public final class OfflineLiveTest {
                             var reply = new JSONObject().put("request_id", id).put("action", "open");
                             var target = PlannerApi.display(origin, phone.identity, reply).getJSONObject("target");
                             assertEquals("lists", target.getString("screen"));
+                            var resolved = target.getJSONObject("filter");
+                            assertEquals(inbox.getString("id"), resolved.getJSONArray("lists").getString(0));
+                            assertTrue(resolved.getBoolean("focus"));
                             PlannerApi.display(origin, phone.identity, reply.put("action", "opened"));
                             events.close();
                         } catch (Exception e) { throw new AssertionError(e); }
@@ -202,10 +208,10 @@ public final class OfflineLiveTest {
                 return null;
             });
             assertEquals(cursor, connected.get(10, TimeUnit.SECONDS).longValue());
-            String status = showView(command);
+            String status = showOnDevice(command);
             listener.get(10, TimeUnit.SECONDS);
             // A slow acknowledgement can arrive after the CLI has already returned.
-            assertEquals("opened", status.equals("sent") ? showView(command) : status);
+            assertEquals("opened", status.equals("sent") ? showOnDevice(command) : status);
             assertEquals(cursor, PlannerApi.pull(origin, phone.identity, phone.status).getLong("seq"));
         } finally {
             worker.shutdownNow();

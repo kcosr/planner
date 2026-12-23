@@ -6,6 +6,7 @@ import { maxDueWithin, openTasksOnly } from './viewRules'
 
 type Conditions = Pick<View, 'overdue' | 'dueWithin' | 'noUpcoming' | 'untagged' | 'recurring'>
 type Toggle = Exclude<keyof Conditions, 'dueWithin'>
+const defaultDays = '7'
 
 /** Draft conditions. The number stays text while it is being typed. */
 export function useConditions(current: View | null) {
@@ -16,12 +17,17 @@ export function useConditions(current: View | null) {
     recurring: !!current?.recurring,
   })
   const [soon, setSoon] = useState(current?.dueWithin != null)
-  const [days, setDays] = useState(String(current?.dueWithin ?? 7))
+  const [days, setDays] = useState(String(current?.dueWithin ?? defaultDays))
   const count = /^\d+$/.test(days.trim()) ? Number(days) : NaN
   const invalid = soon && !(count <= maxDueWithin)
   const value: Conditions = { ...active, dueWithin: soon && !invalid ? count : undefined }
   const set = (key: Toggle, on: boolean) => setActive({ ...active, [key]: on })
-  return { value, invalid, soon, setSoon, days, setDays, set }
+  function reset() {
+    setActive({})
+    setSoon(false)
+    setDays(defaultDays)
+  }
+  return { value, invalid, soon, setSoon, days, setDays, set, reset }
 }
 
 export function ViewConditions({
@@ -96,32 +102,34 @@ export function ViewConditions({
   )
 }
 
-const shown = 5
-export function ViewPreview({ results }: { results: Item[] }) {
+export function ViewCount({ results, hint }: { results: Item[]; hint?: string }) {
   const events = results.filter((i) => i.event).length
   const tasks = results.length - events
   const completed = results.filter((i) => !i.event && i.done).length
   return (
-    <div className="viewPreview">
-      <small role="status">
-        {tasks} {tasks === 1 ? 'task' : 'tasks'}
-        {completed > 0 && ' (' + completed + ' completed)'} · {events} {events === 1 ? 'event' : 'events'} ·
-        Originals stay in their lists.
-      </small>
-      {results.length > 0 && (
-        <details>
-          <summary>Preview matches</summary>
-          <ul>
-            {results.slice(0, shown).map((i) => (
-              <li key={i.id} className={i.done ? 'muted' : undefined}>
-                {i.event ? <Users aria-label="Appointment" /> : <ListDot list={i.list} />}
-                <span className="clip">{i.title}</span>
-              </li>
-            ))}
-          </ul>
-          {results.length > shown && <small>And {results.length - shown} more</small>}
-        </details>
-      )}
-    </div>
+    <small role="status">
+      {tasks} {tasks === 1 ? 'task' : 'tasks'}
+      {completed > 0 && ' (' + completed + ' completed)'} · {events} {events === 1 ? 'event' : 'events'} ·{' '}
+      {hint ?? 'Originals stay in their lists.'}
+    </small>
+  )
+}
+
+const shown = 5
+export function ViewPreview({ results }: { results: Item[] }) {
+  if (!results.length) return null
+  return (
+    <details className="viewPreview">
+      <summary>Preview matches</summary>
+      <ul>
+        {results.slice(0, shown).map((i) => (
+          <li key={i.id} className={i.done ? 'muted' : undefined}>
+            {i.event ? <Users aria-label="Appointment" /> : <ListDot list={i.list} />}
+            <span className="clip">{i.title}</span>
+          </li>
+        ))}
+      </ul>
+      {results.length > shown && <small>And {results.length - shown} more</small>}
+    </details>
   )
 }

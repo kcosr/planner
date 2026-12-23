@@ -2,17 +2,19 @@
 
 The CLI, MCP tools and HTTP operations share one set of arguments and results. Run `planner tools` with the agent's `PLANNER_TOKEN` to discover its current grants. Run `planner schema` to inspect all input and output schemas. Use `planner call <tool> '<JSON>'` for one command, or pass `-` in place of JSON to read from stdin. HTTP clients send the same arguments to `POST /api/ops/{tool}` with the agent bearer credential.
 
-Every write takes an `operation_id` UUID. The CLI supplies and prints one when omitted. HTTP and MCP clients supply it themselves. If a response was lost, retry with **the same operation ID and exact same arguments**. Use a new operation ID for a different request. On `conflict`, read the target again before deciding whether to apply your edit.
+Every write and display request takes an `operation_id` UUID. The CLI supplies and prints one when omitted. HTTP and MCP clients supply it themselves. If a response was lost, retry with **the same operation ID and exact same arguments**. Use a new operation ID for a different request. On `conflict`, read the target again before deciding whether to apply your edit.
 
 ## Show on my device
 
-Enable **Devices and agents → Custom → Show on my device** for the intended agent. Neither preset includes `show_view`. Use it when asked to navigate. To answer a question without moving a screen, use [a read operation](queries.md).
+Use `show_on_device` when the owner asks to see something on a screen. Enable **Devices and agents → Custom → Show on my device** for that agent. Neither preset includes it. To answer a question without moving a screen, use [a read operation](queries.md).
 
 ```sh
-planner call show_view '{"device":"Desktop","screen":"calendar","date":"tomorrow","mode":"week"}'
-planner call show_view '{"device":"Pixel","screen":"day","section":"overdue"}'
-planner call show_view '{"screen":"lists","view":"Work","tag":"Ops","status":"all"}'
-planner call show_view '{"screen":"task","task_id":"956418f5-bd1d-4ca2-b262-bbe539e87dbb"}'
+planner call show_on_device '{"device":"Pixel","screen":"day","filter":{"exclude_lists":["Work","Daily"]}}'
+planner call show_on_device '{"screen":"day","date":"today","filter":{"lists":["Daily","Holiday Travel"],"tags_none":["errands"]}}'
+planner call show_on_device '{"device":"Desktop","screen":"calendar","date":"tomorrow","mode":"week","list":"Daily"}'
+planner call show_on_device '{"screen":"day","section":"overdue"}'
+planner call show_on_device '{"screen":"lists","view":"Work","tag":"Ops","status":"all"}'
+planner call show_on_device '{"screen":"task","task_id":"956418f5-bd1d-4ca2-b262-bbe539e87dbb"}'
 ```
 
 Use a pairing name or UUID. Omit `device` if only one paired device has Planner visible. If the result is `choose_device`, ask the owner to choose from `choices` and use the chosen ID in a new request. An unavailable device receives nothing later. With multiple visible windows on one pairing, only the most recently connected window receives the request.
@@ -24,7 +26,13 @@ Use a pairing name or UUID. Omit `device` if only one paired device has Planner 
 | `calendar` | Keep the device's layout or set `mode` to `day` or `week`. |
 | `task` | Supply only `task_id` for the destination. Requires `get_task`. |
 
-Lists, Day and Calendar accept `view` and `list` together. Use names or IDs with `list_views`, `list_lists` and `list_tags` respectively for the selectors supplied. Omitted filters start at Everything and all lists. Use `Unscheduled` on Lists without a source list. For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) or `tomorrow` in Planner’s zone.
+For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) or `tomorrow` in Planner’s zone.
+
+**Omitting both `view` and `filter` starts from Everything.** Repeat any filter you want to keep in a follow-up. On Lists, Day and Calendar, use `list` for one home list. Set either `view` for a built-in or saved view, or `filter` for [custom rules](time.md#custom-filters) in that window. The owner can edit, clear or save the rules. The request itself creates no saved view.
+
+- Use exact names or UUIDs. Only `view` needs `list_views`. List references need `list_lists`. Tag references and `untagged: true` need `list_tags`. A top-level `list` or `tag` may narrow the results if the rules allow it. Use `Unscheduled` on Lists without a source list.
+- Supply at least one active rule in `filter`. Use a nonempty `lists` array for fixed sources. Omit it for all current and future lists, optionally hiding some with `exclude_lists`. Leave at least one list available. Omit `all_lists`, which belongs to [saved view commands](#manage-lists-and-saved-views).
+- Use `tags_all`, `tags_any` and `tags_none` for required, alternative and excluded tags. Use each tag once. `untagged: true` rules out `tags_all` and `tags_any`. Use `focus: true` for starred items. The other [conditions](queries.md#conditions-in-saved-views) are `overdue`, `due_within_days` (0–366), `no_upcoming` and `recurring`.
 
 Only `opened` confirms a visit. `sent` means a reply hasn't arrived yet. `offered` lets the owner finish an edit and choose **Open** or **Dismiss**. A request can also be `dismissed` or `unavailable`. Offers expire in one minute. Retrying the identical call returns its latest status while the server remembers the operation. This temporary cache covers up to 512 requests for ten minutes and clears on server restart. Do not retry old navigation requests automatically.
 
@@ -216,6 +224,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 10 replaces `show_view` with [`show_on_device`](#show-on-my-device) and adds `filter`. Existing Custom grants migrate automatically. Update scripts and allowlists to the new name. Reload open browser tabs and update the Android app to receive requests.
 - Catalog version 9 adds [task estimates](#estimate-task-effort) and [`show_view`](#show-on-my-device).
 - Catalog version 8 adds [repeating Day entries](#repeat-an-untimed-day-entry) and the separate `finish_day_entry` and `reopen_day_entry` permissions. Custom agents need each tool granted explicitly.
 - Catalog version 7 adds [checklists](#work-through-a-checklist): six step tools, `checklist` on `create_task`, a `checklist` filter, and `checklist` and `checklist_progress` in results. `delete_step` needs an explicit grant.

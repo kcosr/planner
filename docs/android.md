@@ -90,7 +90,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-[Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can ask to display a task, list, Day or Calendar. Finish any current edit before opening an offer. Dismissing an offer or switching addresses clears the offer and leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
+[Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can open a task, Lists, Day or Calendar. If requests stop arriving after a server upgrade, install the matching APK. Older apps can’t receive requests from servers that support [custom filters](time.md#custom-filters). Finish any current edit before opening an offer. Dismissing an offer or switching addresses clears the offer and leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If you see **Couldn’t verify this Planner server**, check the URL, the server’s [origin setting](server.md#lan-and-tailscale), server version, HTTPS certificate and both clocks. Tap **Sync now** or [change the address](#switch-between-local-and-tailscale). A failed check alone leaves your copy and local reminders available.
@@ -138,7 +138,7 @@ Planner checks the shared link against every task on the phone, including comple
 
 **Back** closes the current dialog or menu first and asks before discarding edits. While you’re selecting tasks, Back then ends the selection. From Lists, Day or Calendar, Back opens the sidebar. Press Back with the sidebar open to leave Planner. From **This phone**, Back returns to Planner.
 
-Use the bottom tabs to switch screens. Each tab remembers its place. The list and saved view apply across all three tabs. When updating from a version with separate list selections, choose a list again if you want to narrow the agenda. Tap **×** beside either filter to clear it while keeping the other.
+Use the bottom tabs to switch screens. Each tab remembers its place. The selected list and any saved view or custom filter apply across all three tabs. When updating from a version with separate list selections, choose a list again if you want to narrow the agenda. Tap **×** beside either filter to clear it while keeping the other.
 
 ### What gets scheduled
 

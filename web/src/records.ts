@@ -15,11 +15,13 @@ import {
   type Plan,
 } from './calendar.ts'
 import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type RawCompletion } from './deadlines.ts'
+import { openTasksOnly } from './viewRules.ts'
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
 export type List = Label & { order: number; color: string; keep_on_list: boolean }
-type RawView = Label & {
+type RawView = Label & RawFilter
+export type RawFilter = {
   lists: string[]
   exclude_lists: string[]
   tags_all: string[]
@@ -82,8 +84,12 @@ export type Step = { name: string; arguments: Record<string, unknown> }
 export type Batch = {
   steps: Step[]
   guard: { id: string; revision: number }[]
-  /** The saved view and list or tag names needed to keep the tasks visible. */
-  group?: { view?: Entity; labels: Entity[] }
+  /** Recheck a saved view or just the time-dependent rules of a custom filter. */
+  group?: {
+    view?: Entity
+    conditions?: Pick<RawFilter, 'overdue' | 'due_within_days' | 'no_upcoming'>
+    labels: Entity[]
+  }
 }
 /** Commands for a change that isn't an edited form, built from the latest confirmed records. */
 export type Build = (state: Snapshot, index?: ReadonlyMap<string, RawItem>) => Batch
@@ -103,7 +109,7 @@ export type Attempt = {
 export type Confirmation = { seq: number; library: Library; lists: List[] }
 export type SaveOptions = {
   /** The folded filter is used only locally to identify matching labels. */
-  group?: { view?: Entity; text: string }
+  group?: { view?: View; text: string }
   /** Runs after every attempt that was sent, including Retry from the error notice. */
   settled?: (outcome: SaveOutcome, retry: () => void, confirmed?: Confirmation) => void
   /** The owner explicitly chose Retry, possibly on another screen. */
@@ -179,6 +185,60 @@ function names(arr: Label[]) {
   const byId = new Map(arr.map((x) => [x.id, x.name]))
   return (id: string) => byId.get(id)!
 }
+type Lookup = (key: string) => string
+function readFilter(v: RawFilter, list: Lookup, tag: Lookup) {
+  return {
+    lists: v.lists.map(list),
+    excludeLists: v.exclude_lists.map(list),
+    tagsAll: v.tags_all.map(tag),
+    tagsAny: v.tags_any.map(tag),
+    tagsNone: v.tags_none.map(tag),
+    focus: v.focus,
+    overdue: v.overdue,
+    dueWithin: v.due_within_days ?? undefined,
+    noUpcoming: v.no_upcoming,
+    untagged: v.untagged,
+    recurring: v.recurring,
+  }
+}
+function writeFilter(v: View, resolveList: Lookup, resolveTag: Lookup): RawFilter {
+  return {
+    lists: v.lists.map(resolveList),
+    exclude_lists: (v.excludeLists ?? []).map(resolveList),
+    tags_all: (v.tagsAll ?? []).map(resolveTag),
+    tags_any: (v.tagsAny ?? []).map(resolveTag),
+    tags_none: (v.tagsNone ?? []).map(resolveTag),
+    focus: !!v.focus,
+    overdue: !!v.overdue,
+    due_within_days: v.dueWithin ?? null,
+    no_upcoming: !!v.noUpcoming,
+    untagged: !!v.untagged,
+    recurring: !!v.recurring,
+  }
+}
+
+type FilterCatalog = Pick<Snapshot, 'lists' | 'tags'>
+// A window owns only the rules and IDs. Resolve names against the same
+// catalog as the task rows, and never expand a broken selection to all lists.
+export function customView(v: RawFilter, c: FilterCatalog): View | undefined {
+  const filter = readFilter(v, names(c.lists), names(c.tags))
+  if (
+    ![filter.lists, filter.excludeLists, filter.tagsAll, filter.tagsAny, filter.tagsNone].every((names) =>
+      names.every(Boolean),
+    ) ||
+    filter.excludeLists.length >= c.lists.length
+  )
+    return
+  return { name: 'Custom filter', ...filter }
+}
+export function customRules(v: View, c: FilterCatalog): RawFilter {
+  const ids = (records: Label[]) => {
+    const byName = new Map(records.map((x) => [x.name, x.id]))
+    return (name: string) => byName.get(name)!
+  }
+  return writeFilter(v, ids(c.lists), ids(c.tags))
+}
+
 // Planner accepts UTC leap seconds. JavaScript cannot represent them, so
 // display the last millisecond of that minute and keep the original in the snapshot.
 function captureTime(value: string | null) {
@@ -198,17 +258,7 @@ export function library(state: Snapshot, reuse?: ReadonlyMap<string, Item>): Lib
       id: v.id,
       revision: v.revision,
       name: v.name,
-      lists: v.lists.map(list),
-      excludeLists: v.exclude_lists.map(list),
-      tagsAll: v.tags_all.map(tag),
-      tagsAny: v.tags_any.map(tag),
-      tagsNone: v.tags_none.map(tag),
-      focus: v.focus,
-      overdue: v.overdue,
-      dueWithin: v.due_within_days ?? undefined,
-      noUpcoming: v.no_upcoming,
-      untagged: v.untagged,
-      recurring: v.recurring,
+      ...readFilter(v, list, tag),
     })),
   ]
   const sort = new Map(state.lists.map((x, k) => [x.id, k]))
@@ -295,25 +345,12 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
   }
   const views = lib.views
     .filter((v) => !builtInViews.some((builtIn) => builtIn.name === v.name))
-    .map((v) => {
-      const sources = v.lists.map(resolveList)
-      return {
-        id: v.id ?? uid(),
-        revision: v.revision ?? 0,
-        name: v.name,
-        lists: sources,
-        exclude_lists: (v.excludeLists ?? []).map(resolveList),
-        tags_all: (v.tagsAll ?? []).map(resolveTag),
-        tags_any: (v.tagsAny ?? []).map(resolveTag),
-        tags_none: (v.tagsNone ?? []).map(resolveTag),
-        focus: !!v.focus,
-        overdue: !!v.overdue,
-        due_within_days: v.dueWithin ?? null,
-        no_upcoming: !!v.noUpcoming,
-        untagged: !!v.untagged,
-        recurring: !!v.recurring,
-      }
-    })
+    .map((v) => ({
+      id: v.id ?? uid(),
+      revision: v.revision ?? 0,
+      name: v.name,
+      ...writeFilter(v, resolveList, resolveTag),
+    }))
   const items: RawItem[] = []
   const oldItems = new Map(state.items.map((i) => [i.id, i]))
   for (const i of lib.items) {
@@ -415,7 +452,15 @@ export function commandsFor(
         if (!visible) throw Error('These tasks changed. Review the latest list.')
       }
     }
-    if (view || labels.size) batch.group = { view, labels: [...labels.values()] }
+    const group: NonNullable<Batch['group']> = { labels: [...labels.values()] }
+    if (view?.id) group.view = { id: view.id, revision: view.revision! }
+    else if (view && openTasksOnly(view))
+      group.conditions = {
+        overdue: !!view.overdue,
+        due_within_days: view.dueWithin ?? null,
+        no_upcoming: !!view.noUpcoming,
+      }
+    if (group.view || group.conditions || labels.size) batch.group = group
     return batch
   }
   if (options.build) return reviewed(options.build(state, index))

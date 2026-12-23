@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const CATALOG_VERSION: u32 = 9;
+pub const CATALOG_VERSION: u32 = 10;
 
 mod context;
 pub use context::{Context, forbidden, input, output};
@@ -177,8 +177,8 @@ pub fn tools() -> &'static [Tool] {
         let mut all = crate::queries::tools();
         all.extend(crate::commands::tools());
         all.push(Tool::new::<crate::queries::display::Show, crate::display::Reply>(
-            "show_view",
-            "Ask one visible Planner screen to open Lists, Day, Calendar or a task. The owner can defer or dismiss a request while editing. Does not change planning data.",
+            "show_on_device",
+            "Ask one visible Planner screen to open Lists, Day, Calendar or a task. Use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
             "display",
         ));
         all

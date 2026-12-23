@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 9)
+assert.equal(catalog.version, 10)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
@@ -37,7 +37,7 @@ const display = names((t) => t.kind === 'display')
 const all = names(() => true)
 assert.equal(all.length, 84)
 assert.equal(new Set(all).size, all.length)
-assert.deepEqual(display, ['show_view'])
+assert.deepEqual(display, ['show_on_device'])
 
 let cookie
 let origin
@@ -195,7 +195,7 @@ async function sampleWeek({ write, call, unavailable }) {
   assert.equal(detail.schedules.length, 3)
   assert.equal(detail.due_alert.configured, 'before')
   await unavailable('delete_task', { ...edit(detail), operation_id: randomUUID() })
-  return { atlas, home, work, brief, faq, event, sessions }
+  return { atlas, home, work, design, brief, faq, event, sessions }
 }
 
 async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
@@ -243,11 +243,11 @@ async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
 }
 
 // Pairing alone is insufficient. No browser has opened an eligible screen yet.
-async function checkDisplay(planner, reader, { faq }) {
+async function checkDisplay(planner, reader, { faq, atlas, home, design }) {
   const day = { operation_id: randomUUID(), screen: 'day', date: 'today' }
   for (const agent of [reader, planner]) {
-    await agent.unavailable('show_view', day)
-    await assert.rejects(request('ops/show_view', day, agent.token), /returned 403/)
+    await agent.unavailable('show_on_device', day)
+    await assert.rejects(request('ops/show_on_device', day, agent.token), /returned 403/)
   }
 
   await planner.grants('custom', display)
@@ -255,21 +255,60 @@ async function checkDisplay(planner, reader, { faq }) {
     cli(['tools'], planner.token).tools.map((tool) => tool.name),
     display,
   )
-  const result = await compare(planner, 'show_view', day)
+  const result = await compare(planner, 'show_on_device', day)
   assert.equal(result.status, 'unavailable')
   assert.equal(result.choices, undefined)
-  await planner.call('show_view', { ...day, date: 'tomorrow' }, 'operation_mismatch')
+  await planner.call('show_on_device', { ...day, date: 'tomorrow' }, 'operation_mismatch')
   await planner.unavailable('get_task', { id: faq.id })
-  await planner.call('show_view', { screen: 'lists' }, 'invalid_input')
-  await planner.write('show_view', { screen: 'lists', url: 'https://example.org' }, 'invalid_input')
-  await planner.write('show_view', { screen: 'lists', mode: 'week' }, 'invalid_input')
+  await planner.call('show_on_device', { screen: 'lists' }, 'invalid_input')
+  await planner.write('show_on_device', { screen: 'lists', url: 'https://example.org' }, 'invalid_input')
+  await planner.write('show_on_device', { screen: 'lists', mode: 'week' }, 'invalid_input')
   const task = { operation_id: randomUUID(), screen: 'task', task_id: faq.id }
   const filters = { view: 'Work', list: 'Atlas', tag: 'design' }
   for (const [key, value] of Object.entries(filters))
-    await planner.write('show_view', { screen: 'lists', [key]: value }, 'forbidden')
-  await planner.call('show_view', task, 'forbidden')
+    await planner.write('show_on_device', { screen: 'lists', [key]: value }, 'forbidden')
+  await planner.call('show_on_device', task, 'forbidden')
+
+  const custom = (filter) => ({ ...day, operation_id: randomUUID(), filter })
+  for (const filter of [
+    { lists: ['Atlas'] },
+    { exclude_lists: [home.id] },
+    { tags_all: ['design'] },
+    { tags_any: [design.id] },
+    { tags_none: ['design'] },
+    { untagged: true },
+  ]) {
+    await planner.call('show_on_device', custom(filter), 'forbidden')
+  }
+  // A filter using no catalog records needs only display access.
+  const conditions = custom({ focus: true, recurring: true, overdue: true, due_within_days: 0, no_upcoming: true })
+  assert.equal((await compare(planner, 'show_on_device', conditions)).status, 'unavailable')
+
+  await planner.grants('custom', [...display, 'list_lists', 'list_tags'])
+  const filteredDay = custom({ lists: [atlas.id, 'Operations'], tags_none: ['design'] })
+  for (const args of [
+    filteredDay,
+    { ...custom({ exclude_lists: ['Home'], tags_any: [design.id] }), screen: 'calendar' },
+    { screen: 'lists', operation_id: randomUUID(), filter: { tags_all: ['design'] }, query: 'Draft' },
+    custom({ untagged: true }),
+  ]) {
+    assert.equal((await compare(planner, 'show_on_device', args)).status, 'unavailable')
+  }
+  await planner.call('show_on_device', { ...filteredDay, filter: { lists: ['Atlas'] } }, 'operation_mismatch')
 
   await planner.grants('custom', [...display, 'list_lists', 'list_views', 'list_tags', 'get_task'])
+  for (const args of [
+    { ...custom({ focus: true }), view: 'Work' },
+    { ...task, operation_id: randomUUID(), filter: { focus: true } },
+    custom({}),
+    custom({ lists: [], focus: true }),
+    custom({ lists: ['Home'], exclude_lists: ['Atlas'] }),
+    custom({ tags_all: ['design'], tags_none: [design.id] }),
+    custom({ untagged: true, tags_any: ['design'] }),
+    custom({ due_within_days: 367 }),
+  ]) {
+    await planner.call('show_on_device', args, 'invalid_input')
+  }
   for (const args of [
     task,
     { operation_id: randomUUID(), screen: 'lists', ...filters, status: 'open', query: 'Draft' },
@@ -281,13 +320,14 @@ async function checkDisplay(planner, reader, { faq }) {
       device: 'Acceptance browser',
     },
   ]) {
-    assert.equal((await compare(planner, 'show_view', args)).status, 'unavailable')
+    assert.equal((await compare(planner, 'show_on_device', args)).status, 'unavailable')
   }
   await planner.grants('custom', display)
-  await planner.call('show_view', task, 'grants_changed')
+  await planner.call('show_on_device', task, 'grants_changed')
+  await planner.call('show_on_device', filteredDay, 'grants_changed')
   await planner.grants('write', [], writes)
-  await planner.unavailable('show_view', day)
-  await assert.rejects(request('ops/show_view', day, planner.token), /returned 403/)
+  await planner.unavailable('show_on_device', day)
+  await assert.rejects(request('ops/show_on_device', day, planner.token), /returned 403/)
 }
 
 async function checkEstimates(planner, reader) {

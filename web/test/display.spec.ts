@@ -11,7 +11,7 @@ const offer = (page: Page) => page.getByRole('region', { name: 'Show on my devic
 const quickEntry = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
 
 async function stream(page: Page, visible = true) {
-  const path = visible ? '/api/sync/events?display=1' : '/api/sync/events'
+  const path = visible ? '/api/sync/events?display=2' : '/api/sync/events'
   const response = await page.waitForResponse((r) => r.url().endsWith(path))
   expect(response.ok()).toBeTruthy()
 }
@@ -40,18 +40,22 @@ async function register(page: Page, planner: Planner, request: APIRequestContext
   const { id, token } = await owner(page, planner, 'agents', {
     name: 'Planning assistant',
     preset: 'custom',
-    tools: [...reads, 'show_view'],
+    tools: [...reads, 'show_on_device'],
   })
   // Keep the agent token separate from the paired browser's cookie.
-  async function send(target: Record<string, string>) {
-    const response = await request.post(planner.origin + '/api/ops/show_view', {
+  async function send(target: Record<string, unknown>) {
+    const response = await request.post(planner.origin + '/api/ops/show_on_device', {
       data: { operation_id: randomUUID(), ...target },
       headers: { Authorization: 'Bearer ' + token },
       failOnStatusCode: true,
     })
     return response.json()
   }
-  async function show(target: Record<string, string>, expected: 'opened' | 'offered' = 'opened', receiver = page) {
+  async function show(
+    target: Record<string, unknown>,
+    expected: 'opened' | 'offered' = 'opened',
+    receiver = page,
+  ) {
     // A slow browser can acknowledge after the agent has received "sent".
     await Promise.all([
       action(receiver, expected === 'opened' ? 'opened' : 'offer'),
@@ -187,6 +191,95 @@ test('Back restores a filter-only change, then the previous saved view, list and
   await expect(filter(page)).toHaveValue('message')
   await expect(rows).toHaveText(['Draft message'])
   expect((await planner.state()).seq).toBe(seq)
+})
+
+test('an agent can filter Day, then show Everything, with custom rules restored by Back', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  const day = '2032-05-03'
+  const work = (await planner.state()).lists[0].id
+  const daily = (await planner.op('create_list', { name: 'Daily' })).id
+  const travel = (await planner.op('create_list', { name: 'Holiday Travel' })).id
+  const errands = (await planner.op('create_tag', { name: 'errands' })).id
+  for (const [title, list_id] of [
+    ['Call office', work],
+    ['Pack bags', travel],
+    ['Water garden', daily],
+    ['Buy milk', daily],
+  ]) {
+    const { id } = await planner.op('create_task', { title, list_id, tags: title === 'Buy milk' ? [errands] : [] })
+    await planner.op('add_to_day_list', { task_id: id, day })
+  }
+  const before = await planner.state()
+  await agent.show({
+    screen: 'day',
+    date: day,
+    filter: { lists: ['Daily', 'Holiday Travel'], tags_none: ['errands'] },
+  })
+  const rows = page.locator('.agendaTask .listTitle')
+  await expect(rows).toHaveText(['Pack bags', 'Water garden'])
+  const edit = button(page, 'Edit custom filter · 2 lists +1')
+  await expect(edit).toBeVisible()
+  await agent.show({ screen: 'day', date: day })
+  await expect(rows).toHaveCount(4)
+  await expect(edit).toHaveCount(0)
+  await page.goBack()
+  await expect(rows).toHaveText(['Pack bags', 'Water garden'])
+  await quickEntry(page).fill('Leave this draft here')
+  await edit.click()
+  const dialog = page.getByRole('dialog', { name: 'Custom filter' })
+  await expect(button(dialog, 'Remove #errands from None of')).toBeVisible()
+  await button(dialog, 'Apply').click()
+  await expect(quickEntry(page)).toHaveValue('Leave this draft here')
+  expect(await planner.state()).toEqual(before)
+})
+
+test('applying an agent filter unchanged keeps the independent tag and quick entry', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  await planner.op('create_list', { name: 'Work' })
+  await planner.op('create_tag', { name: 'email' })
+  await agent.show({ screen: 'lists', tag: 'email', filter: { exclude_lists: ['Work'] } })
+  const draft = quickEntry(page)
+  await draft.fill('Send a reminder')
+  await button(page, 'Edit custom filter · Except Work').click()
+  await button(page.getByRole('dialog', { name: 'Custom filter' }), 'Apply').click()
+  await expect(draft).toHaveValue('Send a reminder')
+  await expect(button(page, 'Clear tag')).toBeVisible()
+  await draft.clear()
+  await button(page, 'Clear custom filter').click()
+  await expect(button(page, 'Clear tag')).toBeVisible()
+})
+
+test('an offer follows list identity and lets the user reopen the last custom rules', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  const work = await planner.op('create_list', { name: 'Work' })
+  await planner.op('create_task', { title: 'Prepare budget', list_id: work.id })
+  const draft = quickEntry(page)
+  await draft.fill('Busy')
+  await agent.show({ screen: 'lists', filter: { exclude_lists: ['Work'] } }, 'offered')
+  await expect(offer(page)).toContainText('Except Work')
+  await planner.op('rename_list', { id: work.id, expected_revision: work.revision, name: 'Office' })
+  const replacement = await planner.op('create_list', { name: 'Work' })
+  await planner.op('create_task', { title: 'Other work', list_id: replacement.id })
+  await expect(offer(page)).toContainText('Except Office')
+  await draft.clear()
+  await Promise.all([action(page, 'opened'), button(offer(page), 'Open').click()])
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Other work'])
+  await button(page, 'Clear custom filter').click()
+  await expect(page.locator('.entries .listTitle')).toHaveCount(2)
+  await button(page, 'Custom filter…').click()
+  const dialog = page.getByRole('dialog', { name: 'Custom filter' })
+  await expect(button(dialog, 'Office')).toHaveAttribute('aria-pressed', 'true')
+  await button(dialog, 'Apply').click()
+  await expect(page.locator('.entries .listTitle')).toHaveText(['Other work'])
 })
 
 test('Day and Calendar keep their dates, filters and range on Back and can reveal Overdue today', async ({
@@ -354,3 +447,27 @@ for (const during of ['idle', 'editing', 'revoked', 'switching'] as const) {
     },
   )
 }
+
+phoneTest(
+  'phone opens an agent filter after syncing its new source lists',
+  async ({ page, phone, planner, request }) => {
+    const agent = await register(page, planner, request)
+    const screen = phone.page
+    await screen.setViewportSize({ width: 360, height: 780 })
+    await phone.open(true)
+    const deliver = await phone.watchDisplay()
+    const work = await planner.op('create_list', { name: 'Work' })
+    const inbox = (await planner.state()).lists[0].id
+    await planner.op('create_task', { title: 'Home', list_id: inbox })
+    await planner.op('create_task', { title: 'Meeting', list_id: work.id })
+    const reply = agent.send({ device: 'Phone', screen: 'lists', filter: { exclude_lists: ['Work'] } })
+    await deliver()
+    await expect.poll(() => phone.refreshes).toBe(1)
+    await phone.pull()
+    await expect(button(screen, 'Edit custom filter · Except Work')).toBeInViewport()
+    await expect(screen.locator('.entries .listTitle')).toHaveText(['Home'])
+    expect(['sent', 'opened']).toContain((await reply).status)
+    await expect.poll(() => phone.displayActions.at(-1)).toBe('opened')
+    expect(phone.snapshot.views).toHaveLength(0)
+  },
+)
