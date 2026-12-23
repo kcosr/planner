@@ -173,6 +173,16 @@ button.globalFind svg.lucide {
 #library .browserPane .quick {
   padding: 10px 0;
 }
+/* Keep the first lists above Calendar’s sticky Unscheduled bar on short
+   screens, including months that need six rows. Keep full-size tap targets. */
+@media (max-height: 760px) {
+  #library .browserPane:has(.mini) .quick {
+    padding-block: 4px;
+  }
+  #library .browserPane .mini {
+    padding-block: 5px 6px;
+  }
+}
 #library .browserPane .sideItem .icon {
   flex: none;
   min-width: 32px;
