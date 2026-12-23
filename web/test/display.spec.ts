@@ -251,7 +251,7 @@ test('a hidden browser drops its offer and reconnects without replaying requests
   await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
 })
 
-for (const during of ['idle', 'editing', 'revoked'] as const) {
+for (const during of ['idle', 'editing', 'revoked', 'switching'] as const) {
   phoneTest(
     'phone waits for a just-created task and rechecks before opening while ' + during,
     async ({ page, phone, planner, request }) => {
@@ -270,7 +270,18 @@ for (const during of ['idle', 'editing', 'revoked'] as const) {
       const editor = screen.getByRole('dialog')
       if (during === 'editing') await quickEntry(screen).fill('Keep typing')
       if (during === 'revoked') await agent.revoke()
+      if (during === 'switching') await phone.notify({ event: 'display_clear' })
       await phone.pull()
+      if (during === 'switching') {
+        // The plan still catches up, but a retired stream cannot recheck
+        // the old request through the newly selected address.
+        await expect(screen.locator('.listTitle')).toHaveText('Water plants')
+        expect((await reply).status).toBe('sent')
+        expect(phone.displayActions).toEqual(['open'])
+        await expect(editor).toHaveCount(0)
+        await expect(offer(screen)).toHaveCount(0)
+        return
+      }
       await expect.poll(() => phone.displayActions.length).toBeGreaterThanOrEqual(3)
       if (during === 'idle') {
         await expect(editor.getByLabel('Title', { exact: true })).toHaveValue('Water plants')

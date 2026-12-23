@@ -1,0 +1,21 @@
+{
+  "token": "native_202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "request": {
+    "device_id": "cafebabe-0000-4000-8000-012345678901",
+    "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "issued_at": 1800000000,
+    "proof": "7d87d54240125b35bf2b2b6f17bf1e153e5aa02b9f1669ad1fad3333180e316c"
+  },
+  "active": {
+    "epoch": "10203040-1234-4abc-aabc-abcdef012345",
+    "seq": 9007199254740993,
+    "revoked": false,
+    "proof": "85e61537f7cb157d2d238ef101e0dc6295f1130fb84091e3c9b6584a09e2c6bf"
+  },
+  "revoked": {
+    "epoch": "10203040-1234-4abc-aabc-abcdef012345",
+    "seq": 9007199254740993,
+    "revoked": true,
+    "proof": "324e853913eaf82b49db4a9f25ebee6f29ae6a09b37ae6e5364f84e7e598132c"
+  }
+}

@@ -20,7 +20,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
-/** Local authorization for detaching a locked copy. Independent of the server credential. */
+/** Local authorization for detaching a paired or locked copy. Independent of the server credential. */
 final class Recovery {
     private static final String KEYSTORE = "AndroidKeyStore";
     private static final String ALIAS = "planner-recovery";

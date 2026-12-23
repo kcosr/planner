@@ -93,7 +93,7 @@ final class SyncSession {
         return false;
     }
 
-    static boolean locked(Exception e) {
+    static boolean needsVerification(Exception e) {
         if (e instanceof PlannerApi.Rejected rejection && rejection.status == 401) return true;
         String reason = e instanceof PlannerApi.Rejected rejection ? rejection.code()
                 : e instanceof Engine.Failure f ? f.error.optString("code") : "";

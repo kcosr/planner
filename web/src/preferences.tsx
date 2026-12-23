@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { bundled } from './offline'
-import { SyncControl, PhoneSettings } from './SyncButton'
+import { SyncControl, PhoneAddresses, PhoneSettings } from './SyncButton'
 import { Dialog, IconButton } from './app/ui'
 import { type Item, type Plan } from './calendar'
 import { useSettingsData, setPreference, useAlarms, actOnAlarm, type Alarm } from './store'
@@ -795,6 +795,7 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
           <section className="stack compact">
             <h3>This phone</h3>
             <SyncControl onOpenChange={setSyncOpen} />
+            <PhoneAddresses />
             <small>
               Protect your local plan, including unsynced changes. Choose Export Backup in Android settings and set
               a passphrase.

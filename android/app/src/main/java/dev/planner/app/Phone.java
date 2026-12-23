@@ -42,6 +42,11 @@ final class Phone {
     private Phone(Context context) {
         app = context.getApplicationContext();
         db = new PlanStore(app);
+        // If the process died between committing a private copy and forgetting
+        // the registration, finish that detach before interpreting local as join.
+        var binding = db.binding();
+        if (binding != null && binding.mode().equals("local")
+                && binding.key().equals(Device.storage(app).getString("detaching", null))) Device.forget(app);
         sync = new PhoneSync(this);
     }
 
@@ -91,12 +96,23 @@ final class Phone {
                 result.put("pending", cached == null ? 0 : cached.optInt("pending")).put("blocked", 0)
                         .put("conflicts", new JSONArray());
             }
-            return result.put("original", p.db.hasOriginal()).put("mode", mode).put("origin", device == null ? "" : device.origin().toString())
+            String problem = p.storageProblem;
+            String origin = "";
+            if (device != null) try {
+                var addresses = ServerAddresses.load(context, device);
+                origin = addresses.active().toString();
+                if (problem.isEmpty()) problem = p.sync.problem(addresses.selected());
+                result.put("connection", addresses.selected()).put("twoAddresses", addresses.both());
+            } catch (IllegalStateException invalid) {
+                problem = "Couldn’t read server addresses. Your copy is still on this phone.";
+                result.put("connection", "local").put("twoAddresses", false);
+            }
+            return result.put("original", p.db.hasOriginal()).put("mode", mode).put("origin", origin)
+                    .put("switching", p.sync.switching)
                     .put("planKey", b == null ? "" : b.key())
                     .put("lastSync", b == null ? 0 : b.synced()).put("lastBackup", b == null ? 0 : b.backup())
                     .put("through", Reminders.through(context)).put("enabled", Reminders.enabled(context))
-                    .put("syncing", p.sync.running).put("problem",
-                            p.storageProblem.isEmpty() ? p.sync.problem : p.storageProblem);
+                    .put("syncing", p.sync.running()).put("problem", problem);
         } catch (JSONException | SQLiteException unavailable) {
             return new JSONObject();
         }
@@ -148,6 +164,12 @@ final class Phone {
         catch (SQLiteException unreadable) { return false; }
     }
 
+    static void networkChanged(Context context) {
+        if (!open(context)) return;
+        var phone = get(context);
+        phone.writer.execute(phone.sync::networkChanged);
+    }
+
     static void sync(Context context) { get(context).sync.start(null); }
 
     static void syncBackground(Context context, Consumer<Boolean> done) {
@@ -165,18 +187,21 @@ final class Phone {
     }
 
     private static void work(ExecutorService executor, Done done, Callable<JSONObject> action) {
-        executor.execute(() -> {
-            try {
-                JSONObject result = action.call();
-                MAIN.post(() -> done.complete(result, null));
-            } catch (Exception e) {
-                String problem = message(e);
-                MAIN.post(() -> done.complete(null, problem));
-            }
-        });
+        executor.execute(() -> complete(done, action));
+    }
+
+    private static void complete(Done done, Callable<JSONObject> action) {
+        try {
+            JSONObject result = action.call();
+            MAIN.post(() -> done.complete(result, null));
+        } catch (Exception e) {
+            String problem = message(e);
+            MAIN.post(() -> done.complete(null, problem));
+        }
     }
 
     static String message(Exception e) {
+        if (e instanceof AddressProof.Failure || e instanceof ServerConnection.RecoveryRequired) return e.getMessage();
         if (e instanceof Engine.Failure problem) return problem.getMessage();
         if (e instanceof PlannerApi.Rejected rejected) {
             if (rejected.code().equals("operation_mismatch")) return "The server has a different save with this ID. Keep this copy for recovery.";
@@ -276,13 +301,14 @@ final class Phone {
     static void request(Context context, String plan, String method, JSONObject body, Consumer<JSONObject> callback) {
         var p = get(context);
         boolean remote = method.equals("admin") || method.equals("display");
-        (remote ? p.sync.network : p.writer).execute(() -> {
+        Consumer<HttpRoute> handle = selected -> {
             JSONObject response;
             try {
                 p.require(plan);
                 Object result = switch (method) {
-                    case "admin" -> p.sync.admin(body);
-                    case "display" -> p.sync.display(body);
+                    case "selectAddress" -> p.selectAddress(body);
+                    case "admin" -> p.sync.admin(selected, body);
+                    case "display" -> p.sync.display(selected, body);
                     case "refresh" -> { p.sync.start(null); yield true; }
                     case "status" -> { p.db.read(); yield status(context); }
                     case "snapshot" -> p.snapshot(body);
@@ -300,7 +326,64 @@ final class Phone {
                 response = error(e);
             }
             JSONObject reply = response;
-            MAIN.post(() -> callback.accept(reply));
+            MAIN.post(() -> callback.accept(selected != null && !selected.active()
+                    ? error(new IllegalStateException()) : reply));
+        };
+        if (remote) p.sync.submit(handle);
+        else p.writer.execute(() -> handle.accept(null));
+    }
+
+    // The bundled page can choose a saved slot. Only native settings can supply URLs.
+    private boolean selectAddress(JSONObject body) throws Exception {
+        requireMode("paired");
+        if (body.length() != 1 || !(body.opt("connection") instanceof String name)) {
+            throw new IllegalArgumentException();
+        }
+        Device device = Objects.requireNonNull(Device.current(app));
+        var saved = ServerAddresses.load(app, device);
+        var selected = saved.select(name);
+        if (!saved.equals(selected)) {
+            selected.save(app, device);
+            sync.switched();
+            changed();
+        }
+        return true;
+    }
+
+    static void addresses(Context context, String plan, ServerAddresses expected, ServerAddresses updated, Done done) {
+        Phone p = get(context);
+        var route = p.sync.selection();
+        var device = Device.current(context);
+        work(p.sync.checks, done, () -> {
+            p.require(plan);
+            p.requireMode("paired");
+            if (device == null || !device.equals(Device.current(context))) throw new IllegalStateException();
+            // A label correction can move the original URL between slots. Check every
+            // new URL independently, even when the selected one cannot be reached.
+            var proofs = new java.util.ArrayList<AddressProof.Result>();
+            for (URI candidate : new URI[]{updated.local(), updated.tailscale()}) {
+                if (candidate == null || candidate.equals(expected.local()) || candidate.equals(expected.tailscale())) continue;
+                var identity = device.credential(context);
+                try {
+                    proofs.add(route.run(candidate, p.sync.network(), () -> AddressProof.check(candidate, identity)));
+                } catch (AddressProof.Failure failure) {
+                    throw failure;
+                } catch (IOException unavailable) {
+                    throw new AddressProof.Failure("Address unavailable. Check the connection and try again.");
+                }
+            }
+            return p.serial(() -> {
+                p.require(plan);
+                p.requireMode("paired");
+                if (!route.active() || !device.equals(Device.current(context))
+                        || !expected.equals(ServerAddresses.load(context, device))) throw new IllegalStateException();
+                p.db.read();
+                for (var proof : proofs) ServerConnection.compare(proof, p.db.status());
+                updated.save(context, device);
+                if (!updated.active().equals(expected.active())) p.sync.switched();
+                changed();
+                return null;
+            });
         });
     }
 
@@ -340,7 +423,12 @@ final class Phone {
     // All plan replacements use a fresh key. Posted callbacks from a prior
     // browser, alarm generation or network request cannot address the new one.
     private void activate(PlanStore.Binding binding, Engine.Transition update) throws Exception {
+        boolean detaching = binding.mode().equals("local") && Device.current(app) != null;
+        if (detaching && !Device.storage(app).edit().putString("detaching", binding.key()).commit()) {
+            throw new SQLiteException("Could not save recovery information");
+        }
         db.save(binding, update);
+        if (detaching) Device.forget(app);
         preview = null;
         storageProblem = "";
         sync.reset();
@@ -367,7 +455,7 @@ final class Phone {
     static void pair(Context context, URI origin, String label, String code, Done done) {
         Phone p = get(context);
         String plan = p.key();
-        work(p.sync.network, done, () -> {
+        work(p.sync.enrollment, done, () -> {
             boolean join = mode(context).equals("local");
             p.requireMode(join ? "local" : "empty");
             var identity = PlannerApi.pair(origin, label, code);
@@ -381,7 +469,8 @@ final class Phone {
                     return null;
                 });
             } catch (Exception failed) {
-                try { PlannerApi.revoke(origin, identity); } catch (Exception ignored) { }
+                try { p.revoke(p.sync.selection(), new ServerConnection(origin, identity), null); }
+                catch (Exception ignored) { }
                 throw failed;
             }
             if (join) return p.review();
@@ -393,10 +482,13 @@ final class Phone {
     private JSONObject review() throws Exception {
         requireMode("join");
         Device paired = Objects.requireNonNull(Device.current(app));
-        var copy = PlannerApi.pull(paired.origin(), paired.credential(app), null);
+        var route = sync.selection();
+        var server = new ServerConnection(ServerAddresses.load(app, paired).active(), paired.credential(app));
+        var copy = route.run(server.origin(), sync.network(), () -> server.verified(() -> null,
+                () -> PlannerApi.pull(server.origin(), server.identity(), null)));
         return serial(() -> {
             requireMode("join");
-            if (!paired.equals(Device.current(app))) throw new IllegalStateException();
+            if (!route.active() || !paired.equals(Device.current(app))) throw new IllegalStateException();
             JSONObject result = Engine.apply(db.read(), "preview", new JSONObject().put("remote", copy)).object();
             preview = copy;
             return result;
@@ -405,7 +497,7 @@ final class Phone {
 
     static void preview(Context context, Done done) {
         Phone p = get(context);
-        work(p.sync.network, done, p::review);
+        work(p.sync.enrollment, done, p::review);
     }
 
     static void join(Context context, JSONObject choices, Done done) {
@@ -424,13 +516,21 @@ final class Phone {
         });
     }
 
+    private void revoke(HttpRoute route, ServerConnection server, JSONObject cursor) throws Exception {
+        route.run(server.origin(), sync.network(), () -> {
+            server.revoke(cursor);
+            return null;
+        });
+    }
+
     static void cancelJoin(Context context, Done done) {
         Phone p = get(context);
-        work(p.sync.network, done, () -> {
+        work(p.sync.enrollment, done, () -> {
             p.requireMode("join");
             Device paired = Device.current(context);
             try {
-                PlannerApi.revoke(paired.origin(), paired.credential(context));
+                var origin = ServerAddresses.load(context, paired).active();
+                p.revoke(p.sync.selection(), new ServerConnection(origin, paired.credential(context)), null);
             } catch (IOException | GeneralSecurityException ignored) {
                 // Explicit local cancellation never discards the phone-only copy.
             }
@@ -457,12 +557,20 @@ final class Phone {
         changed();
     }
 
-    static void recover(Context context, Done done) {
+    static void recover(Context context, String plan, Done done) {
+        detach(context, plan, "locked", done);
+    }
+
+    static void disconnect(Context context, String plan, Done done) {
+        detach(context, plan, "paired", done);
+    }
+
+    private static void detach(Context context, String plan, String expectedMode, Done done) {
         Phone p = get(context);
         work(p.writer, done, () -> {
-            p.requireMode("locked");
+            p.requireMode(expectedMode);
+            if (!plan.equals(p.key())) throw new IllegalStateException();
             var detached = Engine.apply(p.db.read(), "detach", new JSONObject());
-            Device.forget(context);
             p.activate(PlanStore.Binding.fresh("local", null), detached);
             return null;
         });
@@ -472,16 +580,20 @@ final class Phone {
         Phone p = get(context);
         String plan = p.key();
         Device paired = Device.current(context);
-        work(p.sync.network, done, () -> {
+        Consumer<HttpRoute> remove = route -> complete(done, () -> {
             if (!locally && paired != null) {
-                try {
-                    PlannerApi.revoke(paired.origin(), paired.credential(context));
-                } catch (PlannerApi.Rejected rejected) {
-                    if (rejected.status != 401) throw rejected;
-                }
+                var cursor = p.serial(() -> {
+                    if (!route.active() || !paired.equals(Device.current(context)) || !plan.equals(p.key())) {
+                        throw new IllegalStateException();
+                    }
+                    p.db.read();
+                    return p.db.status();
+                });
+                var origin = ServerAddresses.load(context, paired).active();
+                p.revoke(route, new ServerConnection(origin, paired.credential(context)), cursor);
             }
             return p.serial(() -> {
-                if (!Objects.equals(paired, Device.current(context)) || !plan.equals(p.key())) {
+                if (!route.active() || !Objects.equals(paired, Device.current(context)) || !plan.equals(p.key())) {
                     throw new IllegalStateException();
                 }
                 if (paired != null && mode(context).equals("paired")) p.db.lock();
@@ -495,6 +607,10 @@ final class Phone {
                 return null;
             });
         });
+        // Capture the generation with its worker. A sync that sees the revocation
+        // queues behind Unpair. Local removal never waits for a server response.
+        if (locally) p.sync.enrollment.execute(() -> remove.accept(p.sync.selection()));
+        else p.sync.submit(remove);
     }
 
     static void discardOriginal(Context context, Done done) {

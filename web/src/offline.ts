@@ -11,8 +11,8 @@ export const bundled = typeof bridge?.postMessage === 'function'
 const chunkSize = 32 * 1024
 const streams = /^\/read\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const pending = new Map<string, (message: Record<string, unknown>) => void>()
-const displays = new Set<(id: string) => void>()
-export function onPhoneDisplay(callback: (id: string) => void) {
+const displays = new Set<(id: string | null) => void>()
+export function onPhoneDisplay(callback: (id: string | null) => void) {
   displays.add(callback)
   return () => {
     displays.delete(callback)
@@ -20,13 +20,8 @@ export function onPhoneDisplay(callback: (id: string) => void) {
 }
 const changes = new Set<() => void>()
 const alarms = new Set<(alarm: Alarm) => void>()
-let origin = ''
 
-export function serverOrigin() {
-  return bundled ? origin : location.origin
-}
-
-function pairedOrigin(status: unknown) {
+export function pairedOrigin(status: unknown) {
   if (!object(status) || status.mode !== 'paired' || typeof status.origin !== 'string') return ''
   try {
     const url = new URL(status.origin)
@@ -53,20 +48,26 @@ export function onChange(callback: () => void) {
 }
 // The display stream is independent of pulls. Wait for the server cursor
 // (after), then give the page the corresponding local snapshot generation.
-export function phoneGeneration(serverSeq: number) {
+export function phoneGeneration(serverSeq: number, signal: AbortSignal) {
   return new Promise<{ seq: number; refreshed: boolean } | undefined>((resolve) => {
     let requested = false
     let done = false
     const stop = onChange(check)
     const timeout = window.setTimeout(finish, 10000)
+    const cancel = () => finish()
+    if (signal.aborted) return finish()
+    signal.addEventListener('abort', cancel)
     function finish(seq?: number) {
       done = true
       clearTimeout(timeout)
+      signal.removeEventListener('abort', cancel)
       stop()
       resolve(seq == null ? undefined : { seq, refreshed: requested })
     }
     async function check() {
-      const status = await request<{ after: number; seq: number; mode: string }>('status').catch(() => null)
+      const status = await request<{ after: number; seq: number; mode: string }>('status', {}, signal).catch(
+        () => null,
+      )
       if (done) return
       if (document.hidden || status?.mode !== 'paired') return finish()
       if (status.after >= serverSeq) return finish(status.seq)
@@ -113,6 +114,8 @@ if (bundled && bridge) {
     if (typeof message.id === 'string') pending.get(message.id)?.(message)
     else if (typeof message.display === 'string') {
       for (const listener of displays) listener(message.display)
+    } else if (message.event === 'display_clear') {
+      for (const listener of displays) listener(null)
     } else if (message.event === 'changed') {
       for (const listener of changes) listener()
     } else if (message.event === 'alarm' && isAlarm(message.alarm)) {
@@ -158,11 +161,14 @@ async function read(id: string, message: Record<string, unknown>, signal: AbortS
   return message.result
 }
 
-export async function request<T>(method: string, body: unknown = {}): Promise<T> {
+export async function request<T>(method: string, body: unknown = {}, signal?: AbortSignal): Promise<T> {
   if (!bundled || !bridge) throw new Error('Open Planner on Android to use this action.')
+  if (signal?.aborted) throw signal.reason
   const id = uid()
   const wire = JSON.stringify({ id, method, body })
   const controller = new AbortController()
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel)
   const timeout = window.setTimeout(
     () => controller.abort(new Error('No response from this phone. Check your changes and retry.')),
     60_000,
@@ -183,10 +189,9 @@ export async function request<T>(method: string, body: unknown = {}): Promise<T>
         offset = end
       }
     })
-    const result = await read(id, reply, controller.signal)
-    if (method === 'status') origin = pairedOrigin(result)
-    return result as T
+    return (await read(id, reply, controller.signal)) as T
   } finally {
+    signal?.removeEventListener('abort', cancel)
     pending.delete(id)
     window.clearTimeout(timeout)
   }

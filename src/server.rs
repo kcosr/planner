@@ -1,3 +1,5 @@
+mod address_proof;
+
 use crate::{
     auth::{self, Channel, Key},
     db::Database,
@@ -29,6 +31,7 @@ pub struct Service {
     db: Database,
     addr: SocketAddr,
     origin: Option<String>,
+    checks: address_proof::Checks,
 }
 impl Service {
     pub fn new(db: Database, addr: SocketAddr, origin: Option<&str>) -> Result<Self> {
@@ -47,7 +50,12 @@ impl Service {
                 Ok(u.origin().ascii_serialization())
             })
             .transpose()?;
-        Ok(Self { db, addr, origin })
+        Ok(Self {
+            db,
+            addr,
+            origin,
+            checks: Default::default(),
+        })
     }
     fn accepts(&self, headers: &HeaderMap) -> bool {
         if headers.get_all(header::HOST).iter().count() != 1 {
@@ -95,6 +103,10 @@ impl Service {
             .route("/api/pair", post(pair).layer(DefaultBodyLimit::max(8192)))
             .route("/api/session", post(session))
             .route("/api/access", get(access))
+            .route(
+                "/api/sync/verify",
+                post(address_proof::verify).layer(DefaultBodyLimit::max(1024)),
+            )
             .route("/api/sync/info", get(info))
             .route("/api/sync/pull", get(pull))
             .route("/api/sync/events", get(stream))
@@ -122,6 +134,7 @@ impl IntoResponse for Error {
             "forbidden" | "invalid_code" | "grants_changed" => 403,
             "not_found" => 404,
             "request_too_large" => 413,
+            "rate_limited" => 429,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
             | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "rollback" | "stale_head"
             | "cancelled" | "stale_alert" => 409,

@@ -204,7 +204,7 @@ public final class SyncSessionTest {
         var mismatch = error(409, "wrong_format");
         try (var server = serve(mismatch, error(503, "storage_error"), mismatch, ack(5), pull(4, 6, 6))) {
             var failure = assertThrows(PlannerApi.Rejected.class, () -> worker(server).drain());
-            assertFalse(SyncSession.locked(failure));
+            assertFalse(SyncSession.needsVerification(failure));
             assertEquals(original, journal.attempt);
             assertTrue(worker(server).drain());
         }
@@ -233,12 +233,12 @@ public final class SyncSessionTest {
         assertEquals(0, journal.pending);
     }
 
-    @Test public void revocationOrRollbackLocksWithoutRetiringTheUncertainAttempt() throws Exception {
+    @Test public void revocationOrRollbackRequiresVerificationAndKeepsTheUncertainAttempt() throws Exception {
         String original = (String) journal.apply("attempt", new JSONObject());
         try (var server = serve(error(401, "unauthorized"), error(409, "wrong_epoch"), error(409, "rollback"))) {
             for (int i = 0; i < 3; i++) {
                 var failure = assertThrows(PlannerApi.Rejected.class, () -> worker(server).drain());
-                assertTrue(SyncSession.locked(failure));
+                assertTrue(SyncSession.needsVerification(failure));
                 assertEquals(original, journal.attempt);
                 assertEquals(1, journal.pending);
                 assertTrue(journal.errors.isEmpty());

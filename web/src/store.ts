@@ -371,15 +371,21 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 
-const displays = new Set<(id: string) => void>()
-export function onDisplay(callback: (id: string) => void) {
+const displays = new Set<(id: string | null) => void>()
+let phoneStream = new AbortController()
+export function onDisplay(callback: (id: string | null) => void) {
   displays.add(callback)
   return () => {
     displays.delete(callback)
   }
 }
-function display(id: string) {
-  if (document.hidden || state.status !== 'ready' || state.updated) return
+function display(id: string | null) {
+  if (id === null) {
+    // The native stream ended. Drop its offers and any requests waiting
+    // for permission or a newer snapshot, even if a new stream is active.
+    phoneStream.abort()
+    phoneStream = new AbortController()
+  } else if (document.hidden || state.status !== 'ready' || state.updated) return
   for (const callback of displays) callback(id)
 }
 if (bundled) onPhoneDisplay(display)
@@ -393,11 +399,12 @@ export async function displayAction(
     if (action === 'open' && !(await catchUp())) return { target: null }
     return api('/api/display', body)
   }
-  const send = () => request<{ target: DisplayTarget | null }>('display', body)
+  const { signal } = phoneStream
+  const send = () => request<{ target: DisplayTarget | null }>('display', body, signal)
   const current = epoch
   const reply = await send()
   if (action !== 'open' || !reply.target) return reply
-  const phone = await phoneGeneration(reply.target.seq)
+  const phone = await phoneGeneration(reply.target.seq, signal)
   if (current !== epoch || !phone || document.hidden) return { target: null }
   if (!phone.refreshed && feed.raw.seq >= phone.seq) return reply
   if (!(await catchUp(phone.seq)) || feed.raw.seq < phone.seq || document.hidden) return { target: null }

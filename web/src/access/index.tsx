@@ -18,7 +18,8 @@ import {
 } from 'lucide-react'
 import { Dialog, IconButton } from '../app/ui'
 import { api } from '../api'
-import { bundled, request, serverOrigin } from '../offline'
+import { bundled, pairedOrigin, request } from '../offline'
+import { connectionLabels, usePhoneStatus } from '../SyncButton'
 import './access.css'
 
 const permissions = { read: 'Read only', write: 'Read and write', custom: 'Custom' } as const
@@ -51,8 +52,7 @@ type OwnerPath =
 // Owner actions always need a live server. Never put them in the phone edit queue.
 async function admin<T>(path: OwnerPath, body?: object): Promise<T> {
   if (!bundled) return api<T>(path, body)
-  if (path === '/api/access') await request('status')
-  if (!serverOrigin())
+  if (path === '/api/access' && !pairedOrigin(await request('status')))
     throw new Error('Connect this phone to a Planner server to manage devices, agents and shared activity.')
   return request<T>('admin', { path, body })
 }
@@ -163,6 +163,20 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
         </details>
       </form>
     </main>
+  )
+}
+
+function McpEndpoint() {
+  const { status, error } = usePhoneStatus()
+  if (!bundled) return <CopyValue label="MCP endpoint" value={location.origin + '/mcp'} />
+  if (error || status?.mode !== 'paired' || !status.origin)
+    return <small>MCP endpoint unavailable. Check sync details.</small>
+  return (
+    <CopyValue
+      key={status.origin}
+      label={'MCP endpoint · ' + connectionLabels[status.connection]}
+      value={status.origin + '/mcp'}
+    />
   )
 }
 
@@ -594,7 +608,7 @@ export function Access({ close }: { close: () => void }) {
               Copy this credential now. Planner will only show it once. Use it as a bearer token for this agent.
             </p>
             <CopyValue label="Agent credential" value={credential.token} secret />
-            <CopyValue label="MCP endpoint" value={serverOrigin() + '/mcp'} />
+            <McpEndpoint />
             <p>
               For HTTP access, send a POST request to <code>/api/ops/&lt;name&gt;</code> on this server with the
               same bearer token.
@@ -673,7 +687,7 @@ export function Access({ close }: { close: () => void }) {
               </div>
               <small>Give each agent its own credential for MCP or HTTP.</small>
               {clients('agent')}
-              <CopyValue label="MCP endpoint" value={serverOrigin() + '/mcp'} />
+              <McpEndpoint />
             </section>
             <section>
               <button

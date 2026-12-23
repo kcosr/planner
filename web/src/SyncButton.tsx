@@ -1,6 +1,7 @@
 import { memo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  Check,
   ChevronRight,
   CircleAlert,
   CloudCheck,
@@ -16,7 +17,7 @@ import { clock, fromISO } from './calendar'
 import { ChecklistSteps } from './checklistField'
 import { nameIssue } from './catalogNames'
 import { repeatLabel } from './deadlines'
-import { bundled, onChange, request, serverOrigin } from './offline'
+import { bundled, onChange, pairedOrigin, request } from './offline'
 import type { Snapshot } from './records'
 import { useLibrary, useSettingsData } from './store'
 import './sync.css'
@@ -37,8 +38,9 @@ type Conflict = {
   phone: Data
   server: Data
 }
+export const connectionLabels = { local: 'Local', tailscale: 'Tailscale' }
+type Connection = keyof typeof connectionLabels
 type Status = {
-  mode: 'local' | 'paired' | 'join'
   pending: number
   blocked: number
   conflicts: Conflict[]
@@ -50,7 +52,10 @@ type Status = {
   syncing: boolean
   enabled: boolean
   through: number
-}
+} & (
+  | { mode: 'local' | 'join' }
+  | { mode: 'paired'; origin: string; connection: Connection; twoAddresses: boolean; switching: boolean }
+)
 
 const count = (v: number) => Number.isSafeInteger(v) && v >= 0
 const timestamp = (v: number) => count(v) && Number.isFinite(new Date(v).getTime())
@@ -113,26 +118,35 @@ function validConflict(c: Conflict) {
   )
 }
 
-// The toolbar and Settings show the same generation. Coalesce invalidations
-// while a large response is being read, then read the latest generation once.
+// Keep the toolbar, Settings and the copyable MCP endpoint on one status.
+// Never publish an older address after an invalidation during a large read.
 let current: { status?: Status; error?: string } = {}
 const listeners = new Set<() => void>()
 let unsubscribe: () => void
-let loading = false
+let loading: Promise<void> | undefined
 let again = false
-async function reload() {
-  if (loading) {
-    again = true
-    return
-  }
-  loading = true
+function reload() {
+  if (loading) again = true
+  else loading = readLatest()
+  return loading
+}
+async function readLatest() {
   do {
     again = false
     try {
       const status = await request<Status>('status')
+      if (again || !listeners.size) continue
+      const origin = pairedOrigin(status)
       if (
         !status ||
         !['local', 'paired', 'join'].includes(status.mode) ||
+        (status.mode === 'paired' &&
+          // Damaged address storage leaves the local queue and reviews usable.
+          ((!origin && !(status.origin === '' && status.problem && !status.twoAddresses)) ||
+            typeof status.connection !== 'string' ||
+            !Object.hasOwn(connectionLabels, status.connection) ||
+            typeof status.twoAddresses !== 'boolean' ||
+            typeof status.switching !== 'boolean')) ||
         !count(status.pending) ||
         !count(status.blocked) ||
         !Array.isArray(status.conflicts) ||
@@ -147,15 +161,17 @@ async function reload() {
         typeof status.problem !== 'string'
       )
         throw new Error('Could not read sync status. Retry or check phone settings.')
-      current = { status }
+      current = { status: status.mode === 'paired' ? { ...status, origin } : status }
     } catch (e) {
+      if (again || !listeners.size) continue
       current = { ...current, error: message(e) }
     }
     for (const notify of listeners) notify()
   } while (again && listeners.size)
-  loading = false
+  loading = undefined
 }
 function subscribe(notify: () => void) {
+  if (!bundled) return () => {}
   listeners.add(notify)
   if (listeners.size === 1) {
     unsubscribe = onChange(reload)
@@ -170,11 +186,18 @@ function subscribe(notify: () => void) {
   }
 }
 
+export function usePhoneStatus() {
+  return useSyncExternalStore(subscribe, () => current)
+}
+
 const localDate = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-function summary(s?: Status, error?: string) {
+function summary(s?: Status, error?: string, selecting?: Connection) {
   if (error) return { Icon: CircleAlert, label: 'Status unavailable', short: 'Retry' }
   if (!s) return { Icon: RefreshCw, label: 'Checking sync…' }
+  const switching = selecting ?? (s.mode === 'paired' && s.switching ? s.connection : undefined)
+  if (switching)
+    return { Icon: RefreshCw, label: 'Switching to ' + connectionLabels[switching] + '…', short: 'Switching' }
   const n = s.conflicts.length
   if (n)
     return {
@@ -203,19 +226,26 @@ function summary(s?: Status, error?: string) {
   }
 }
 
-export function PhoneSettings({ label }: { label: string }) {
+export function PhoneSettings({
+  label,
+  method = 'settings',
+}: {
+  label: string
+  method?: 'settings' | 'addresses'
+}) {
   const [error, setError] = useState('')
   return (
     <>
       <button
-        className="border"
+        className={method === 'addresses' ? 'addressLink' : 'border'}
         onClick={() => {
           setError('')
-          void request('settings').catch((e) => setError(message(e)))
+          void request(method).catch((e) => setError(message(e)))
         }}
       >
-        <Smartphone />
+        {method === 'settings' && <Smartphone />}
         {label}
+        {method === 'addresses' && <ChevronRight />}
       </button>
       {error && (
         <small className="danger" role="alert">
@@ -226,11 +256,16 @@ export function PhoneSettings({ label }: { label: string }) {
   )
 }
 
+export function PhoneAddresses() {
+  const { status } = usePhoneStatus()
+  return status?.mode === 'paired' ? <PhoneSettings label="Server addresses" method="addresses" /> : null
+}
+
 export function SyncButton() {
   return bundled ? <SyncControl /> : null
 }
 export function SyncControl({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
-  const { status, error } = useSyncExternalStore(subscribe, () => current)
+  const { status, error } = usePhoneStatus()
   const [open, setOpen] = useState(false)
   function show(value: boolean) {
     setOpen(value)
@@ -254,53 +289,62 @@ export function SyncControl({ onOpenChange }: { onOpenChange?: (open: boolean) =
         {!!badge && <span className="syncCount">{badge > 99 ? '99+' : badge}</span>}
       </button>
       {open &&
-        createPortal(
-          <SyncDetails status={status} error={error} label={label} close={() => show(false)} />,
-          document.body,
-        )}
+        createPortal(<SyncDetails status={status} error={error} close={() => show(false)} />, document.body)}
     </>
   )
 }
 
-function SyncDetails({
-  status: s,
-  error,
-  label,
-  close,
-}: {
-  status?: Status
-  error?: string
-  label: string
-  close: () => void
-}) {
-  const [busy, setBusy] = useState(false)
+function SyncDetails({ status: s, error, close }: { status?: Status; error?: string; close: () => void }) {
+  const [action, setAction] = useState<Connection | 'refresh'>()
+  const attempt = useRef(0)
   const [failure, setFailure] = useState('')
   const [review, setReview] = useState<Conflict>()
-  async function sync() {
-    setBusy(true)
+  const selecting = action === 'refresh' ? undefined : action
+  const active = selecting ?? (s?.mode === 'paired' ? s.connection : undefined)
+  const switching = !!selecting || (s?.mode === 'paired' && s.switching)
+  const { label, Icon } = summary(s, error, selecting)
+  async function sync(connection?: Connection) {
+    // A second choice can interrupt a stalled sync. Its reply owns the UI.
+    const current = ++attempt.current
+    setAction(connection ?? 'refresh')
     setFailure('')
     try {
-      await request('refresh')
+      if (connection) {
+        if ((await request('selectAddress', { connection })) !== true)
+          throw new Error('Could not change the server address. Check the saved addresses and try again.')
+      } else await request('refresh')
     } catch (e) {
-      setFailure(message(e))
+      if (current === attempt.current) setFailure(message(e))
     } finally {
       await reload()
-      setBusy(false)
+      if (current === attempt.current) setAction(undefined)
     }
   }
   const latest = review && s?.conflicts.find((c) => c?.id === review.id && validConflict(c))
   return (
     <Dialog title="Sync details" close={close} locked={!!review}>
       <div className="stack syncDetails">
-        <div className="row wrap">
-          <div className="grow">
-            <h3 role="status">{label}</h3>
-            {s?.mode === 'paired' && <small>{serverOrigin()}</small>}
+        <div>
+          <div className="row">
+            <h3 role="status" className="row grow">
+              <Icon />
+              {Icon === CloudCheck ? 'Up to date' : label}
+            </h3>
+            {s?.mode === 'paired' && (
+              <button
+                className="border"
+                onClick={() => void sync()}
+                disabled={!!action || s.syncing || s.switching}
+              >
+                <RefreshCw /> Sync now
+              </button>
+            )}
           </div>
-          {s?.mode === 'paired' && (
-            <button className="border" onClick={sync} disabled={busy || s.syncing}>
-              <RefreshCw /> Sync now
-            </button>
+          {s?.mode === 'paired' && s.origin && !error && s.connection === active && (
+            <>
+              {!switching && <small>Using {connectionLabels[s.connection]}</small>}
+              <small>{s.origin}</small>
+            </>
           )}
         </div>
         {error && (
@@ -318,7 +362,45 @@ function SyncDetails({
             {failure}
           </p>
         )}
-        {s?.problem && <p className="notice error">Last error · {s.problem}</p>}
+        {s?.problem && !switching && !error && (
+          <p role="alert" className="notice error">
+            {s.problem}
+          </p>
+        )}
+        {s?.mode === 'paired' && (
+          <>
+            {s.twoAddresses && !error && (
+              <section className="stack compact">
+                <h3 id="connection-heading">Connection</h3>
+                <div className="segment" role="group" aria-labelledby="connection-heading">
+                  {(['local', 'tailscale'] as const).map((connection) => (
+                    <button
+                      key={connection}
+                      aria-pressed={connection === active}
+                      onClick={() => {
+                        if (connection !== active) void sync(connection)
+                      }}
+                    >
+                      {connection === active && <Check aria-hidden />}
+                      {connectionLabels[connection]}
+                    </button>
+                  ))}
+                </div>
+                <small>
+                  {s.problem && !switching
+                    ? 'Switch to ' +
+                      connectionLabels[active === 'local' ? 'tailscale' : 'local'] +
+                      ' or retry with Sync now.'
+                    : 'Planner keeps using this address until you switch.'}
+                </small>
+              </section>
+            )}
+            <PhoneSettings
+              label={s.twoAddresses || !s.origin || error ? 'Server addresses' : 'Add another address'}
+              method="addresses"
+            />
+          </>
+        )}
         {s?.mode === 'local' && (
           <p>Changes stay on this phone. Use phone settings to make an encrypted backup or connect to a server.</p>
         )}

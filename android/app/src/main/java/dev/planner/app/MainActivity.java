@@ -8,7 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -56,6 +58,19 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     // Never persist a backup password in saved instance state or an Intent.
     private record Export(String key, boolean original, String phrase) {}
     private Export pendingExport;
+    // Authorization belongs to the original plan and action, even after an Android prompt.
+    record RecoveryRequest(String key, String mode) {
+        static boolean queueReady(JSONObject status) {
+            return status.opt("in_flight") instanceof Boolean && status.optJSONArray("conflicts") != null
+                    && status.optInt("pending", -1) >= 0 && status.optInt("blocked", -1) >= 0;
+        }
+
+        boolean matches(JSONObject status) {
+            return !key.isEmpty() && key.equals(status.optString("planKey")) && mode.equals(status.optString("mode"))
+                    && (mode.equals("locked") || mode.equals("paired") && queueReady(status));
+        }
+    }
+    private RecoveryRequest pendingRecovery;
     private boolean working, resumed, webProblem, upgrading;
     private String mode, planKey;
     private final Runnable listener = this::changed;
@@ -63,15 +78,14 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         if (showing()) browser.alert(alarm);
     };
     private final Consumer<String> displayListener = id -> {
-        if (resumed && !gone() && showing()) browser.display(id);
+        if (!gone() && browser != null && (id == null || resumed && showing())) browser.display(id);
     };
 
     private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
-        @Override public void onAvailable(Network network) {
-            runOnUiThread(() -> {
-                if (resumed && !working && !upgrading && mode.equals("paired")) Phone.sync(app);
-            });
-        }
+        @Override public void onAvailable(Network network) { Phone.networkChanged(app); }
+        @Override public void onLost(Network network) { Phone.networkChanged(app); }
+        @Override public void onLinkPropertiesChanged(Network network, LinkProperties link) { Phone.networkChanged(app); }
+        @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { Phone.networkChanged(app); }
     };
 
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
@@ -91,7 +105,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
             new ActivityResultContracts.OpenDocument(), this::restore);
     private final ActivityResultLauncher<Intent> confirmDevice = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (mode.equals("locked") && result.getResultCode() == RESULT_OK) authenticate(null);
+                var request = pendingRecovery;
+                pendingRecovery = null;
+                if (request != null && result.getResultCode() == RESULT_OK) authenticate(request, null);
             });
 
     @Override protected void onCreate(Bundle state) {
@@ -144,6 +160,8 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
             return true;
         });
         findViewById(R.id.open).setOnClickListener(v -> openPlan());
+        findViewById(R.id.addresses).setOnClickListener(v -> addresses());
+        findViewById(R.id.disconnect).setOnClickListener(v -> confirmDisconnect());
         findViewById(R.id.unpair).setOnClickListener(v -> confirmUnpair(false));
         findViewById(R.id.discard).setOnClickListener(v -> confirmUnpair(true));
         findViewById(R.id.refresh).setOnClickListener(v -> {
@@ -151,7 +169,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
             else Phone.sync(app);
         });
         findViewById(R.id.retry_storage).setOnClickListener(v -> recreate());
-        findViewById(R.id.recover).setOnClickListener(v -> recover());
+        findViewById(R.id.recover).setOnClickListener(v -> recover(new RecoveryRequest(planKey, "locked")));
         findViewById(R.id.join).setOnClickListener(v -> {
             if (mode.equals("local")) connectForm();
             else {
@@ -288,6 +306,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
 
     @Override protected void onPause() {
         resumed = false;
+        if (browser != null) browser.display(null);
         Reminders.screen(app, false);
         Phone.pause(app);
         super.onPause();
@@ -300,12 +319,14 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         String key = Phone.status(app).optString("planKey");
         boolean transition = !mode.equals(next) || !key.equals(planKey);
         mode = next;
+        if (transition) server.setText("");
         if (transition && (!active() || !key.equals(planKey))) {
             dialogs.close();
             destroyBrowser();
             shares.clear();
             pendingLink = null;
             pendingExport = null;
+            pendingRecovery = null;
             webProblem = false;
             PlannerBrowser.clearStorage(app);
         }
@@ -415,6 +436,7 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
 
     @Override public void interactive() {
         boolean visible = resumed && showing() && browser.interactive();
+        if (!visible && browser != null) browser.display(null);
         Reminders.screen(app, visible);
         Phone.watchDisplay(app, visible && mode.equals("paired") ? displayListener : null);
     }
@@ -439,6 +461,22 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     @Override public void settings() {
         screen(R.string.this_phone, R.id.device);
         status();
+    }
+
+    @Override public void addresses() {
+        if (gone() || working || upgrading || dialogs.showing() || !mode.equals("paired")) return;
+        var device = Device.current(app);
+        var state = Phone.status(app);
+        if (device == null || !mode.equals(state.optString("mode")) || !planKey.equals(state.optString("planKey"))) return;
+        ServerAddresses saved;
+        try {
+            saved = ServerAddresses.load(app, device);
+        } catch (IllegalStateException unreadable) {
+            dialogs.show(new AlertDialog.Builder(this).setTitle(R.string.addresses)
+                    .setMessage(R.string.addresses_unreadable).setPositiveButton(android.R.string.ok, null));
+            return;
+        }
+        dialogs.addresses(planKey, saved);
     }
 
     private void chooseExport(boolean original) {
@@ -541,35 +579,73 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         });
     }
 
+    private void confirmDisconnect() {
+        var state = Phone.status(app);
+        var request = new RecoveryRequest(planKey, "paired");
+        if (working || upgrading || !request.matches(state)) return;
+        dialogs.show(new AlertDialog.Builder(this).setTitle(R.string.stop_sync)
+                .setMessage(queue(state) + "\n\n" + getString(R.string.disconnect_hint))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.stop_sync, (dialog, button) -> recover(request)));
+    }
+
     @SuppressWarnings("deprecation")
-    private void recover() {
+    private void recover(RecoveryRequest request) {
+        if (working || !request.matches(Phone.status(app))) return;
+        int heading = request.mode.equals("locked") ? R.string.recover : R.string.stop_sync;
         if (Recovery.method(app).equals("phrase")) {
-            dialogs.passphrase(R.string.recover, R.string.recovery_prompt, false, this::authenticate);
+            dialogs.passphrase(heading, R.string.recovery_prompt, false, phrase -> authenticate(request, phrase));
             return;
         }
         if (Recovery.method(app).equals("lock") && Recovery.secure(app)) {
+            int promptText = request.mode.equals("locked") ? R.string.recover_auth : R.string.disconnect_auth;
             Intent prompt = getSystemService(KeyguardManager.class).createConfirmDeviceCredentialIntent(
-                    getString(R.string.recover), getString(R.string.recover_auth));
+                    getString(heading), getString(promptText));
             if (prompt != null) {
-                confirmDevice.launch(prompt);
-                return;
+                pendingRecovery = request;
+                try {
+                    confirmDevice.launch(prompt);
+                    return;
+                } catch (ActivityNotFoundException unavailable) {
+                    pendingRecovery = null;
+                }
             }
         }
-        message(getString(R.string.recovery_unavailable));
+        recoveryUnavailable(request);
     }
 
-    private void authenticate(String phrase) {
+    private void recoveryUnavailable(RecoveryRequest request) {
+        if (!request.matches(Phone.status(app))) return;
+        if (request.mode.equals("locked")) {
+            message(getString(R.string.recovery_unavailable));
+            return;
+        }
+        dialogs.show(new AlertDialog.Builder(this).setTitle(R.string.stop_sync)
+                .setMessage(R.string.disconnect_unavailable)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.export, (dialog, button) -> {
+                    if (request.matches(Phone.status(app))) chooseExport(false);
+                }));
+    }
+
+    private void authenticate(RecoveryRequest request, String phrase) {
+        if (working || !request.matches(Phone.status(app))) return;
         busy(R.string.opening);
         AUTH.execute(() -> {
             boolean authorized = phrase == null ? Recovery.authorized(app) : Recovery.matches(app, phrase);
             runOnUiThread(() -> {
                 if (gone()) return;
-                if (authorized && mode.equals("locked")) Phone.recover(app, finishWith(null));
-                else {
+                if (!request.matches(Phone.status(app))) {
+                    changed();
                     working = false;
                     route();
-                    message(getString(R.string.recovery_unavailable));
-                }
+                } else if (!authorized) {
+                    working = false;
+                    if (request.mode.equals("locked")) route();
+                    else settings();
+                    recoveryUnavailable(request);
+                } else if (request.mode.equals("locked")) Phone.recover(app, request.key, finishWith(null));
+                else Phone.disconnect(app, request.key, finishWith(null));
             });
         });
     }
@@ -644,7 +720,10 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         ((TextView) findViewById(R.id.open)).setText(browser == null ? R.string.reopen : R.string.open);
         visible(R.id.update, webProblem);
         visible(R.id.refresh, paired || setup);
-        findViewById(R.id.refresh).setEnabled(!state.optBoolean("syncing"));
+        findViewById(R.id.refresh).setEnabled(!state.optBoolean("syncing") && !state.optBoolean("switching"));
+        visible(R.id.addresses, paired && !upgrading);
+        visible(R.id.disconnect, paired && !upgrading);
+        findViewById(R.id.disconnect).setEnabled(RecoveryRequest.queueReady(state));
         visible(R.id.export, active() && !upgrading);
         visible(R.id.original, active() && !upgrading && state.optBoolean("original"));
         visible(R.id.unpair, paired || setup);
@@ -663,7 +742,10 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         if (upgrading) summary.append(getString(R.string.upgrade_hint));
         else if (setup) summary.append(getString(R.string.starting));
         else if (paired) {
-            summary.append(state.optString("origin")).append('\n').append(queue(state));
+            String origin = state.optString("origin");
+            if (!origin.isEmpty()) summary.append(getString(R.string.address_selected,
+                    dialogs.connection(state.optString("connection")), origin)).append('\n');
+            summary.append(queue(state));
             long lastSync = state.optLong("lastSync");
             if (lastSync > 0) summary.append('\n').append(getString(R.string.synced, date.format(new Date(lastSync))));
         } else {
