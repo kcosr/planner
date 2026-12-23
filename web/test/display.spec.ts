@@ -70,6 +70,54 @@ const test = base.extend<{ agent: Awaited<ReturnType<typeof register>> }>({
   },
 })
 
+for (const [device, width, touch] of [
+  ['Desktop', 1440, false],
+  ['Narrow desktop', 620, false],
+  ['Tablet', 1024, true],
+  ['Phone', 384, true],
+] as const) {
+  test.describe(device, () => {
+    test.use({
+      isMobile: touch,
+      hasTouch: touch,
+      viewport: { width, height: 780 },
+      colorScheme: touch ? 'dark' : 'light',
+    })
+
+    test('only the current tab stays highlighted when an agent switches screens', async ({ page, agent }) => {
+      const lists = tab(page, 'Lists')
+      const day = tab(page, 'Day')
+      const selected = await lists.evaluate((el) => {
+        const { backgroundColor, color } = getComputedStyle(el)
+        return { backgroundColor, color }
+      })
+      const hoverColor = await (touch ? day : page.locator('html')).evaluate((el) => getComputedStyle(el).color)
+      if (touch) await lists.tap()
+      else await lists.hover()
+      await agent.show({ screen: 'lists', list: 'Inbox' })
+      await expect(lists).toHaveCSS('background-color', selected.backgroundColor)
+      await agent.show({ screen: 'day' })
+      const nav = page.getByRole('navigation', { name: 'Main' })
+      await expect(nav.locator('button[aria-current="page"]')).toHaveText(['Day'])
+      expect(await lists.evaluate((el) => el.matches(':hover'))).toBe(true)
+      await expect(lists).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      await expect(lists).toHaveCSS('color', hoverColor)
+      expect(selected.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+      await expect(day).toHaveCSS('background-color', selected.backgroundColor)
+      await expect(day).toHaveCSS('color', selected.color)
+    })
+  })
+}
+
+phoneTest('Android leaves inactive tabs neutral even with a mouse', async ({ phone }) => {
+  await phone.open()
+  const day = tab(phone.page, 'Day')
+  const neutral = await day.evaluate((el) => getComputedStyle(el).color)
+  await day.hover()
+  await expect(day).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(day).toHaveCSS('color', neutral)
+})
+
 test('two foreground devices require a choice and only the named device switches', async ({
   page,
   planner,
