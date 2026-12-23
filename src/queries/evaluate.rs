@@ -887,7 +887,7 @@ impl Hit<'_> {
         let manual = || {
             let order = match self {
                 Self::Item(i) => i.order,
-                Self::Plan(_, p, _) => p.order,
+                Self::Plan(_, p, day) => p.order_on(day.unwrap_or(p.day)),
                 // A task's position belongs to the task. Without that grant a
                 // time this reader can see settles ties instead.
                 Self::Completion(i, _) | Self::Alarm(i, _) if c.ctx.can("list_tasks") => i.order,
@@ -959,7 +959,7 @@ impl Hit<'_> {
                         p.start.is_none()
                             && q.open_first
                             && item.is_some_and(|i| c.placement_done(i, p, day, q.f.layout)),
-                        p.order,
+                        p.order_on(day),
                     )
                 } else {
                     SortValue::Time(i64::MAX, false, 0)

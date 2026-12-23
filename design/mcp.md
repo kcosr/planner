@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 23 December 2026.** Planner exposes 84 tools in catalog version 10 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 23 December 2026.** Planner exposes 84 tools in catalog version 11 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -73,7 +73,10 @@ Use `show_on_device` only when the owner asks to see something on a screen. It h
 
 Follow [task scheduling](../DESIGN.md#scheduling-a-task). Scheduling a session requires a task ID. Creating an appointment acts directly on an event. Neither operation needs a pre-created block. For recurring schedules, identify the target occurrence or series and explicitly select the scope of a move or removal. Finishing an occurrence changes only that occurrence. A change to one series cannot move other sessions or the task deadline.
 
-A [repeating Day entry](../docs/commands.md#repeat-an-untimed-day-entry) is an untimed routine. Creating one requires `add_to_day_list` and `set_recurrence`. Each date has its own check mark. `finish_day_entry` and `reopen_day_entry` each have a separate write grant. Use the plan ID, revision and occurrence date to check a date in a series. The receipt identifies the detached entry to reopen. Both commands preserve the parent task’s status, deadline and completion history. Unchecked dates stay out of **Missed**.
+A [repeating Day entry](../docs/commands.md#repeat-an-untimed-day-entry) is an untimed routine. Creating one requires `add_to_day_list` and `set_recurrence`. Target a date in the series with the plan ID, revision and `occurrence`.
+
+- `reorder_day_entry` changes only that date’s order. The entry keeps its series ID.
+- `finish_day_entry` checks off that date. Use the detached entry ID from the receipt with `reopen_day_entry` to uncheck it. Each command has its own write grant. Both preserve the parent task’s status, deadline and completion history. Unchecked dates stay out of **Missed**.
 
 A [repeating deadline](../docs/commands.md#repeating-deadlines) belongs to the task. `complete_task` records one completion and moves the deadline, leaving the same task open. An agent names the `occurrence` and the actual `completed_on` date. A retry repeats the identical arguments with the same `operation_id`, even on a later day. The occurrence alone isn't a deduplication key, because an early completion can leave a deadline that counts from completion on the same date. Undoing a completion removes history, so it needs `delete_completion` too. Never skip missed deadlines without being asked.
 

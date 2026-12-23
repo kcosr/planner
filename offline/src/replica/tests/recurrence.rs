@@ -1446,7 +1446,7 @@ fn a_plan_from_the_previous_version_keeps_unsent_work() {
     );
     let refused = json!({"operation_id":OTHER,"error":Error::new("wrong_format","Update")});
     call(&mut s, "receipt", refused).unwrap();
-    assert_eq!(s["version"], 2);
+    assert_eq!(s["version"], VERSION);
     assert_eq!(s["receipts"], old["receipts"]);
 
     let mut server = item("Rent", "", 40);
@@ -1514,8 +1514,8 @@ fn previous_undo_conflicts_and_detached_copies_still_work() {
     assert_eq!(body["due_repeat"], json!({"every":"monthly","day":31}));
     assert!(body.get("monthly").is_none());
 
-    // Only the known previous version converts.
-    for version in [0, 3] {
+    // Only known versions convert.
+    for version in [0, VERSION + 1] {
         let mut s = previous();
         s["version"] = json!(version);
         assert_eq!(

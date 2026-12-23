@@ -487,87 +487,27 @@ pub(super) fn reorder_task(a: Position, data: &mut Data, ctx: &Context) -> Resul
 pub(super) struct DayPosition {
     #[serde(flatten)]
     position: Position,
-    /// Original Day entry date. Required for a series.
+    /// Date to reorder. Required for a series, which keeps its plan ID.
     occurrence: Option<NaiveDate>,
-    /// New plan ID for the detached occurrence of a repeating Day entry.
-    exception_id: Option<Uuid>,
 }
 
-// A projected neighbor's key controls its position across many days. If
-// there is no integer gap, shift the smaller run of adjacent keys in their
-// common order, stopping at the first gap. This keeps the relative order on
-// every other date and avoids splitting or renumbering the whole calendar.
-fn day_gap(mut all: Vec<(i64, Uuid)>, a: &Position, old: i64) -> Result<(i64, HashMap<Uuid, i64>)> {
-    all.sort_unstable();
-    let pos = if let Some(neighbor) = a.before.or(a.after) {
-        all.iter()
-            .position(|&(_, id)| id == neighbor)
-            .ok_or_else(not_found)?
-            + usize::from(a.after.is_some())
-    } else {
-        all.len()
-    };
-    let (left, right) = all.split_at(pos);
-    let shift = |step: i64| {
-        let mut slot = if step > 0 {
-            left.last().map_or(Some(i64::MIN), |r| r.0.checked_add(1))?
-        } else {
-            right
-                .first()
-                .map_or(Some(i64::MAX), |r| r.0.checked_sub(1))?
-        };
-        if old == slot {
-            slot = slot.checked_add(step)?;
-        }
-        let mut keys = HashMap::new();
-        let mut bound = slot;
-        let mut previous = None;
-        let side = if step > 0 { right } else { left };
-        for n in 0..side.len() {
-            let (order, id) = side[if step > 0 { n } else { side.len() - 1 - n }];
-            if (step > 0 && order > bound) || (step < 0 && order < bound) {
-                break;
-            }
-            if previous != Some(order) {
-                bound = bound.checked_add(step)?;
-                previous = Some(order);
-            }
-            keys.insert(id, bound);
-        }
-        Some((slot, keys))
-    };
-    [shift(1), shift(-1)]
-        .into_iter()
-        .flatten()
-        .min_by_key(|(_, keys)| keys.len())
-        .ok_or_else(|| Error::invalid("Order key out of range."))
-}
-
-fn day_position(
+// Always include every entry on the date, even if the current view hides
+// some. When a real edit splits a series, use the new ID to break ties.
+fn day_positions(
     data: &Data,
-    original: &Plan,
-    p: &mut Plan,
+    day: NaiveDate,
+    original: Uuid,
     a: &Position,
 ) -> Result<HashMap<Uuid, i64>> {
-    let plans = || data.items.iter().flat_map(|x| &x.plans);
-    let mut keys = reordered(
+    reordered(
         a,
-        plans()
-            .filter(|x| x.on_day_list(p.day))
-            .map(|x| (x.order, if x.id == original.id { a.id } else { x.id }))
+        data.items
+            .iter()
+            .flat_map(|i| &i.plans)
+            .filter(|p| p.on_day_list(day))
+            .map(|p| (p.order_on(day), if p.id == original { a.id } else { p.id }))
             .collect(),
-    )?;
-    if let Some(order) = keys.remove(&a.id) {
-        p.order = order;
-        if !keys.is_empty() && plans().any(|x| x.repeat.is_some() && keys.contains_key(&x.id)) {
-            let all = plans()
-                .filter(|x| x.start.is_none() && (x.id != a.id || x.repeat.is_some()))
-                .map(|x| (x.order, x.id))
-                .collect();
-            (p.order, keys) = day_gap(all, a, original.order)?;
-        }
-    }
-    Ok(keys)
+    )
 }
 
 // Equal numeric positions are ordered by ID. Preserve the place of a
@@ -578,11 +518,12 @@ pub(super) fn keep_day_position(
     new: &mut Plan,
 ) -> Result<HashMap<Uuid, i64>> {
     let forward = old.id < new.id;
+    let order = old.order_on(old.day);
     let crossed = data
         .items
         .iter()
         .flat_map(|i| &i.plans)
-        .filter(|p| p.order == old.order && p.on_day_list(old.day))
+        .filter(|p| p.order_on(old.day) == order && p.on_day_list(old.day))
         .map(|p| p.id)
         .filter(|&id| old.id.min(new.id) < id && id < old.id.max(new.id));
     let Some(neighbor) = (if forward {
@@ -598,14 +539,18 @@ pub(super) fn keep_day_position(
         before: forward.then_some(neighbor),
         after: (!forward).then_some(neighbor),
     };
-    day_position(data, old, new, &pos)
+    let mut keys = day_positions(data, old.day, old.id, &pos)?;
+    if let Some(order) = keys.remove(&new.id) {
+        new.set_order_on(old.day, order);
+    }
+    Ok(keys)
 }
 
-pub(super) fn apply_day_keys(data: &mut Data, keys: HashMap<Uuid, i64>) {
+pub(super) fn apply_day_keys(data: &mut Data, day: NaiveDate, keys: HashMap<Uuid, i64>) {
     if !keys.is_empty() {
         for plan in data.items.iter_mut().flat_map(|x| &mut x.plans) {
             if let Some(&key) = keys.get(&plan.id) {
-                plan.order = key;
+                plan.set_order_on(day, key);
             }
         }
     }
@@ -623,11 +568,16 @@ pub(super) fn reorder_day_entry(
         a.expected_revision,
         args.occurrence,
         Some(Scope::Once),
-        args.exception_id,
+        None,
     )?;
-    let mut p = target.current();
-    let keys = day_position(data, &target.plan, &mut p, &a)?;
-    let out = target.update(data, ctx, p)?;
-    apply_day_keys(data, keys);
+    let keys = day_positions(data, target.day, a.id, &a)?;
+    let moved = keys.contains_key(&a.id);
+    let item = &data.items[target.i];
+    let revision = changed(target.plan.revision, moved, ctx);
+    let mut out = Change::plan(item, &target.plan, revision);
+    out.day = Some(target.day);
+    out.item_revision = Some(changed(item.revision, moved, ctx));
+    out.series(&target.plan, Some(revision));
+    apply_day_keys(data, target.day, keys);
     Ok(out)
 }

@@ -263,6 +263,60 @@ test('scheduling a single Day occurrence keeps its clock and leaves the remainin
   await expect(page.locator('.agendaTask').getByTitle('Day list reminder')).toHaveText('9 AM')
 })
 
+test('Day and Calendar order the same routine independently by date without splitting the series', async ({
+  page,
+  planner,
+}) => {
+  const day = today()
+  const list_id = (await planner.state()).lists[0].id
+  const defaults = ['Breakfast', 'Dishes', 'Laundry']
+  for (const title of defaults) {
+    const task = await planner.op('create_task', { list_id, title })
+    await planner.op('add_to_day_list', { task_id: task.id, day: iso(day - 1), repeat: 'daily' })
+  }
+  const dishes = async () => (await planner.state()).items.find((i) => i.title === 'Dishes')!.plans
+  const [{ id, order }] = await dishes()
+  await openDay(page)
+  const rows = page.locator('.agendaTask .listTitle')
+  await expect(rows).toHaveText(defaults)
+  await rows.nth(1).press('Alt+ArrowUp')
+  const first = ['Dishes', 'Breakfast', 'Laundry']
+  await expect(rows).toHaveText(first)
+  await expect(page.locator('.agendaTask .routineMark')).toHaveText(['Daily', 'Daily', 'Daily'])
+  expect(await dishes()).toMatchObject([{ id, order, repeat: 'daily', skip: [] }])
+
+  await button(page.getByRole('navigation', { name: 'Main' }), 'Calendar').click()
+  await button(page.getByRole('group', { name: 'Calendar range' }), 'Day').click()
+  const calendarRows = page.locator('.dayItems .taskName')
+  const titles = calendarRows.locator('.clip')
+  await expect(titles).toHaveText(first)
+  await button(page, 'Next').click()
+  await expect(titles).toHaveText(defaults)
+  await calendarRows.nth(1).press('Alt+ArrowDown')
+  const last = ['Breakfast', 'Laundry', 'Dishes']
+  await expect(titles).toHaveText(last)
+  await page.reload()
+  await expect(titles).toHaveText(last)
+  await button(page, 'Previous').click()
+  await expect(titles).toHaveText(first)
+
+  await openDay(page)
+  await expect(rows).toHaveText(first)
+  await rows.first().click()
+  await button(page, 'Show Planned work').click()
+  await expect(page.getByLabel('Repeat on Day list')).toHaveValue('daily')
+  await page.getByLabel('Day list reminder').fill('07:30')
+  await button(page, 'Save').click()
+  await button(page, 'Entire series').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(rows).toHaveText(first)
+  await button(page, 'Next day').click()
+  await expect(rows).toHaveText(last)
+  await button(page, 'Next day').click()
+  await expect(rows).toHaveText(defaults)
+  expect(await dishes()).toMatchObject([{ id, order, repeat: 'daily', skip: [], alert: '07:30' }])
+})
+
 test('reordering, skipping and checking Day entries act on independent dates even on a task with a deadline', async ({
   page,
   planner,
@@ -286,11 +340,15 @@ test('reordering, skipping and checking Day entries act on independent dates eve
   await expect(titles).toHaveText(['Clean bowl', 'Change water'])
   await titles.last().press('Alt+ArrowUp')
   await expect(titles).toHaveText(['Change water', 'Clean bowl'])
+  const [moved] = (await water()).plans
+  const order = moved.day_orders?.[iso(day)]
+  expect(order).toBeDefined()
   await button(page, 'Complete Change water').click()
   await expect(titles).toHaveText(['Clean bowl'])
   const task = await water()
   expect(task).toMatchObject({ done: false, due: iso(day), due_repeat: { every: 'weekly' }, completions: [] })
-  expect(task.plans.find((p) => p.routine)).toMatchObject({ day: iso(day), finished: true })
+  expect(task.plans.find((p) => p.routine)).toMatchObject({ day: iso(day), finished: true, order })
+  expect(task.plans.find((p) => p.id === moved.id)?.day_orders).toBeUndefined()
   await button(page, 'Remove from Today · Clean bowl').click()
   await button(page, 'This occurrence').click()
   await expect(titles).toHaveCount(0)

@@ -392,7 +392,7 @@ pub(super) fn day_order(data: &Data, day: NaiveDate, at_top: bool) -> Result<i64
             .iter()
             .flat_map(|i| &i.plans)
             .filter(|p| p.on_day_list(day))
-            .map(|p| p.order),
+            .map(|p| p.order_on(day)),
         at_top,
     )
 }
@@ -492,7 +492,7 @@ pub(super) fn schedule_session(a: Schedule, data: &mut Data, ctx: &Context) -> R
 /// This separate target carries only a copy of the edited plan, so declined
 /// warnings, missing permissions or stale revisions never partially mutate it.
 pub(super) struct Target {
-    i: usize,
+    pub(super) i: usize,
     j: usize,
     pub(super) plan: Plan,
     pub(super) day: NaiveDate,
@@ -517,9 +517,11 @@ impl Target {
         let plan = &data.items[i].plans[j];
         check_revision(plan.revision, revision)?;
         if plan.repeat.is_some() && (occurrence.is_none() || scope.is_none()) {
-            return Err(Error::invalid(
-                "Specify the occurrence date and scope for this repeating block.",
-            ));
+            return Err(Error::invalid(if scope.is_some() {
+                "Specify the occurrence date for this repeating plan."
+            } else {
+                "Specify the occurrence date and scope for this repeating plan."
+            }));
         }
         if let Some(id) = exception_id {
             if plan.repeat.is_none() || scope == Some(Scope::All) {
@@ -589,8 +591,7 @@ impl Target {
     fn apply(&self, data: &mut Data, ctx: &Context, p: Plan, effect: Effect) -> Result<Change> {
         let original = &data.items[self.i];
         // Normally a no-op leaves an occurrence attached. A phone can
-        // explicitly name the single Day entry that later queued steps use,
-        // even when a neighbor moved into the requested position on replay.
+        // explicitly name the single Day entry that later queued steps use.
         let named_day =
             self.plan.start.is_none() && self.scope == Scope::Once && self.exception_id.is_some();
         if self.plan.repeat.is_some() && self.current() == p && !named_day {
@@ -611,10 +612,11 @@ impl Target {
             splits.last_mut().expect("nonempty replacement").id = id;
         }
         let next = splits.last_mut().expect("nonempty replacement");
-        let bystanders = if next.routine
+        let bystanders = if next.id != self.plan.id
+            && next.start.is_none()
             && self.day == next.day
-            && self.plan.order == next.order
-            && self.plan.repeat.is_some()
+            && self.plan.start.is_none()
+            && self.plan.order_on(self.day) == next.order_on(self.day)
         {
             catalog::keep_day_position(data, &self.current(), next)?
         } else {
@@ -646,7 +648,7 @@ impl Target {
         item.plans.splice(self.j..=self.j, splits);
         time::validate_item(&item)?;
         data.items[self.i] = item;
-        catalog::apply_day_keys(data, bystanders);
+        catalog::apply_day_keys(data, self.day, bystanders);
         if let Some(t) = start {
             change = change.advisory(data, ctx, day, t, minutes);
         }

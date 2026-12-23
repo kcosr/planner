@@ -505,7 +505,7 @@ impl<'a> Catalog<'a> {
             starts_at: bounds.map(|b| b.0),
             ends_at: bounds.map(|b| b.1),
             minutes: p.start.map(|_| p.minutes),
-            order: p.order,
+            order: p.order_on(day),
             routine: p.routine(),
             finished: p.finished,
             missed: (i.event || self.ctx.can("list_tasks"))

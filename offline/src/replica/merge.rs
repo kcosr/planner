@@ -2,6 +2,7 @@
 //! advances when any of its placements changes, so compare placements by UUID.
 use super::*;
 use crate::changes::name_key;
+use chrono::NaiveDate;
 
 const SCHEDULE_SETTINGS: [&str; 3] = ["zone", "defaults", "due_time"];
 pub(super) type Fields = BTreeMap<String, Value>;
@@ -33,10 +34,26 @@ pub(super) struct Dependencies {
     schedule: bool,
     ids: BTreeSet<String>,
     neighbors: BTreeSet<String>,
+    // A series can be a target or a neighbor on several independent dates.
+    day_refs: BTreeSet<(NaiveDate, Uuid)>,
+    series_from: BTreeMap<Uuid, NaiveDate>,
     links: BTreeSet<String>,
 }
 
 impl Dependencies {
+    fn touches_order(&self, key: &str) -> bool {
+        let Some(path) = key.strip_suffix("/order") else {
+            return false;
+        };
+        if let Some((day, id)) = day_position(key) {
+            return self.day_refs.contains(&(day, id))
+                || self.series_from.get(&id).is_some_and(|from| day >= *from);
+        }
+        path.rsplit('/')
+            .next()
+            .is_some_and(|id| self.neighbors.contains(id))
+    }
+
     pub(super) fn depends_on(&self, prior: &Self) -> bool {
         !self.history.is_disjoint(&prior.history)
             || prior.writes.iter().any(|k| {
@@ -49,9 +66,7 @@ impl Dependencies {
                             "settings/zone" | "settings/due_time" | "settings/defaults"
                         )
                     || (!k.contains('/') || k.contains("/plan/")) && self.ids.contains(id)
-                    || k.strip_suffix("/order")
-                        .and_then(|p| p.rsplit('/').next())
-                        .is_some_and(|id| self.neighbors.contains(id))
+                    || self.touches_order(k)
             })
     }
 }
@@ -95,16 +110,50 @@ fn reorders<'a>(body: &'a Value, command: &str) -> impl Iterator<Item = (Uuid, &
         .filter(move |s| s["name"] == command)
         .filter_map(|s| {
             let args = &s["arguments"];
-            Some((reorder_target(args)?, args))
+            Some((uuid(&args["id"]).ok()?, args))
         })
 }
 
-// Reordering one date of a routine detaches just that date. Its new
-// position belongs to the exception, not the series it came from.
-fn reorder_target(args: &Value) -> Option<Uuid> {
-    uuid(&args["exception_id"])
-        .or_else(|_| uuid(&args["id"]))
-        .ok()
+// Keep repeating positions outside the schedule's "plan/ID" path. A check
+// changes the series' skipped dates without moving any of its other dates.
+type Position = (Uuid, Option<NaiveDate>);
+
+// A server move must stay visible even if a later phone renumbering
+// happens to assign the same number. Only an agreed drag can settle it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReplayOrder {
+    Known,
+    Changed,
+}
+pub(super) type ReplayOrders = BTreeMap<Position, ReplayOrder>;
+
+fn day_position(path: &str) -> Option<(NaiveDate, Uuid)> {
+    let (day, id) = path
+        .split_once("/day/")?
+        .1
+        .strip_suffix("/order")?
+        .split_once('/')?;
+    Some((day.parse().ok()?, id.parse().ok()?))
+}
+
+fn position_field(task: Uuid, id: Uuid, day: Option<NaiveDate>) -> String {
+    match day {
+        Some(d) => format!("{task}/day/{d}/{id}/order"),
+        None => format!("{task}/plan/{id}/order"),
+    }
+}
+
+fn occurrence(args: &Value) -> Option<NaiveDate> {
+    args["occurrence"].as_str()?.parse().ok()
+}
+
+fn day_entry(data: &Data, task: Uuid, id: Uuid, day: NaiveDate) -> Option<&Plan> {
+    data.items
+        .iter()
+        .find(|i| i.id == task)?
+        .plans
+        .iter()
+        .find(|p| p.id == id && p.on_day_list(day))
 }
 
 fn positioned(mut rows: Vec<(i64, Uuid)>, target: (i64, Uuid), args: &Value) -> bool {
@@ -116,6 +165,27 @@ fn positioned(mut rows: Vec<(i64, Uuid)>, target: (i64, Uuid), args: &Value) -> 
             rows.get(at + 1).map(|row| row.1) == uuid(&args["before"]).ok()
         }
     })
+}
+
+fn check_day_position(
+    data: &Data,
+    day: NaiveDate,
+    target: (i64, Uuid),
+    args: &Value,
+) -> Result<()> {
+    let rows = data
+        .items
+        .iter()
+        .flat_map(|i| &i.plans)
+        .filter(|p| p.on_day_list(day))
+        .map(|p| (p.order_on(day), p.id))
+        .collect();
+    if !positioned(rows, target, args) {
+        return Err(conflict(
+            "The Day list changed. Check where this entry belongs.",
+        ));
+    }
+    Ok(())
 }
 
 fn content<T: Serialize>(record: &T) -> Value {
@@ -148,6 +218,9 @@ fn content<T: Serialize>(record: &T) -> Value {
 fn decision_content(name: &str, item: &Item) -> Value {
     let mut value = content(item);
     value.as_object_mut().unwrap().remove("order");
+    for plan in value["plans"].as_array_mut().unwrap() {
+        plan.as_object_mut().unwrap().remove("day_orders");
+    }
     if matches!(
         name,
         "add_to_day_list" | "move_day_entry" | "move_session_to_day_list"
@@ -211,11 +284,15 @@ fn item_fields(old: &Item, i: &Item) -> Fields {
     for plan in &i.plans {
         let mut p = content(plan);
         p.as_object_mut().unwrap().remove("order");
+        p.as_object_mut().unwrap().remove("day_orders");
         fields.insert(format!("plan/{}", plan.id), p);
         // Converting a Day entry leaves its old position on the record.
         // Only untimed entries use this field. Sessions follow the clock.
         if plan.start.is_none() {
             fields.insert(format!("plan/{}/order", plan.id), json!(plan.order));
+            for (day, order) in &plan.day_orders {
+                fields.insert(format!("day/{day}/{}/order", plan.id), json!(order));
+            }
         }
     }
     // Checking, renaming and moving a step are separate decisions.
@@ -442,7 +519,10 @@ pub(super) fn capture(body: &mut Value, data: &Data, now: DateTime<Utc>) -> Resu
             && args["exception_id"].is_null()
             && !matches!(
                 name.as_str(),
-                "delete_event" | "unschedule_session" | "remove_from_day_list"
+                "delete_event"
+                    | "unschedule_session"
+                    | "remove_from_day_list"
+                    | "reorder_day_entry"
             )
             && let Ok(id) = uuid(&args["id"])
             && (added_series.contains(&id)
@@ -529,12 +609,11 @@ impl Action {
             || save.action == "batch"
                 && save.proposed.items.iter().any(|i| {
                     let prior = save.before.items.iter().find(|old| old.id == i.id);
-                    i.plans
-                        .iter()
-                        .any(|p| !prior.is_some_and(|old| old.plans.contains(p)))
-                        || i.due.is_some()
-                            && !prior
-                                .is_some_and(|old| old.due == i.due && old.due_alert == i.due_alert)
+                    i.plans.iter().any(|p| {
+                        !prior.is_some_and(|old| old.plans.iter().any(|q| p.same_schedule(q)))
+                    }) || i.due.is_some()
+                        && !prior
+                            .is_some_and(|old| old.due == i.due && old.due_alert == i.due_alert)
                 })
         {
             for key in SCHEDULE_SETTINGS {
@@ -594,7 +673,54 @@ impl Action {
         }
     }
 
+    // Rebalanced neighbors may precede the dragged task in the saved diff.
+    // Explain the actual two choices using the latest server titles and order.
+    pub(super) fn day_move_summary(&self, data: &Data) -> Option<String> {
+        let [step] = steps(&self.body) else {
+            return None;
+        };
+        if step["name"] != "reorder_day_entry" {
+            return None;
+        }
+        let (task, plan, args) = self.day_reorders().next()?;
+        let day = occurrence(args).unwrap_or(plan.day);
+        let mut rows: Vec<_> = data
+            .items
+            .iter()
+            .filter_map(|i| {
+                let p = i.plans.iter().find(|p| p.on_day_list(day))?;
+                Some((p.order_on(day), p.id, i))
+            })
+            .collect();
+        rows.sort_unstable_by_key(|r| (r.0, r.1));
+        let n = rows
+            .iter()
+            .position(|(_, id, i)| *id == plan.id && i.id == task)?;
+        let title = |id| rows.iter().find(|r| r.1 == id).map(|r| &r.2.title);
+        let phone = if let Ok(id) = uuid(&args["before"]) {
+            format!("before “{}”", title(id)?)
+        } else if let Ok(id) = uuid(&args["after"]) {
+            format!("after “{}”", title(id)?)
+        } else {
+            "to the end".into()
+        };
+        let server = if n > 0 {
+            format!("after “{}”", rows[n - 1].2.title)
+        } else {
+            "first".into()
+        };
+        Some(format!(
+            "This phone moved “{}” {phone}. On the server it is {server}.",
+            rows[n].2.title
+        ))
+    }
+
     pub(super) fn title(&self) -> String {
+        if let Some((task, _, _)) = self.day_reorders().next()
+            && let Some(item) = self.proposed.items.iter().find(|i| i.id == task)
+        {
+            return item.title.clone();
+        }
         for data in [&self.proposed, &self.before] {
             if let Some(item) = data.items.first() {
                 return item.title.clone();
@@ -612,17 +738,81 @@ impl Action {
         self.body["key"].as_str().unwrap_or("Reminder").to_owned()
     }
 
-    pub(super) fn day_reorders(&self) -> impl Iterator<Item = (Uuid, &Value)> {
-        reorders(&self.body, "reorder_day_entry")
+    fn day_reorders(&self) -> impl Iterator<Item = (Uuid, &Plan, &Value)> {
+        reorders(&self.body, "reorder_day_entry").filter_map(|(id, args)| {
+            self.proposed.items.iter().find_map(|i| {
+                let plan = i.plans.iter().find(|p| p.id == id && p.start.is_none())?;
+                Some((i.id, plan, args))
+            })
+        })
     }
 
-    pub(super) fn positioned(&self) -> impl Iterator<Item = Uuid> + '_ {
-        steps(&self.body).iter().filter_map(|s| {
-            s["name"]
-                .as_str()?
-                .starts_with("reorder_")
-                .then(|| reorder_target(&s["arguments"]))?
+    // A one-time row keeps its ID across dates. Check where it left,
+    // then let subsequent drags follow the position it received on arrival.
+    fn transfers(&self) -> impl Iterator<Item = (Uuid, &Plan)> {
+        steps(&self.body).iter().filter_map(|step| {
+            let name = step["name"].as_str()?;
+            if !matches!(name, "move_day_entry" | "schedule_day_entry") {
+                return None;
+            }
+            let args = &step["arguments"];
+            let id = uuid(&args["id"]).ok()?;
+            self.before.items.iter().find_map(|item| {
+                let old = item
+                    .plans
+                    .iter()
+                    .find(|p| p.id == id && p.start.is_none() && p.repeat.is_none())?;
+                (name == "schedule_day_entry" || args["day"] != json!(old.day))
+                    .then_some((item.id, old))
+            })
         })
+    }
+
+    pub(super) fn replayed_positions(&self) -> impl Iterator<Item = Position> + '_ {
+        self.positioned()
+            .chain(self.transfers().map(|(_, p)| (p.id, None)))
+    }
+
+    fn positioned(&self) -> impl Iterator<Item = Position> + '_ {
+        let ordinary = steps(&self.body).iter().filter_map(|s| {
+            let name = s["name"].as_str()?;
+            if name.starts_with("reorder_") && name != "reorder_day_entry" {
+                Some((uuid(&s["arguments"]["id"]).ok()?, None))
+            } else {
+                None
+            }
+        });
+        ordinary.chain(
+            self.day_reorders()
+                .map(|(_, p, args)| (p.id, p.repeat.as_ref().and(occurrence(args)))),
+        )
+    }
+
+    // A prior unopposed renumbering can change both numeric positions.
+    // When the server also moved this entry, compare the requested neighbor.
+    pub(super) fn check_replayed_orders(&self, data: &Data, prior: &ReplayOrders) -> Result<()> {
+        if prior.is_empty() {
+            return Ok(());
+        }
+        for (item, old) in self.transfers() {
+            if prior.get(&(old.id, None)) == Some(&ReplayOrder::Changed)
+                && day_entry(data, item, old.id, old.day).is_some()
+            {
+                return Err(conflict(
+                    "The Day list changed. Check where this entry belongs.",
+                ));
+            }
+        }
+        for (item, plan, args) in self.day_reorders() {
+            let date = plan.repeat.as_ref().and(occurrence(args));
+            let day = date.unwrap_or(plan.day);
+            if prior.get(&(plan.id, date)) == Some(&ReplayOrder::Changed)
+                && let Some(live) = day_entry(data, item, plan.id, day)
+            {
+                check_day_position(data, day, (live.order_on(day), plan.id), args)?;
+            }
+        }
+        Ok(())
     }
 
     // A prior phone save can place an entry at a different numeric position
@@ -633,16 +823,20 @@ impl Action {
         base: &Data,
         replayed: &Data,
         aliases: &Aliases,
-        positioned: &BTreeSet<Uuid>,
-    ) {
+        prior: &ReplayOrders,
+    ) -> Vec<(Position, ReplayOrder)> {
+        let mut neighbors = Vec::new();
         if self.action != "batch" {
-            return;
+            return neighbors;
         }
         // An earlier save may have inserted a row, moved it to this list,
         // or moved it beside a neighbor whose own position changed.
         let rebase = |id, old: &mut i64, confirmed: Option<i64>, live: Option<i64>| {
             if let Some(order) = live
-                && (confirmed.is_none_or(|c| c == *old) || positioned.contains(&id))
+                && match prior.get(&(id, None)) {
+                    Some(order) => *order == ReplayOrder::Known,
+                    None => confirmed.is_none_or(|c| c == *old),
+                }
             {
                 *old = order;
             }
@@ -692,39 +886,83 @@ impl Action {
                 }
             }
         }
+        let dates: BTreeSet<_> = self
+            .day_reorders()
+            .map(|(_, p, args)| occurrence(args).unwrap_or(p.day))
+            .collect();
         let mut sources: BTreeMap<_, _> = self
             .before
             .items
             .iter_mut()
             .flat_map(|i| &mut i.plans)
             .filter(|p| p.start.is_none())
-            .map(|p| ((p.id, p.day), (&mut p.order, None)))
+            .map(|p| ((p.id, p.day), (p, None)))
             .collect();
         if sources.is_empty() {
-            return;
+            return neighbors;
         }
-        // The server position is a potential competing edit, except when
-        // we just accepted that entry as an equivalent addition.
+        // An equivalent addition can have a different default order.
+        // It may also carry a separate, competing drag on a later date.
         let adopted: BTreeSet<_> = aliases.records.values().copied().collect();
         for p in base.items.iter().flat_map(|i| &i.plans) {
             if p.start.is_none()
-                && !adopted.contains(&p.id)
                 && let Some((_, confirmed)) = sources.get_mut(&(p.id, p.day))
             {
-                *confirmed = Some(p.order);
+                *confirmed = Some(p);
             }
         }
         // A successful reorder establishes its target's position even if
         // the neighbor had moved first and no numeric change was needed.
         // A bystander's renumbering must never hide a competing server move.
         for p in replayed.items.iter().flat_map(|i| &i.plans) {
-            if p.start.is_none()
-                && let Some((order, confirmed)) = sources.remove(&(p.id, p.day))
-                && (confirmed.is_none_or(|old| old == *order) || positioned.contains(&p.id))
-            {
-                *order = p.order;
+            if p.start.is_some() {
+                continue;
             }
+            let Some((old, confirmed)) = sources.remove(&(p.id, p.day)) else {
+                continue;
+            };
+            // A tight gap renumbers neighbors as well as the dragged entry.
+            // Rebase them on the same date so a second renumbering can follow
+            // the first, even after the first save leaves the queue.
+            for &day in &dates {
+                if !p.on_day_list(day) || !old.on_day_list(day) {
+                    continue;
+                }
+                let position = (p.id, old.repeat.as_ref().map(|_| day));
+                if let Some(c) = confirmed {
+                    let status = prior.get(&position).copied().unwrap_or_else(|| {
+                        let status = if c.on_day_list(day) && c.order_on(day) == old.order_on(day) {
+                            ReplayOrder::Known
+                        } else {
+                            ReplayOrder::Changed
+                        };
+                        neighbors.push((position, status));
+                        status
+                    });
+                    if status == ReplayOrder::Changed {
+                        continue;
+                    }
+                }
+                if old.repeat.is_some() {
+                    // Copy the actual override. A phone-created series may also
+                    // have a new default when its addition is replayed.
+                    if let Some(&order) = p.day_orders.get(&day) {
+                        old.day_orders.insert(day, order);
+                    } else {
+                        old.day_orders.remove(&day);
+                    }
+                }
+            }
+            rebase(
+                p.id,
+                &mut old.order,
+                confirmed
+                    .filter(|_| !adopted.contains(&p.id))
+                    .map(|c| c.order),
+                Some(p.order),
+            );
         }
+        neighbors
     }
 
     fn writes(&self) -> Fields {
@@ -732,30 +970,29 @@ impl Action {
         if self.action == "batch" {
             // A server-side renumbering may touch an entire list. Only the
             // explicit target is being moved. Regenerate all other positions.
-            let targets: BTreeSet<_> = self.positioned().map(|id| id.to_string()).collect();
+            fields.retain(|key, value| {
+                if key.starts_with("alarm/") {
+                    return false;
+                } // derived pruning
+                // Removing a step also ends any move still waiting for it.
+                !key.ends_with("/order") || value.is_null() && key.contains("/step/")
+            });
+            let targets: BTreeSet<_> = self.positioned().collect();
             // A replayed addition can now have the same numeric position
             // the user originally got by dragging. It may still be on the
             // wrong side of the named neighbor. Preserve the reorder intent.
             if !targets.is_empty() {
                 for list in &self.proposed.lists {
-                    if targets.contains(&list.id.to_string()) {
+                    if targets.contains(&(list.id, None)) {
                         fields.insert(format!("{}/order", list.id), json!(list.order));
                     }
                 }
                 for item in &self.proposed.items {
-                    if targets.contains(item.id.to_string().as_str()) {
+                    if targets.contains(&(item.id, None)) {
                         fields.insert(format!("{}/order", item.id), json!(item.order));
                     }
-                    for plan in &item.plans {
-                        if plan.start.is_none() && targets.contains(plan.id.to_string().as_str()) {
-                            fields.insert(
-                                format!("{}/plan/{}/order", item.id, plan.id),
-                                json!(plan.order),
-                            );
-                        }
-                    }
                     for step in &item.checklist {
-                        if targets.contains(&step.id.to_string()) {
+                        if targets.contains(&(step.id, None)) {
                             fields.insert(
                                 format!("{}/step/{}/order", item.id, step.id),
                                 json!(step.order),
@@ -763,20 +1000,16 @@ impl Action {
                         }
                     }
                 }
+                for (task, p, args) in self.day_reorders() {
+                    let day = p.repeat.as_ref().and(occurrence(args));
+                    // A move back to the default removes the override.
+                    let value = match day {
+                        Some(d) => json!(p.day_orders.get(&d)),
+                        None => json!(p.order),
+                    };
+                    fields.insert(position_field(task, p.id, day), value);
+                }
             }
-            fields.retain(|key, value| {
-                if key.starts_with("alarm/") {
-                    return false;
-                } // derived pruning
-                // Removing a step also ends any move still waiting for it.
-                if value.is_null() && key.contains("/step/") {
-                    return true;
-                }
-                if let Some(path) = key.strip_suffix("/order") {
-                    return targets.contains(path.rsplit('/').next().unwrap_or(""));
-                }
-                true
-            });
         }
         fields
     }
@@ -803,6 +1036,8 @@ impl Action {
         // the root of a split and a parent that's only being scheduled.
         let mut ids = BTreeSet::new();
         let mut neighbors = BTreeSet::new();
+        let mut day_refs = BTreeSet::new();
+        let mut series_from = BTreeMap::<Uuid, NaiveDate>::new();
         let mut links = BTreeSet::new();
         if let Some(id) = self.reviewed_note {
             links.insert(format!("{id}/url"));
@@ -814,6 +1049,21 @@ impl Action {
                 && let Some(task) = a["id"].as_str()
             {
                 links.insert(format!("{task}/url"));
+            }
+            if let (Some(day), Ok(id)) = (occurrence(a), uuid(&a["id"])) {
+                // Splitting or ending a series can remove dates from the
+                // original ID. Wait for outstanding moves on those dates.
+                let from = match a["scope"].as_str() {
+                    Some("all") => Some(NaiveDate::MIN),
+                    Some("future") => Some(day),
+                    _ => None,
+                };
+                if let Some(from) = from {
+                    let entry = series_from.entry(id).or_insert(from);
+                    *entry = (*entry).min(from);
+                } else {
+                    day_refs.insert((day, id));
+                }
             }
             neighbors.extend(
                 ["before", "after"]
@@ -840,6 +1090,15 @@ impl Action {
                 }
             }
         }
+        for (_, p, args) in self.day_reorders() {
+            let day = occurrence(args).unwrap_or(p.day);
+            for id in ["before", "after"]
+                .iter()
+                .filter_map(|k| uuid(&args[k]).ok())
+            {
+                day_refs.insert((day, id));
+            }
+        }
         if let Some(id) = self.body["id"].as_str() {
             ids.extend(id.split(':').take(2).map(str::to_owned));
         }
@@ -850,6 +1109,8 @@ impl Action {
             schedule,
             ids,
             neighbors,
+            day_refs,
+            series_from,
             links,
         }
     }
@@ -1009,30 +1270,41 @@ impl Action {
                 return Err(conflict("The list changed. Check where this task belongs."));
             }
         }
-        for (id, args) in self.day_reorders() {
-            let Some((item, plan)) = self.proposed.items.iter().find_map(|i| {
-                i.plans
-                    .iter()
-                    .find(|p| p.id == id && p.start.is_none())
-                    .map(|p| (i.id, p))
-            }) else {
-                continue;
+        for (item, plan, args) in self.day_reorders() {
+            let date = plan.repeat.as_ref().and(occurrence(args));
+            let day = date.unwrap_or(plan.day);
+            // A saved edit can detach the occurrence and reorder the resulting
+            // row in the same batch. Until replay, a competing move on the
+            // server still belongs to the original occurrence.
+            let root = steps(&self.body).iter().find_map(|step| {
+                let a = &step["arguments"];
+                (uuid(&a["exception_id"]).ok() == Some(plan.id) && occurrence(a) == Some(day))
+                    .then(|| uuid(&a["id"]).ok())?
+            });
+            let id = root.unwrap_or(plan.id);
+            let target = if root.is_some() || date.is_some() {
+                // A series may acquire a different default or stop repeating.
+                // In either case a day-specific drag still needs a valid target.
+                let Some(old) = day_entry(&self.before, item, id, day) else {
+                    continue; // Added within this batch.
+                };
+                let Some(live) = day_entry(current, item, id, day).filter(|p| p.repeat.is_some())
+                else {
+                    return Err(conflict(
+                        "The repeating Day entry changed. Check the date before moving it.",
+                    ));
+                };
+                if old.order_on(day) == live.order_on(day) {
+                    continue;
+                }
+                (live.order_on(day), id)
+            } else {
+                if remote.get(&position_field(item, id, None)) != Some(&json!(plan.order)) {
+                    continue;
+                }
+                (plan.order, id)
             };
-            if remote.get(&format!("{item}/plan/{id}/order")) != Some(&json!(plan.order)) {
-                continue;
-            }
-            let rows = current
-                .items
-                .iter()
-                .flat_map(|i| &i.plans)
-                .filter(|p| p.on_day_list(plan.day))
-                .map(|p| (p.order, p.id))
-                .collect();
-            if !positioned(rows, (plan.order, id), args) {
-                return Err(conflict(
-                    "The Day list changed. Check where this entry belongs.",
-                ));
-            }
+            check_day_position(current, day, target, args)?;
         }
         Ok(())
     }
@@ -1086,7 +1358,9 @@ impl Action {
                 .filter(|k| *k != key || !appended.contains(key))
                 .any(|k| {
                     overlap(key, k)
-                        && (!(value.is_null() && k.ends_with("/order"))
+                        && (!(value.is_null()
+                            && day_position(key).is_none()
+                            && k.ends_with("/order"))
                             || checklist::moved(&self.before, current, k))
                 })
             {
@@ -1477,7 +1751,7 @@ impl Action {
                 .flat_map(|i| &i.plans)
                 .filter(|p| p.on_day_list(day))
                 .collect::<Vec<_>>();
-            existing.sort_unstable_by_key(|p| (p.order, p.id));
+            existing.sort_unstable_by_key(|p| (p.order_on(day), p.id));
             if top {
                 existing.reverse();
             }
@@ -1511,6 +1785,12 @@ impl Action {
                         // body_for supplies the current revision just like
                         // it does for reorders issued directly by the user.
                         let mut args = json!({"id":canonical,"expected_revision":0});
+                        if existing
+                            .iter()
+                            .any(|p| p.id == canonical && p.repeat.is_some())
+                        {
+                            args["occurrence"] = json!(day);
+                        }
                         let outward = Some(id) == rest.last();
                         args[if top == outward { "before" } else { "after" }] = json!(anchor);
                         replacements.push(json!({"name":"reorder_day_entry","arguments":args}));
@@ -1560,6 +1840,8 @@ impl Action {
             let mut same = series.clone();
             same.revision = old.revision;
             same.skip.clone_from(&old.skip);
+            same.order = old.order;
+            same.day_orders.clone_from(&old.day_orders);
             let skipped: BTreeSet<_> = series.skip.iter().copied().collect();
             if same != *old || old.skip.iter().any(|d| !skipped.contains(d)) {
                 return Ok(());
@@ -1648,6 +1930,7 @@ impl Action {
             p.id = canonical.id;
             p.revision = canonical.revision;
             p.order = canonical.order;
+            p.day_orders.clone_from(&canonical.day_orders);
             if p != *canonical && (p.routine() || canonical.routine()) {
                 // An occurrence is not interchangeable with a whole series,
                 // even after the owner reviews it. Replacing an entry in this

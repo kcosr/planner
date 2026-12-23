@@ -14,6 +14,7 @@ impl Harness {
     }
 
     fn day_order(&self, day: &str) -> Vec<Uuid> {
+        let day = date(day);
         let mut entries: Vec<_> = self
             .data
             .items
@@ -21,8 +22,8 @@ impl Harness {
             .flat_map(|i| {
                 i.plans
                     .iter()
-                    .filter(|p| p.on_day_list(date(day)))
-                    .map(|p| (p.order, p.id, i.id))
+                    .filter(|p| p.on_day_list(day))
+                    .map(|p| (p.order_on(day), p.id, i.id))
             })
             .collect();
         entries.sort();
@@ -427,33 +428,57 @@ async fn reordering_checks_both_projections_and_leaves_the_other_dates_alone() {
     let b = h.task("B").await;
     let left = h.day_plan(a, "2027-01-13", Some("daily")).await;
     let right = h.day_plan(b, "2027-01-13", Some("daily")).await;
-    let detached = Uuid::new_v4();
-    let choice = h.reference(
-        right,
-        json!({"before":left,"occurrence":"2027-01-14","exception_id":detached}),
+    let choice = h.reference(right, json!({"before":left,"occurrence":"2027-01-14"}));
+    let mut old_command = choice.clone();
+    old_command["exception_id"] = json!(Uuid::new_v4());
+    h.reject("reorder_day_entry", old_command, "invalid_input");
+    h.reject(
+        "reorder_day_entry",
+        h.reference(right, json!({"before":left})),
+        "invalid_input",
     );
-    h.call("reorder_day_entry", choice).await;
-    assert!(h.plan(detached).routine);
+    h.reject(
+        "reorder_day_entry",
+        h.reference(right, json!({"before":left,"occurrence":"2027-01-12"})),
+        "not_found",
+    );
+    let plan = h.plan(right).clone();
+    let home_order = h.item(b).order;
+    h.allow(&["reorder_day_entry"]);
+    let receipt = h.call("reorder_day_entry", choice.clone()).await;
+    h.reject("reorder_day_entry", choice, "conflict");
+    h.ctx.grants = None;
+    assert_eq!(id(&receipt), right);
+    assert_eq!(receipt["day"], "2027-01-14");
+    assert_eq!(receipt["series_id"], json!(right));
+    assert_eq!(receipt["series_revision"], receipt["revision"]);
+    assert_eq!(h.item(b).order, home_order);
+    assert_eq!(h.item(b).plans.len(), 1);
+    assert!(h.plan(right).skip.is_empty());
+    assert_eq!(h.plan(right).repeat, plan.repeat);
+    assert_eq!(h.plan(right).order, plan.order);
+    assert_eq!(h.plan(right).day_orders.len(), 1);
     assert_eq!(h.day_order("2027-01-13"), [a, b]);
     assert_eq!(h.day_order("2027-01-14"), [b, a]);
     assert_eq!(h.day_order("2027-01-15"), [a, b]);
-    // A phone can have a subsequent edit queued against the named exception
-    // even if the selected order already holds after replay.
-    let same = Uuid::new_v4();
-    h.call(
-        "reorder_day_entry",
-        h.reference(
-            right,
-            json!({"after":left,"occurrence":"2027-01-15","exception_id":same}),
-        ),
-    )
-    .await;
-    h.call("finish_day_entry", h.reference(same, json!({})))
-        .await;
-    assert!(h.plan(same).finished);
+
+    // A satisfied move, even on a date with an override, changes nothing.
+    let unchanged = h.data.clone();
+    for args in [
+        json!({"before":left,"occurrence":"2027-01-14"}),
+        json!({"after":left,"occurrence":"2027-01-15"}),
+    ] {
+        h.call("reorder_day_entry", h.reference(right, args)).await;
+        assert_eq!(h.data, unchanged);
+    }
     let other = h.task("C").await;
     let single = h.day_plan(other, "2027-01-14", None).await;
     assert_eq!(h.day_order("2027-01-14"), [b, a, other]);
+    h.reject(
+        "reorder_day_entry",
+        h.reference(right, json!({"before":single,"occurrence":"2027-01-15"})),
+        "not_found",
+    );
     h.call(
         "reorder_day_entry",
         h.reference(single, json!({"before":left})),
@@ -474,10 +499,20 @@ async fn reordering_checks_both_projections_and_leaves_the_other_dates_alone() {
     assert_eq!(h.data, before);
     assert_eq!(bulk["tasks"][0]["day_entry_id"], json!(left));
     assert_eq!(bulk["tasks"][0]["changed"], false);
+
+    // A follow-up check can use the receipt directly. It detaches only
+    // the checked date and transfers its position to that one entry.
+    let checked = id(&h.call("finish_day_entry", json!({
+        "id":receipt["id"],"expected_revision":receipt["revision"],"occurrence":receipt["day"]
+    })).await);
+    assert!(h.plan(checked).finished);
+    assert_eq!(h.day_order("2027-01-14"), [b, other, a]);
+    assert!(h.plan(right).day_orders.is_empty());
+    assert_eq!(h.day_order("2027-01-15"), [a, b]);
 }
 
 #[tokio::test]
-async fn detaching_a_tied_entry_keeps_its_place_even_for_an_already_satisfied_reorder() {
+async fn satisfied_reorder_and_real_detachments_keep_a_tied_entry_in_place() {
     for forward in [true, false] {
         let mut h = Harness::new().await;
         let a = h.task("A").await;
@@ -495,8 +530,13 @@ async fn detaching_a_tied_entry_keeps_its_place_even_for_an_already_satisfied_re
         let initial = h.day_order("2027-01-14");
         let mut movement = json!({});
         movement[if forward { "before" } else { "after" }] = json!(neighbor);
+        movement["occurrence"] = json!("2027-01-14");
+        let before = h.data.clone();
+        h.call("reorder_day_entry", h.reference(root, movement))
+            .await;
+        assert_eq!(h.data, before);
         for (offset, (date, name, mut args)) in [
-            ("2027-01-14", "reorder_day_entry", movement),
+            ("2027-01-14", "reopen_day_entry", json!({})),
             ("2027-01-15", "finish_day_entry", json!({})),
             (
                 "2027-01-16",
@@ -548,20 +588,43 @@ async fn reordering_an_occurrence_and_undoing_it_keep_its_snooze_or_dismissal() 
             h.call("snooze_reminder", args).await;
         }
         let before = h.data.clone();
-        let detached = id(&h
-            .call(
-                "reorder_day_entry",
-                h.reference(
-                    root,
-                    json!({
-                        "occurrence":"2027-01-14","after":neighbor
-                    }),
-                ),
-            )
-            .await);
+        h.call(
+            "reorder_day_entry",
+            h.reference(root, json!({"occurrence":"2027-01-14","after":neighbor})),
+        )
+        .await;
+        assert_eq!(h.day_order("2027-01-14"), [b, a]);
         // The server and phone both prune after each whole transaction.
         assert!(time::prune_overrides_after(&before, &mut h.data, h.ctx.now).is_empty());
-        let moved = time::rekey_routine(&original.id, &before, &h.data).unwrap();
+        assert_eq!(h.data.settings, before.settings);
+        assert_eq!(time::rekey_routine(&original.id, &before, &h.data), None);
+        let alarm = time::alarm(&h.data, &original.id);
+        if dismiss {
+            assert!(alarm.is_none());
+        } else {
+            assert_eq!(alarm.unwrap().at, until);
+        }
+
+        let mut restored = before;
+        assert!(time::prune_overrides_after(&h.data, &mut restored, h.ctx.now).is_empty());
+        assert_eq!(restored.settings, h.data.settings);
+
+        // A real split of this same date does rekey the alert. Preserve
+        // the reordered position on the new row and on its undo.
+        let ordered = h.data.clone();
+        let detached = Uuid::new_v4();
+        h.call(
+            "reopen_day_entry",
+            h.reference(
+                root,
+                json!({"occurrence":"2027-01-14","exception_id":detached}),
+            ),
+        )
+        .await;
+        assert_eq!(h.day_order("2027-01-14"), [b, a]);
+        assert!(h.plan(root).day_orders.is_empty());
+        assert!(time::prune_overrides_after(&ordered, &mut h.data, h.ctx.now).is_empty());
+        let moved = time::rekey_routine(&original.id, &ordered, &h.data).unwrap();
         assert!(time::alarm(&h.data, &original.id).is_none());
         let rows = time::alarms(&h.data, h.ctx.now, end);
         assert_eq!(rows.len(), 3 - usize::from(dismiss));
@@ -575,7 +638,7 @@ async fn reordering_an_occurrence_and_undoing_it_keep_its_snooze_or_dismissal() 
             time::set_override(&mut h.data, &moved, None, h.ctx.seq + 1).unwrap();
         }
         let mut undone = h.data.clone();
-        undone.items = before.items;
+        undone.items = ordered.items;
         assert!(time::prune_overrides_after(&h.data, &mut undone, h.ctx.now).is_empty());
         assert!(time::alarm(&undone, &original.id).is_none());
         assert_eq!(time::alarms(&undone, h.ctx.now, end).len(), 2);
@@ -624,6 +687,71 @@ async fn a_duplicate_copies_future_routines_but_never_checked_occurrences() {
 }
 
 #[tokio::test]
+async fn copies_and_new_entries_use_the_edge_on_the_selected_day() {
+    for top in [false, true] {
+        let mut h = Harness::new().await;
+        let a = h.task("A").await;
+        let b = h.task("B").await;
+        let left = h.day_plan(a, "2027-01-13", Some("daily")).await;
+        let right = h.day_plan(b, "2027-01-13", Some("daily")).await;
+        let (source, plan, position) = if top {
+            (b, right, json!({"before":left}))
+        } else {
+            (a, left, json!({"after":right}))
+        };
+        for day in ["2027-01-13", "2027-01-14", "2027-01-15"] {
+            let mut args = h.reference(plan, position.clone());
+            args["occurrence"] = json!(day);
+            h.call("reorder_day_entry", args).await;
+        }
+        let original = h.plan(plan).clone();
+        let beyond = |order, day| {
+            let edge = original.order_on(date(day));
+            if top { order < edge } else { order > edge }
+        };
+        let copy = id(&h
+            .call(
+                "duplicate_task",
+                json!({
+                    "id":source,"expected_revision":h.item(source).revision,
+                    "include_schedule":true,"at_top":top
+                }),
+            )
+            .await);
+        let copied = &h.item(copy).plans[0];
+        assert!(copied.day_orders.is_empty());
+        assert!(beyond(copied.order, "2027-01-13"));
+        assert_eq!(h.plan(plan).day_orders.len(), 3);
+
+        // Leave only the source and its neighbor at the ends of later dates.
+        h.call("delete_recurrence", h.reference(copied.id, json!({})))
+            .await;
+        let one = h.task("Single").await;
+        let single = id(&h
+            .call(
+                "add_to_day_list",
+                json!({
+                    "task_id":one,"day":"2027-01-14","at_top":top
+                }),
+            )
+            .await);
+        assert!(beyond(h.plan(single).order, "2027-01-14"));
+        let bulk = commands::run(
+            "create_tasks",
+            json!({
+                "list_id":h.inbox,"tasks":[{"title":"Group"}],
+                "day":"2027-01-15","day_at_top":top
+            }),
+            &mut h.data,
+            &h.ctx,
+        )
+        .unwrap();
+        let grouped = serde_json::from_value(bulk["tasks"][0]["day_entry_id"].clone()).unwrap();
+        assert!(beyond(h.plan(grouped).order, "2027-01-15"));
+    }
+}
+
+#[tokio::test]
 async fn inserting_between_tied_series_keeps_the_order_on_every_other_day() {
     let mut h = Harness::new().await;
     let a = h.task("A").await;
@@ -633,6 +761,7 @@ async fn inserting_between_tied_series_keeps_the_order_on_every_other_day() {
     let root_b = h.day_plan(b, "2027-02-07", Some("weekly")).await;
     // Different roots, same first key. They share February 28 and October 31.
     assert_eq!(h.plan(root_a).order, h.plan(root_b).order);
+    let defaults = [h.plan(root_a).order, h.plan(root_b).order];
     let prior = h.day_order("2027-10-31");
     assert_eq!(prior.len(), 2);
     let untouched = h.day_plan(c, "2027-10-31", None).await;
@@ -647,6 +776,15 @@ async fn inserting_between_tied_series_keeps_the_order_on_every_other_day() {
     assert_eq!(h.day_order("2027-02-28"), [prior[0], c, prior[1]]);
     assert_eq!(h.day_order("2027-10-31"), [prior[0], prior[1], c]);
     assert_eq!(h.plan(untouched), &keep);
+    assert_eq!([h.plan(root_a).order, h.plan(root_b).order], defaults);
+    for root in [root_a, root_b] {
+        assert!(
+            h.plan(root)
+                .day_orders
+                .keys()
+                .all(|d| *d == date("2027-02-28"))
+        );
+    }
     assert_eq!(h.item(a).plans.len(), 1);
     assert_eq!(h.item(b).plans.len(), 1);
 }

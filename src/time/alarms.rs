@@ -261,8 +261,8 @@ impl AlarmKey {
         Some((plan, trigger))
     }
 
-    // Reordering one date of a routine gives it a separate plan ID. A
-    // snooze or dismissal follows this switch, including in reverse on Undo.
+    // Detaching a date gives it a separate plan ID. A snooze or dismissal
+    // follows the same trigger, including in reverse on Undo.
     // Never transfer it to an existing entry moved in from a different day.
     fn rekey_routine(
         &self,
@@ -294,7 +294,7 @@ impl AlarmKey {
     }
 }
 
-/// Match a pending offline reminder action to a reordered Day occurrence.
+/// Match a pending offline reminder action across a Day occurrence split.
 pub fn rekey_routine(id: &str, previous: &Data, next: &Data) -> Option<String> {
     let key = AlarmKey::parse(id)?;
     let old = previous.items.iter().find(|i| i.id == key.item_id)?;

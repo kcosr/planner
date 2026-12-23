@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Protocol 5 adds task estimates to stored items and queued edits.
-pub(crate) const SYNC_PROTOCOL: i64 = 5;
+// Protocol 6 keeps per-date Day order on the series and reorders without detaching.
+pub(crate) const SYNC_PROTOCOL: i64 = 6;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -129,6 +129,30 @@ impl<'de> Deserialize<'de> for Item {
 }
 
 impl Item {
+    // Changes to Day list positions stamp the plan and task, but do not
+    // invalidate an alarm. A tie can also reorder the stored plans.
+    pub(crate) fn same_schedule(&self, other: &Self) -> bool {
+        if self.plans.len() != other.plans.len() {
+            return false;
+        }
+        if self
+            .plans
+            .iter()
+            .zip(&other.plans)
+            .all(|(a, b)| a.id == b.id)
+        {
+            return self
+                .plans
+                .iter()
+                .zip(&other.plans)
+                .all(|(a, b)| a.same_schedule(b));
+        }
+        let by_id: BTreeMap<_, _> = other.plans.iter().map(|p| (p.id, p)).collect();
+        self.plans
+            .iter()
+            .all(|p| by_id.get(&p.id).is_some_and(|q| p.same_schedule(q)))
+    }
+
     /// A repeating deadline, Day entry, work session or appointment.
     pub fn recurring(&self) -> bool {
         self.due_repeat.is_some() || self.plans.iter().any(|p| p.repeat.is_some())
@@ -143,6 +167,9 @@ record!(Step {
 record!(Plan {
     pub id:Uuid,#[serde(default)]pub revision:i64,pub day:NaiveDate,pub start:Option<i32>,pub minutes:i32,
     #[serde(default)]pub order:i64,#[serde(default)]pub finished:bool,#[serde(default)]pub alert:String,pub carry:Option<String>,
+    /// Per-date ranks on a repeating Day entry. Other dates use the original order.
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+    pub day_orders:BTreeMap<NaiveDate, i64>,
     /// A single occurrence detached from an untimed series. It still has
     /// its own check mark and never becomes part of the missed backlog.
     #[serde(default,skip_serializing_if="std::ops::Not::not")]
@@ -150,6 +177,53 @@ record!(Plan {
     pub repeat:Option<String>,pub month_anchor:Option<u32>,pub until:Option<NaiveDate>,#[serde(default)]pub skip:Vec<NaiveDate>,
 });
 impl Plan {
+    pub(crate) fn same_schedule(&self, other: &Self) -> bool {
+        // Decide explicitly whether a new field affects delivered reminders.
+        let Self {
+            revision: _,
+            order: _,
+            day_orders: _,
+            id,
+            day,
+            start,
+            minutes,
+            finished,
+            alert,
+            carry,
+            routine,
+            repeat,
+            month_anchor,
+            until,
+            skip,
+        } = self;
+        id == &other.id
+            && day == &other.day
+            && start == &other.start
+            && minutes == &other.minutes
+            && finished == &other.finished
+            && alert == &other.alert
+            && carry == &other.carry
+            && routine == &other.routine
+            && repeat == &other.repeat
+            && month_anchor == &other.month_anchor
+            && until == &other.until
+            && skip == &other.skip
+    }
+
+    pub fn order_on(&self, day: NaiveDate) -> i64 {
+        self.day_orders.get(&day).copied().unwrap_or(self.order)
+    }
+
+    pub fn set_order_on(&mut self, day: NaiveDate, order: i64) {
+        if self.repeat.is_none() {
+            self.order = order;
+        } else if order == self.order {
+            self.day_orders.remove(&day);
+        } else {
+            self.day_orders.insert(day, order);
+        }
+    }
+
     pub fn routine(&self) -> bool {
         self.start.is_none() && (self.repeat.is_some() || self.routine)
     }

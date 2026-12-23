@@ -92,6 +92,8 @@ export type Plan = {
   /** A single untimed occurrence detached from a repeating Day entry. */
   routine?: boolean
   order: number
+  /** Positions on individual dates of a repeating Day entry, keyed by ISO date. */
+  dayOrders?: Record<string, number>
   repeat?: 'daily' | 'weekly' | 'monthly'
   monthAnchor?: number
   until?: number
@@ -236,6 +238,14 @@ function nth(p: Plan, index: number) {
     ? nextMonth(p.day, index, p.monthAnchor)
     : p.day + index * (p.repeat === 'weekly' ? 7 : 1)
 }
+function occurrence(p: Plan, day: number): Plan {
+  const result = { ...p, id: p.id + '@' + day, series: p.id, day }
+  if (p.dayOrders) {
+    result.order = p.dayOrders[iso(day)] ?? p.order
+    delete result.dayOrders
+  }
+  return result
+}
 export function occurrences(p: Plan, from: number, to: number): Plan[] {
   if (!p.repeat) return p.day >= from && p.day <= to ? [p] : []
   const last = Math.min(to, p.until ?? to)
@@ -245,7 +255,7 @@ export function occurrences(p: Plan, from: number, to: number): Plan[] {
   for (let k = ordinal(p, from); ; k++) {
     const d = nth(p, k)
     if (!Number.isFinite(d) || d > last) break
-    if (d >= from && !skipped.has(d)) out.push({ ...p, id: p.id + '@' + d, series: p.id, day: d })
+    if (d >= from && !skipped.has(d)) out.push(occurrence(p, d))
   }
   return out
 }
@@ -270,7 +280,7 @@ export function nextOccurrence(p: Plan, from = p.day, item?: Item): Plan | undef
   for (let index = ordinal(p, from); ; index++) {
     const day = nth(p, index)
     if (!Number.isFinite(day) || day > last) return undefined
-    if (day >= from && !skipped.has(day) && open(day)) return { ...p, id: p.id + '@' + day, series: p.id, day }
+    if (day >= from && !skipped.has(day) && open(day)) return occurrence(p, day)
   }
 }
 export const nextOpen = (i: Item, p: Plan, from: number) => nextOccurrence(p, from, i)
@@ -300,6 +310,17 @@ export type Scope = 'once' | 'future' | 'all'
 export function canEditEntireSeries(root: Plan, atDay: number, change: Plan | undefined) {
   return !(isRoutine(root) && atDay > root.day && change?.start != null)
 }
+// Keep ranks on surviving calendar dates only, even when a rule shifts.
+function keepDayOrders(root: Plan, result: Plan, from = result.day) {
+  delete result.dayOrders
+  if (!root.dayOrders || result.start !== null || !result.repeat) return
+  const skipped = new Set(result.skip)
+  for (const [date, order] of Object.entries(root.dayOrders)) {
+    const d = fromISO(date)
+    if (d < from || d < result.day || d > (result.until ?? lastDate) || skipped.has(d)) continue
+    if (nth(result, ordinal(result, d)) === d) (result.dayOrders ??= {})[date] = order
+  }
+}
 export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined, scope: Scope): Plan[] {
   if (scope === 'all' && !canEditEntireSeries(root, atDay, change))
     throw new Error(
@@ -311,6 +332,7 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
       scope === 'once'
         ? { ...root, skip: [...(root.skip ?? []), atDay].sort((a, b) => a - b) }
         : { ...root, until: atDay - 1, skip: root.skip?.filter((d) => d < atDay) }
+    keepDayOrders(root, before)
     if (nextOccurrence(before)) retained.push(before)
   }
   if (!change) return retained
@@ -326,8 +348,12 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
   }
   if (scope === 'once' && root.start === null && next.start === null) next.routine = true
   else delete next.routine
-  if (!next.repeat) next.until = undefined
-  else {
+  if (!next.repeat) {
+    next.until = undefined
+    if (root.start === null && next.start === null && !shift)
+      next.order = root.dayOrders?.[iso(atDay)] ?? root.order
+  } else {
+    if (!shift) next.order = root.order
     if (next.until === root.until && root.until != null) next.until = root.until + shift
     if (scope === 'all') next.day = root.day + shift
     if (next.repeat === root.repeat && next.repeat === 'monthly') {
@@ -354,6 +380,7 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
       )
     }
   }
+  keepDayOrders(root, next, scope === 'all' ? next.day : atDay)
   return [...retained, next]
 }
 // Check a pair of civil-time rules without expanding all days in the calendar.
@@ -507,13 +534,19 @@ export function normalizeDayOrder(items: Item[], moved: Plan, before?: string) {
   const siblings = plansFor(items, moved.day, moved.day)
     .map(({ p }) => p)
     .filter((p) => p.start === null && seriesKey(p) !== seriesKey(moved))
-  if (Number.isSafeInteger(moved.order) && siblings.every((p) => p.order !== moved.order)) return items
+  const date = iso(moved.day)
+  const order = moved.dayOrders?.[date] ?? moved.order
+  if (Number.isSafeInteger(order) && siblings.every((p) => p.order !== order)) return items
   siblings.sort(planOrder)
   const index = siblings.findIndex((p) => p.id === before || seriesKey(p) === before)
   siblings.splice(index < 0 ? siblings.length : index, 0, moved)
   const positions = new Map(siblings.map((p, n) => [seriesKey(p), (n + 1) * 1024]))
   return items.map((i) => ({
     ...i,
-    plans: i.plans.map((p) => (positions.has(p.id) ? { ...p, order: positions.get(p.id)! } : p)),
+    plans: i.plans.map((p) => {
+      const order = positions.get(p.id)
+      if (order === undefined) return p
+      return p.repeat ? { ...p, dayOrders: { ...p.dayOrders, [date]: order } } : { ...p, order }
+    }),
   }))
 }

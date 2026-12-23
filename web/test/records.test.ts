@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { View } from '../src/calendar.ts'
+import { dayEntry, fromISO, type View } from '../src/calendar.ts'
 import { createdLabel, sortTasks } from '../src/listSort.ts'
 import { commandsFor, library, type Snapshot } from '../src/records.ts'
 
@@ -71,6 +71,46 @@ test('reorder addresses only the moved row and exact neighbor, even with tied ke
     commandsFor(raw, ui, { reorder: { kind: 'list', target: 'Work', edge: 'after', neighbor: 'Home' } }).steps,
     [{ name: 'reorder_list', arguments: { id: 'a', expected_revision: 2, after: 'b' } }],
   )
+})
+test('a routine reorders by occurrence and becomes the anchor when moving a task to the top', () => {
+  const raw = data()
+  const day = '2028-03-21'
+  const entry = {
+    id: 'a1',
+    revision: 5,
+    day,
+    order: 1024,
+    start: null,
+    minutes: 60,
+    finished: false,
+    alert: '',
+    carry: null,
+    repeat: null,
+    month_anchor: null,
+    until: null,
+    skip: [],
+  }
+  raw.items[0].plans = [entry]
+  raw.items[1].plans = [{ ...entry, id: 'b1', order: 2048, repeat: 'daily', day_orders: { [day]: 0 } }]
+  raw.items[2].plans = [{ ...entry, id: 'c1', day: '2028-03-20' }]
+  const ui = library(raw)
+  const occurrence = fromISO(day)
+  const routine = ui.items.find((i) => i.id === 'second')!
+  assert.equal(dayEntry(routine, occurrence)?.order, 0)
+  assert.deepEqual(commandsFor(raw, ui, { item: { id: routine.id, value: routine } }), { steps: [], guard: [] })
+  const reorder = { kind: 'day_entry', target: 'b1', edge: 'after', neighbor: 'a1', occurrence } as const
+  assert.deepEqual(commandsFor(raw, ui, { reorder }).steps, [
+    { name: 'reorder_day_entry', arguments: { id: 'b1', expected_revision: 5, occurrence: day, after: 'a1' } },
+  ])
+  const missed = ui.items.find((i) => i.id === 'last')!
+  const { steps } = commandsFor(raw, ui, {
+    addToTop: 'day_entry',
+    dayList: { day: occurrence, tasks: [{ i: missed, p: missed.plans[0] }] },
+  })
+  assert.deepEqual(steps[1], {
+    name: 'reorder_day_entry',
+    arguments: { id: 'c1', expected_revision: 5, before: 'b1' },
+  })
 })
 test('a task estimate is omitted on unrelated edits and cleared only by an explicit null', () => {
   const raw = data()

@@ -675,6 +675,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -1446,6 +1447,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -2701,6 +2703,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -3472,6 +3475,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -4727,6 +4731,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -5498,6 +5503,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -7083,6 +7089,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -7854,6 +7861,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -9439,6 +9447,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -10816,6 +10825,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -11587,6 +11597,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -13172,6 +13183,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -13943,6 +13955,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -15528,6 +15541,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -16299,6 +16313,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -17884,6 +17899,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -18655,6 +18671,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -20240,6 +20257,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -21617,6 +21635,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -22994,6 +23013,7 @@
                 ]
               },
               "order": {
+                "description": "Manual sort key for this Day entry on the reported date. Equal keys sort by plan_id.",
                 "format": "int64",
                 "type": "integer"
               },
@@ -35653,7 +35673,7 @@
       }
     },
     {
-      "description": "Reorder an untimed Day entry on one date. For a series specify occurrence. Use the neighbor’s underlying plan ID.",
+      "description": "Reorder an untimed Day entry on one date using the neighbor’s plan ID. For a series, specify occurrence. The series keeps its ID and its order on other dates.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -35674,14 +35694,6 @@
               "null"
             ]
           },
-          "exception_id": {
-            "description": "New plan ID for the detached occurrence of a repeating Day entry.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
@@ -35691,7 +35703,7 @@
             "type": "string"
           },
           "occurrence": {
-            "description": "Original Day entry date. Required for a series.",
+            "description": "Date to reorder. Required for a series, which keeps its plan ID.",
             "format": "date",
             "type": [
               "string",
@@ -43581,5 +43593,5 @@
       }
     }
   ],
-  "version": 10
+  "version": 11
 }

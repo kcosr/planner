@@ -273,12 +273,12 @@ impl State {
             .ok_or_else(|| Error::invalid("Not paired."))?;
         let mut data = base.clone();
         let mut aliases = Aliases::default();
-        let mut positioned = BTreeSet::new();
+        let mut positioned = merge::ReplayOrders::new();
         let mut blocked = Vec::<(usize, merge::Dependencies)>::new();
         let mut rest = VecDeque::from(std::mem::take(&mut self.queue));
         while let Some(mut a) = rest.pop_front() {
             a.remap(&aliases);
-            a.rebase_orders(base, &data, &aliases, &positioned);
+            let neighbors = a.rebase_orders(base, &data, &aliases, &positioned);
             if a.expired(now) || a.obsolete_dismissal(&data, now) {
                 if self.flight.as_ref().is_some_and(|f| f.action_id == a.id) {
                     // Its receipt decides. Show the time it was sent with.
@@ -327,6 +327,7 @@ impl State {
                 // the final dependencies only if it enters review.
                 dependency = None;
                 let result = (|| {
+                    a.check_replayed_orders(&data, &positioned)?;
                     a.aliases(&data, &mut aliases, false)?;
                     let Some(body) = a.body_for(&data, now, false)? else {
                         return Ok(None);
@@ -335,7 +336,11 @@ impl State {
                     Ok(Some(next))
                 })();
                 if result.is_ok() {
-                    positioned.extend(a.positioned());
+                    positioned.extend(neighbors);
+                    positioned.extend(
+                        a.replayed_positions()
+                            .map(|key| (key, merge::ReplayOrder::Known)),
+                    );
                 }
                 match result {
                     Ok(None) => {

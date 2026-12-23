@@ -146,9 +146,11 @@ pub fn split_series(
         if scope == Scope::Once {
             old.skip.push(day);
             old.skip.sort_unstable();
+            old.day_orders.remove(&day);
         } else if day > root.day {
             old.until = day.pred_opt();
             old.skip.retain(|d| *d < day);
+            old.day_orders.retain(|d, _| *d < day);
         }
         if (scope == Scope::Once || day > root.day) && next_occurrence(&old, old.day).is_some() {
             out.push(old);
@@ -184,6 +186,9 @@ pub fn split_series(
         next.routine = false;
     }
     if next.repeat.is_none() {
+        if root.routine() && next.start.is_none() && next.day == day {
+            next.order = root.order_on(day);
+        }
         next.month_anchor = None;
         next.until = None;
         next.skip.clear();
@@ -241,6 +246,17 @@ pub fn split_series(
             }
         }
     }
+    // Positions stay on their calendar dates. Only retained Day occurrences
+    // can inherit them, and no position on one date becomes a series default.
+    next.day_orders = if next.start.is_none() && next.repeat.is_some() {
+        root.day_orders
+            .iter()
+            .filter(|&(&d, _)| (scope == Scope::All || d >= day) && matches_rule(&next, d))
+            .map(|(&d, &order)| (d, order))
+            .collect()
+    } else {
+        Default::default()
+    };
     super::validate_plan(&next)?;
     out.push(next);
     Ok(out)

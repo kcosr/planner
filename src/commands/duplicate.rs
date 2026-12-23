@@ -97,6 +97,7 @@ fn copy_plan(
         start,
         minutes,
         order: _,
+        day_orders: _,
         finished: _,
         routine,
         alert,
@@ -113,6 +114,7 @@ fn copy_plan(
         start,
         minutes,
         order: 0,
+        day_orders: Default::default(),
         finished: false,
         routine,
         alert,
@@ -312,22 +314,22 @@ fn insert(mut copy: Item, at_top: bool, data: &mut Data, ctx: &Context) -> Resul
             .flat_map(|i| &i.plans)
             .filter(|p| p.start.is_none())
         {
-            let update = |edge: &mut Option<i64>| {
-                let old = edge.unwrap_or(p.order);
+            let update = |edge: &mut Option<i64>, order| {
+                let old = edge.unwrap_or(order);
                 *edge = Some(if at_top {
-                    old.min(p.order)
+                    old.min(order)
                 } else {
-                    old.max(p.order)
+                    old.max(order)
                 });
             };
             if p.repeat.is_some() {
                 for (day, edge) in &mut edges {
                     if time::occurs(p, *day) {
-                        update(edge);
+                        update(edge, p.order_on(*day));
                     }
                 }
             } else if let Some(edge) = edges.get_mut(&p.day) {
-                update(edge);
+                update(edge, p.order);
             }
         }
         for plan in copy.plans.iter_mut().filter(|p| p.start.is_none()) {

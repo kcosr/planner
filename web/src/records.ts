@@ -39,6 +39,7 @@ type RawPlan = Entity & {
   start: number | null
   minutes: number
   order: number
+  day_orders?: Plan['dayOrders']
   finished: boolean
   routine?: boolean
   alert: string
@@ -146,6 +147,7 @@ function readPlan(p: RawPlan): Plan {
     start: p.start,
     minutes: p.minutes,
     order: p.order,
+    ...(p.day_orders && { dayOrders: p.day_orders }),
     finished: p.finished,
     ...(p.routine && { routine: true }),
     alert: p.alert,
@@ -164,6 +166,7 @@ function writePlan(p: Plan): RawPlan {
     start: p.start,
     minutes: Math.round(p.minutes),
     order: p.order,
+    ...(p.dayOrders && { day_orders: p.dayOrders }),
     finished: p.finished,
     ...(p.routine && { routine: true }),
     alert: p.alert,
@@ -506,7 +509,10 @@ export function commandsFor(
                   p.start === null && (p.repeat ? occurrences(readPlan(p), date, date).length : p.day === day),
               ),
             )
-            .sort((a, b) => a.order - b.order || compareIds(a.id, b.id))[0]?.id
+            .sort(
+              (a, b) =>
+                (a.day_orders?.[day] ?? a.order) - (b.day_orders?.[day] ?? b.order) || compareIds(a.id, b.id),
+            )[0]?.id
         : undefined
     for (const { i, p } of top || insert?.edge === 'after' ? [...tasks].reverse() : tasks) {
       const task = index ? index.get(i.id) : state.items.find((x) => x.id === i.id)
@@ -583,7 +589,7 @@ export function commandsFor(
             ...(kind === 'day_entry' &&
               'repeat' in row &&
               row.repeat &&
-              occurrence !== undefined && { occurrence: iso(occurrence), exception_id: uid() }),
+              occurrence !== undefined && { occurrence: iso(occurrence) }),
           },
         },
       ] as Step[],
@@ -844,10 +850,12 @@ export function commandsFor(
       if ((newPlan.carry ?? '') !== carry && newPlan.start !== null) {
         adjust('carried_clock', currentRef, newPlan.carry ?? '', target())
       }
+      // Reordering on the same date uses the explicit reorder action above.
+      // A detached date can have a different order from the series default.
       if (
         newPlan.start === null &&
         (!newPlan.repeat || sel?.scope === 'once') &&
-        (p.order !== newPlan.order || p.start !== null || chosen !== newPlan.day)
+        (p.start !== null || chosen !== newPlan.day)
       ) {
         const date = fromISO(newPlan.day)
         const same = plansFor(lib.items, date, date)

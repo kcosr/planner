@@ -29,6 +29,7 @@ type Conflict = {
   action: string
   title: string
   reason: string
+  order_summary: string | null
   fields: string[]
   limit: 'removed' | 'superseded' | null
   waiting_list: string | null
@@ -490,6 +491,7 @@ function fieldName(field: string) {
   const path = field.split('/')
   if (path[0] === 'alarm') return 'Reminder'
   if (path[0] === 'settings') return path.at(-1)!.replaceAll('_', ' ')
+  if (path[1] === 'day') return 'Day list order · ' + path[2]
   if (path[1] === 'plan') return path[3] === 'order' ? 'Day list order' : 'Schedule and reminders'
   if (path[1] === 'step')
     return path[3] === 'order' ? 'Checklist order' : path[3] === 'done' ? 'Checked steps' : 'Checklist steps'
@@ -879,6 +881,7 @@ function Review({
         <div>
           <h3>{c.title}</h3>
           <p>{c.reason}</p>
+          {c.order_summary && <p>{c.order_summary}</p>}
           {c.later_snooze != null && (
             <p>
               The reminder was already snoozed to{' '}

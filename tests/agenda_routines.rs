@@ -75,6 +75,55 @@ fn read(d: &Data, c: &Context, name: &str, args: Value) -> Value {
 }
 
 #[test]
+fn day_reads_and_agenda_use_the_occurrence_order_without_a_new_plan() {
+    let (mut data, c) = fixture();
+    data.items.push(task(
+        3,
+        "Dishes",
+        Plan {
+            day: date(13),
+            repeat: Some("daily".into()),
+            ..Plan::default()
+        },
+    ));
+    commands::run(
+        "reorder_day_entry",
+        json!({"id":id(103),"expected_revision":1,"occurrence":date(14),"before":id(102)}),
+        &mut data,
+        &c,
+    )
+    .unwrap();
+    changes::validate(&data).unwrap();
+    let occ = format!("{}@{}", id(103), date(14));
+    let changed = read(&data, &c, "get_day_entry", json!({"id":occ}));
+    let schedule = &changed["schedule"];
+    assert_eq!(schedule["plan_id"], json!(id(103)));
+    assert_eq!(schedule["repeat"], "daily");
+    assert_eq!(schedule["skip"], json!([]));
+    assert!(schedule["order"].as_i64().unwrap() < 2);
+    for (name, mut args) in [
+        ("get_day_list", json!({})),
+        ("get_day_list", json!({"sort":"manual"})),
+        ("get_calendar", json!({})),
+        ("query_view", json!({"layout":"agenda"})),
+    ] {
+        args["from"] = json!(date(13));
+        args["to"] = json!(date(15));
+        let result = read(&data, &c, name, args);
+        let rows = result["rows"].as_array().unwrap();
+        let ids: Vec<_> = rows.iter().map(|r| &r["item_id"]).collect();
+        assert_eq!(
+            json!(ids),
+            json!([id(2), id(3), id(3), id(2), id(2), id(3)]),
+            "{name}"
+        );
+        assert_eq!(rows[2]["schedule"], *schedule);
+        assert_eq!(rows[1]["schedule"]["order"], 3);
+        assert_eq!(rows[5]["schedule"]["order"], 3);
+    }
+}
+
+#[test]
 fn one_check_marks_one_untimed_row_without_closing_the_task() {
     let (mut data, c) = fixture();
     data.items.push(task(

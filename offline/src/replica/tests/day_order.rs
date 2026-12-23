@@ -73,6 +73,204 @@ fn reorder_a_after_z() -> Value {
 }
 
 #[test]
+fn dragging_a_renumbered_neighbor_follows_the_replay_unless_it_also_moved_elsewhere() {
+    for repeating in [true, false] {
+        let x = Uuid::new_v4();
+        let last = Uuid::new_v4();
+        let mut y = on_source(TASK, PLAN, 3500, 40);
+        if repeating {
+            y["plans"][0]["repeat"] = json!("daily");
+        }
+        let other =
+            |id: Uuid, order| on_source(&Uuid::new_v4().to_string(), &id.to_string(), order, 40);
+        let mut s = paired(json!([
+            on_source(OTHER, NEIGHBOR, 1024, 40),
+            other(Uuid::new_v4(), 1025),
+            y,
+            other(last, 5120),
+            other(x, 6144)
+        ]));
+        // Fitting X into a one-unit gap gives Y a new number too.
+        edit(
+            &mut s,
+            "reorder_day_entry",
+            json!({"id":x,"expected_revision":40,"after":NEIGHBOR}),
+        );
+        let moved = edit(
+            &mut s,
+            "reorder_day_entry",
+            json!({"id":PLAN,"expected_revision":41,"occurrence":repeating.then_some(SOURCE),"after":last}),
+        );
+
+        // A new first row shifts all the renumbered positions on replay.
+        let top = another_entry(0);
+        let mut competing = s.clone();
+        call(&mut s, "pull", feed(Some(40), 41, json!([top]))).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        let first = accept_rows(&mut s, 42, "reorder_day_entry");
+        call(&mut s, "pull", feed(Some(41), 42, json!(first.items))).unwrap();
+        let plan = &accept(&mut s, 43, "reorder_day_entry")["plans"][0];
+        if repeating {
+            assert_eq!(plan["order"], 3500);
+            assert_eq!(plan["day_orders"], json!({(SOURCE):7168}));
+        } else {
+            assert_eq!(plan["order"], 7168);
+        }
+
+        // Moving Y to the front on desktop leaves the same narrow gap.
+        y["revision"] = json!(41);
+        y["plans"][0]["revision"] = json!(41);
+        if repeating {
+            y["plans"][0]["day_orders"] = json!({(SOURCE):512});
+        } else {
+            y["plans"][0]["order"] = json!(512);
+        }
+        call(&mut competing, "pull", feed(Some(40), 41, json!([top, y]))).unwrap();
+        assert_eq!(get(&mut competing, "status")["conflicts"][0]["id"], moved);
+    }
+}
+
+#[test]
+fn a_second_rebalance_follows_the_first_across_an_acknowledgement() {
+    let mut routine = on_source(TASK, PLAN, 3500, 40);
+    routine["plans"][0]["repeat"] = json!("daily");
+    let mut rows = vec![on_source(OTHER, NEIGHBOR, 1024, 40), routine];
+    let mut extra = |order| {
+        let id = Uuid::new_v4();
+        rows.push(on_source(
+            &Uuid::new_v4().to_string(),
+            &id.to_string(),
+            order,
+            40,
+        ));
+        id
+    };
+    extra(1025);
+    extra(3900);
+    let last = extra(4292);
+    let pair = [extra(6144), extra(7168)];
+    let mut s = paired(json!(rows));
+    let mut drag = |id: Uuid, after: Uuid| {
+        let plan = s["working"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| &i["plans"][0])
+            .find(|p| p["id"] == json!(id))
+            .unwrap();
+        let args = json!({"id":id,"expected_revision":plan["revision"],
+            "after":after,"occurrence":plan["repeat"].is_string().then_some(SOURCE)});
+        edit(&mut s, "reorder_day_entry", args)
+    };
+    // Repeatedly halve the gap after the first entry. Moves 1 and 12
+    // renumber the routine without explicitly moving it.
+    for id in pair.into_iter().cycle().take(12) {
+        drag(id, NEIGHBOR.parse().unwrap());
+    }
+    let moved = drag(PLAN.parse().unwrap(), last);
+
+    // A desktop drag between 3900 and 4292 gives the routine the same
+    // number as the first phone rebalance, but a different neighbor.
+    let mut collision = s.clone();
+    let mut remote = on_source(TASK, PLAN, 3500, 41);
+    remote["plans"][0]["repeat"] = json!("daily");
+    remote["plans"][0]["day_orders"] = json!({(SOURCE):4096});
+    call(
+        &mut collision,
+        "pull",
+        feed(Some(40), 41, json!([another_entry(0), remote])),
+    )
+    .unwrap();
+    assert_eq!(get(&mut collision, "status")["conflicts"][0]["id"], moved);
+
+    // An extra first row arrives before replay, another with the first receipt.
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([another_entry(0)])),
+    )
+    .unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    let first = accept_rows(&mut s, 42, "reorder_day_entry");
+    let mut changed = json!(first.items);
+    let mut new = another_entry(0);
+    new["revision"] = json!(43);
+    new["plans"][0]["revision"] = json!(43);
+    changed.as_array_mut().unwrap().push(new);
+    let mut competing = s.clone();
+    call(&mut s, "pull", feed(Some(41), 43, changed.clone())).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+    assert_eq!(get(&mut s, "status")["pending"], 12);
+
+    // The same receipt must not mask a desktop move of the routine.
+    let y = changed
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|i| i["id"] == TASK)
+        .unwrap();
+    y["revision"] = json!(43);
+    y["plans"][0]["revision"] = json!(43);
+    y["plans"][0]["day_orders"] = json!({(SOURCE):512});
+    call(&mut competing, "pull", feed(Some(41), 43, changed)).unwrap();
+    assert_eq!(get(&mut competing, "status")["conflicts"][0]["id"], moved);
+}
+
+#[test]
+fn a_day_change_checks_the_source_and_establishes_the_new_position() {
+    let x = Uuid::new_v4();
+    let other =
+        |id: Uuid, order| on_source(&Uuid::new_v4().to_string(), &id.to_string(), order, 40);
+    let base = paired(json!([
+        on_source(OTHER, NEIGHBOR, 1024, 40),
+        other(Uuid::new_v4(), 1025),
+        other(Uuid::new_v4(), 2900),
+        on_source(TASK, PLAN, 3500, 40),
+        other(x, 6144)
+    ]));
+    let drag = |s: &mut Value| {
+        edit(
+            s,
+            "reorder_day_entry",
+            json!({"id":x,"expected_revision":40,"after":NEIGHBOR}),
+        )
+    };
+    let mut s = base.clone();
+    drag(&mut s);
+    let moved = edit(&mut s, "move_day_entry", moving()["arguments"].clone());
+    let top = another_entry(0);
+    // The server moved the task before 2900. Replaying X with a new first
+    // entry assigns the task 5120 again despite its different location.
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([top, on_source(TASK, PLAN, 1962, 41)])),
+    )
+    .unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["id"], moved);
+
+    // Moving to tomorrow and back on the phone also changes the number.
+    // Neither transfer is a competing desktop move.
+    let mut s = base;
+    for (day, revision) in [(DESTINATION, 40), (SOURCE, 41)] {
+        edit(
+            &mut s,
+            "move_day_entry",
+            json!({"id":PLAN,"expected_revision":revision,"day":day}),
+        );
+    }
+    drag(&mut s);
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":43,"before":NEIGHBOR}),
+    );
+    call(&mut s, "pull", feed(Some(40), 41, json!([top]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+}
+
+#[test]
 fn a_rebalance_cannot_hide_a_server_move_of_another_entry() {
     let b = Uuid::new_v4();
     let mut s = paired(json!([
