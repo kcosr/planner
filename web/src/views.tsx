@@ -200,6 +200,11 @@ export function ViewEditor({
       A selected list or tag changed elsewhere. Reopen this {apply ? 'filter' : 'view'} to see the changes.
     </small>
   )
+  const sourceWarning = (
+    <small role="alert" className="danger">
+      {dynamic ? 'Leave at least one list available.' : 'Select at least one list.'}
+    </small>
+  )
   const saveButton = (
     <button className="primary" disabled={!canSave}>
       Save view
@@ -220,13 +225,7 @@ export function ViewEditor({
         >
           {viewName}
           <small className="filterSummary">{viewSummary(view)}</small>
-          {stale
-            ? staleWarning
-            : missingSource && (
-                <small role="alert" className="danger">
-                  Go back and select at least one list.
-                </small>
-              )}
+          {stale ? staleWarning : missingSource && sourceWarning}
           <div className="actions">
             <button type="button" onClick={back}>
               Back
@@ -392,9 +391,7 @@ export function ViewEditor({
             {stale ? (
               staleWarning
             ) : missingSource ? (
-              <small role="alert" className="danger">
-                {dynamic ? 'Leave at least one list available.' : 'Select at least one list.'}
-              </small>
+              sourceWarning
             ) : (
               <ViewCount results={results} hint={countHint} />
             )}

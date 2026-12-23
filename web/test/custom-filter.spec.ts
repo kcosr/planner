@@ -138,6 +138,25 @@ test('a saved view can seed a custom filter and only Save as view writes a new d
   })
 })
 
+test('losing the last eligible list explains how to fix the filter on both steps', async ({ page, planner }) => {
+  const work = await planner.op('create_list', { name: 'Work' })
+  await expect(button(page, 'Work')).toBeVisible()
+  const editor = await custom(page)
+  await button(editor, 'Inbox').click()
+  await button(editor, 'Save as view').click()
+  const naming = page.getByRole('dialog', { name: 'Save as view', exact: true })
+  await naming.getByLabel('View name').fill('Outside Inbox')
+  await expect(button(naming, 'Save view')).toBeEnabled()
+  await planner.op('delete_list', { id: work.id, expected_revision: work.revision })
+  await expect(naming.getByRole('alert')).toHaveText('Leave at least one list available.')
+  await expect(button(naming, 'Save view')).toBeDisabled()
+  await button(naming, 'Back').click()
+  await expect(editor.getByRole('alert')).toHaveText('Leave at least one list available.')
+  await expect(button(editor, 'Apply')).toBeDisabled()
+  await button(editor, 'Inbox').click()
+  await expect(button(editor, 'Apply')).toBeEnabled()
+})
+
 test('custom rules use real quick-entry defaults and reset without creating catalog records', async ({
   page,
   planner,
