@@ -319,7 +319,7 @@ final class PhoneSync {
 
     private interface Operation<T> { T call(ServerConnection server) throws Exception; }
 
-    private JSONObject cursor(HttpRoute selected, Device device) throws Exception {
+    JSONObject cursor(HttpRoute selected, Device device) throws Exception {
         return phone.serial(() -> {
             require(selected, device);
             phone.db.read();

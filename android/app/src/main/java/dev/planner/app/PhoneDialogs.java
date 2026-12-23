@@ -110,7 +110,7 @@ final class PhoneDialogs {
 
     void addresses(String plan, ServerAddresses saved) {
         var box = fields();
-        paragraph(box, R.string.address_instructions);
+        paragraph(box, R.string.address_instructions, connection(saved.selected()));
         var home = addressField(box, R.string.address_home, saved.local());
         var tailscale = addressField(box, R.string.address_tailscale, saved.tailscale());
         var notice = notice(box);

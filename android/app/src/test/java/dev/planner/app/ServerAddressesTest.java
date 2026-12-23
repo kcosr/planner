@@ -3,6 +3,8 @@ package dev.planner.app;
 import org.junit.Test;
 
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.Assert.*;
 
@@ -85,6 +87,36 @@ public class ServerAddressesTest {
         assertEquals(vpn, both.select("tailscale").edit(house, vpn).active());
         assertEquals(LAN, both.edit(house, URI.create("http://192.168.1.25:4180/")).active());
         assertEquals(TAIL, both.select("tailscale").edit(TAIL, vpn).active());
+    }
+
+    @Test public void syncDuringSecondCheckRequiresFreshProofsBeforeOneSave() throws Exception {
+        var saved = ServerAddresses.restore(URI.create("https://planner.example"), null);
+        var updated = saved.edit(LAN, TAIL);
+        var checked = new ArrayList<URI>();
+        var savedAt = new ArrayList<Long>();
+        updated.checkAndSave(saved, url -> {
+            checked.add(url);
+            // Home answered at 8. The old address syncs to 9 while Tailscale is checked.
+            return checked.size() == 1 ? 8 : 9;
+        }, through -> {
+            if (through < 9) return false;
+            savedAt.add(through);
+            return true;
+        });
+        assertEquals(List.of(LAN, TAIL, LAN, TAIL), checked);
+        assertEquals(List.of(9L), savedAt);
+    }
+
+    @Test public void movingSavedUrlsNeedsNoChecksAndAConcurrentSyncCanOnlyRetryOnce() throws Exception {
+        var saved = new ServerAddresses(TAIL, LAN, "local");
+        var checked = new ArrayList<URI>();
+        ServerAddresses.Check probe = url -> { checked.add(url); return 5; };
+        saved.edit(LAN, TAIL).checkAndSave(saved, probe, through -> true);
+        assertTrue(checked.isEmpty());
+        var other = URI.create("https://planner.example");
+        var updated = saved.edit(LAN, other);
+        assertThrows(AddressProof.Failure.class, () -> updated.checkAndSave(saved, probe, through -> false));
+        assertEquals(List.of(other, other), checked);
     }
 
     @Test public void rejectUnknownMissingDuplicateAndUnsafeDestinations() {

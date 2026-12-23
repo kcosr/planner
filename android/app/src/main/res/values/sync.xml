@@ -8,7 +8,7 @@
     <string name="address_home">Home</string>
     <string name="address_tailscale">Tailscale</string>
     <string name="address_selected">Using %1$s\n%2$s</string>
-    <string name="address_instructions">Enter one or both URLs for the same Planner server. Clear a field to remove that address.</string>
+    <string name="address_instructions">Currently using %1$s. Enter one or both URLs for the same server. Clear a field to remove that address. If it’s in use, Planner switches to the other one.</string>
     <string name="address_hint">http:// or https://</string>
     <string name="address_required">Enter at least one server address.</string>
     <string name="address_distinct">Use different URLs for Home and Tailscale, or leave one blank.</string>

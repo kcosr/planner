@@ -358,42 +358,33 @@ final class Phone {
             p.require(plan);
             p.requireMode("paired");
             if (device == null || !device.equals(Device.current(context))) throw new IllegalStateException();
-            // Both fields can change together. Moving a saved URL to the other
-            // field needs no network access. Check all new URLs before saving.
-            record Checked(String field, AddressProof.Result proof) {}
-            var proofs = new java.util.ArrayList<Checked>();
-            for (URI candidate : new URI[]{updated.local(), updated.tailscale()}) {
-                if (candidate == null || candidate.equals(expected.local()) || candidate.equals(expected.tailscale())) continue;
+            updated.checkAndSave(expected, candidate -> {
                 String field = context.getString(candidate.equals(updated.local())
                         ? R.string.address_home : R.string.address_tailscale);
                 var identity = device.credential(context);
+                var cursor = p.sync.cursor(route, device);
                 try {
                     var proof = route.run(candidate, p.sync.network(), () -> AddressProof.check(candidate, identity));
-                    proofs.add(new Checked(field, proof));
-                } catch (AddressProof.Failure failure) {
+                    ServerConnection.compare(proof, cursor);
+                    return proof.seq();
+                } catch (AddressProof.Failure | ServerConnection.RecoveryRequired failure) {
                     throw new AddressProof.Failure(field + " · " + failure.getMessage());
                 } catch (IOException unavailable) {
                     throw new AddressProof.Failure(field + " unavailable. Check the connection and try again.");
                 }
-            }
-            return p.serial(() -> {
+            }, through -> p.serial(() -> {
                 p.require(plan);
                 p.requireMode("paired");
                 if (!route.active() || !device.equals(Device.current(context))
                         || !expected.equals(ServerAddresses.load(context, device))) throw new IllegalStateException();
                 p.db.read();
-                for (var check : proofs) {
-                    try {
-                        ServerConnection.compare(check.proof(), p.db.status());
-                    } catch (ServerConnection.RecoveryRequired failure) {
-                        throw new AddressProof.Failure(check.field() + " · " + failure.getMessage());
-                    }
-                }
+                if (p.db.status().getLong("confirmed") > through) return false;
                 updated.save(context, device);
                 if (!updated.active().equals(expected.active())) p.sync.switched();
                 changed();
-                return null;
-            });
+                return true;
+            }));
+            return null;
         });
     }
 
