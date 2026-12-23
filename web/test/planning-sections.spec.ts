@@ -236,7 +236,10 @@ test('a remote change to a previously focused suggestion leaves the reader in pl
   await dayTab(page)
   await button(page, 'Due today (2)').click()
   const title = button(page.locator('.planningSection'), 'Apply for permit')
-  await title.focus()
+  await title.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(title).toBeFocused()
   await title.blur()
   const item = (await planner.state()).items.find((i) => i.id === id)!
   await planner.op('complete_task', { id, expected_revision: item.revision })
@@ -253,4 +256,19 @@ test('T explains when a future deadline is already planned for today', async ({ 
   await page.locator('.planningRow .listTitle').press('t')
   await expect(page.getByText('Already planned', { exact: true })).toBeVisible()
   expect((await planner.state()).items[0].plans).toHaveLength(1)
+})
+
+test('the deadline confirmation restores focus to the next overdue suggestion after T', async ({
+  page,
+  planner,
+}) => {
+  await create(planner, 'Claim', -2)
+  await create(planner, 'Review', -1)
+  await dayTab(page)
+  await button(page, 'Overdue (2)').click()
+  const titles = page.locator('.planningRow .listTitle')
+  await titles.first().press('t')
+  await button(page, 'Keep deadline and continue').press('Enter')
+  await expect(titles).toHaveText(['Review'])
+  await expect(titles).toBeFocused()
 })

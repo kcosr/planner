@@ -971,7 +971,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           : p
       })
       const reason = (scope: Scope) => {
-        if (change?.start !== null) return
+        if (!change) return
         const revised = reviseSeries(root, at, change, scope)
         if (!nextOccurrence(revised.at(-1)!))
           return 'No dates remain for this repeat and end date. Choose a different repeat or a later end date.'

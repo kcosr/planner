@@ -41,10 +41,10 @@ type PlanningProps = {
 export function PlanningShelf({ sections, ...props }: PlanningProps & { sections: Section[] }) {
   // Menu, keyboard and footer actions can remove a row or the entire panel.
   // Leave focus alone if the user, or a newly opened dialog, has taken it.
-  const recover = useRef<(() => void) | null>(null)
+  const recover = useRef<{ target: HTMLElement; restore: () => void } | null>(null)
   useLayoutEffect(() => () => {
     const restore = recover.current
-    if (restore) queueMicrotask(restore)
+    if (restore) queueMicrotask(restore.restore)
   })
   function remember(target: HTMLElement, shelf: HTMLElement) {
     const section = target.closest<HTMLElement>('.planningSection')
@@ -55,16 +55,23 @@ export function PlanningShelf({ sections, ...props }: PlanningProps & { sections
     const date = shelf
       .closest('.dayPage, .planner')
       ?.querySelector<HTMLElement>('.dayStepper h1 button, .todayBtn')
-    recover.current = () => {
-      if (target.isConnected || document.activeElement !== document.body || document.querySelector('dialog[open]'))
-        return
-      recover.current = null
-      const titles = section.isConnected && index >= 0 ? section.querySelectorAll<HTMLElement>('.listTitle') : []
-      const next = shelf.children[Math.min(position, shelf.children.length - 1)]
-      const toggle = next?.querySelector<HTMLElement>('.planningToggle')
-      const fallback = titles[Math.min(index, titles.length - 1)] ?? toggle
-      const destination = fallback?.isConnected ? fallback : date
-      destination?.focus({ preventScroll: true })
+    recover.current = {
+      target,
+      restore: () => {
+        if (
+          target.isConnected ||
+          document.activeElement !== document.body ||
+          document.querySelector('dialog[open]')
+        )
+          return
+        recover.current = null
+        const titles = section.isConnected && index >= 0 ? section.querySelectorAll<HTMLElement>('.listTitle') : []
+        const next = shelf.children[Math.min(position, shelf.children.length - 1)]
+        const toggle = next?.querySelector<HTMLElement>('.planningToggle')
+        const fallback = titles[Math.min(index, titles.length - 1)] ?? toggle
+        const destination = fallback?.isConnected ? fallback : date
+        destination?.focus({ preventScroll: true })
+      },
     }
   }
   if (!sections.length) return null
@@ -82,12 +89,27 @@ export function PlanningShelf({ sections, ...props }: PlanningProps & { sections
         if (
           !e.repeat &&
           target.matches('.listTitle') &&
-          [' ', 't', '.', 'contextmenu', 'f10'].includes(e.key.toLowerCase())
+          [' ', 'enter', 's', 't', '.', 'contextmenu', 'f10'].includes(e.key.toLowerCase())
         )
           remember(target, e.currentTarget)
       }}
-      onFocusCapture={() => {
-        recover.current = null
+      onFocusCapture={(e) => {
+        // Confirming a move can return focus to its trigger before the
+        // save finishes. Only a different control cancels recovery.
+        if (recover.current?.target !== e.target) recover.current = null
+      }}
+      onBlurCapture={(e) => {
+        if (e.relatedTarget || props.shortcuts.busy) return
+        const target = e.target
+        queueMicrotask(() => {
+          if (
+            recover.current?.target === target &&
+            target.isConnected &&
+            !target.matches(':disabled') &&
+            document.activeElement === document.body
+          )
+            recover.current = null
+        })
       }}
     >
       {sections.map((section) => (
