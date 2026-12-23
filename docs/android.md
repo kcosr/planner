@@ -24,19 +24,17 @@ The WebView loads the installed interface. Native code handles the connection an
 
 **Upgrading from the online-only app** also requires a complete first download. The phone can still deliver previously downloaded reminders while waiting for that first copy. Check both background switches in **This phone** after upgrading.
 
-### Switch between Local and Tailscale
+### Switch between Home and Tailscale
 
-Tap the cloud beside the bell to open **Sync details**. With both addresses saved, tap **Local** or **Tailscale** to switch and sync immediately. The phone remembers your choice for both foreground and background sync. You keep the same plan, drafts, pending edits, differences and reminders.
+Tap the cloud beside the bell to open **Sync details**. With both addresses saved, tap **Home** or **Tailscale** to switch and sync immediately. The phone remembers your choice for foreground and background sync. It never switches on a failed connection. Turn on Tailscale separately when you need it.
 
-Both addresses must lead to the same running Planner server. If you’re already paired, keep your pairing. For [two IP addresses](server.md#lan-and-tailscale), leave the server’s `--origin` or `PLANNER_ORIGIN` unset. Setting one hostname there makes that URL the only one Planner accepts, even when the IP addresses reach the same machine.
+Both addresses must reach the same running Planner server. Keep your existing pairing. For [two IP addresses](server.md#lan-and-tailscale), leave the server’s `--origin` or `PLANNER_ORIGIN` unset. Setting one hostname there makes that URL the only one Planner accepts.
 
-1. In **Sync details**, tap **Add another address**. You can also open **Settings → This phone → Server addresses**.
-2. Correct the **Local** or **Tailscale** label for your current address if needed. Enter the other URL, including `http://` or `https://` and any nonstandard port. Use HTTP only on a trusted network, regardless of the label.
-3. Tap **Check and save**. Only the new address needs to be reachable. Saving a second address leaves the current one selected.
+1. Tap **Server addresses** in **Sync details** or **Settings → This phone**.
+2. Enter your local network URL under **Home** and your Tailscale URL under **Tailscale**. Include `http://` or `https://` and any nonstandard port. Leave either field blank if you only need one. Clear a field to remove an address.
+3. Tap **Check and save**. Only new URLs need to be reachable. If a check fails, both saved addresses stay unchanged.
 
-In **Server addresses**, use **Change address** to replace either URL, including the original. A failed check keeps the old URL. Replacing the selected address starts a sync. To remove an address, first select the one to keep in **Sync details**. Open **Server addresses**, tap **Remove** on the other and confirm. Your pairing and data stay intact.
-
-Planner never switches automatically or starts Tailscale. If the selected address is unavailable, keep working offline. Turn on Tailscale separately if needed, then tap **Sync now** or select the other address.
+If the addresses are reversed, correct both fields before tapping **Check and save**. The phone keeps using the same URL even if you move it to the other field. If you replace or remove the active URL, the phone syncs using its replacement or the remaining address. Your pairing, drafts, pending changes and reminders stay intact.
 
 The MCP URL you can copy from **Devices and agents** follows your selection. Agents you already configured keep their own URLs.
 
@@ -93,7 +91,7 @@ Android backups are manual. The app excludes its private database from Android b
 [Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can open a task, Lists, Day or Calendar. If requests stop arriving after a server upgrade, install the matching APK. Older apps can’t receive requests from servers that support [custom filters](time.md#custom-filters). Finish any current edit before opening an offer. Dismissing an offer or switching addresses clears the offer and leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
-- If you see **Couldn’t verify this Planner server**, check the URL, the server’s [origin setting](server.md#lan-and-tailscale), server version, HTTPS certificate and both clocks. Tap **Sync now** or [change the address](#switch-between-local-and-tailscale). A failed check alone leaves your copy and local reminders available.
+- If you see **Couldn’t verify this Planner server**, check the URL, the server’s [origin setting](server.md#lan-and-tailscale), server version, HTTPS certificate and both clocks. Tap **Sync now** or [change the address](#switch-between-home-and-tailscale). A failed check alone leaves your copy and local reminders available.
 - If Planner asks for an update, [update the server first](#pair-your-phone), then the app. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.
 
 ### Keep a private copy

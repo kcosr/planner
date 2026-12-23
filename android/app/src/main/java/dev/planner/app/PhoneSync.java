@@ -279,12 +279,11 @@ final class PhoneSync {
         }
     }
 
-    // Correcting a label while adding an address doesn't contact the existing URL.
-    // Use the latest label for its previous connection failure as well.
+    // Moving an unchanged URL to the other field keeps its connection status.
     String problem(String selected) {
         var last = problem;
         if (!last.unavailable) return last.message;
-        return (selected.equals("local") ? "Local" : "Tailscale")
+        return phone.app.getString(selected.equals("local") ? R.string.address_home : R.string.address_tailscale)
                 + " unavailable. Changes are saved on this phone.";
     }
 

@@ -5,26 +5,16 @@
 
     <string name="addresses">Server addresses</string>
     <string name="addresses_unreadable">Could not read the saved addresses. Keep your plan on this phone and export a backup from This phone.</string>
-    <string name="address_local">Local</string>
+    <string name="address_home">Home</string>
     <string name="address_tailscale">Tailscale</string>
-    <string name="address_current">Current address\n%1$s</string>
-    <string name="address_label">Label for the current address</string>
     <string name="address_selected">Using %1$s\n%2$s</string>
-    <string name="address_other">%1$s\n%2$s</string>
-    <string name="address_url">%1$s URL</string>
+    <string name="address_instructions">Enter one or both URLs for the same Planner server. Clear a field to remove that address.</string>
     <string name="address_hint">http:// or https://</string>
-    <string name="address_change">Change address</string>
-    <string name="address_change_label">Change %1$s address</string>
-    <string name="address_remove">Remove</string>
-    <string name="address_remove_label">Remove %1$s</string>
-    <string name="address_remove_hint">Remove this address from this phone?\n\n%1$s\n\nYour plan and pairing stay intact. Planner will keep using %2$s.</string>
-    <string name="address_keep">To remove an address, first select the one to keep in Sync details.</string>
+    <string name="address_required">Enter at least one server address.</string>
+    <string name="address_distinct">Use different URLs for Home and Tailscale, or leave one blank.</string>
     <string name="address_save">Check and save</string>
     <string name="address_checking">Checking server…</string>
-    <string name="address_distinct">Enter a different URL for the same Planner server.</string>
-    <string name="address_check">Only the new address needs to be online. Planner will check that it reaches the same server and keep using your current address.</string>
-    <string name="address_switch">Planner will check that the new address reaches the same server, then switch to it and sync.</string>
-    <string name="address_http">Use HTTP only on a trusted network. Others could read or change your plan and capture your credentials. Choosing the Tailscale label does not start a VPN.</string>
+    <string name="address_http">Use HTTP only on a trusted network. Others could read or change your plan and capture your credentials.</string>
 
     <string name="disconnect">Stop syncing and keep a private copy</string>
     <string name="stop_sync">Stop syncing</string>

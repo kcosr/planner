@@ -358,18 +358,22 @@ final class Phone {
             p.require(plan);
             p.requireMode("paired");
             if (device == null || !device.equals(Device.current(context))) throw new IllegalStateException();
-            // A label correction can move the original URL between slots. Check every
-            // new URL independently, even when the selected one cannot be reached.
-            var proofs = new java.util.ArrayList<AddressProof.Result>();
+            // Both fields can change together. Moving a saved URL to the other
+            // field needs no network access. Check all new URLs before saving.
+            record Checked(String field, AddressProof.Result proof) {}
+            var proofs = new java.util.ArrayList<Checked>();
             for (URI candidate : new URI[]{updated.local(), updated.tailscale()}) {
                 if (candidate == null || candidate.equals(expected.local()) || candidate.equals(expected.tailscale())) continue;
+                String field = context.getString(candidate.equals(updated.local())
+                        ? R.string.address_home : R.string.address_tailscale);
                 var identity = device.credential(context);
                 try {
-                    proofs.add(route.run(candidate, p.sync.network(), () -> AddressProof.check(candidate, identity)));
+                    var proof = route.run(candidate, p.sync.network(), () -> AddressProof.check(candidate, identity));
+                    proofs.add(new Checked(field, proof));
                 } catch (AddressProof.Failure failure) {
-                    throw failure;
+                    throw new AddressProof.Failure(field + " · " + failure.getMessage());
                 } catch (IOException unavailable) {
-                    throw new AddressProof.Failure("Address unavailable. Check the connection and try again.");
+                    throw new AddressProof.Failure(field + " unavailable. Check the connection and try again.");
                 }
             }
             return p.serial(() -> {
@@ -378,7 +382,13 @@ final class Phone {
                 if (!route.active() || !device.equals(Device.current(context))
                         || !expected.equals(ServerAddresses.load(context, device))) throw new IllegalStateException();
                 p.db.read();
-                for (var proof : proofs) ServerConnection.compare(proof, p.db.status());
+                for (var check : proofs) {
+                    try {
+                        ServerConnection.compare(check.proof(), p.db.status());
+                    } catch (ServerConnection.RecoveryRequired failure) {
+                        throw new AddressProof.Failure(check.field() + " · " + failure.getMessage());
+                    }
+                }
                 updated.save(context, device);
                 if (!updated.active().equals(expected.active())) p.sync.switched();
                 changed();

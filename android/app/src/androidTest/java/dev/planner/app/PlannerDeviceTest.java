@@ -461,18 +461,39 @@ public class PlannerDeviceTest {
             assertNull(home.upload);
             assertNotNull("An unverified refusal cannot confirm unpairing",
                     phoneError(done -> Phone.unpair(app, false, done)));
-            var both = original.edit("tailscale", tailscale.origin());
+            var both = original.edit(local.origin(), tailscale.origin());
             away.refusing = true;
             assertNotNull(phoneError(done -> Phone.addresses(app, planKey, original, both, done)));
             assertTrue(away.refused);
             assertEquals(device, Device.current(app));
             assertEquals(original, ServerAddresses.load(app, device));
+            // A valid new Home URL must not replace the original when the second field fails.
+            var replacement = new Address();
+            try (var other = new TestServer(replacement::reply)) {
+                var changed = original.edit(other.origin(), tailscale.origin());
+                var problem = phoneError(done -> Phone.addresses(app, planKey, original, changed, done));
+                assertTrue(replacement.verified.get() > 0);
+                assertNotNull(problem);
+                assertTrue(problem, problem.contains("Tailscale"));
+                assertEquals(original, ServerAddresses.load(app, device));
+            }
             away.refusing = false;
             complete(done -> Phone.addresses(app, planKey, original, both, done));
             assertPendingOn(device, planKey, "local", local);
             int checks = away.verified.get();
             assertTrue("Verify before saving", checks > 0);
             assertNull(away.upload);
+
+            // Correcting the fields offline keeps the active URL and pending operation.
+            away.refusing = true;
+            away.refused = false;
+            var reversed = both.edit(tailscale.origin(), local.origin());
+            complete(done -> Phone.addresses(app, planKey, both, reversed, done));
+            assertPendingOn(device, planKey, "tailscale", local);
+            complete(done -> Phone.addresses(app, planKey, reversed, both, done));
+            assertPendingOn(device, planKey, "local", local);
+            assertFalse(away.refused);
+            away.refusing = false;
 
             assertTrue(reply("selectAddress", new JSONObject().put("connection", "tailscale")).getBoolean("result"));
             await("first upload", () -> away.upload != null && !Phone.status(app).optBoolean("syncing"));
