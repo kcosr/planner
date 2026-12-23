@@ -22,12 +22,13 @@ import {
 } from './deadlines'
 import './recurrence.css'
 
-export function DueDate({ i }: { i: Item }) {
+export function DueDate({ i, date }: { i: Item; date?: number }) {
   if (i.due === null) return null
+  const deadline = date !== undefined && !overdue(i) && nextDue(i, date) === date ? date : i.due
   return (
     <span className={'dueText' + (overdue(i) ? ' overdue' : '')} title={repeatSummary(i) || undefined}>
       <Flag />
-      Due {datedLabel(i.due)}
+      Due {date !== undefined && deadline === today ? 'today' : datedLabel(deadline)}
       {i.dueRepeat && <Repeat className="dueRepeat" role="img" aria-label={repeatSummary(i)} />}
     </span>
   )

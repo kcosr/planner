@@ -293,12 +293,18 @@ impl<'a> Catalog<'a> {
         {
             return false;
         }
-        // A date can already be settled while its repeating task stays open.
+        // A date can be checked while the parent task stays open. Apply the
+        // precise status test to each matching placement below.
         if f.status.is_some_and(|s| {
             i.event
                 || match s {
                     Status::Open => i.done,
-                    Status::Completed => !i.done && i.completions.is_empty(),
+                    Status::Completed => {
+                        !i.done
+                            && i.completions.is_empty()
+                            && !(self.ctx.can("get_day_list")
+                                && i.plans.iter().any(|p| p.finished && p.routine()))
+                    }
                 }
         }) || f.overdue.is_some_and(|b| i.event || b != self.overdue(i))
             || f.has_due.is_some_and(|b| i.event || b != i.due.is_some())
@@ -358,11 +364,11 @@ impl<'a> Catalog<'a> {
             || f.session_status.is_some_and(|s| {
                 i.event || p.start.is_none() || p.finished != (s == SessionStatus::Finished)
             })
-            || f.recurring.is_some_and(|b| b != p.repeat.is_some())
+            || f.recurring.is_some_and(|b| b != (p.repeat.is_some() || p.routine()))
             // A reminder always identifies an actual occurrence, even in
             // a mixed search without an explicit date range.
             || !q.status(if is_trigger || q.expanded() || p.repeat.is_none() {
-                self.done_on(i, d)
+                self.placement_done(i, p, d)
             } else {
                 i.done
             })
@@ -388,12 +394,12 @@ impl<'a> Catalog<'a> {
     /// Evaluate all predicates on the same occurrence. A finished Monday
     /// session never makes an open Wednesday session a finished match.
     fn matching_days(&self, q: &Query<'_>, i: &Item, p: &Plan) -> Vec<NaiveDate> {
+        if q.f.missed == Some(true) && (i.done || p.finished || i.event || p.routine()) {
+            return vec![];
+        }
         let mut days = if let Some(range) = q.range {
             let mut from = range.from.max(p.day);
             if q.f.missed == Some(true) {
-                if i.done || p.finished || i.event {
-                    return vec![];
-                }
                 let Some(day) = self.next_unsettled(i, from) else {
                     return vec![];
                 };
@@ -460,7 +466,7 @@ impl<'a> Catalog<'a> {
             fields.extend([i.notes.clone(), i.url.clone()]);
             fields.extend(i.checklist.iter().map(|s| s.title.clone()));
             let done = match (p, d) {
-                (Some(_), Some(day)) => self.done_on(i, day),
+                (Some(p), Some(day)) => self.placement_done(i, p, day),
                 _ => i.done,
             };
             fields.push(if done { "done completed" } else { "open" }.into());
@@ -507,6 +513,9 @@ impl<'a> Catalog<'a> {
             if let Some(rule) = &p.repeat {
                 fields.push(rule.clone())
             }
+            if p.routine() {
+                fields.push("routine".into())
+            }
             if self.ctx.can("list_tasks") && self.missed(i, p, day) {
                 fields.push("missed".into())
             }
@@ -527,6 +536,7 @@ impl<'a> Catalog<'a> {
                 .flat_map(|i| &i.plans)
                 .filter(|p| {
                     !p.finished
+                        && !p.routine()
                         && q.kinds.contains(&if p.start.is_some() {
                             Kind::Session
                         } else {
@@ -931,7 +941,7 @@ impl Hit<'_> {
                         },
                         p.start.is_none()
                             && q.open_first
-                            && item.is_some_and(|i| c.done_on(i, day)),
+                            && item.is_some_and(|i| c.placement_done(i, p, day)),
                         p.order,
                     )
                 } else {

@@ -415,7 +415,7 @@ async fn schedule(
         Json(Schedule {
             enabled: snap.data.enabled(),
             through: through.timestamp_millis(),
-            alarms: time::alarms_with_active(&snap.data, from, through, &active),
+            alarms: time::alarms_with_active(&snap.data, from, through, &active, now),
             alarm_seq,
         })
         .into_response()

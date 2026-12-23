@@ -28,7 +28,7 @@ Tap the task title to edit it. For a new timed session, choose **⋯ → Schedul
 
 Under **Settings → This device → Confirmations**, choose separately whether to ask before removing a Day list entry or unscheduling a work session. Both switches start on in the Android app and on touch-first browsers, and off with a mouse or trackpad. Each paired device remembers its choices.
 
-These prompts cover **×** on date and time chips in Lists, the **Remove** and **Unschedule** row actions in Day, and **Unschedule** in a Calendar block’s menu. Check the task, date, time and affected reminder before confirming. The task stays in its list and keeps its other plans. You can still remove individual plans from **Planned work**, the editor and the command palette. Repeating sessions ask which occurrences to remove just once. Deleting a task always requires confirmation.
+These prompts cover **×** on date and time chips in Lists, the **Remove** and **Unschedule** row actions in Day, and **Unschedule** in a Calendar block’s menu. Check the task, date, time and affected reminder before confirming. The task stays in its list and keeps its other plans. You can still remove individual plans from **Planned work**, the editor and the command palette. Repeating sessions and Day entries ask which occurrences to remove just once. Deleting a task always requires confirmation.
 
 ### Sort Lists temporarily
 
@@ -77,10 +77,18 @@ The **Calendar** link inside Day opens that date. On Android, the bottom Calenda
 
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
 - Each date has its own manual order. New entries go to the end. Drag the dotted grip in Day or Calendar’s Day list or press Alt + ↑/↓ on the task. Day groups open tasks first and lets you reorder within each group. Reordering a day leaves other dates and the source list alone.
-- The circle beside a task completes it across its dates and keeps its placements. Reopen it from **Done** in its list or on any planned date. To finish one block and keep the task open, choose **⋯ → Finish this session** in Day or press **Space** on the session title. Use **Reopen this session** to reverse it. Untimed Day list entries have no separate completion state. A task with a [repeating deadline](#repeating-deadlines) stays open for its next date.
+- The circle in Lists or beside a one-time Day entry completes the task and keeps its placements. Reopen it from **Done** in its list or on any planned date. To finish one block and keep the task open, choose **⋯ → Finish this session** in Day or press **Space** on the session title. Use **Reopen this session** to reverse it. For a repeating Day entry, the circle checks only that date, even when a session carries its Day details. A task with a [repeating deadline](#repeating-deadlines) stays open for its next date.
 - A block can end at midnight. Split overnight work across two dates. Planner permits overlapping commitments and treats two adjacent blocks as separate intervals. Free-time calculations include commitments outside the selected view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
 - A session becomes missed when its end passes unfinished. An unfinished Day list entry remains on its original date. A deadline becomes overdue on the following calendar day if the task is still open. Moving an entry or block leaves its deadline alone.
+
+## Repeat work without a time block
+
+For **Replace cat water**, open the task, choose **Planned work → Day list**, pick the first date and set **Repeat on Day list** to daily. You can also choose weekly or monthly and set a last date. Set **Day list reminder** to 8 AM if you want a morning alert. Leave it empty if you only want the task on the list.
+
+Check the circle in Day or Calendar to finish that date. A reminder’s **Complete** does the same. Tomorrow’s entry stays open. If you miss a date, that entry stays on its original day without adding to **Missed**. Visit the date and use **All** to see or change the check mark. In **Lists** the circle still acts on the whole task. To stop future dates without completing the task, remove the next entry and choose **This and future occurrences**.
+
+For **Pay electricity bill**, use a [repeating deadline](#repeating-deadlines) when an unpaid bill should stay overdue. You can plan the work ahead of the deadline. Checking off a repeating Day entry leaves the deadline unchanged.
 
 ## Add or change several tasks
 
@@ -99,7 +107,7 @@ To change existing tasks together, start a selection in **Lists** or the **Day l
 - **Add to day** adds an untimed entry for the date you choose and leaves out tasks already planned or completed for it. In Day, **Remove from** the date on screen moves those entries. Timed sessions stay where they are.
 - **Move** changes the home list. Tasks keep their order, plans and tags.
 - **Tags** adds or removes the tags you change and leaves the rest alone. Type a name to find or create a tag.
-- **Complete** or **Reopen** applies right away. If a selected task has a [repeating deadline](#repeating-deadlines), Planner first shows the date each completion settles and the next deadline. Tasks already completed for the date on screen stay as they are.
+- **Complete** or **Reopen** applies to the selected dates of repeating Day entries in Day and to whole tasks in Lists. If a selected task has a [repeating deadline](#repeating-deadlines), Planner first shows the date each completion settles and the next deadline. Tasks already completed for the date on screen stay as they are.
 
 Uncheck a task in the review to leave it out. The group saves together with one **Undo**. If one of the tasks changes elsewhere or leaves the view before you save, nothing is saved. **Review latest** shows the current versions and leaves out tasks the view no longer shows. Tasks hidden by a filter stay selected but are never changed. Switching the list, date or saved view ends the selection. So does **Escape** or Back.
 
@@ -111,7 +119,15 @@ Choose **Include schedule details** to copy the deadline, its repeat and unfinis
 
 ## Reschedule missed work
 
-Tap the overdue, unfinished or missed count in Day or Calendar to open **Needs attention**. Each task appears once, with its latest missed session or unfinished Day entry. Expand **older plans** to choose a different occurrence. You can also choose **⋯ → Reschedule** on a missed session.
+Day and Calendar show expandable suggestions above the Day list. In **Week** or **5 days**, choose the count under a date. Empty sections disappear. The active list and saved view apply throughout.
+
+- **Due** shows tasks due on the selected date, including future dates of a fixed repeat. A task already planned for that date shows its deadline on the actual row.
+- **Overdue** shows open tasks past their deadline, oldest first, on today’s screen only.
+- **Missed** shows the latest unfinished session or one-time Day entry per task, on today’s screen only. Expand **older plans** to choose a different date. When the task is also due or overdue, its deadline appears here.
+
+Drag into the Day list or the Calendar grid, or use **⋯** on the task. The action below the expanded rows adds all deadlines in that section to the Day list or moves the displayed missed occurrences there. Earlier and future plans stay in place. Check the prompt before dropping session alerts or planning beyond a deadline. One **Undo** reverses the group.
+
+Choose **⋯ → Reschedule…** for more dates and times.
 
 - **Today** and **Tomorrow** move the selected plan to that Day list without reserving time. A missed session loses its session alerts. Planner keeps any original Day reminder. If the task has no missed plan, Planner adds an untimed entry and leaves future sessions alone.
 - **Already planned** means another entry or session puts the task on that date. Both plans stay in place. Tap the title to edit, finish or remove the old plan.
@@ -119,7 +135,7 @@ Tap the overdue, unfinished or missed count in Day or Calendar to open **Needs a
 - **More** offers **Next Monday** and **Pick a date**. For a missed session, choose **Later today** to use the next opening between 9 AM and 5 PM, or choose the original time tomorrow or on the same weekday next week. Check the suggested date and time first. These shortcuts keep the duration and change just that occurrence. **Schedule…** opens the editor for a custom time.
 - For untimed work, **Remind me today** puts it on today's Day list and sets the displayed reminder for two hours from now, up to 11:59 PM. The ordinary Day shortcuts never set a new reminder.
 
-For a group, choose **Plan multiple tasks**, select a Day list date and check the tasks you want. The checklist follows the active view and list. Check which plans and reminders will change. Tasks already planned or completed for the chosen date are skipped. Planner keeps the checklist order and places the group first if **Add to top** is on. One **Undo** reverses the group.
+For a different date or a subset, use **Plan multiple tasks** beside the action at the bottom of an expanded section today, select a Day list date and check the tasks you want. The checklist follows the active view and list. Check which plans and reminders will change. Tasks already planned or completed for the chosen date are skipped. Planner keeps the checklist order and places the group first if **Add to top** is on. One **Undo** reverses the group.
 
 Deadlines and due reminders stay unchanged. An overdue task remains flagged until you complete it or change its deadline. On Android you can reschedule offline and review any conflicting deadlines after reconnecting.
 
@@ -149,7 +165,7 @@ Use a repeating deadline for one job that comes back, such as a bill or a filter
 
 A yearly deadline uses a day that exists in its month. Moving a January 31 yearly deadline to February 28 sets it to February 28. Choose February 29 to follow leap years. Saved yearly rules that were clipped to a month's end keep their schedule. Planner reads a February 30 or 31 rule as February 29, and an April, June, September or November 31 rule as the 30th.
 
-Fixed dates follow the calendar however late you finish. Each completion settles one date, so a late one never skips a deadline. To catch up, choose **Skip to…** in the task or its **⋯** menu. In **Needs attention**, choose **Skip missed dates · Due …**. Both move to the first date that is today or later. Skipping adds nothing to the history, and Planner never skips by itself.
+Fixed dates follow the calendar however late you finish. Each completion settles one date, so a late one never skips a deadline. To catch up, choose **Skip to…** in the task or its **⋯** menu. This moves to the first date that is today or later. Skipping adds nothing to the history, and Planner never skips by itself.
 
 **Completion history** in the task shows each completion with the deadline it settled. The dates use Planner's time zone. A phone keeps the date you finished even if it syncs days later. Completing leaves checked steps checked, so clear them yourself for the next round.
 

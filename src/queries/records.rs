@@ -480,6 +480,7 @@ impl<'a> Catalog<'a> {
             ends_at: bounds.map(|b| b.1),
             minutes: p.start.map(|_| p.minutes),
             order: p.order,
+            routine: p.routine(),
             finished: p.finished,
             missed: (i.event || self.ctx.can("list_tasks"))
                 .then(|| time::occurs(p, day) && self.missed(i, p, day)),
@@ -508,7 +509,7 @@ impl<'a> Catalog<'a> {
         };
         self.source(&mut r, i);
         if r.done.is_some() && (occurrence.is_some() || p.repeat.is_none()) {
-            r.done = Some(self.done_on(i, occurrence.unwrap_or(p.day)));
+            r.done = Some(self.placement_done(i, p, occurrence.unwrap_or(p.day)));
         }
         r.schedule = Some(self.schedule(i, p, occurrence));
         r

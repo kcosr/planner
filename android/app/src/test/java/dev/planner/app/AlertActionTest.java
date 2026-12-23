@@ -119,6 +119,31 @@ public final class AlertActionTest {
         for (var name : List.of("finish", "snooze")) stale(button(alert, name));
     }
 
+    @Test public void completeOnARepeatingDayReminderChecksJustTheDateShown() throws Exception {
+        var when = minute(30);
+        String day = when.toLocalDate().toString();
+        command("create_task", new JSONObject().put("id", item).put("list_id", list).put("title", "Replace cat water"));
+        command("add_to_day_list", new JSONObject().put("id", plan).put("task_id", item)
+                .put("day", day).put("repeat", "daily"));
+        var root = item().getJSONArray("plans").getJSONObject(0);
+        command("set_reminder", new JSONObject().put("source", "plan").put("id", plan)
+                .put("expected_revision", root.getLong("revision")).put("clock", when.toLocalTime().toString())
+                .put("occurrence", day).put("scope", "all"));
+        var before = alerts();
+        var alert = before.get(0);
+        assertEquals(day, alert.work().day());
+        assertEquals(List.of("complete", "snooze"), names(alert, System.currentTimeMillis()));
+        var request = button(alert, "complete");
+        assertTrue(request.getJSONObject("basis").getBoolean("routine"));
+        assertTrue(AlertAction.of(alert, 0).get(0).unlock());
+        var first = apply("alert_action", request);
+        assertEquals(first.toString(), apply("alert_action", request).toString());
+        assertFalse(item().getBoolean("done"));
+        assertEquals(2, item().getJSONArray("plans").length());
+        assertEquals(before.get(1).key(), alerts().get(0).key());
+        stale(button(alert, "complete"));
+    }
+
     @Test public void snoozeCountsFromTheTapAndChangesNothingElse() throws Exception {
         session(30, null);
         var alert = alerts().get(0);

@@ -89,6 +89,8 @@ export type Plan = {
   carry?: string
   alert: string
   finished: boolean
+  /** A single untimed occurrence detached from a repeating Day entry. */
+  routine?: boolean
   order: number
   repeat?: 'daily' | 'weekly' | 'monthly'
   monthAnchor?: number
@@ -146,9 +148,10 @@ export function item(title: string, list: string, plans: Plan[], options: Partia
     ...options,
   }
 }
+export const isRoutine = (p: Plan) => p.start === null && !!(p.repeat || p.routine)
 export function isMissed(i: Item, p: Plan) {
   const passed = p.start === null ? p.day < today : ended(p)
-  return !i.done && !i.event && !p.finished && passed && !settled(i, p.day)
+  return !i.done && !i.event && !p.finished && !isRoutine(p) && passed && !settled(i, p.day)
 }
 /** A session lasts its advertised minutes even when the clocks change, so one
  * that began yesterday can still be running after midnight. */
@@ -163,7 +166,7 @@ export function missedBetween(tasks: Item[], from: number, through: number) {
       i.done || i.event
         ? []
         : i.plans.flatMap((p) =>
-            p.finished
+            p.finished || isRoutine(p)
               ? []
               : occurrences(p, Math.max(from, p.day), through)
                   .filter((x) => isMissed(i, x))
@@ -242,26 +245,35 @@ export function occurrences(p: Plan, from: number, to: number): Plan[] {
 export function plansFor(items: Item[], from: number, to: number) {
   return items.flatMap((i) => i.plans.flatMap((p) => occurrences(p, from, to).map((p) => ({ i, p }))))
 }
-/** The first occurrence from a date on, yesterday at the earliest, that no
- * completion has settled. */
-export function nextOpen(i: Item, p: Plan, from: number): Plan | undefined {
-  if (!p.repeat) return p.day >= from && (i.event || !settled(i, p.day)) ? p : undefined
+/** Keep the selected date on a series projection. Its storage ID is seriesKey(p). */
+export function dayEntry(i: Pick<Item, 'plans'>, day: number): Plan | undefined {
+  for (const plan of i.plans) {
+    if (plan.start !== null) continue
+    const entry = occurrences(plan, day, day)[0]
+    if (entry) return entry
+  }
+}
+/** Find an actual occurrence even if the series starts with a skipped date.
+ * Supply the item when looking for work a completion hasn't settled. */
+export function nextOccurrence(p: Plan, from = p.day, item?: Item): Plan | undefined {
+  const open = (day: number) => !item || item.event || !settled(item, day)
+  if (!p.repeat) return p.day >= from && open(p.day) ? p : undefined
   const last = p.until ?? lastDate
   const skipped = new Set(p.skip)
   for (let index = ordinal(p, from); ; index++) {
     const day = nth(p, index)
     if (!Number.isFinite(day) || day > last) return undefined
-    if (day >= from && !skipped.has(day) && (i.event || !settled(i, day)))
-      return { ...p, id: p.id + '@' + day, series: p.id, day }
+    if (day >= from && !skipped.has(day) && open(day)) return { ...p, id: p.id + '@' + day, series: p.id, day }
   }
 }
+export const nextOpen = (i: Item, p: Plan, from: number) => nextOccurrence(p, from, i)
 // A completed deadline can already have settled the first occurrence.
 export function upcoming(p: Plan, i: Item) {
   if (!p.repeat) return p
   const from = Math.max(p.day, today)
   return (
     nextOpen(i, p, from) ??
-    occurrences(p, from, from + 32 * ((p.skip?.length ?? 0) + 2))[0] ??
+    nextOccurrence(p, from) ??
     occurrences(
       p,
       Math.max(p.day, Math.min(from, p.until ?? from) - 32 * ((p.skip?.length ?? 0) + 2)),
@@ -283,12 +295,7 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
       scope === 'once'
         ? { ...root, skip: [...(root.skip ?? []), atDay].sort((a, b) => a - b) }
         : { ...root, until: atDay - 1, skip: root.skip?.filter((d) => d < atDay) }
-    if (
-      before.until == null ||
-      occurrences(before, before.day, Math.min(before.until, before.day + 32 * ((before.skip?.length ?? 0) + 1)))
-        .length
-    )
-      retained.push(before)
+    if (nextOccurrence(before)) retained.push(before)
   }
   if (!change) return retained
   const shift = change.day - atDay
@@ -301,15 +308,19 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
     monthAnchor: undefined,
     skip: undefined,
   }
+  if (scope === 'once' && root.start === null && next.start === null) next.routine = true
+  else delete next.routine
   if (!next.repeat) next.until = undefined
   else {
     if (next.until === root.until && root.until != null) next.until = root.until + shift
     if (scope === 'all') next.day = root.day + shift
-    if (next.repeat === root.repeat) {
-      if (next.repeat === 'monthly') {
-        next.monthAnchor = shift ? at(change.day).getUTCDate() : (root.monthAnchor ?? at(root.day).getUTCDate())
-        if (scope === 'all' && shift) next.day = nextMonth(change.day, -ordinal(root, atDay))
-      }
+    if (next.repeat === root.repeat && next.repeat === 'monthly') {
+      next.monthAnchor = shift ? at(change.day).getUTCDate() : (root.monthAnchor ?? at(root.day).getUTCDate())
+      if (scope === 'all' && shift) next.day = nextMonth(change.day, -ordinal(root, atDay))
+    }
+    // Checked or otherwise detached Day entries stay on their original
+    // dates. Only timed series move their skips by occurrence number.
+    if (next.repeat === root.repeat && (root.start !== null || next.start !== null)) {
       const first = scope === 'all' ? 0 : ordinal(root, atDay)
       next.skip = (root.skip ?? []).flatMap((day) => {
         const index = ordinal(root, day)
@@ -333,7 +344,7 @@ export function reviseSeries(root: Plan, atDay: number, change: Plan | undefined
 // Weekly and daily intersections repeat immediately. A Gregorian month paired
 // with a weekday repeats on the 400-year calendar cycle, including leap days.
 function firstSharedDay(a: Plan, b: Plan, start: number) {
-  const end = Math.min(a.repeat ? (a.until ?? Infinity) : a.day, b.repeat ? (b.until ?? Infinity) : b.day)
+  const end = Math.min(a.repeat ? (a.until ?? lastDate) : a.day, b.repeat ? (b.until ?? lastDate) : b.day)
   if (start > end) return null
   const spacing = (p: Plan) => (p.repeat === 'monthly' ? 31 : p.repeat === 'weekly' ? 7 : 1)
   const [stepping, tested] = spacing(a) > spacing(b) ? [a, b] : [b, a]
@@ -348,6 +359,24 @@ function firstSharedDay(a: Plan, b: Plan, start: number) {
     if (day >= start && !skips.has(day) && nth(tested, ordinal(tested, day)) === day) return day
   }
   return null
+}
+/** The first clash between a new Day series and any other Day entry.
+ * Check singles without building one skip set per historical exception. */
+export function dayCollision(series: Plan, entries: Plan[]) {
+  const skipped = new Set(series.skip)
+  for (const other of entries) {
+    if (series.id === other.id || other.start !== null) continue
+    if (other.repeat) {
+      const day = firstSharedDay(series, other, Math.max(series.day, other.day))
+      if (day !== null) return day
+    } else if (
+      other.day >= series.day &&
+      other.day <= (series.until ?? lastDate) &&
+      !skipped.has(other.day) &&
+      nth(series, ordinal(series, other.day)) === other.day
+    )
+      return other.day
+  }
 }
 function collision(a: Plan, day: number, b: Plan, otherDay: number) {
   const x = instantAt(clockZone, day, a.start!)
@@ -449,14 +478,14 @@ export function planOrder(a: Plan, b: Plan) {
 // Keep ordinary moves to one item. Reindex only the affected date if its two
 // neighboring order keys no longer have an integer gap.
 export function normalizeDayOrder(items: Item[], moved: Plan, before?: string) {
-  const siblings = items.flatMap((i) =>
-    i.plans.filter((p) => p.day === moved.day && p.start === null && p.id !== moved.id),
-  )
+  const siblings = plansFor(items, moved.day, moved.day)
+    .map(({ p }) => p)
+    .filter((p) => p.start === null && seriesKey(p) !== seriesKey(moved))
   if (Number.isSafeInteger(moved.order) && siblings.every((p) => p.order !== moved.order)) return items
   siblings.sort(planOrder)
-  const index = siblings.findIndex((p) => p.id === before)
+  const index = siblings.findIndex((p) => p.id === before || seriesKey(p) === before)
   siblings.splice(index < 0 ? siblings.length : index, 0, moved)
-  const positions = new Map(siblings.map((p, n) => [p.id, (n + 1) * 1024]))
+  const positions = new Map(siblings.map((p, n) => [seriesKey(p), (n + 1) * 1024]))
   return items.map((i) => ({
     ...i,
     plans: i.plans.map((p) => (positions.has(p.id) ? { ...p, order: positions.get(p.id)! } : p)),

@@ -5,6 +5,7 @@ import {
   clock,
   dateLabel,
   fromISO,
+  isRoutine,
   iso,
   lastDate,
   name,
@@ -26,7 +27,7 @@ export type AlertActions = {
   busy: boolean
   open: (alarm: Alarm) => void
   /**
-   * Finish this occurrence of a session, or complete the whole task. Pass the
+   * Finish this occurrence of a session or Day routine, or complete the whole task. Pass the
    * work as described on screen unless the alarm's own text described it.
    */
   finish: (alarm: Alarm, choice?: { whole?: boolean; described?: AlertWork }) => Promise<void>
@@ -43,13 +44,16 @@ export function alertWork(items: Item[], alarm: Alarm) {
   const p: Plan | undefined = root && occurrences(root, day, day)[0]
   // The current deadline comes first. A later one needs its details, and so
   // does a planned day that an older occurrence would leave open.
-  const after = i.event ? undefined : finished(i)
+  const routine = !!p && isRoutine(p)
+  const after = i.event || routine ? undefined : finished(i)
   const completes =
-    alarm.kind === 'due' ? i.due === day : alarm.kind === 'day' && !!after && (after.done || settled(after, day))
+    alarm.kind === 'due'
+      ? i.due === day
+      : alarm.kind === 'day' && (routine || (!!after && (after.done || settled(after, day))))
   const primary =
     alarm.kind === 'session' ? (p ? 'Finish session' : undefined) : completes ? 'Complete' : undefined
   const nextDue = after && !after.done ? after.due : null
-  return { i, p, day, primary, nextDue }
+  return { i, p, day, primary, nextDue, routine }
 }
 export type AlertWork = NonNullable<ReturnType<typeof alertWork>>
 /**
@@ -58,6 +62,7 @@ export type AlertWork = NonNullable<ReturnType<typeof alertWork>>
  * completion can return to the same date. Only finish work as it was shown.
  */
 export const sameWork = (a: AlertWork, b: AlertWork) =>
+  a.routine === b.routine &&
   a.p?.start === b.p?.start &&
   a.p?.minutes === b.p?.minutes &&
   a.i.due === b.i.due &&
@@ -286,7 +291,7 @@ export function AlertOptions({
     setSaving(false)
     if (saved) snoozed(label(until))
   }
-  const { i, p, nextDue = null } = work ?? {}
+  const { i, p, routine, nextDue = null } = work ?? {}
   // Beyond this schedule we cannot rule out an existing start alert.
   const start =
     p?.start != null && alarms && resolve(zone, p.day, p.start) <= alarms.through
@@ -391,18 +396,18 @@ export function AlertOptions({
               {i!.event ? 'Appointment' : 'Work'}
             </h3>
             <div className="timeOptions">
-              {alarm.kind === 'session' && p && (
+              {(alarm.kind === 'session' || routine) && p && (
                 <button
                   type="button"
                   className="border"
                   disabled={locked}
                   onClick={() => finish(alarm, { described: work })}
                 >
-                  <span>Finish session</span>
-                  <small>{p.repeat ? 'Only this one · Task stays open' : 'Task stays open'}</small>
+                  <span>{routine ? 'Complete Day entry' : 'Finish session'}</span>
+                  <small>{routine || p.repeat ? 'Only this one · Task stays open' : 'Task stays open'}</small>
                 </button>
               )}
-              {!i!.event && (
+              {!i!.event && !routine && (
                 <button
                   type="button"
                   className="border"

@@ -45,6 +45,7 @@ import {
   complete,
   completedMessage,
   corrected,
+  doneOn,
   historyChanged,
   recorded,
   repeatSummary,
@@ -68,12 +69,15 @@ import {
   clock,
   clockLabel,
   dateLabel,
+  dayCollision,
+  dayEntry,
   freeTime,
   firstDate,
   fromISO,
   lastDate,
   iso,
   isMissed,
+  isRoutine,
   name,
   now,
   occurrences,
@@ -97,7 +101,7 @@ export function State({ i, p }: { i: Item; p?: Plan }) {
           Overdue · {dateLabel(i.due!)}
         </span>
       )}
-      {p && !i.event && !i.done && settled(i, p.day) && (
+      {p && !i.event && !i.done && doneOn(i, p) && (
         <span className="state green">
           <Check />
           Completed for {dateLabel(p.day)}
@@ -167,12 +171,13 @@ function inputDay(value: string) {
 }
 
 export function RepeatRule({ p, change }: { p: Plan; change: (fields: Partial<Plan>) => void }) {
+  const label = p.start === null ? 'Repeat on Day list' : 'Repeat'
   return (
     <div className="fields recurring">
       <label>
-        Repeat
+        {label}
         <select
-          aria-label="Repeat"
+          aria-label={label}
           value={p.repeat ?? ''}
           onChange={(e) =>
             change({
@@ -388,7 +393,7 @@ export function Details({
     new Map(values.map(tagKey).map((key) => [key, previous?.has(key) ? previous.get(key) : labels.get(key)?.id]))
   const [tagIds, bindTags] = useState(() => bind(draft.tags))
   const keptLists = useKeptLists()
-  const [draftPlan, pick] = useState(selected ?? item.plans[0]?.id)
+  const [draftPlan, pick] = useState(selected)
   const [anotherDay, chooseDay] = useState<string | null>(null)
   const [dateNotice, explainDate] = useState('')
   const [expanded, expand] = useState(false)
@@ -413,7 +418,7 @@ export function Details({
     // Once the user changes the proposed date or time, a new entry on the
     // original Day list doesn't invalidate that choice.
     const target = selection?.taskId === task.id ? selection.plan : initialPlan
-    return target?.start === null && task.plans.some((entry) => entry.start === null && entry.day === target.day)
+    return target?.start === null && !!dayEntry(task, target.day)
   }
   const matching = existingMode
     ? candidates.filter(
@@ -470,16 +475,33 @@ export function Details({
     if (fields.tags) bindTags(bind(fields.tags, tagIds))
     setDraft({ ...draft, ...fields })
   }
-  const p = picked ? selection?.plan : (draft.plans.find((x) => x.id === draftPlan) ?? draft.plans[0])
+  const p = picked
+    ? selection?.plan
+    : (draft.plans.find((x) => x.id === draftPlan) ??
+      draft.plans.find((x) => !x.routine || x.day >= today) ??
+      draft.plans[0])
   const previous = existingMode ? undefined : item.plans.find((x) => x.id === p?.id)
   const saved = items.find((x) => x.id === i.id && x.revision === i.revision)
   const original = saved?.plans.find((x) => x.id === p?.id)
   const missed = original && p && isMissed(i, p) ? occurrences(original, p.day, p.day)[0] : undefined
   const daily = p?.start === null
   const dayEntries = i.plans.filter((x) => x.start === null)
+  // The editor projects a stored series onto one selected date. Use its
+  // real start when checking if another date is taken, including past dates.
+  const stored = new Map(saved?.plans.map((x) => [x.id, x]))
+  const projected = new Map(item.plans.map((x) => [x.id, x]))
+  const schedule = {
+    plans: dayEntries.map((x) => {
+      const incoming = projected.get(x.id)
+      return x.repeat && incoming?.day === x.day && incoming.repeat === x.repeat && incoming.until === x.until
+        ? (stored.get(x.id) ?? x)
+        : x
+    }),
+  }
   const occupied = new Set(dayEntries.map((x) => x.day))
+  const dayTaken = !daily && p && !!dayEntry(schedule, p.day)
   const extraDay = anotherDay ? inputDay(anotherDay) : undefined
-  const taken = extraDay !== undefined && occupied.has(extraDay)
+  const taken = extraDay !== undefined && !!dayEntry(schedule, extraDay)
   const typed = new Map(i.tags.map((tag) => [tagKey(tag), tag.trim().replace(/^#/, '').toLowerCase()]))
   const tagKeys = [...typed.keys()].filter(Boolean)
   const tags = tagKeys.map((key) => labels.get(key)?.name ?? typed.get(key)!)
@@ -491,13 +513,17 @@ export function Details({
     chooseTags.length > 0 &&
     !chooseTags.some((tag) => tagKeys.includes(tagKey(tag)))
   useEffect(() => explainDate(''), [i.id, p?.id, p?.day, daily])
-  const reopenFirst = !daily && (p?.finished || previous?.finished)
+  const reopenFirst = p?.finished || previous?.finished
   const scheduled = !!p && !daily
   function editPlan(fields: Partial<Plan>) {
     if (picked && selection) select({ ...selection, plan: { ...selection.plan, ...fields } })
     else patch({ plans: draft.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
   }
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
+  const [showEarlier, revealEarlier] = useState(false)
+  const earlier = (x: Plan) => !!x.routine && x.day < today && x.id !== p?.id
+  const earlierCount = options.filter(earlier).length
+  const availableDays = dayEntries.filter((x) => !earlier(x))
   const touched =
     !!picked || (!!selection && JSON.stringify(selection.plan) !== JSON.stringify(initialPlan)) || edited
   // A suggested time is an unsaved change to the plan, but closing its
@@ -559,17 +585,26 @@ export function Details({
     let date = p?.day ?? day
     if (!occupied.size) return add(plan(date))
     while (date < lastDate && occupied.has(date)) date++
-    chooseDay(iso(date))
+    // A daily repeat may occupy every future date. Don't scan an endless
+    // series looking for a free day. The owner can pick a different date.
+    chooseDay(dayEntry(schedule, date) ? '' : iso(date))
   }
   function remove() {
     const keep = i.plans.filter((x) => x.id !== p?.id)
     patch({ plans: keep })
     pick(keep[0]?.id)
   }
-  const duplicate = dayEntries.length !== occupied.size
+  // The picker already checks a single new date on an existing task.
+  // Its original series may share a start with a detached first occurrence.
+  const duplicate = !existingMode && dayEntries.length !== occupied.size
+  const clash = schedule.plans
+    .filter((x) => x.repeat && !stored.get(x.id)?.repeat)
+    .map((series) => dayCollision(series, schedule.plans))
+    .find((date) => date !== undefined)
   const invalid =
     duplicate ||
-    i.plans.some((x) => x.start !== null && (x.start + x.minutes > 1440 || (x.until != null && x.day > x.until)))
+    clash !== undefined ||
+    i.plans.some((x) => (x.start !== null && x.start + x.minutes > 1440) || (x.until != null && x.day > x.until))
   const past = hasTarget && i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
   // Another client can change the active view or remove a list while a draft is open.
   const needsList =
@@ -638,8 +673,11 @@ export function Details({
       settings.addToTop ? topTarget : undefined,
     )
   }
-  // Completing a repeating task settles only the deadline shown in the form.
+  // A dated visit to a routine checks that date only. Opening the task
+  // without a date in Lists retains its ordinary task or deadline action.
   const repeating = !i.done && !!i.dueRepeat && i.due !== null
+  const routine = !i.done && p && draftPlan === p.id && isRoutine(p)
+  const routineChanged = routine && (!previous || JSON.stringify(previous) !== JSON.stringify(p))
   const already = repeating && recorded(i, today)
   const canComplete = repeating && canSave && !already && !!complete(i, '', today)
   const effective = i.timing || settings.defaults
@@ -654,10 +692,12 @@ export function Details({
     timing: i.timing ? timingLabel(i.timing) : '',
     schedule: i.plans.length
       ? [
-          dayEntries.length === 1
-            ? 'Day list · ' + dateLabel(dayEntries[0].day)
-            : dayEntries.length
-              ? dayEntries.length + ' Day lists'
+          availableDays.length === 1
+            ? 'Day list · ' +
+              dateLabel(availableDays[0].day) +
+              (availableDays[0].repeat ? ' · ' + availableDays[0].repeat : '')
+            : availableDays.length
+              ? availableDays.length + ' Day lists'
               : '',
           i.plans.some((x) => x.start != null) ? i.plans.filter((x) => x.start !== null).length + ' timed' : '',
         ]
@@ -771,19 +811,26 @@ export function Details({
       )}
       {!quick && additional && i.plans.length > 1 && !existingMode && (
         <div className="sessions row wrap">
-          {options.map((x) => (
-            <button
-              key={x.id}
-              type="button"
-              aria-pressed={x.id === p?.id}
-              onClick={() => pick(x.id)}
-              title={name(x.day) + ' · ' + (x.start === null ? 'Day list' : range(x.start, x.minutes, x.day))}
-            >
-              {x.finished && <Check />}
-              {x.repeat && <Repeat />}
-              {dateLabel(x.day)} · {x.start === null ? 'Day list' : time(x.start)}
+          {options
+            .filter((x) => showEarlier || !earlier(x))
+            .map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                aria-pressed={x.id === p?.id}
+                onClick={() => pick(x.id)}
+                title={name(x.day) + ' · ' + (x.start === null ? 'Day list' : range(x.start, x.minutes, x.day))}
+              >
+                {x.finished && <Check />}
+                {x.repeat && <Repeat />}
+                {dateLabel(x.day)} · {x.start === null ? 'Day list' : time(x.start)}
+              </button>
+            ))}
+          {earlierCount > 0 && (
+            <button type="button" aria-expanded={showEarlier} onClick={() => revealEarlier(!showEarlier)}>
+              {showEarlier ? 'Hide' : 'Show'} earlier dates ({earlierCount})
             </button>
-          ))}
+          )}
         </div>
       )}
       {p ? (
@@ -798,13 +845,18 @@ export function Details({
               <input
                 type="date"
                 required
+                disabled={daily && p.finished}
                 min={iso(firstDate)}
                 max={iso(lastDate)}
                 value={iso(p.day)}
                 onChange={(e) => {
                   const date = inputDay(e.target.value)
                   if (date === undefined) return
-                  if (daily && date !== p.day && occupied.has(date)) {
+                  if (
+                    daily &&
+                    date !== p.day &&
+                    dayEntry({ plans: schedule.plans.filter((entry) => entry.id !== p.id) }, date)
+                  ) {
                     explainDate('Already on the ' + dateLabel(date) + ' Day list. Kept ' + dateLabel(p.day) + '.')
                     return
                   }
@@ -825,16 +877,22 @@ export function Details({
                       start: slot ? 540 : null,
                       carry: slot ? p.alert : undefined,
                       alert: !slot && p.start != null ? p.carry || toClock(p.start, p.alert || effective) : '',
-                      repeat: undefined,
-                      monthAnchor: undefined,
-                      until: undefined,
-                      skip: undefined,
+                      // A timed series converts only the selected occurrence.
+                      ...(!slot &&
+                        previous?.start != null &&
+                        previous.repeat && {
+                          repeat: undefined,
+                          monthAnchor: undefined,
+                          until: undefined,
+                          skip: undefined,
+                        }),
+                      routine: slot ? undefined : previous?.routine,
                       finished: false,
                     })
                   }}
                 >
-                  <option value="day" disabled={!daily && occupied.has(p.day)}>
-                    {!daily && occupied.has(p.day) ? 'Already on Day list' : 'Day list'}
+                  <option value="day" disabled={dayTaken}>
+                    {dayTaken ? 'Already on Day list' : 'Day list'}
                   </option>
                   <option value="slot">Time block</option>
                 </select>
@@ -848,7 +906,11 @@ export function Details({
           </div>
           {dateNotice && <small role="status">{dateNotice}</small>}
           {placement && reopenFirst && (
-            <small>Reopen this session and save before moving it to the Day list.</small>
+            <small>
+              {daily
+                ? 'Reopen this date before moving it or scheduling a time block.'
+                : 'Reopen this session and save before moving it to the Day list.'}
+            </small>
           )}
           {daily && previous?.start != null && (
             <small>
@@ -930,6 +992,12 @@ export function Details({
               )}
             </>
           )}
+          {daily && !p.finished && !(previous?.start != null && previous.repeat) && (
+            <>
+              <RepeatRule p={p} change={editPlan} />
+              {p.repeat && <small>Check off each date separately. Unfinished dates won’t appear in Missed.</small>}
+            </>
+          )}
           {daily && (
             <label>
               Day list reminder
@@ -944,9 +1012,13 @@ export function Details({
           {!settings.enabled && <small>Notifications paused. Reminder times are saved.</small>}
           {invalid && (
             <small className="danger">
-              {duplicate
-                ? 'Already on that Day list.'
-                : 'Check the end date and choose a time ending by midnight.'}
+              {clash !== undefined
+                ? 'Already on the ' + name(clash) + ' Day list.'
+                : duplicate
+                  ? 'Already on that Day list.'
+                  : daily
+                    ? 'Choose an end date on or after the first date.'
+                    : 'Check the end date and choose a time ending by midnight.'}
             </small>
           )}
           {shows('defer') &&
@@ -955,6 +1027,7 @@ export function Details({
             !fresh &&
             !i.done &&
             !p.finished &&
+            !isRoutine(p) &&
             !settled(i, p.day) &&
             !touched &&
             saved &&
@@ -1282,7 +1355,7 @@ export function Details({
                   <TagChoices choices={chooseTags} choose={(tag) => patch({ tags: [...i.tags, tag] })} />
                 </div>
               )}
-              {!i.event && (overdue(i) || i.done || (p && (isMissed(i, p) || settled(i, p.day)))) && (
+              {!i.event && (overdue(i) || i.done || (p && (isMissed(i, p) || doneOn(i, p)))) && (
                 <div className="row wrap statebar">
                   <State i={i} p={p} />
                   {i.done && (
@@ -1301,7 +1374,7 @@ export function Details({
               <button type="button" className="bookMore" onClick={() => setQuick(false)}>
                 <Pencil /> Edit task details
               </button>
-              {p && occupied.has(p.day) && <small>Day list entry and reminders kept.</small>}
+              {dayTaken && <small>Day list entry and reminders kept.</small>}
             </div>
           ) : (
             allowed.length > 0 && (
@@ -1349,18 +1422,43 @@ export function Details({
               <button
                 type="button"
                 className="doneButton"
-                disabled={!canSave || guard.matches() || (repeating && !canComplete)}
-                title={already ? 'Already completed today' : undefined}
+                disabled={
+                  !canSave ||
+                  guard.matches() ||
+                  (routine ? routineChanged || settled(i, p.day) : repeating && !canComplete)
+                }
+                title={
+                  routine
+                    ? routineChanged
+                      ? 'Save changes to planned work first'
+                      : undefined
+                    : already
+                      ? 'Already completed today'
+                      : undefined
+                }
                 onClick={() => {
                   if (guard.retryUnchanged('complete')) return
                   const checklist = tidy(i.checklist, item.checklist)
+                  if (routine) {
+                    const plans = i.plans.map((x) => (x.id === p.id ? { ...x, finished: !p.finished } : x))
+                    return save(
+                      { ...i, plans, checklist },
+                      (p.finished ? 'Reopened ' : 'Completed ') + dateLabel(p.day),
+                    )
+                  }
                   const finished = canComplete && complete(i, uid(), today)
                   if (finished) save({ ...finished, checklist }, completedMessage(finished))
                   else save({ ...i, checklist, done: !i.done }, i.done ? 'Task reopened' : 'Task completed')
                 }}
               >
                 <Check />
-                {i.done ? 'Reopen task' : repeating ? 'Complete · Due ' + dateLabel(i.due!) : 'Complete task'}
+                {routine
+                  ? (p.finished ? 'Reopen ' : 'Complete ') + dateLabel(p.day)
+                  : i.done
+                    ? 'Reopen task'
+                    : repeating
+                      ? 'Complete · Due ' + dateLabel(i.due!)
+                      : 'Complete task'}
               </button>
             )}
             <button type="button" onClick={dismiss}>

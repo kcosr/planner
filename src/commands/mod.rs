@@ -74,7 +74,7 @@ struct Change {
     /// Task or event behind a placement or checklist step, or the edited task/event itself.
     item_id: Option<Uuid>,
     item_revision: Option<i64>,
-    /// For timed occurrences, the ID of the resulting single block or series.
+    /// For placements, the ID of the resulting single plan or series.
     plan_id: Option<Uuid>,
     /// Original repeat plan, including after a single occurrence or future split.
     series_id: Option<Uuid>,
@@ -338,17 +338,19 @@ commands! {
     write checklist::reopen_step(Edit) => "Uncheck one checklist step without reopening its task.";
     write checklist::reorder_step(catalog::Position) => "Move a checklist step immediately before or after another step of the same task, or to the end.";
     delete checklist::delete_step(Edit) => "Permanently remove one checklist step. Keeps its task and the other steps.";
-    write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day's untimed list, defaulting to Today. Returns the same entry if already present. Never books time.";
-    write schedule::move_day_entry(schedule::MoveDay) => "Move one untimed entry to a new date. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";
-    write catalog::reorder_day_entry(catalog::Position) => "Reorder an untimed Day list entry relative to another entry on its date.";
-    write schedule::remove_from_day_list(Edit) => "Remove only this untimed entry, retaining its task, deadline and all timed sessions.";
+    write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day’s untimed list, defaulting to Today. Optionally repeat daily, weekly or monthly. Returns the same entry if already present. Never books time.";
+    write schedule::move_day_entry(schedule::MoveDay) => "Move an untimed entry. For a series specify occurrence and scope. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";
+    write catalog::reorder_day_entry(catalog::DayPosition) => "Reorder an untimed Day entry on one date. For a series specify occurrence. Use the neighbor’s underlying plan ID.";
+    write schedule::remove_from_day_list(schedule::RemovePlan) => "Remove an untimed entry, occurrence or series, retaining its task, deadline and all timed sessions.";
+    write schedule::finish_day_entry(schedule::Finish) => "Check off one occurrence of a repeating Day entry. Pass occurrence on the series. The task and its deadline stay unchanged.";
+    write schedule::reopen_day_entry(schedule::Finish) => "Uncheck a completed Day list occurrence by its detached plan ID. Keeps the task and its deadline unchanged.";
     write schedule::schedule_session(schedule::Schedule) => "Book another work session for a task. Keeps every Day entry. Use local HH:MM. Overlaps are allowed. A deadline warning requires an explicit decision.";
-    write schedule::schedule_day_entry(schedule::ConvertDay) => "Convert one Day entry to a timed session. Its clock reminder follows it. To keep both placements use schedule_session.";
+    write schedule::schedule_day_entry(schedule::ConvertDay) => "Convert a Day entry to a timed session. For a series specify occurrence and scope. Its clock reminder follows it. To keep both placements use schedule_session.";
     write schedule::move_session_to_day_list(schedule::ConvertSession) => "Convert one occurrence into an untimed entry. Convert its relative alerts explicitly. Never moves the deadline.";
     write schedule::reschedule_session(schedule::Reschedule) => "Move or resize a session. Recurring edits require occurrence and scope. Keeps unrelated sessions, the task and its deadline.";
     write schedule::finish_session(schedule::Finish) => "Mark one work session finished. For a series, pass the occurrence date. The task remains open.";
     write schedule::reopen_session(schedule::Finish) => "Reopen one completed session. Does not reopen the parent task.";
-    write schedule::unschedule_session(schedule::RemoveSession) => "Remove a work session, occurrence or series while preserving its task and other plans.";
+    write schedule::unschedule_session(schedule::RemovePlan) => "Remove a work session, occurrence or series while preserving its task and other plans.";
     write schedule::defer_plan(schedule::Defer) => "Move a Day entry, session or appointment to later today or next week. Also requires the appropriate move permission. Keeps the deadline.";
     write tasks::create_event(tasks::CreateEvent) => "Add a meeting or appointment to a list at a local time, optionally repeating. An event can have notes and a URL and has no completion checkbox.";
     write tasks::update_event(tasks::EventEdit) => "Change event title, notes, URL or list. Use reschedule_event for time changes.";
@@ -358,6 +360,6 @@ commands! {
     delete reminders::delete_reminder(reminders::ClearReminder) => "Remove an explicit reminder. Timed plans return to inherited settings. Other schedules and deadlines are unchanged.";
     write reminders::dismiss_reminder(reminders::Dismiss) => "Dismiss one generated alarm by reminder ID. Future occurrences and reminder rules remain scheduled.";
     write reminders::snooze_reminder(reminders::Snooze) => "Move one generated alert to a future instant, or to a local day and clock in Planner's zone. Does not move a session or deadline.";
-    write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a timed plan. Use set_due_date to repeat a deadline. Set an inclusive end date to stop, or omit it to resume indefinitely.";
-    delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a timed plan or a task's deadline. Keeps the first available occurrence, or the current due date and completion history.";
+    write schedule::set_recurrence(schedule::Recurrence) => "Add or edit a daily, weekly or monthly repeat on a Day entry, session or appointment. Use set_due_date to repeat a deadline. Set an inclusive end date to stop, or omit it to resume indefinitely.";
+    delete schedule::delete_recurrence(schedule::ClearRecurrence) => "Remove the repeat rule from a Day entry, session, appointment or task deadline. Keeps the first available occurrence, or the current due date and completion history.";
 }

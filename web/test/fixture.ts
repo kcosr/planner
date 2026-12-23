@@ -118,6 +118,14 @@ export async function scheduleTask(page: Page, title: string) {
   await page.getByRole('menuitem', { name: 'Schedule', exact: true }).click()
 }
 
+export async function planMultipleTasks(page: Page, section: string) {
+  await page.getByRole('button', { name: section, exact: true }).click()
+  await page.getByRole('button', { name: 'Plan multiple tasks', exact: true }).click()
+  const review = page.getByRole('dialog', { name: 'Plan multiple tasks', exact: true })
+  await expect(review).toBeVisible()
+  return review
+}
+
 export async function sidebarButton(page: Page, name: string) {
   const side = page.getByRole('complementary')
   const toggle = page.getByRole('button', { name: 'Toggle sidebar', exact: true })

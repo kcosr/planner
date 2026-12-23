@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import type { Snapshot } from '../src/store'
-import { expect, scheduleTask } from './fixture'
+import { expect, planMultipleTasks, scheduleTask } from './fixture'
 import { test } from './phone'
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -176,8 +176,7 @@ test('offline Day list review rechecks changed deadlines across additions, moves
   await p.setViewportSize({ width: 360, height: 720 })
   await phone.open(true)
   await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
-  await p.locator('.attentionButton').click()
-  await button(p, 'Plan multiple tasks').click()
+  await planMultipleTasks(p, 'Overdue (1)')
   await expect(dialog(p)).toContainText('after its deadline')
   await p.screenshot({ path: info.outputPath('bring-offline.png'), animations: 'disabled' })
   await button(p, 'Bring 3 to Today').click()

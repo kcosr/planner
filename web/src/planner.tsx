@@ -63,10 +63,11 @@ import { entryAttempt, type Sent, type SentEntry } from './attempt'
 import { DuplicateTask } from './duplicate'
 import { useSelection } from './selection'
 import { counted } from './taskReview'
-import { Attention, Reschedule, destination, type DaySelection, type Shortcuts } from './reschedule'
+import { Bulk, Reschedule, dayBlockReason, destination, type DaySelection, type Shortcuts } from './reschedule'
+import { suggestions } from './planning'
+import { PlanningShelf } from './planningShelf'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  ArrowRight,
   Bell,
   BellOff,
   CalendarDays,
@@ -75,7 +76,6 @@ import {
   Keyboard,
   Layers,
   Clock3,
-  Flag,
   Settings,
   Moon,
   PanelLeft,
@@ -104,11 +104,14 @@ import { Backlog, Month, Schedule } from './schedule'
 import {
   type Entry,
   readClock,
+  isRoutine,
+  dayEntry,
   alertTimes,
   plansFor,
   planOrder,
   normalizeDayOrder,
   occurrences,
+  nextOccurrence,
   seriesKey,
   editingAt,
   reviseSeries,
@@ -129,7 +132,6 @@ import {
   name,
   nextMonth,
   now,
-  overdue,
   plan,
   range,
   uid,
@@ -144,7 +146,7 @@ import {
 } from './calendar'
 type Popup =
   | 'sidebar'
-  | 'attention'
+  | 'review'
   | 'search'
   | 'reminders'
   | 'view'
@@ -303,12 +305,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const opened = draft ? null : dialogs()
     const value = options.item?.value
     const original = draft?.item
+    const finishedDays = new Set(original?.plans.filter((p) => p.start === null && p.finished).map((p) => p.id))
     // Complete and Reopen submit a changed copy without changing the form.
     // Save must never repeat one of those actions (or vice versa).
     if (
       value &&
       original?.id === value.id &&
-      (value.done !== original.done || value.completions.length > original.completions.length)
+      (value.done !== original.done ||
+        value.completions.length > original.completions.length ||
+        value.plans.some((p) => p.start === null && !!p.finished !== finishedDays.has(p.id)))
     )
       intent = 'complete'
     let retrying = false
@@ -447,9 +452,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [edit, setEdit] = useState<Editing | null>(null)
   const [checklistId, showChecklist] = useState<string>()
   const listed = checklistId ? items.find((i) => i.id === checklistId) : undefined
-  const [rescheduling, setRescheduling] = useState<(Entry & { day: number; alert?: SaveOptions['alert'] }) | null>(
-    null,
-  )
+  const [rescheduling, setRescheduling] = useState<
+    (Entry & { day: number; planningDay?: number; alert?: SaveOptions['alert'] }) | null
+  >(null)
   // Reschedule can lead to a shortcut, the editor, or a session menu.
   // Keep its original trigger until the batch checks it at commit time.
   function sourceAlert(i: Item) {
@@ -477,12 +482,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   )
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = useMemo(() => plansFor(tasks, days[0]!, days.at(-1)!), [tasks, days[0], days.at(-1)])
-  // Tasks arrive in list and manual order, which settles equal deadlines.
-  const late = useMemo(() => tasks.filter(overdue).sort((a, b) => a.due! - b.due!), [tasks, today])
   const olderMissed = useMemo(() => missedBetween(tasks, -Infinity, today - 2), [tasks, today])
   const missed = useMemo(
     () => olderMissed.concat(missedBetween(tasks, today - 1, today)),
     [olderMissed, tasks, zone, moment],
+  )
+  const planningDays = main === 'Calendar' ? days : main === 'Day' ? [agendaDay] : []
+  const planning = useMemo(
+    () => new Map(planningDays.map((d) => [d, suggestions(tasks, missed, d)])),
+    [tasks, missed, planningDays[0], planningDays.length, today],
   )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
@@ -792,8 +800,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     close()
     showChecklist(i.id)
   }
-  function schedule(i: Item, p?: Plan) {
-    const date = p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
+  function schedule(i: Item, p?: Plan, planningDay?: number) {
+    const date = planningDay ?? p?.day ?? (main === 'Day' ? agendaDay : main === 'Calendar' ? day : today)
     open(i, p, { newSession: suggestSession(items, date, p) })
   }
   function add(d: number, start: number | null, unplanned = false, target?: string) {
@@ -938,15 +946,29 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (once && occurrence?.series === root.id) return accept('once')
       if (change && JSON.stringify({ ...base, finished: change.finished }) === JSON.stringify(change))
         return accept('once')
-      const goingToDay = change?.start === null
+      const goingToDay = root.start !== null && change?.start === null
       const isRule = change && (change.repeat !== root.repeat || change.until !== root.until)
+      const all =
+        change?.repeat && change.repeat !== root.repeat ? reviseSeries(root, at, change, 'all').at(-1) : undefined
+      const first = all && nextOccurrence(all)?.day
       ask(
-        <Dialog title={change ? 'Change repeating time' : 'Remove repeating time'} close={() => ask(null)}>
+        <Dialog
+          title={
+            root.start === null
+              ? change
+                ? 'Change repeating Day entry'
+                : 'Remove repeating Day entry'
+              : change
+                ? 'Change repeating time'
+                : 'Remove repeating time'
+          }
+          close={() => ask(null)}
+        >
           <div className="stack seriesPrompt">
             <div>
               <b>{i.title}</b>
               <small>
-                {name(at)} · {time(root.start!)}
+                {name(at)} · {root.start === null ? 'Day list' : time(root.start)}
               </small>
             </div>
             <p>
@@ -957,7 +979,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                   ? 'Choose which dates should follow this schedule.'
                   : 'Which occurrences should this affect?'}
             </p>
-            {(!isRule || !change?.repeat) && (
+            {change && first != null && first !== change.day && (
+              <small>
+                Entire series starts {name(first)}. Choose This and future occurrences to start {name(change.day)}.
+              </small>
+            )}
+            {(!isRule || goingToDay || (root.start === null && change?.start != null)) && (
               <SeriesChoice choose={() => accept('once')}>This occurrence</SeriesChoice>
             )}
             {!goingToDay && (
@@ -1015,6 +1042,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     else commit(update)
   }
   function complete(i: Item, p?: Plan, alert?: SaveOptions['alert']) {
+    if (!i.done && p && isRoutine(p) && (p.finished || !doneOn(i, p))) return finish(i, p, alert)
     if (!i.done && p && doneOn(i, p)) {
       const reopened = reopenedOn(i, p.day)
       if (!reopened) return history(i)
@@ -1047,6 +1075,28 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     { reminder, once }: { reminder?: number; once?: boolean } = {},
   ) {
     if (i.event && t === null) return
+    if (p && p.start === null && t === null && p.day === d && reminder == null) {
+      // Reordering applies on this date only, even on a daily series.
+      const entries = plansFor(tasks, d, d)
+        .map((x) => x.p)
+        .filter((x) => x.start === null && x.id !== p?.id)
+        .sort(planOrder)
+      const dest = before ? entries.find((x) => x.id === before) : entries.at(-1)
+      if (!dest) return
+      const message = 'Day list order updated'
+      return void persist(library, message, {
+        reorder: {
+          kind: 'day_entry',
+          target: seriesKey(p),
+          neighbor: seriesKey(dest),
+          occurrence: p.series ? p.day : undefined,
+          edge: before ? 'before' : 'after',
+        },
+      }).then((saved) => {
+        if (saved) notify(message)
+      })
+    }
+    if (p && isRoutine(p) && p.finished) return notify('Reopen this Day entry before moving it.')
     if (p?.finished && t === null) return notify('Reopen this session before moving it to the Day list.')
     if (reminder != null && reminder <= now) return notify('No time left today. Choose another day.')
     const origin = p?.series ? p : undefined
@@ -1055,7 +1105,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       p = i.plans.find((x) => x.id === origin.series)
     }
     const rest = i.plans.filter((x) => x.id !== p?.id)
-    if (t === null && rest.some((x) => x.day === d && x.start === null)) {
+    if (t === null && dayEntry({ plans: rest }, d)) {
       notify('Already on the ' + weekday(d) + ' Day list')
       return
     }
@@ -1084,9 +1134,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       day: d,
       start: t,
       alert,
-      order: t == null ? order : slot.order,
+      order: t == null && (slot.start !== null || slot.day !== d) ? order : slot.order,
+      ...(conversion ? { routine: undefined } : {}),
       carry,
-      ...(t === null ? { repeat: undefined, monthAnchor: undefined, skip: undefined, until: undefined } : {}),
+      ...(t === null && slot.start !== null
+        ? { repeat: undefined, monthAnchor: undefined, skip: undefined, until: undefined }
+        : {}),
     }
     save(
       { ...i, plans: [...rest, dest] },
@@ -1116,17 +1169,32 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     }
     move(i, p, d, t, undefined, { reminder: !week && !timed ? Math.min(1439, now + 120) : undefined })
   }
-  function saveDayList({ day, tasks, draft }: DaySelection, started: number) {
+  function saveDayList(
+    { day, tasks, draft }: DaySelection,
+    started: number,
+    insert?: NonNullable<SaveOptions['dayList']>['insert'],
+    dropped = false,
+  ) {
     if (readClock(zone).day !== started) return notify('The day changed. Review the dates again.')
     const count = tasks.length
-    const message = (count === 1 ? '1 task' : count + ' tasks') + ' brought to ' + destination(day)
+    const message =
+      (count === 1 ? '1 task' : count + ' tasks') +
+      ' brought to ' +
+      destination(day) +
+      (scope.noUpcoming && day >= today
+        ? ' · Hidden by ' + scope.name + (count === 1 ? ' because it has a plan' : ' because they have plans')
+        : '')
     saveForm(
       library,
       message,
       {
-        dayList: { day, tasks },
+        dayList: { day, tasks, insert },
+        group:
+          scope.id && tasks.every(({ i }) => matches(i, scope))
+            ? { view: { id: scope.id, revision: scope.revision! }, text: '' }
+            : undefined,
         alert: tasks.length === 1 ? sourceAlert(tasks[0].i) : undefined,
-        addToTop: settings.addToTop ? 'day_entry' : undefined,
+        addToTop: settings.addToTop && !dropped ? 'day_entry' : undefined,
       },
       draft ?? editor.current,
       () => {
@@ -1140,28 +1208,68 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       },
     )
   }
+  function offer(entries: Entry[], day: number, before?: string, dropped = false) {
+    if (busy || !entries.length) return
+    const start = today
+    const blocked = entries.map((row) => dayBlockReason(row, day)).find(Boolean)
+    if (blocked) return notify(blocked)
+    const neighbor = before && plansFor(tasks, day, day).find(({ p }) => p.id === before)?.p
+    if (before && !neighbor) return notify('The order changed. Try again.')
+    const accept = () =>
+      saveDayList(
+        { day, tasks: entries },
+        start,
+        neighbor ? { neighbor: seriesKey(neighbor), edge: 'before' } : undefined,
+        dropped,
+      )
+    const late = entries.filter(({ i }) => i.due !== null && day > i.due)
+    const alerts = entries.filter(({ i, p }) => p?.start != null && alertTimes(p, i, settings.defaults).length)
+    if (!late.length && !alerts.length) return accept()
+    const one = entries.length === 1 ? entries[0].i : undefined
+    confirm({
+      title: late.length ? 'Work falls after the deadline' : 'Move to Day list?',
+      action: late.length ? 'Keep deadline and continue' : 'Move to Day list',
+      body: (
+        <>
+          {late.length > 0 && (
+            <p>
+              {one ? (
+                <>
+                  <b>{one.title}</b> is due {name(one.due!)}.
+                </>
+              ) : (
+                <>
+                  {late.length} of {entries.length} tasks will be planned after their deadlines.
+                </>
+              )}{' '}
+              Deadlines and due reminders will stay the same.
+            </p>
+          )}
+          <p>
+            {one ? <b>{one.title}</b> : entries.length + ' tasks'} will go on the Day list for {name(day)}.
+          </p>
+          {alerts.length > 0 && (
+            <p>
+              Moving {alerts.length === 1 ? 'this session' : alerts.length + ' sessions'} removes{' '}
+              {alerts.length === 1 ? 'its' : 'their'} session alerts. Any original Day list reminders will be kept.
+            </p>
+          )}
+        </>
+      ),
+      accept,
+    })
+  }
+  function dropPlan(entry: Entry, day: number, time: number | null, before?: string) {
+    if (busy) return
+    if (time === null) return offer([entry], day, before, true)
+    move(entry.i, entry.p, day, time, undefined, { once: true })
+  }
   const shortcutsForWork: Shortcuts = {
     busy,
     skip,
     defaults: settings.defaults,
     day(entry, day) {
-      const { i } = entry
-      const start = today
-      const accept = () => void saveDayList({ day, tasks: [entry] }, start)
-      if (i.due === null || day <= i.due) return accept()
-      confirm({
-        title: 'Work falls after the deadline',
-        action: 'Keep deadline and continue',
-        body: (
-          <>
-            <p>
-              <b>{i.title}</b> is due {name(i.due)}. This puts it on the Day list for {name(day)}.
-            </p>
-            <p>The due date and its reminder will stay the same.</p>
-          </>
-        ),
-        accept,
-      })
+      offer([entry], day)
     },
     more(entry) {
       options(null)
@@ -1175,9 +1283,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         ...current,
         plans: current.plans.map((x) => (x.id === seriesKey(p) ? { ...x, finished: !x.finished } : x)),
       },
-      p.finished ? 'Session reopened' : 'Session finished',
+      isRoutine(p)
+        ? p.finished
+          ? 'Day entry reopened'
+          : 'Day entry completed'
+        : p.finished
+          ? 'Session reopened'
+          : 'Session finished',
       undefined,
-      { occurrence: p, alert },
+      { occurrence: p, alert, once: true },
     )
   }
   function shift(i: Item, p: Plan, delta: number) {
@@ -1196,7 +1310,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     options({
       i,
       alert: sourceAlert(i),
-      canSelect: selectable(i, context.placement),
+      canSelect: context.planningDay === undefined && selectable(i, context.placement),
       anchor: trigger instanceof HTMLElement && trigger.closest('main') ? trigger : undefined,
       ...context,
     })
@@ -1463,6 +1577,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     deleteTask,
     reschedule: shortcutsForWork.more,
+    offer,
     openView,
     defer,
     newList: (previous) => {
@@ -1489,16 +1604,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     order: async (rows, i, dest) => {
       if (!rows.includes(i) || !rows.includes(dest) || i === dest) return
       const dated = main === 'Day'
-      const day = dated ? { day: agendaDay } : undefined
-      if (dated ? doneOn(i, day) !== doneOn(dest, day) : main !== 'Lists' || !lists.includes(selected)) return
+      const day = dated ? dayEntry(i, agendaDay) : undefined
+      if (
+        dated
+          ? doneOn(i, day) !== doneOn(dest, dayEntry(dest, agendaDay))
+          : main !== 'Lists' || !lists.includes(selected)
+      )
+        return
       if ([i, dest].some((row) => items.find((x) => x.id === row.id)?.revision !== row.revision)) {
         close()
         return notify('The list changed. Check the order and try again.')
       }
-      const id = (task: Item) =>
-        dated ? task.plans.find((p) => p.start === null && p.day === agendaDay)?.id : task.id
-      const target = id(i),
-        neighbor = id(dest)
+      const other = dated ? dayEntry(dest, agendaDay) : undefined
+      const target = dated ? day && seriesKey(day) : i.id
+      const neighbor = dated ? other && seriesKey(other) : dest.id
       if (!target || !neighbor) return
       // Neighbors in a sorted list say nothing about the manual order.
       if (!dated && listState.current.sort) return notify('Return to manual order to move tasks up or down.')
@@ -1506,7 +1625,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       const message = dated ? 'Day list order updated' : 'Task order updated'
       if (
         !(await persist(library, message, {
-          reorder: { kind: dated ? 'day_entry' : 'task', target, neighbor, edge },
+          reorder: {
+            kind: dated ? 'day_entry' : 'task',
+            target,
+            neighbor,
+            edge,
+            occurrence: day?.series ? day.day : undefined,
+          },
         }))
       )
         return
@@ -1559,7 +1684,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     finish({ i, p, primary }: AlertWork, alarm: Alarm, whole?: boolean) {
       // The save checks this again. Another device can still handle it first.
       const alert = { id: alarm.id, at: alarm.at }
-      if (!whole && alarm.kind === 'session' && p) finish(i, p, alert)
+      if (!whole && p && (alarm.kind === 'session' || isRoutine(p))) finish(i, p, alert)
       else if (whole || primary) complete(i, undefined, alert)
     },
     reschedule({ i, p }: AlertWork, { id, at }: Alarm) {
@@ -1711,18 +1836,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   if (screen === 'appearance') modal = <Appearance close={close} />
   if (screen === 'access') modal = <Access close={close} />
   if (screen === 'settings') modal = <PlanningPreferences close={close} open={popup} />
-  if (screen === 'attention')
+  if (screen === 'review')
     modal = (
-      <Dialog title="Needs attention" close={close} dismissOnBackdrop>
-        <Attention
-          late={late}
-          missed={missed}
-          zone={zone}
-          actions={shortcutsForWork}
-          edit={open}
-          save={(review) => saveDayList(review, today)}
-        />
-      </Dialog>
+      <Bulk
+        defaults={settings.defaults}
+        entries={planning.get(today)?.review ?? []}
+        zone={zone}
+        busy={busy}
+        close={close}
+        save={(review) => saveDayList(review, today)}
+      />
     )
   if (screen === 'search')
     modal = (
@@ -1951,25 +2074,39 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         shortcuts={shortcutsForWork}
       />
     )
-  const attention = (late.length > 0 || missed.length > 0) && (
-    <button
-      className="attentionButton"
-      onClick={() => popup('attention')}
-      title="Review deadlines and missed plans"
-    >
-      {late.length > 0 && (
-        <span className="state red">
-          <Flag />
-          {late.length} overdue
-        </span>
-      )}
-      {missed.length > 0 && (
-        <span className="state amber">
-          <Clock3 />
-          {missed.length} {missed.some((x) => x.p.start === null) ? 'unfinished' : 'missed'}
-        </span>
-      )}
-    </button>
+  const shelf = (date: number, week = false) => (
+    <PlanningShelf
+      o={organizer}
+      device={catalog.device_id}
+      date={date}
+      week={week}
+      showSource={settings.showListNames && !activeList}
+      sections={planning.get(date)?.sections ?? []}
+      shortcuts={shortcutsForWork}
+      review={() => popup('review')}
+      drop={dropPlan}
+      preview={(i, p, d, t) =>
+        t === null && p?.start != null
+          ? alertTimes(p, i, settings.defaults).length
+            ? 'Removes session alerts'
+            : ''
+          : actions.preview(i, p, d, t)
+      }
+      check={(i, d) => {
+        if (i.dueRepeat && i.due !== null && d > i.due && d !== today) {
+          confirm({
+            title: 'Complete the current deadline?',
+            action: 'Complete ' + datedLabel(i.due),
+            body: (
+              <p>
+                {i.title} still has a deadline on {name(i.due)}. This check completes that date first.
+              </p>
+            ),
+            accept: () => complete(i),
+          })
+        } else complete(i)
+      }}
+    />
   )
   const label =
     layout === 'Day'
@@ -2143,7 +2280,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               showSource={settings.showListNames && !activeList}
               taskFilter={dayFilter}
               setTaskFilter={setDayFilter}
-              attention={attention}
+              planning={shelf(agendaDay)}
             />
           ) : (
             <>
@@ -2175,7 +2312,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                     </IconButton>
                   </div>
                 )}
-                {!mobile && attention}
                 <div className="segment" role="group" aria-label="Calendar range">
                   {(mobile ? ['Day', 'Week'] : ['Day', '5 days', 'Week']).map((m) => (
                     <button key={m} aria-pressed={layout === m} onClick={() => switchMode(m as Mode)}>
@@ -2208,17 +2344,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                       </IconButton>
                     </div>
                   )}
-                  {attention && (
-                    <div className="attentionMobile">
-                      {attention}
-                      <button aria-label="Review issues" onClick={() => popup('attention')}>
-                        <ArrowRight />
-                      </button>
-                    </div>
-                  )}
                 </>
               )}
+              {layout === 'Day' && shelf(day)}
               <Schedule
+                planning={{ count: (d) => planning.get(d)?.count ?? 0, panel: (d) => shelf(d, true) }}
                 pane={calendarPane}
                 setPane={(calendarPane) => {
                   setShowBoth(false)
@@ -2281,7 +2411,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           edit={() => open(rescheduling.i, rescheduling.p)}
           schedule={() => {
             const { i, p } = rescheduling
-            open(i, p, p ? { suggestTime: p.start === null } : { newSession: suggestSession(items, today) })
+            open(
+              i,
+              p,
+              p
+                ? { suggestTime: p.start === null }
+                : { newSession: suggestSession(items, rescheduling.planningDay ?? today) },
+            )
           }}
           move={(d, t, reminder) => {
             if (readClock(zone).day !== rescheduling.day) return notify('The day changed. Review the dates again.')

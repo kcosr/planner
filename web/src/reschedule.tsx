@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { AlarmClock, CalendarDays, CheckCheck, Clock3, Ellipsis, FastForward, Flag, Pencil } from 'lucide-react'
+import { CalendarDays, Clock3, Ellipsis, Pencil } from 'lucide-react'
 import { useFormDraft, type FormDraft } from './store'
 import { Dialog } from './app/ui'
 import {
@@ -7,7 +7,6 @@ import {
   clock,
   clockLabel,
   dateLabel,
-  datedLabel,
   freeTime,
   fromISO,
   iso,
@@ -25,7 +24,7 @@ import {
   type Plan,
 } from './calendar'
 
-import { repeatSummary, settled, skipTo } from './deadlines'
+import { settled } from './deadlines'
 
 export type DaySelection = { day: number; tasks: Entry[]; draft?: FormDraft }
 export type Shortcuts = {
@@ -36,23 +35,7 @@ export type Shortcuts = {
   busy: boolean
 }
 
-type Group = Entry & { older: Plan[] }
-
-function groups(late: Item[], missed: { i: Item; p: Plan }[]) {
-  const result = new Map<string, Group>()
-  for (const i of late) result.set(i.id, { i, older: [] })
-  // Missed is chronological. Only the newest missed placement is suggested
-  // for a task. Earlier occurrences are still individually addressable.
-  for (const { i, p } of missed) {
-    const entry = result.get(i.id)
-    if (!entry) result.set(i.id, { i, p, older: [] })
-    else {
-      if (entry.p) entry.older.push(entry.p)
-      entry.p = p
-    }
-  }
-  return [...result.values()]
-}
+import type { Group } from './planning'
 
 // A settled Day entry would open under Done with its clock reminder silent.
 // Timed sessions remain independent work and can still be moved to this date.
@@ -181,7 +164,7 @@ export function validDay(value: string) {
   return day >= today && day <= lastDate ? day : undefined
 }
 
-function Bulk({
+export function Bulk({
   entries,
   defaults,
   zone,
@@ -302,106 +285,7 @@ function Bulk({
   )
 }
 
-export function Attention({
-  late,
-  missed,
-  zone,
-  actions,
-  edit,
-  save,
-}: {
-  late: Item[]
-  missed: { i: Item; p: Plan }[]
-  zone: string
-  actions: Shortcuts
-  edit: (i: Item, p?: Plan) => void
-  save: (review: DaySelection) => void
-}) {
-  const [bulk, review] = useState(false)
-  const entries = groups(late, missed)
-  return (
-    <div className="stack attention">
-      {entries.length ? (
-        <>
-          <button className="primary" disabled={actions.busy} onClick={() => review(true)}>
-            <CheckCheck />
-            Plan multiple tasks
-          </button>
-          <small>
-            Today and Tomorrow put work on the Day list without booking time. Deadlines stay unchanged.
-          </small>
-        </>
-      ) : (
-        <small>Nothing needs attention.</small>
-      )}
-      {entries.map(({ i, p, older }, index) => (
-        <div key={i.id} className="attentionGroup">
-          {index === 0 && late.length > 0 && (
-            <h3>
-              <Flag />
-              Overdue deadlines
-            </h3>
-          )}
-          {index === late.length && (
-            <h3>
-              <AlarmClock />
-              Missed work
-            </h3>
-          )}
-          <div className="reminderRow" role="group" aria-label={i.title}>
-            <button onClick={() => edit(i, p)}>
-              <b>{i.title}</b>
-              {i.due !== null && (
-                <span className={'state ' + (i.due < today ? 'red' : '')}>Due {dateLabel(i.due)}</span>
-              )}
-              <Pencil />
-            </button>
-            {p && (
-              <small className="sourceTime">
-                {source(p)}
-                {p.repeat ? ' · Repeating' : ''}
-              </small>
-            )}
-            <small>{dayEffect({ i, p }, actions.defaults)}</small>
-            <DayShortcuts entry={{ i, p }} actions={actions} />
-            <SkipMissed i={i} actions={actions} />
-            {older.length > 0 && <OlderPlans i={i} older={older} actions={actions} />}
-          </div>
-        </div>
-      ))}
-      {bulk && (
-        <Bulk
-          entries={entries}
-          defaults={actions.defaults}
-          zone={zone}
-          busy={actions.busy}
-          close={() => review(false)}
-          save={save}
-        />
-      )}
-    </div>
-  )
-}
-
-// Only offer this for a fixed schedule. Nothing skips a deadline by itself.
-function SkipMissed({ i, actions }: { i: Item; actions: Shortcuts }) {
-  const next = skipTo(i)
-  if (next === undefined) return null
-  const date = next === today ? 'today' : datedLabel(next)
-  return (
-    <button
-      type="button"
-      className="border skipMissed"
-      disabled={actions.busy}
-      title={repeatSummary(i)}
-      onClick={() => actions.skip(i)}
-    >
-      <FastForward /> Skip missed dates · Due {date}
-    </button>
-  )
-}
-
-function OlderPlans({ i, older, actions }: { i: Item; older: Plan[]; actions: Shortcuts }) {
+export function OlderPlans({ i, older, actions }: { i: Item; older: Plan[]; actions: Shortcuts }) {
   const [open, expand] = useState(false)
   return (
     <details onToggle={(e) => expand(e.currentTarget.open)}>

@@ -175,6 +175,10 @@ pub(super) struct AddDay {
     pub(super) task_id: Uuid,
     /// Local date. Defaults to today in Planner.
     pub(super) day: Option<NaiveDate>,
+    /// Make a repeating Day entry. Requires set_recurrence.
+    repeat: Option<Frequency>,
+    /// Inclusive last repeat date.
+    until: Option<NaiveDate>,
     /// Insert a new entry first on this date. Existing entries keep their position.
     #[serde(default)]
     pub(super) at_top: bool,
@@ -187,6 +191,14 @@ pub(super) struct MoveDay {
     /// Day entry ID and revision.
     id: Uuid,
     expected_revision: i64,
+    /// Original occurrence date. Required with a series.
+    occurrence: Option<NaiveDate>,
+    /// Required for a series.
+    scope: Option<Scope>,
+    /// New UUID for a single occurrence or future split.
+    exception_id: Option<Uuid>,
+    /// Optionally change the repeat rule at the same time (future or all).
+    rule: Option<RuleEdit>,
     day: NaiveDate,
     confirm_past_due: Option<Deadline>,
 }
@@ -213,9 +225,17 @@ pub(super) struct Schedule {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ConvertDay {
-    /// Day entry to convert. The plan keeps its ID.
+    /// Day entry to convert.
     id: Uuid,
     expected_revision: i64,
+    /// Original occurrence date. Required with a series.
+    occurrence: Option<NaiveDate>,
+    /// Required for a series.
+    scope: Option<Scope>,
+    /// New UUID for a single occurrence or future split.
+    exception_id: Option<Uuid>,
+    /// Optionally change the repeat rule at the same time (future or all).
+    rule: Option<RuleEdit>,
     /// Defaults to the entry's date.
     day: Option<NaiveDate>,
     /// Local start (HH:MM).
@@ -296,7 +316,7 @@ pub(super) struct Finish {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub(super) struct RemoveSession {
+pub(super) struct RemovePlan {
     id: Uuid,
     expected_revision: i64,
     /// Original local date. Required for a series.
@@ -322,7 +342,7 @@ pub(super) struct DeleteEvent {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Recurrence {
-    /// Timed plan ID and revision.
+    /// Day entry, session or appointment plan ID and revision.
     id: Uuid,
     expected_revision: i64,
     /// Required for edits to an existing series.
@@ -340,7 +360,7 @@ pub(super) struct Recurrence {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ClearRecurrence {
-    /// Plan ID for timed recurrence or task ID for a repeating deadline.
+    /// Plan ID for a repeating plan or task ID for a repeating deadline.
     id: Uuid,
     expected_revision: i64,
 }
@@ -370,7 +390,7 @@ pub(super) fn day_order(data: &Data, day: NaiveDate, at_top: bool) -> Result<i64
         data.items
             .iter()
             .flat_map(|i| &i.plans)
-            .filter(|p| p.day == day && p.start.is_none())
+            .filter(|p| p.on_day_list(day))
             .map(|p| p.order),
         at_top,
     )
@@ -398,18 +418,28 @@ fn add_plan(
 }
 
 pub(super) fn add_to_day_list(a: AddDay, data: &mut Data, ctx: &Context) -> Result<Change> {
+    if a.repeat.is_some() {
+        ctx.require("set_recurrence")?;
+    } else if a.until.is_some() {
+        return Err(Error::invalid("Only a repeating plan has an end date."));
+    }
     let idx = item_index(data, a.task_id)?;
     let task = &data.items[idx];
     if task.event {
         return Err(not_found());
     }
     let day = a.day.unwrap_or_else(|| data.today(ctx.now));
-    if let Some(p) = task
-        .plans
-        .iter()
-        .find(|p| p.day == day && p.start.is_none())
-    {
+    let repeat = a.repeat.map(Frequency::name);
+    if let Some(p) = task.plans.iter().find(|p| p.on_day_list(day)) {
+        if repeat.is_some() && (p.repeat != repeat || p.until != a.until) {
+            return Err(Error::new(
+                "day_entry_exists",
+                "Already planned. Edit the existing Day entry to change its repeat.",
+            ));
+        }
         let mut change = Change::plan(task, p, p.revision);
+        change.day = Some(day);
+        change.series(p, Some(p.revision));
         change.item_revision = Some(task.revision);
         return Ok(change);
     }
@@ -418,8 +448,16 @@ pub(super) fn add_to_day_list(a: AddDay, data: &mut Data, ctx: &Context) -> Resu
         day,
         minutes: 60,
         order: day_order(data, day, a.at_top)?,
+        repeat,
+        until: a.until,
         ..Default::default()
     };
+    if p.repeat.is_some() {
+        // A series may collide later even when its first date is free.
+        let mut proposed = task.clone();
+        proposed.plans.push(p.clone());
+        time::validate_item(&proposed)?;
+    }
     add_plan(data, ctx, idx, p, a.confirm_past_due)
 }
 
@@ -493,8 +531,15 @@ impl Target {
         })
     }
 
-    fn day_entry(data: &Data, id: Uuid, revision: i64) -> Result<Self> {
-        let t = Self::get(data, id, revision, None, None, None)?;
+    pub(super) fn day_entry(
+        data: &Data,
+        id: Uuid,
+        revision: i64,
+        occurrence: Option<NaiveDate>,
+        scope: Option<Scope>,
+        exception_id: Option<Uuid>,
+    ) -> Result<Self> {
+        let t = Self::get(data, id, revision, occurrence, scope, exception_id)?;
         if t.plan.start.is_some() {
             return Err(not_found());
         }
@@ -531,9 +576,12 @@ impl Target {
 
     fn apply(&self, data: &mut Data, ctx: &Context, p: Plan, effect: Effect) -> Result<Change> {
         let original = &data.items[self.i];
-        // Reopening an unfinished occurrence, or setting the same reminder,
-        // should leave the occurrence attached to its series.
-        if self.plan.repeat.is_some() && self.current() == p {
+        // Normally a no-op leaves an occurrence attached. A phone can
+        // explicitly name the single Day entry that later queued steps use,
+        // even when a neighbor moved into the requested position on replay.
+        let named_day =
+            self.plan.start.is_none() && self.scope == Scope::Once && self.exception_id.is_some();
+        if self.plan.repeat.is_some() && self.current() == p && !named_day {
             if self.exception_id.is_some() {
                 return Err(Error::invalid(
                     "The requested change has no effect, so there is no new record for exception_id.",
@@ -550,7 +598,16 @@ impl Target {
         if let Some(id) = self.exception_id {
             splits.last_mut().expect("nonempty replacement").id = id;
         }
-        let next = splits.last().expect("nonempty replacement");
+        let next = splits.last_mut().expect("nonempty replacement");
+        let bystanders = if next.routine
+            && self.day == next.day
+            && self.plan.order == next.order
+            && self.plan.repeat.is_some()
+        {
+            catalog::keep_day_position(data, &self.current(), next)?
+        } else {
+            Default::default()
+        };
         let day = if time::occurs(next, day) {
             day
         } else {
@@ -566,17 +623,18 @@ impl Target {
             changed(self.plan.revision, changed_plan, ctx),
         );
         change.item_revision = Some(changed(original.revision, changed_plan, ctx));
+        let start = next.start;
+        let minutes = next.minutes;
         let retained = splits.iter().find(|part| part.id == self.plan.id);
         change.series(
             &self.plan,
             retained.map(|part| changed(self.plan.revision, part != &self.plan, ctx)),
         );
         change.day = Some(day);
-        let start = next.start;
-        let minutes = next.minutes;
         item.plans.splice(self.j..=self.j, splits);
         time::validate_item(&item)?;
         data.items[self.i] = item;
+        catalog::apply_day_keys(data, bystanders);
         if let Some(t) = start {
             change = change.advisory(data, ctx, day, t, minutes);
         }
@@ -605,8 +663,20 @@ impl Target {
 }
 
 pub(super) fn move_day_entry(a: MoveDay, data: &mut Data, ctx: &Context) -> Result<Change> {
-    let t = Target::day_entry(data, a.id, a.expected_revision)?;
+    RuleEdit::authorize(a.rule.as_ref(), ctx)?;
+    let t = Target::day_entry(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        a.scope,
+        a.exception_id,
+    )?;
     let mut p = t.current();
+    if p.finished && p.day != a.day {
+        return Err(Error::invalid("Reopen this occurrence before moving it."));
+    }
+    RuleEdit::apply(a.rule, &mut p, t.scope)?;
     if p.day != a.day {
         p.day = a.day;
         p.order = day_order(data, a.day, false)?;
@@ -614,15 +684,34 @@ pub(super) fn move_day_entry(a: MoveDay, data: &mut Data, ctx: &Context) -> Resu
     t.move_to(data, ctx, p, a.confirm_past_due)
 }
 
-pub(super) fn remove_from_day_list(a: Edit, data: &mut Data, ctx: &Context) -> Result<Change> {
-    Target::day_entry(data, a.id, a.expected_revision)?.remove(data, ctx)
+pub(super) fn remove_from_day_list(
+    a: RemovePlan,
+    data: &mut Data,
+    ctx: &Context,
+) -> Result<Change> {
+    Target::day_entry(data, a.id, a.expected_revision, a.occurrence, a.scope, None)?
+        .remove(data, ctx)
 }
 
 pub(super) fn schedule_day_entry(a: ConvertDay, data: &mut Data, ctx: &Context) -> Result<Change> {
     ctx.require("remove_from_day_list")?;
     ctx.require("schedule_session")?;
-    let t = Target::day_entry(data, a.id, a.expected_revision)?;
+    RuleEdit::authorize(a.rule.as_ref(), ctx)?;
+    let t = Target::day_entry(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        a.scope,
+        a.exception_id,
+    )?;
     let mut p = t.current();
+    if p.finished {
+        return Err(Error::invalid(
+            "Reopen this occurrence before converting it.",
+        ));
+    }
+    RuleEdit::apply(a.rule, &mut p, t.scope)?;
     p.day = a.day.unwrap_or(p.day);
     p.start = Some(parse_clock(&a.start)?);
     p.minutes = a.minutes.unwrap_or(60);
@@ -680,12 +769,7 @@ pub(super) fn move_session_to_day_list(
 }
 
 fn reschedule(a: Reschedule, data: &mut Data, ctx: &Context, event: bool) -> Result<Change> {
-    if let Some(rule) = &a.rule {
-        ctx.require(match rule {
-            RuleEdit::Set { .. } => "set_recurrence",
-            RuleEdit::Remove => "delete_recurrence",
-        })?;
-    }
+    RuleEdit::authorize(a.rule.as_ref(), ctx)?;
     let t = Target::get(
         data,
         a.id,
@@ -703,8 +787,22 @@ fn reschedule(a: Reschedule, data: &mut Data, ctx: &Context, event: bool) -> Res
     if let Some(minutes) = a.minutes {
         p.minutes = minutes;
     }
-    if let Some(rule) = a.rule {
-        if t.scope == Scope::Once || p.finished {
+    RuleEdit::apply(a.rule, &mut p, t.scope)?;
+    t.move_to(data, ctx, p, a.confirm_past_due)
+}
+
+impl RuleEdit {
+    fn authorize(rule: Option<&Self>, ctx: &Context) -> Result<()> {
+        match rule {
+            Some(Self::Set { .. }) => ctx.require("set_recurrence"),
+            Some(Self::Remove) => ctx.require("delete_recurrence"),
+            None => Ok(()),
+        }
+    }
+
+    fn apply(rule: Option<Self>, p: &mut Plan, scope: Scope) -> Result<()> {
+        let Some(rule) = rule else { return Ok(()) };
+        if scope == Scope::Once || p.finished {
             return Err(Error::invalid(
                 "Change a repeat rule on an open block with scope future or all.",
             ));
@@ -721,8 +819,8 @@ fn reschedule(a: Reschedule, data: &mut Data, ctx: &Context, event: bool) -> Res
                 p.until = None;
             }
         }
+        Ok(())
     }
-    t.move_to(data, ctx, p, a.confirm_past_due)
 }
 
 pub(super) fn reschedule_session(a: Reschedule, data: &mut Data, ctx: &Context) -> Result<Change> {
@@ -748,6 +846,33 @@ fn mark_finished(a: Finish, data: &mut Data, ctx: &Context, finished: bool) -> R
     t.update(data, ctx, p)
 }
 
+fn check_day(a: Finish, data: &mut Data, ctx: &Context, finished: bool) -> Result<Change> {
+    let t = Target::day_entry(
+        data,
+        a.id,
+        a.expected_revision,
+        a.occurrence,
+        Some(Scope::Once),
+        a.exception_id,
+    )?;
+    let mut p = t.current();
+    if !p.routine() {
+        return Err(Error::invalid(
+            "Choose an occurrence of a repeating Day entry.",
+        ));
+    }
+    p.finished = finished;
+    t.update(data, ctx, p)
+}
+
+pub(super) fn finish_day_entry(a: Finish, data: &mut Data, ctx: &Context) -> Result<Change> {
+    check_day(a, data, ctx, true)
+}
+
+pub(super) fn reopen_day_entry(a: Finish, data: &mut Data, ctx: &Context) -> Result<Change> {
+    check_day(a, data, ctx, false)
+}
+
 pub(super) fn finish_session(a: Finish, data: &mut Data, ctx: &Context) -> Result<Change> {
     mark_finished(a, data, ctx, true)
 }
@@ -756,11 +881,7 @@ pub(super) fn reopen_session(a: Finish, data: &mut Data, ctx: &Context) -> Resul
     mark_finished(a, data, ctx, false)
 }
 
-pub(super) fn unschedule_session(
-    a: RemoveSession,
-    data: &mut Data,
-    ctx: &Context,
-) -> Result<Change> {
+pub(super) fn unschedule_session(a: RemovePlan, data: &mut Data, ctx: &Context) -> Result<Change> {
     let t = Target::get(data, a.id, a.expected_revision, a.occurrence, a.scope, None)?;
     t.timed(data, false)?;
     t.remove(data, ctx)
@@ -810,9 +931,9 @@ pub(super) fn set_recurrence(a: Recurrence, data: &mut Data, ctx: &Context) -> R
         a.exception_id,
     )?;
     let mut p = t.current();
-    if p.start.is_none() || t.scope == Scope::Once || p.finished {
+    if t.scope == Scope::Once || p.finished {
         return Err(Error::invalid(
-            "Choose a timed block and scope future or all.",
+            "Choose an open plan and scope future or all.",
         ));
     }
     p.repeat = Some(a.repeat.name());

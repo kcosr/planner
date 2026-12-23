@@ -63,6 +63,48 @@ fn between(p: &Plan, from: NaiveDate, to: NaiveDate) -> impl Iterator<Item = Nai
         .filter(move |day| *day >= from && !skip.contains(day))
 }
 
+/// Whether two repeating Day entries share any actual date. Test the
+/// sparser rule against the other, starting at the later root. Weekly
+/// weekdays and monthly anchors can rule out a match without enumerating
+/// an endless pair. Different anchors from the 28th on can meet in February.
+pub(super) fn intersect(a: &Plan, b: &Plan) -> bool {
+    let first = a.day.max(b.day);
+    let last = a
+        .until
+        .into_iter()
+        .chain(b.until)
+        .min()
+        .unwrap_or_else(|| NaiveDate::from_ymd_opt(9999, 12, 31).unwrap());
+    if first > last {
+        return false;
+    }
+    let frequency = |p: &Plan| match p.repeat.as_deref() {
+        Some("weekly") => 7,
+        Some("monthly") => 30,
+        _ => 1,
+    };
+    let (a, b) = if frequency(a) < frequency(b) {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    if a.repeat == b.repeat {
+        if a.repeat.as_deref() == Some("weekly") && a.day.weekday() != b.day.weekday() {
+            return false;
+        }
+        if a.repeat.as_deref() == Some("monthly") {
+            let x = a.month_anchor.unwrap_or(a.day.day());
+            let y = b.month_anchor.unwrap_or(b.day.day());
+            if x != y && x.min(y) < 28 {
+                // The initial occurrence always uses its explicit start day.
+                return occurs(a, first) && occurs(b, first);
+            }
+        }
+    }
+    let skips: HashSet<_> = b.skip.iter().copied().collect();
+    between(a, first, last).any(|d| !skips.contains(&d) && matches_rule(b, d))
+}
+
 pub fn next_occurrence(p: &Plan, from: NaiveDate) -> Option<NaiveDate> {
     between(p, from, NaiveDate::MAX).next()
 }
@@ -129,6 +171,10 @@ pub fn split_series(
     }
     if repeating && scope == Scope::Once {
         next.repeat = None;
+        next.routine = root.start.is_none() && next.start.is_none();
+    }
+    if next.start.is_some() || next.repeat.is_some() {
+        next.routine = false;
     }
     if next.repeat.is_none() {
         next.month_anchor = None;
@@ -160,10 +206,10 @@ pub fn split_series(
                 advance(root.day)?
             };
         }
-        // Preserve exceptions by ordinal where the interval hasn't changed.
-        // This matters when a shifted monthly series crosses a short month.
+        // Session exceptions follow the shifted schedule. A Day occurrence
+        // checked on Tuesday is still Tuesday's work after a series edit.
         next.skip.clear();
-        if root.repeat == next.repeat {
+        if root.repeat == next.repeat && (root.start.is_some() || next.start.is_some()) {
             let index = if scope == Scope::All {
                 0
             } else {
@@ -179,8 +225,7 @@ pub fn split_series(
                 }
             }
         } else {
-            // There is no ordinal mapping across different intervals. Do
-            // keep detached dates covered by the new rule so a completed
+            // Keep detached dates covered by the new rule so a completed
             // or moved occurrence does not gain a second, open copy.
             for &d in &root.skip {
                 if (scope == Scope::All || d >= day) && matches_rule(&next, d) {

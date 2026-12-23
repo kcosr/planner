@@ -8,10 +8,11 @@ mod deadlines;
 mod series;
 mod snooze;
 
+pub(crate) use alarms::displayed_alarm;
 pub use alarms::{
     Alarm, alarm, alarms, alarms_with_active, due_minute, imported_overrides, override_cutoff,
-    prune_overrides, prune_overrides_after, reminder_times, restore_overrides, set_override,
-    stale_alert,
+    prune_overrides, prune_overrides_after, rekey_routine, reminder_times, restore_overrides,
+    set_override, stale_alert,
 };
 pub use checks::{clock, validate_item, validate_plan, validate_settings};
 pub use deadlines::{
@@ -74,7 +75,7 @@ pub fn bounds(
 }
 
 pub fn missed(data: &Data, item: &Item, plan: &Plan, day: NaiveDate, now: DateTime<Utc>) -> bool {
-    if item.event || item.done || plan.finished || settled(item, day) {
+    if item.event || item.done || plan.finished || plan.routine() || settled(item, day) {
         return false;
     }
     ended(data, plan, day, now)

@@ -48,6 +48,44 @@ fn task(data: &Data) -> Item {
 }
 
 #[test]
+fn importing_a_day_routine_preserves_checked_dates_and_future_reminders() {
+    let mut phone = plan("UTC", "House");
+    phone.lists[0].name = "Home".into();
+    let mut i = task(&phone);
+    i.plans[0].start = None;
+    i.plans[0].alert = "08:00".into();
+    i.plans.push(Plan {
+        id: Uuid::new_v4(),
+        revision: 3,
+        day: "2027-02-28".parse().unwrap(),
+        minutes: 45,
+        alert: "08:00".into(),
+        routine: true,
+        finished: true,
+        ..Plan::default()
+    });
+    phone.items.push(i);
+    let remote = plan("UTC", "Errand");
+    let mut args = json!({"remote":{"seq":6},"local_seq":8});
+    args["stamp"] = preview(&phone, &remote, &args, None).unwrap()["stamp"].clone();
+    let additions = build(&phone, &remote, &args, None).unwrap();
+    let merged = merge(&remote, &additions, Uuid::new_v4(), 9).unwrap();
+    let row = &merged.items[0];
+    assert!(!row.done);
+    assert!(row.plans[0].routine());
+    assert!(row.plans[1].routine && row.plans[1].finished);
+    let days = time::alarms(
+        &merged,
+        Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
+        Utc.with_ymd_and_hms(2027, 4, 1, 0, 0, 0).unwrap(),
+    )
+    .into_iter()
+    .map(|a| a.day.to_string())
+    .collect::<Vec<_>>();
+    assert_eq!(days, ["2027-01-31", "2027-03-31"]);
+}
+
+#[test]
 fn collision_review_guards_the_preview_and_preserves_phone_controls() {
     let mut phone = plan("UTC", "Straße");
     let mut remote = plan("America/New_York", "STRASSE");

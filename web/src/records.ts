@@ -1,6 +1,19 @@
 import { builtInViews, foldText, nameKey } from './catalogNames.ts'
 import { readSteps, stepCommands, writeSteps, type RawStep } from './checklist.ts'
-import { fromISO, iso, seriesKey, uid, type Entry, type View, type Item, type Plan } from './calendar.ts'
+import {
+  fromISO,
+  iso,
+  nextOccurrence,
+  occurrences,
+  planOrder,
+  plansFor,
+  seriesKey,
+  uid,
+  type Entry,
+  type View,
+  type Item,
+  type Plan,
+} from './calendar.ts'
 import { deadlineSteps, readCompletion, writeCompletion, type DueRepeat, type RawCompletion } from './deadlines.ts'
 
 type Entity = { id: string; revision: number }
@@ -25,6 +38,7 @@ type RawPlan = Entity & {
   minutes: number
   order: number
   finished: boolean
+  routine?: boolean
   alert: string
   carry: string | null
   repeat: Plan['repeat'] | null
@@ -100,8 +114,14 @@ export type SaveOptions = {
   item?: { id: string; value: Item | null }
   appendNote?: { id: string; text: string; url: string }
   addToTop?: 'task' | 'day_entry'
-  dayList?: { day: number; tasks: Entry[] }
-  reorder?: { kind: 'task' | 'list' | 'day_entry'; target: string; neighbor: string; edge: 'before' | 'after' }
+  dayList?: { day: number; tasks: Entry[]; insert?: { neighbor: string; edge: 'before' | 'after' } }
+  reorder?: {
+    kind: 'task' | 'list' | 'day_entry'
+    target: string
+    neighbor: string
+    edge: 'before' | 'after'
+    occurrence?: number
+  }
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
   editList?: Pick<List, 'id' | 'name' | 'color' | 'keep_on_list'>
   allowLate?: boolean
@@ -120,6 +140,7 @@ function readPlan(p: RawPlan): Plan {
     minutes: p.minutes,
     order: p.order,
     finished: p.finished,
+    ...(p.routine && { routine: true }),
     alert: p.alert,
     carry: p.carry ?? undefined,
     repeat: p.repeat ?? undefined,
@@ -137,6 +158,7 @@ function writePlan(p: Plan): RawPlan {
     minutes: Math.round(p.minutes),
     order: p.order,
     finished: p.finished,
+    ...(p.routine && { routine: true }),
     alert: p.alert,
     carry: p.carry ?? null,
     repeat: p.repeat ?? null,
@@ -408,17 +430,22 @@ export function commandsFor(
     const day = iso(options.dayList.day)
     const guard: { id: string; revision: number }[] = []
     const steps: Step[] = []
-    const top = options.addToTop === 'day_entry'
-    const tasks = options.dayList.tasks
+    const { tasks, insert, day: date } = options.dayList
+    const top = !insert && options.addToTop === 'day_entry'
     // A move appends, so place it before the first entry on this date, even
     // when that entry is hidden by the current view. Prepend in reverse order.
     let first =
       top && tasks.some(({ p }) => p)
         ? state.items
-            .flatMap((i) => i.plans.filter((p) => p.start === null && p.day === day))
+            .flatMap((i) =>
+              i.plans.filter(
+                (p) =>
+                  p.start === null && (p.repeat ? occurrences(readPlan(p), date, date).length : p.day === day),
+              ),
+            )
             .sort((a, b) => a.order - b.order || compareIds(a.id, b.id))[0]?.id
         : undefined
-    for (const { i, p } of top ? [...tasks].reverse() : tasks) {
+    for (const { i, p } of top || insert?.edge === 'after' ? [...tasks].reverse() : tasks) {
       const task = index ? index.get(i.id) : state.items.find((x) => x.id === i.id)
       if (!task || task.revision !== i.revision || task.done || task.event)
         throw Error('These tasks changed. Go back and review the latest list.')
@@ -430,7 +457,14 @@ export function commandsFor(
       const id = !p || p.series ? uid() : p.id
       if (p) {
         const target = { id: seriesKey(p), expected_revision: p.revision, day, confirm_past_due }
-        if (p.start === null) steps.push({ name: 'move_day_entry', arguments: target })
+        if (p.start === null)
+          steps.push({
+            name: 'move_day_entry',
+            arguments: {
+              ...target,
+              ...(p.series && { occurrence: iso(p.day), scope: 'once', exception_id: id }),
+            },
+          })
         else
           steps.push({
             name: 'move_session_to_day_list',
@@ -440,17 +474,22 @@ export function commandsFor(
               clear_timed_alert: !!p.alert,
             },
           })
-        if (top && first)
-          steps.push({
-            name: 'reorder_day_entry',
-            arguments: { id, expected_revision: p.series ? 0 : p.revision, before: first },
-          })
       } else {
         steps.push({
           name: 'add_to_day_list',
           arguments: { task_id: task.id, id, day, at_top: top, confirm_past_due },
         })
       }
+      const position = insert
+        ? { [insert.edge]: insert.neighbor }
+        : p && first && top
+          ? { before: first }
+          : undefined
+      if (position)
+        steps.push({
+          name: 'reorder_day_entry',
+          arguments: { id, expected_revision: !p || p.series ? 0 : p.revision, ...position },
+        })
       first = id
     }
     return reviewed({ steps, guard })
@@ -458,7 +497,7 @@ export function commandsFor(
   // Send the selected row and its visible neighbor. Only the database can
   // decide if a rebalance is needed, including hidden rows and tied keys.
   if (options.reorder) {
-    const { kind, target, neighbor, edge } = options.reorder
+    const { kind, target, neighbor, edge, occurrence } = options.reorder
     const lookup = (key: string) => {
       if (kind === 'list') return state.lists.find((l) => l.name === key)
       if (kind === 'task') return index ? index.get(key) : state.items.find((i) => i.id === key)
@@ -472,7 +511,18 @@ export function commandsFor(
     if (!row || !dest || row === dest) throw Error('The order changed. Refresh and try again.')
     return {
       steps: [
-        { name: 'reorder_' + kind, arguments: { id: row.id, expected_revision: row.revision, [edge]: dest.id } },
+        {
+          name: 'reorder_' + kind,
+          arguments: {
+            id: row.id,
+            expected_revision: row.revision,
+            [edge]: dest.id,
+            ...(kind === 'day_entry' &&
+              'repeat' in row &&
+              row.repeat &&
+              occurrence !== undefined && { occurrence: iso(occurrence), exception_id: uid() }),
+          },
+        },
       ] as Step[],
       guard: [],
     }
@@ -628,7 +678,7 @@ export function commandsFor(
       if (!newPlan) {
         const choice = sel ? { occurrence: iso(sel.day), scope: sel.scope } : {}
         if (i.event) add('delete_event', { ...ref, plan_id: p.id, ...choice })
-        else if (p.start === null) add('remove_from_day_list', planRef)
+        else if (p.start === null) add('remove_from_day_list', { ...planRef, ...choice })
         else add('unschedule_session', { ...planRef, ...choice })
         continue
       }
@@ -636,14 +686,26 @@ export function commandsFor(
       // apply to the resulting plan, in this same transaction, before the
       // server stamps the new revisions. A new exception starts at revision 0.
       let currentRef = planRef
-      let day = sel ? iso(sel.day) : p.day
+      const chosen = sel ? iso(sel.day) : p.day
+      let day = chosen
       let alert = p.alert,
         carry = p.carry ?? ''
       let scope = sel?.scope ?? 'all'
       let exception = sel?.exceptionId
       let repeats = !!p.repeat
+      const revised = sel && i.plans.find((x) => x.id === (sel.exceptionId ?? p.id))
+      let followUp = false
       function target(withScope = true) {
-        return repeats ? { occurrence: day, exception_id: exception, ...(withScope ? { scope } : {}) } : {}
+        if (!repeats) return {}
+        // After a change of frequency the selected date may no longer
+        // occur. Address the whole series' reminders by a real date in
+        // the revised rule. Finish still acts only on the selected date.
+        const first = followUp && withScope && revised ? nextOccurrence(readPlan(revised)) : undefined
+        return {
+          occurrence: first ? iso(first.day) : day,
+          exception_id: exception,
+          ...(withScope ? { scope } : {}),
+        }
       }
       function applied() {
         if (exception) currentRef = { id: exception, expected_revision: 0 }
@@ -651,21 +713,31 @@ export function commandsFor(
         day = newPlan!.day
         scope = 'all'
         exception = undefined
+        followUp = true
       }
+      const ruleChanged = scope !== 'once' && (p.repeat !== newPlan.repeat || p.until !== newPlan.until)
+      const rule = !ruleChanged
+        ? undefined
+        : newPlan.repeat
+          ? { action: 'set', repeat: newPlan.repeat, until: newPlan.until }
+          : { action: 'remove' }
       if (p.start === null) {
         if (newPlan.start !== null) {
           add('schedule_day_entry', {
             ...currentRef,
+            ...target(),
             day: newPlan.day,
             start: slot(newPlan).start,
             minutes: newPlan.minutes,
+            rule,
           })
           carry = alert
           alert = ''
-          if (newPlan.repeat)
-            add('set_recurrence', { ...currentRef, repeat: newPlan.repeat, until: newPlan.until })
           applied()
-        } else if (newPlan.day !== p.day) add('move_day_entry', { ...currentRef, day: newPlan.day })
+        } else if (newPlan.day !== day || ruleChanged) {
+          add('move_day_entry', { ...currentRef, ...target(), day: newPlan.day, rule })
+          applied()
+        }
       } else if (newPlan.start === null) {
         // The server checks that this is an open session and restores
         // any carried clock. Treat a further clock edit as a separate step.
@@ -678,14 +750,10 @@ export function commandsFor(
         alert = carry
         carry = ''
         applied()
+        if (!p.repeat && newPlan.repeat)
+          add('set_recurrence', { ...currentRef, repeat: newPlan.repeat, until: newPlan.until })
       } else {
-        const ruleChanged = scope !== 'once' && (p.repeat !== newPlan.repeat || p.until !== newPlan.until)
         if (day !== newPlan.day || p.start !== newPlan.start || p.minutes !== newPlan.minutes || ruleChanged) {
-          const rule = !ruleChanged
-            ? undefined
-            : newPlan.repeat
-              ? { action: 'set', repeat: newPlan.repeat, until: newPlan.until }
-              : { action: 'remove' }
           add(i.event ? 'reschedule_event' : 'reschedule_session', {
             ...currentRef,
             ...target(),
@@ -698,7 +766,8 @@ export function commandsFor(
         }
       }
       if (newPlan.finished !== p.finished) {
-        add(newPlan.finished ? 'finish_session' : 'reopen_session', { ...currentRef, ...target(false) })
+        const action = newPlan.start === null ? 'day_entry' : 'session'
+        add((newPlan.finished ? 'finish_' : 'reopen_') + action, { ...currentRef, ...target(false) })
         applied()
       }
       if (newPlan.alert !== alert) {
@@ -708,15 +777,20 @@ export function commandsFor(
       if ((newPlan.carry ?? '') !== carry && newPlan.start !== null) {
         adjust('carried_clock', currentRef, newPlan.carry ?? '', target())
       }
-      if (newPlan.start === null && (p.order !== newPlan.order || p.start !== null || p.day !== newPlan.day)) {
-        const same = lib.items
-          .flatMap((x) => x.plans)
-          .filter((x) => x.start === null && iso(x.day) === newPlan.day)
-          .sort((a, b) => a.order - b.order)
+      if (
+        newPlan.start === null &&
+        (!newPlan.repeat || sel?.scope === 'once') &&
+        (p.order !== newPlan.order || p.start !== null || chosen !== newPlan.day)
+      ) {
+        const date = fromISO(newPlan.day)
+        const same = plansFor(lib.items, date, date)
+          .map(({ p }) => p)
+          .filter((x) => x.start === null)
+          .sort(planOrder)
         position(
           'reorder_day_entry',
           { id: sel?.exceptionId ?? p.id, expected_revision: sel?.exceptionId ? 0 : p.revision },
-          same.map((x) => x.id),
+          same.map(seriesKey),
         )
       }
     }
@@ -724,7 +798,13 @@ export function commandsFor(
       if (handled.has(p.id)) continue
       if (!i.event) {
         if (p.start === null)
-          add('add_to_day_list', { task_id: id, id: p.id, day: p.day, at_top: options.addToTop === 'day_entry' })
+          add('add_to_day_list', {
+            task_id: id,
+            id: p.id,
+            day: p.day,
+            at_top: options.addToTop === 'day_entry',
+            ...(p.repeat && { repeat: p.repeat, until: p.until }),
+          })
         else add('schedule_session', { task_id: id, id: p.id, ...slot(p) })
       } else if (old || p !== i.plans[0]) {
         throw Error('Add additional appointments separately.')

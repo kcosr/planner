@@ -2,7 +2,7 @@ use crate::model::{Data, Error, Item, Plan, Result};
 use chrono::{DateTime, Datelike, NaiveDate};
 use chrono_tz::Tz;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Minutes after midnight for a 24-hour HH:MM string.
 pub fn clock(value: &str) -> Option<i32> {
@@ -54,6 +54,11 @@ fn validate_anchor(anchor: Option<u32>, monthly: bool) -> Result<()> {
 
 pub fn validate_plan(plan: &Plan) -> Result<()> {
     validate_date(plan.day)?;
+    if plan.routine && (plan.start.is_some() || plan.repeat.is_some()) {
+        return Err(Error::invalid(
+            "Only a detached Day list occurrence can carry a routine marker.",
+        ));
+    }
     if let Some(start) = plan.start {
         if !(0..1440).contains(&start) || !(1..=1440 - start).contains(&plan.minutes) {
             return Err(Error::invalid(
@@ -71,14 +76,14 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
             ));
         }
     } else {
-        if plan.finished {
+        if plan.finished && !plan.routine {
             return Err(Error::invalid(
-                "Only a timed session can be marked finished.",
+                "Only a single routine occurrence can have its own Day list check mark.",
             ));
         }
-        if plan.repeat.is_some() || plan.carry.as_ref().is_some_and(|v| !v.is_empty()) {
+        if plan.carry.as_ref().is_some_and(|v| !v.is_empty()) {
             return Err(Error::invalid(
-                "A Day list entry has one date and one optional clock reminder.",
+                "A Day list entry has one optional clock reminder.",
             ));
         }
         if !plan.alert.is_empty() && clock(&plan.alert).is_none() {
@@ -117,7 +122,7 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
         Some(_) => return Err(Error::invalid("Choose daily, weekly or monthly.")),
         None if plan.until.is_some() || !plan.skip.is_empty() => {
             return Err(Error::invalid(
-                "Only repeating time blocks have an end date or skipped dates.",
+                "Only repeating plans have an end date or skipped dates.",
             ));
         }
         None => {}
@@ -170,7 +175,8 @@ pub fn validate_item(item: &Item) -> Result<()> {
             return Err(Error::invalid("Each completion needs its own identifier."));
         }
     }
-    let mut untimed = HashSet::new();
+    let mut single_days = BTreeSet::new();
+    let mut series = Vec::new();
     for plan in &item.plans {
         validate_plan(plan)?;
         if item.event && (plan.start.is_none() || plan.finished) {
@@ -178,14 +184,36 @@ pub fn validate_item(item: &Item) -> Result<()> {
                 "An event time requires a start and cannot be marked finished.",
             ));
         }
-        if plan.start.is_none() && !untimed.insert(plan.day) {
-            return Err(Error::new(
-                "day_entry_exists",
-                "This task is already on that day's list.",
-            ));
+        if plan.start.is_none() {
+            if plan.repeat.is_some() {
+                series.push(plan);
+            } else if !single_days.insert(plan.day) {
+                return Err(day_entry_exists());
+            }
+        }
+    }
+    for (n, &plan) in series.iter().enumerate() {
+        // Checking off a routine adds one skip and one detached entry. Index
+        // those skips once, even for a daily task with years of history.
+        let skips: HashSet<_> = plan.skip.iter().copied().collect();
+        if single_days
+            .range(plan.day..=plan.until.unwrap_or(NaiveDate::MAX))
+            .any(|d| !skips.contains(d) && super::series::matches_rule(plan, *d))
+            || series[..n]
+                .iter()
+                .any(|other| super::series::intersect(plan, other))
+        {
+            return Err(day_entry_exists());
         }
     }
     Ok(())
+}
+
+fn day_entry_exists() -> Error {
+    Error::new(
+        "day_entry_exists",
+        "This task is already on that day's list.",
+    )
 }
 
 pub fn validate_settings(data: &Data) -> Result<()> {

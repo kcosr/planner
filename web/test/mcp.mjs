@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 7)
+assert.equal(catalog.version, 8)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind !== 'delete')
@@ -759,6 +759,24 @@ async function checkDelete(agent, { work, atlas, brief, home }) {
   assert.deepEqual([...ambiguous.details.candidates].sort(), [brief.id, second.id].sort())
 }
 
+async function checkDayRoutine({ write, call }, { home }) {
+  const task = await write('create_task', { title: 'Replace cat water', list_id: home.id })
+  const cycle = await write('add_to_day_list', { task_id: task.id, day: '2027-01-11', repeat: 'daily' })
+  const date = '2027-01-12'
+  const entry = async (date) => (await call('get_day_list', { date })).rows.find((r) => r.item_id === task.id)
+  const scheduled = (await entry(date)).schedule
+  assert.equal(scheduled.routine, true)
+  assert.deepEqual((await call('get_day_entry', { id: scheduled.occurrence_id })).schedule, scheduled)
+  const args = { ...edit(cycle), occurrence: date, operation_id: randomUUID() }
+  const done = await write('finish_day_entry', args)
+  assert.deepEqual(await write('finish_day_entry', args), done)
+  assert.equal((await entry(date)).done, true)
+  assert.equal((await entry('2027-01-13')).done, false)
+  assert.equal((await call('get_task', { id: task.id })).done, false)
+  await write('reopen_day_entry', edit(done))
+  assert.equal((await entry(date)).done, false)
+}
+
 async function checkRecurring({ write, call }, { faq }) {
   const span = { item_id: faq.id, from: '2027-01-11', to: '2027-01-25' }
   const series = await write('schedule_session', {
@@ -1114,6 +1132,7 @@ async function run() {
   await checkLinks(planner, reader, week)
   await checkRepeatingDeadline(planner, all)
   await checkChecklists(planner)
+  await checkDayRoutine(planner, week)
   // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
   const replacement = await agent('Replacement', { preset: 'write' }, writes)
   const detail = { id: week.brief.id }

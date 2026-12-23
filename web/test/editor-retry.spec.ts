@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, test, type Planner } from './fixture'
+import { expect, planMultipleTasks, test, type Planner } from './fixture'
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
@@ -79,9 +79,7 @@ for (const action of ['Retry', 'Resubmit']) {
     for (const title of ['Send invoice', 'Check payment'])
       await planner.op('create_task', { list_id, title, due: '2024-01-01' })
     await button(page.getByRole('navigation', { name: 'Main' }), 'Day').click()
-    await button(page, '2 overdue').click()
-    await button(dialog(page, 'Needs attention'), 'Plan multiple tasks').click()
-    const editor = dialog(page, 'Plan multiple tasks')
+    const editor = await planMultipleTasks(page, 'Overdue (2)')
     const today = new Date().toISOString().slice(0, 10)
     const save = button(editor, 'Bring 2 to Today')
     const confirm = await loseSave(page, save)

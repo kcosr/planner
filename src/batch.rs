@@ -157,7 +157,8 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
         check_group(data, ctx, &group, &req.guard)?;
     }
     if let Some(shown) = req.alert
-        && !time::alarm(data, &shown.id).is_some_and(|a| a.at == shown.at)
+        && !time::displayed_alarm(data, &shown.id, shown.at, ctx.now)
+            .is_some_and(|(a, _)| a.at == shown.at)
     {
         return Err(time::stale_alert());
     }

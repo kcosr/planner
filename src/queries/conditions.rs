@@ -40,13 +40,23 @@ impl Catalog<'_> {
         i.done || self.history(i).is_some_and(|h| h.contains(day))
     }
 
+    // A checked routine completes this Day row. Finishing a timed session
+    // leaves its task and that task's other placements open.
+    pub fn placement_done(&self, i: &Item, p: &Plan, day: NaiveDate) -> bool {
+        p.routine() && p.finished || self.done_on(i, day)
+    }
+
     pub fn next_unsettled(&self, i: &Item, from: NaiveDate) -> Option<NaiveDate> {
         self.history(i)
             .map_or(Some(from), |h| h.next_unsettled(from))
     }
 
     pub fn missed(&self, i: &Item, p: &Plan, day: NaiveDate) -> bool {
-        !i.event && !p.finished && !self.done_on(i, day) && time::ended(self.data, p, day, self.now)
+        !i.event
+            && !p.routine()
+            && !p.finished
+            && !self.done_on(i, day)
+            && time::ended(self.data, p, day, self.now)
     }
 
     pub fn upcoming(&self, i: &Item, p: &Plan, day: NaiveDate) -> bool {
@@ -59,15 +69,20 @@ impl Catalog<'_> {
 
     // Earlier dates in a series can be settled when a later one was missed.
     // Skip each settled stretch at once instead of testing every occurrence.
-    pub fn first_missed(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
+    fn first_unsettled(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
         let mut from = p.day;
         loop {
             let day = time::next_occurrence(p, from).filter(|day| *day <= self.today)?;
             from = self.next_unsettled(i, day)?;
             if from == day {
-                return self.missed(i, p, day).then_some(day);
+                return Some(day);
             }
         }
+    }
+
+    pub fn first_missed(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
+        self.first_unsettled(i, p)
+            .filter(|day| self.missed(i, p, *day))
     }
 
     // A non-missed series may have no future occurrence at all. Prefer
@@ -82,10 +97,16 @@ impl Catalog<'_> {
         {
             return Some(open);
         }
+        // A past routine can be unchecked even when the series has ended.
+        // It is never part of the missed-work backlog.
         if status == Some(Status::Open) {
-            return None;
+            return if p.routine() {
+                self.first_unsettled(i, p)
+            } else {
+                None
+            };
         }
-        if self.done_on(i, first) {
+        if (p.routine() && status.is_none()) || self.done_on(i, first) {
             return Some(first);
         }
         // Beyond the first open date only individual deadlines can be settled.

@@ -57,11 +57,11 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "get_day_list",
-            "Read untimed entries for a date (default today) or inclusive range in manual order.",
+            "Read untimed entries for a date (default today) or inclusive range in manual order. Repeating Day entries expand into individual dates, each with its own finished status.",
         ),
         Tool::read::<Lookup, Row>(
             "get_day_entry",
-            "Read an untimed placement by UUID and identify its home task.",
+            "Read an untimed placement or series by UUID, or one date by occurrence_id. Identify its home task and check the schedule's routine and finished fields.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_sessions",

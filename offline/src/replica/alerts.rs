@@ -22,6 +22,10 @@ struct Basis {
     title_digest: Option<String>,
     /// Start and minutes of the timed block.
     session: Option<(i32, i32)>,
+    /// Whether Complete affects only this Day entry. Changing a repeat
+    /// can change the scope of this button without changing the alert ID.
+    #[serde(default)]
+    routine: bool,
     /// The current deadline, how completing the task advances it and the last
     /// completion in its history.
     task: Option<(Option<NaiveDate>, Option<DueRepeat>, Option<Uuid>)>,
@@ -29,13 +33,11 @@ struct Basis {
 
 impl Basis {
     fn new(item: &Item, alarm: &time::Alarm) -> Self {
+        let plan = item.plans.iter().find(|p| Some(p.id) == alarm.plan_id);
         Self {
             title_digest: Some(format!("{:x}", Sha256::digest(item.title.as_bytes()))),
-            session: item
-                .plans
-                .iter()
-                .find(|p| Some(p.id) == alarm.plan_id)
-                .and_then(|p| Some((p.start?, p.minutes))),
+            session: plan.and_then(|p| Some((p.start?, p.minutes))),
+            routine: plan.is_some_and(Plan::routine),
             task: Some((
                 item.due,
                 item.due_repeat,
@@ -50,7 +52,7 @@ impl Basis {
 enum Choice {
     Snooze,
     Dismiss,
-    /// The task everywhere, or the current occurrence of its deadline.
+    /// A routine's Day entry, the task everywhere, or its current deadline.
     Complete,
     /// Only this occurrence of a work session.
     Finish,
@@ -81,12 +83,12 @@ fn completed(item: &Item, on: NaiveDate) -> Option<Item> {
 /// The one-tap action for this kind of alert. An appointment has none. An
 /// older repeating deadline still comes first. If completing it would leave
 /// the date of this alert open, its details must be shown.
-fn primary(item: &Item, alarm: &time::Alarm, on: NaiveDate) -> Option<&'static str> {
+fn primary(item: &Item, alarm: &time::Alarm, on: NaiveDate, routine: bool) -> Option<&'static str> {
     let finishes = || completed(item, on).is_some_and(|i| i.done || time::settled(&i, alarm.day));
     match alarm.kind.as_str() {
         "session" => Some("finish"),
         "due" if item.due == Some(alarm.day) => Some("complete"),
-        "day" if finishes() => Some("complete"),
+        "day" if routine || finishes() => Some("complete"),
         _ => None,
     }
 }
@@ -145,7 +147,7 @@ impl State {
         active: &[Shown],
     ) -> Vec<Value> {
         let ids: Vec<_> = active.iter().map(|a| a.id.clone()).collect();
-        let mut alarms = time::alarms_with_active(&self.working, from, through, &ids);
+        let mut alarms = time::alarms_with_active(&self.working, from, through, &ids, now);
         for shown in active {
             if !alarms.iter().any(|a| a.id == shown.id && a.at == shown.at)
                 && let Ok((alarm, _)) = self.shown(shown, now)
@@ -173,8 +175,9 @@ impl State {
                     // Nobody can answer a notification before it appears.
                     let rings = DateTime::from_timestamp_millis(alarm.at).unwrap_or(now);
                     let on = self.working.today(rings.max(now));
-                    row["primary"] = json!(primary(item, &alarm, on));
-                    row["basis"] = json!(Basis::new(item, &alarm));
+                    let basis = Basis::new(item, &alarm);
+                    row["primary"] = json!(primary(item, &alarm, on, basis.routine));
+                    row["basis"] = json!(basis);
                     // An appointment has no completion, which leaves room for
                     // one more quick snooze.
                     if item.event
@@ -197,11 +200,9 @@ impl State {
     /// its source. A snooze that rang offline is never sent, so the plan can
     /// return to an earlier time while that notification is still open.
     fn shown(&self, shown: &Shown, now: DateTime<Utc>) -> Result<(time::Alarm, &Item)> {
-        time::alarm(&self.working, &shown.id)
-            .filter(|a| a.at == shown.at || (a.at < shown.at && shown.at <= now.timestamp_millis()))
-            .and_then(|a| {
-                let item = self.working.items.iter().find(|i| i.id == a.item_id)?;
-                Some((a, item))
+        time::displayed_alarm(&self.working, &shown.id, shown.at, now)
+            .filter(|(a, _)| {
+                a.at == shown.at || (a.at < shown.at && shown.at <= now.timestamp_millis())
             })
             .ok_or_else(time::stale_alert)
     }
@@ -221,9 +222,14 @@ impl State {
     pub(super) fn alert(&self, arg: Value, now: DateTime<Utc>) -> Result<Value> {
         let shown: Shown = parse(arg)?;
         let (alarm, item) = self.shown(&shown, now)?;
-        let next_due = completed(item, self.working.today(now))
-            .filter(|next| !next.done)
-            .and_then(|next| next.due);
+        let basis = Basis::new(item, &alarm);
+        let next_due = if basis.routine {
+            None
+        } else {
+            completed(item, self.working.today(now))
+                .filter(|next| !next.done)
+                .and_then(|next| next.due)
+        };
         let snooze: Vec<_> = time::snooze_choices(&self.working, &alarm, now)
             .into_iter()
             .map(|choice| {
@@ -242,7 +248,7 @@ impl State {
             "repeat":plan.is_some_and(|p| p.repeat.is_some()),"others":others,
             "event":item.event,"finish":alarm.kind == "session",
             "due":item.due,"next_due":next_due,
-            "basis":Basis::new(item, &alarm),"alarm":alarm,
+            "basis":basis,"alarm":alarm,
         }))
     }
 
@@ -268,6 +274,18 @@ impl State {
                 "steps":[{"name":name,"arguments":arguments}],
             })
         };
+        let finish = |name: &str| -> Result<_> {
+            let plan = item
+                .plans
+                .iter()
+                .find(|p| Some(p.id) == alarm.plan_id)
+                .ok_or_else(time::stale_alert)?;
+            let mut args = json!({"id":plan.id,"expected_revision":plan.revision});
+            if plan.repeat.is_some() {
+                args["occurrence"] = json!(alarm.day);
+            }
+            Ok(("batch", step(name, args)))
+        };
         let (kind, body) = match act.action {
             Choice::Dismiss => ("dismiss_reminder", guard),
             Choice::Snooze => {
@@ -282,13 +300,12 @@ impl State {
                 body["until"] = json!(until);
                 ("snooze_reminder", body)
             }
+            Choice::Complete if item.event => {
+                return Err(Error::invalid("An appointment has no completion."));
+            }
+            Choice::Complete if basis != act.shown.basis => return Err(time::stale_alert()),
+            Choice::Complete if basis.routine => finish("finish_day_entry")?,
             Choice::Complete => {
-                if item.event {
-                    return Err(Error::invalid("An appointment has no completion."));
-                }
-                if basis != act.shown.basis {
-                    return Err(time::stale_alert());
-                }
                 let mut args = json!({"id":item.id,"expected_revision":item.revision});
                 if item.due_repeat.is_some() {
                     // The deadline shown in its details. The alert can be for
@@ -298,21 +315,15 @@ impl State {
                 ("batch", step("complete_task", args))
             }
             Choice::Finish => {
-                let plan = item
-                    .plans
-                    .iter()
-                    .find(|p| alarm.kind == "session" && Some(p.id) == alarm.plan_id)
-                    .ok_or_else(|| Error::invalid("This reminder has no work session."))?;
+                if alarm.kind != "session" {
+                    return Err(Error::invalid("This reminder has no work session."));
+                }
                 if basis.session != act.shown.basis.session
                     || basis.title_digest != act.shown.basis.title_digest
                 {
                     return Err(time::stale_alert());
                 }
-                let mut args = json!({"id":plan.id,"expected_revision":plan.revision});
-                if plan.repeat.is_some() {
-                    args["occurrence"] = json!(alarm.day);
-                }
-                ("batch", step("finish_session", args))
+                finish("finish_session")?
             }
         };
         let task = item.id;
@@ -322,6 +333,7 @@ impl State {
         result["today"] = json!(self.working.today(now));
         if let Some(item) = self.working.items.iter().find(|i| i.id == task)
             && matches!(act.action, Choice::Complete)
+            && !basis.routine
             && !item.done
         {
             result["next_due"] = json!(item.due);
@@ -359,6 +371,27 @@ impl Action {
     fn alarm_id(&self) -> Option<&str> {
         matches!(self.action.as_str(), "snooze_reminder" | "dismiss_reminder")
             .then(|| self.body["id"].as_str())?
+    }
+
+    /// A remote reorder can detach an otherwise unchanged Day occurrence.
+    /// Move the whole chain of local choices to its current reminder ID.
+    pub(super) fn rekey_routine(&mut self, previous: &Data, next: &Data) {
+        let Some(id) = self.alarm_id() else { return };
+        let Some(new) = time::rekey_routine(id, previous, next) else {
+            return;
+        };
+        let old = id.to_owned();
+        for data in [&mut self.before, &mut self.proposed] {
+            if let Some(map) = data
+                .settings
+                .get_mut(OVERRIDES)
+                .and_then(Value::as_object_mut)
+                && let Some(entry) = map.remove(&old)
+            {
+                map.insert(new.clone(), entry);
+            }
+        }
+        self.body["id"] = json!(new);
     }
 
     /// The server also refuses a snooze that ran out while it was in transit.

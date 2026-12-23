@@ -153,8 +153,8 @@ test('landscape keeps the first grip and Add reachable even with overdue and unf
   await go(page, 'Calendar')
   const day = page.locator('.dayTasks.today')
   const grip = day.locator('.handleGrip').first()
-  await expect(page.locator('.attentionMobile')).toContainText('overdue')
-  await expect(page.locator('.attentionMobile')).toContainText('unfinished')
+  await expect(button(page, 'Overdue (1)')).toBeInViewport()
+  await expect(button(page, 'Missed (1)')).toBeInViewport()
   await expect(grip).toBeInViewport({ ratio: 0.99 })
   await button(page, 'Week').click()
   for (const [width, height] of [
@@ -421,10 +421,13 @@ test('deadline and plans stay independent through defer, explicit due changes an
 }) => {
   const id = await create(planner, 'Electric bill', today() - 3, today() - 1)
   await go(page, 'Day')
-  await expect(page.locator('.attentionButton')).toContainText('1 overdue')
-  await page.locator('.attentionButton').click()
+  // A task with a missed entry and an overdue deadline appears once, under Missed.
+  await expect(page.locator('.planningToggle')).toHaveCount(1)
+  await button(page, 'Missed (1)').click()
+  await expect(page.locator('.planningRow .dueText.overdue')).toBeVisible()
+  await button(page, 'Actions for Electric bill').click()
+  await page.getByRole('menuitem', { name: 'Reschedule…' }).click()
   await expect(dialog(page)).toContainText('Move Day entry')
-  await dialog(page).getByRole('button', { name: 'More' }).click()
   await dialog(page).getByRole('button', { name: 'Tomorrow', exact: false }).first().click()
   await expect(dialog(page)).toContainText('Work falls after the deadline')
   await button(page, 'Keep deadline and continue').click()

@@ -136,7 +136,7 @@ pub(super) struct Filter {
     pub starred: Option<bool>,
     /// Whether a task is kept on its list, individually or through the whole list. Calendar's Unscheduled section shows open tasks with placement none and keep_on_list false.
     pub keep_on_list: Option<bool>,
-    /// Completion of the task, independently of its sessions. On a selected date, a repeating task counts as completed if a completion settled that date.
+    /// Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date.
     pub status: Option<Status>,
     /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
     pub checklist: Option<ChecklistState>,
@@ -144,7 +144,7 @@ pub(super) struct Filter {
     pub session_status: Option<SessionStatus>,
     /// Whether a task is incomplete with a deadline before today's local date.
     pub overdue: Option<bool>,
-    /// Whether the selected session ended unfinished or the Day list entry is unfinished on a past day. Requires list_tasks.
+    /// Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.
     pub missed: Option<bool>,
     /// None means no placements. Upcoming includes in-progress work. Both requires timed and untimed placements in the selected range.
     pub placement: Option<Placement>,
@@ -305,6 +305,9 @@ pub(super) struct Schedule {
     pub ends_at: Option<DateTime<Utc>>,
     pub minutes: Option<i32>,
     pub order: i64,
+    /// A repeating Day entry or one of its individually changed occurrences. Each date is checked independently.
+    pub routine: bool,
+    /// This timed work session or Day routine occurrence was finished independently of the task.
     pub finished: bool,
     /// Whether this unfinished placement was missed. Omitted on task placements without list_tasks.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -354,7 +357,7 @@ macro_rules! row {
         #[derive(Serialize,JsonSchema)]
         pub(super) struct Row {
             pub kind:Kind,
-            /// Source UUID or generated alert ID. For a repeating session use schedule.occurrence_id to distinguish occurrences.
+            /// Source UUID or generated alert ID. For a repeating placement use schedule.occurrence_id to distinguish occurrences.
             pub id:String,
             pub title:String,
             pub revision:i64,

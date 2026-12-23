@@ -103,6 +103,36 @@ test('Finish on a card ends one occurrence and keeps the series and its deadline
   expect((await overrides(page, planner)).map((a) => a.day)).toEqual([day(2), day(3), day(4)])
 })
 
+test('a repeating Day reminder completes only that date and leaves the task open', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Replace cat water' })
+  const entry = await planner.op('add_to_day_list', {
+    task_id: work.id,
+    day: day(1),
+    repeat: 'daily',
+    until: day(3),
+  })
+  await planner.op('set_reminder', {
+    id: entry.id,
+    expected_revision: entry.revision,
+    source: 'plan',
+    clock: '08:00',
+    occurrence: day(1),
+    scope: 'all',
+  })
+  await deliver(page, at(1, '08:00'))
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  await expect(options(page).getByRole('button', { name: /^Complete task/ })).toHaveCount(0)
+  await expect(options(page).getByRole('button', { name: /^Complete Day entry/ })).toContainText('Task stays open')
+  await page.keyboard.press('Escape')
+  await cards(page).getByRole('button', { name: 'Complete', exact: true }).click()
+  await expect(cards(page)).toHaveCount(0)
+  const saved = await work.read()
+  expect(saved.done).toBe(false)
+  expect(saved.plans.find((p) => p.repeat)).toMatchObject({ skip: [day(1)], finished: false })
+  expect(saved.plans.find((p) => !p.repeat)).toMatchObject({ day: day(1), finished: true, routine: true })
+  expect((await overrides(page, planner)).map((a) => a.day)).toEqual([day(2), day(3)])
+})
+
 test('Complete on a monthly deadline advances it once and names the next date', async ({ page, planner }) => {
   const when = await remindNow(page, planner)
   const rent = await task(planner, { title: 'Rent' })

@@ -12,11 +12,18 @@ import {
 import { Check, CheckCheck, CheckCircle2, FolderInput, Hash, Sun, Undo2, X } from 'lucide-react'
 import { IconButton } from './app/ui'
 import { useAttempt } from './attempt'
-import { finishedAs, finishTasks } from './bulk'
+import { finishTasks, selectionStatus } from './bulk'
 import type { Item } from './calendar'
-import { doneOn } from './deadlines'
 import { useFormDraft } from './store'
-import { CompleteTasks, counted, MoveTasks, PlanTasks, TagTasks, version, type SaveGroup } from './taskReview'
+import {
+  CompleteTasks,
+  completionMessage,
+  MoveTasks,
+  PlanTasks,
+  TagTasks,
+  version,
+  type SaveGroup,
+} from './taskReview'
 import './selection.css'
 
 type Panel = 'day' | 'move' | 'tags' | 'complete' | 'reopen'
@@ -227,9 +234,9 @@ export function SelectionBar({
   const tasks = rows.filter((i) => selection.ids.has(i.id))
   const count = tasks.length
   const hidden = items.filter((i) => selection.ids.has(i.id)).length - count
-  // A repeating task stays open, yet its entry is done once its date is settled.
-  const isDone = (i: Item) => doneOn(i, day === undefined ? undefined : { day })
-  const reopen = count > 0 && tasks.every(isDone)
+  const statuses = tasks.map((i) => selectionStatus(i, day))
+  const reopen = count > 0 && statuses.every((s) => s.done)
+  const review = statuses.some((s) => s.done === reopen && s.review)
   const all = count === rows.length
   const [conflicted, setConflicted] = useState(false)
   const attempt = useAttempt(selection.panel)
@@ -263,8 +270,8 @@ export function SelectionBar({
   function finish() {
     const panel = reopen ? 'reopen' : 'complete'
     // A repeating deadline moves instead of closing the task. Show the dates first.
-    if (tasks.some((i) => !i.done && isDone(i) === reopen && (reopen || i.dueRepeat))) return selection.show(panel)
-    const changed = tasks.filter((i) => finishedAs(i, !reopen, day))
+    if (review) return selection.show(panel)
+    const changed = tasks.filter((_, n) => statuses[n].done === reopen)
     const options = {
       build: finishTasks(changed, !reopen, day),
       conflict: () => {
@@ -272,7 +279,7 @@ export function SelectionBar({
         selection.show(panel)
       },
     }
-    const message = counted(changed.length) + (reopen ? ' reopened' : ' completed')
+    const message = completionMessage(changed, !reopen, day)
     saveSelected(message, options, attempt(panel, day, changed.map(version)))
   }
   const action = (label: string, icon: ReactNode, run: () => void, dialog = true) => (
@@ -307,7 +314,7 @@ export function SelectionBar({
           {action('Add to day', <Sun />, () => selection.show('day'))}
           {action('Move', <FolderInput />, () => selection.show('move'))}
           {action('Tags', <Hash />, () => selection.show('tags'))}
-          {action(reopen ? 'Reopen' : 'Complete', reopen ? <Undo2 /> : <CheckCircle2 />, finish, false)}
+          {action(reopen ? 'Reopen' : 'Complete', reopen ? <Undo2 /> : <CheckCircle2 />, finish, review)}
         </div>
       </div>
       {selection.panel === 'day' && <PlanTasks {...shared} day={day} zone={zone} />}
