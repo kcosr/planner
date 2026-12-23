@@ -747,7 +747,33 @@ impl Action {
         })
     }
 
-    pub(super) fn positioned(&self) -> impl Iterator<Item = Position> + '_ {
+    // A one-time row keeps its ID across dates. Check where it left,
+    // then let subsequent drags follow the position it received on arrival.
+    fn transfers(&self) -> impl Iterator<Item = (Uuid, &Plan)> {
+        steps(&self.body).iter().filter_map(|step| {
+            let name = step["name"].as_str()?;
+            if !matches!(name, "move_day_entry" | "schedule_day_entry") {
+                return None;
+            }
+            let args = &step["arguments"];
+            let id = uuid(&args["id"]).ok()?;
+            self.before.items.iter().find_map(|item| {
+                let old = item
+                    .plans
+                    .iter()
+                    .find(|p| p.id == id && p.start.is_none() && p.repeat.is_none())?;
+                (name == "schedule_day_entry" || args["day"] != json!(old.day))
+                    .then_some((item.id, old))
+            })
+        })
+    }
+
+    pub(super) fn replayed_positions(&self) -> impl Iterator<Item = Position> + '_ {
+        self.positioned()
+            .chain(self.transfers().map(|(_, p)| (p.id, None)))
+    }
+
+    fn positioned(&self) -> impl Iterator<Item = Position> + '_ {
         let ordinary = steps(&self.body).iter().filter_map(|s| {
             let name = s["name"].as_str()?;
             if name.starts_with("reorder_") && name != "reorder_day_entry" {
@@ -765,6 +791,18 @@ impl Action {
     // A prior unopposed renumbering can change both numeric positions.
     // When the server also moved this entry, compare the requested neighbor.
     pub(super) fn check_replayed_orders(&self, data: &Data, prior: &ReplayOrders) -> Result<()> {
+        if prior.is_empty() {
+            return Ok(());
+        }
+        for (item, old) in self.transfers() {
+            if prior.get(&(old.id, None)) == Some(&ReplayOrder::Changed)
+                && day_entry(data, item, old.id, old.day).is_some()
+            {
+                return Err(conflict(
+                    "The Day list changed. Check where this entry belongs.",
+                ));
+            }
+        }
         for (item, plan, args) in self.day_reorders() {
             let date = plan.repeat.as_ref().and(occurrence(args));
             let day = date.unwrap_or(plan.day);

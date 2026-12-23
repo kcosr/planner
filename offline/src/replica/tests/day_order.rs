@@ -217,6 +217,60 @@ fn a_second_rebalance_follows_the_first_across_an_acknowledgement() {
 }
 
 #[test]
+fn a_day_change_checks_the_source_and_establishes_the_new_position() {
+    let x = Uuid::new_v4();
+    let other =
+        |id: Uuid, order| on_source(&Uuid::new_v4().to_string(), &id.to_string(), order, 40);
+    let base = paired(json!([
+        on_source(OTHER, NEIGHBOR, 1024, 40),
+        other(Uuid::new_v4(), 1025),
+        other(Uuid::new_v4(), 2900),
+        on_source(TASK, PLAN, 3500, 40),
+        other(x, 6144)
+    ]));
+    let drag = |s: &mut Value| {
+        edit(
+            s,
+            "reorder_day_entry",
+            json!({"id":x,"expected_revision":40,"after":NEIGHBOR}),
+        )
+    };
+    let mut s = base.clone();
+    drag(&mut s);
+    let moved = edit(&mut s, "move_day_entry", moving()["arguments"].clone());
+    let top = another_entry(0);
+    // The server moved the task before 2900. Replaying X with a new first
+    // entry assigns the task 5120 again despite its different location.
+    call(
+        &mut s,
+        "pull",
+        feed(Some(40), 41, json!([top, on_source(TASK, PLAN, 1962, 41)])),
+    )
+    .unwrap();
+    let status = get(&mut s, "status");
+    assert_eq!(status["conflicts"][0]["id"], moved);
+
+    // Moving to tomorrow and back on the phone also changes the number.
+    // Neither transfer is a competing desktop move.
+    let mut s = base;
+    for (day, revision) in [(DESTINATION, 40), (SOURCE, 41)] {
+        edit(
+            &mut s,
+            "move_day_entry",
+            json!({"id":PLAN,"expected_revision":revision,"day":day}),
+        );
+    }
+    drag(&mut s);
+    edit(
+        &mut s,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":43,"before":NEIGHBOR}),
+    );
+    call(&mut s, "pull", feed(Some(40), 41, json!([top]))).unwrap();
+    assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+}
+
+#[test]
 fn a_rebalance_cannot_hide_a_server_move_of_another_entry() {
     let b = Uuid::new_v4();
     let mut s = paired(json!([

@@ -337,7 +337,10 @@ impl State {
                 })();
                 if result.is_ok() {
                     positioned.extend(neighbors);
-                    positioned.extend(a.positioned().map(|key| (key, merge::ReplayOrder::Known)));
+                    positioned.extend(
+                        a.replayed_positions()
+                            .map(|key| (key, merge::ReplayOrder::Known)),
+                    );
                 }
                 match result {
                     Ok(None) => {
