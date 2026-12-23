@@ -178,18 +178,36 @@ record!(Plan {
 });
 impl Plan {
     pub(crate) fn same_schedule(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.day == other.day
-            && self.start == other.start
-            && self.minutes == other.minutes
-            && self.finished == other.finished
-            && self.alert == other.alert
-            && self.carry == other.carry
-            && self.routine == other.routine
-            && self.repeat == other.repeat
-            && self.month_anchor == other.month_anchor
-            && self.until == other.until
-            && self.skip == other.skip
+        // Decide explicitly whether a new field affects delivered reminders.
+        let Self {
+            revision: _,
+            order: _,
+            day_orders: _,
+            id,
+            day,
+            start,
+            minutes,
+            finished,
+            alert,
+            carry,
+            routine,
+            repeat,
+            month_anchor,
+            until,
+            skip,
+        } = self;
+        id == &other.id
+            && day == &other.day
+            && start == &other.start
+            && minutes == &other.minutes
+            && finished == &other.finished
+            && alert == &other.alert
+            && carry == &other.carry
+            && routine == &other.routine
+            && repeat == &other.repeat
+            && month_anchor == &other.month_anchor
+            && until == &other.until
+            && skip == &other.skip
     }
 
     pub fn order_on(&self, day: NaiveDate) -> i64 {

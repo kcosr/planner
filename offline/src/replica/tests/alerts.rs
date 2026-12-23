@@ -251,6 +251,60 @@ fn routine_complete_checks_just_the_alert_date_even_alongside_an_earlier_deadlin
 }
 
 #[test]
+fn a_delivered_routine_notification_can_still_complete_or_snooze_after_a_drag() {
+    let base = task(json!([plan(
+        json!({"start":null,"repeat":"daily","alert":"08:30","order":1024})
+    )]));
+    let neighbor = Uuid::new_v4();
+    let mut other = item("Stretch", "", 40);
+    other["id"] = json!(OTHER);
+    other["plans"] =
+        json!([{"id":neighbor,"day":"2027-01-01","minutes":60,"order":2048,"revision":40}]);
+    let mut s = paired(json!([base, other]));
+    let row = rows(&mut s, NOW)[0].clone();
+    let now = row["at"].as_i64().unwrap();
+    let clock = get(&mut s, "status")["alarm_seq"].clone();
+    at(
+        &mut s,
+        now,
+        "edit",
+        batch(json!([step(
+            "reorder_day_entry",
+            json!({"id":PLAN,"occurrence":row["day"],"expected_revision":40,"after":neighbor})
+        )])),
+    )
+    .unwrap();
+    assert_eq!(get(&mut s, "status")["alarm_seq"], clock);
+    let mut later = s.clone();
+    at(
+        &mut later,
+        now,
+        "alert_action",
+        snooze(&row, now + 10 * MINUTE),
+    )
+    .unwrap();
+    let snoozed = &rows(&mut later, now)[0];
+    assert_eq!(snoozed["id"], row["id"]);
+    assert_eq!(snoozed["at"], now + 10 * MINUTE);
+    at(&mut s, now, "alert_action", tap(&row, "complete")).unwrap();
+    let items = &s["working"]["items"];
+    let item = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == TASK)
+        .unwrap();
+    assert_eq!(item["done"], false);
+    assert!(
+        item["plans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["finished"] == true && p["day"] == row["day"] && p["order"] == 3072)
+    );
+}
+
+#[test]
 fn a_day_alert_cannot_change_from_task_to_occurrence_or_back_during_unlock() {
     let day = |repeat: bool, revision| {
         let mut item = task(json!([plan(

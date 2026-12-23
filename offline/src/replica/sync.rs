@@ -335,7 +335,7 @@ impl State {
                     Ok(Some(next))
                 })();
                 if result.is_ok() {
-                    positioned.extend(a.positioned());
+                    a.remember_positions(base, &mut positioned);
                 }
                 match result {
                     Ok(None) => {

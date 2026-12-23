@@ -717,7 +717,7 @@ impl Action {
         })
     }
 
-    pub(super) fn positioned(&self) -> impl Iterator<Item = Position> + '_ {
+    fn positioned(&self) -> impl Iterator<Item = Position> + '_ {
         let ordinary = steps(&self.body).iter().filter_map(|s| {
             let name = s["name"].as_str()?;
             if name.starts_with("reorder_") && name != "reorder_day_entry" {
@@ -730,6 +730,38 @@ impl Action {
             self.day_reorders()
                 .map(|(_, p, args)| (p.id, p.repeat.as_ref().and(occurrence(args)))),
         )
+    }
+
+    pub(super) fn remember_positions(&self, base: &Data, positioned: &mut BTreeSet<Position>) {
+        positioned.extend(self.positioned());
+        if self.before.items.len() < 2 {
+            return;
+        }
+        // A tight gap renumbers neighbors too. Their new numbers may shift
+        // again on replay (e.g. after a desktop insertion at the top). Trust
+        // those numbers only if the server still had the original position.
+        for (_, target, args) in self.day_reorders() {
+            let day = occurrence(args).unwrap_or(target.day);
+            let orders = |d: &Data| {
+                d.items
+                    .iter()
+                    .flat_map(|i| &i.plans)
+                    .filter(|p| p.id != target.id && p.on_day_list(day))
+                    .map(|p| (p.id, p.order_on(day)))
+                    .collect::<BTreeMap<_, _>>()
+            };
+            let before = orders(&self.before);
+            let after = orders(&self.proposed);
+            for p in base.items.iter().flat_map(|i| &i.plans) {
+                if let Some(&old) = before.get(&p.id)
+                    && after.get(&p.id).is_some_and(|&new| new != old)
+                    && p.on_day_list(day)
+                    && p.order_on(day) == old
+                {
+                    positioned.insert((p.id, p.repeat.as_ref().map(|_| day)));
+                }
+            }
+        }
     }
 
     // A prior phone save can place an entry at a different numeric position

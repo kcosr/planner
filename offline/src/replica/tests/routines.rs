@@ -401,6 +401,49 @@ fn a_new_routine_with_a_replayed_default_can_still_move_tomorrow() {
 }
 
 #[test]
+fn removing_a_date_override_is_a_move_but_deleting_the_task_ignores_order() {
+    let mut start = with_neighbors();
+    let mut saved = routine();
+    saved["revision"] = json!(41);
+    saved["plans"][0]["revision"] = json!(41);
+    saved["plans"][0]["day_orders"] = json!({(SECOND):4096});
+    pull(&mut start, saved);
+    let mut deleted = start.clone();
+    let mut desktop = start.clone();
+    edit(
+        &mut deleted,
+        "delete_task",
+        json!({"id":TASK,"expected_revision":41}),
+    );
+    edit(
+        &mut start,
+        "reorder_day_entry",
+        json!({"id":PLAN,"expected_revision":41,"occurrence":SECOND,"before":NEIGHBOR}),
+    );
+    assert!(on(&start, SECOND).get("day_orders").is_none());
+    reorder(&mut desktop, SECOND, NEIGHBOR);
+    let changes = feed(Some(41), 42, json!([task(&desktop)]));
+    call(&mut start, "pull", changes.clone()).unwrap();
+    assert_eq!(
+        get(&mut start, "status")["conflicts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(get(&mut start, "attempt").is_null());
+    call(&mut deleted, "pull", changes).unwrap();
+    assert_eq!(get(&mut deleted, "status")["conflicts"], json!([]));
+    let sent = attempt(&mut deleted);
+    let step = &sent["body"]["steps"][0];
+    assert_eq!(step["name"], "delete_task");
+    assert_eq!(
+        step["arguments"],
+        json!({"id":TASK, "expected_revision":42})
+    );
+}
+
+#[test]
 fn a_second_reorder_back_to_the_default_still_checks_the_neighbor() {
     let mut s = with_neighbors();
     reorder(&mut s, SECOND, NEIGHBOR);

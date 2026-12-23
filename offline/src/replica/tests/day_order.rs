@@ -73,6 +73,64 @@ fn reorder_a_after_z() -> Value {
 }
 
 #[test]
+fn dragging_a_renumbered_neighbor_follows_the_replay_unless_it_also_moved_elsewhere() {
+    for repeating in [true, false] {
+        let x = Uuid::new_v4();
+        let last = Uuid::new_v4();
+        let mut y = on_source(TASK, PLAN, 3500, 40);
+        if repeating {
+            y["plans"][0]["repeat"] = json!("daily");
+        }
+        let other =
+            |id: Uuid, order| on_source(&Uuid::new_v4().to_string(), &id.to_string(), order, 40);
+        let mut s = paired(json!([
+            on_source(OTHER, NEIGHBOR, 1024, 40),
+            other(Uuid::new_v4(), 1025),
+            y,
+            other(last, 5120),
+            other(x, 6144)
+        ]));
+        // Fitting X into a one-unit gap gives Y a new number too.
+        edit(
+            &mut s,
+            "reorder_day_entry",
+            json!({"id":x,"expected_revision":40,"after":NEIGHBOR}),
+        );
+        let moved = edit(
+            &mut s,
+            "reorder_day_entry",
+            json!({"id":PLAN,"expected_revision":41,"occurrence":repeating.then_some(SOURCE),"after":last}),
+        );
+
+        // A new first row shifts all the renumbered positions on replay.
+        let top = another_entry(0);
+        let mut competing = s.clone();
+        call(&mut s, "pull", feed(Some(40), 41, json!([top]))).unwrap();
+        assert_eq!(get(&mut s, "status")["conflicts"], json!([]));
+        let first = accept_rows(&mut s, 42, "reorder_day_entry");
+        call(&mut s, "pull", feed(Some(41), 42, json!(first.items))).unwrap();
+        let plan = &accept(&mut s, 43, "reorder_day_entry")["plans"][0];
+        if repeating {
+            assert_eq!(plan["order"], 3500);
+            assert_eq!(plan["day_orders"], json!({(SOURCE):7168}));
+        } else {
+            assert_eq!(plan["order"], 7168);
+        }
+
+        // Moving Y to the front on desktop leaves the same narrow gap.
+        y["revision"] = json!(41);
+        y["plans"][0]["revision"] = json!(41);
+        if repeating {
+            y["plans"][0]["day_orders"] = json!({(SOURCE):512});
+        } else {
+            y["plans"][0]["order"] = json!(512);
+        }
+        call(&mut competing, "pull", feed(Some(40), 41, json!([top, y]))).unwrap();
+        assert_eq!(get(&mut competing, "status")["conflicts"][0]["id"], moved);
+    }
+}
+
+#[test]
 fn a_rebalance_cannot_hide_a_server_move_of_another_entry() {
     let b = Uuid::new_v4();
     let mut s = paired(json!([
