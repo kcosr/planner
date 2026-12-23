@@ -4,12 +4,42 @@ The CLI, MCP tools and HTTP operations share one set of arguments and results. R
 
 Every write takes an `operation_id` UUID. The CLI supplies and prints one when omitted. HTTP and MCP clients supply it themselves. If a response was lost, retry with **the same operation ID and exact same arguments**. Use a new operation ID for a different request. On `conflict`, read the target again before deciding whether to apply your edit.
 
+## Show on my device
+
+Enable **Devices and agents → Custom → Show on my device** for the intended agent. Neither preset includes `show_view`. Use it when asked to navigate. To answer a question without moving a screen, use [a read operation](queries.md).
+
+```sh
+planner call show_view '{"device":"Desktop","screen":"calendar","date":"tomorrow","mode":"week"}'
+planner call show_view '{"device":"Pixel","screen":"day","section":"overdue"}'
+planner call show_view '{"screen":"lists","view":"Work","tag":"Ops","status":"all"}'
+planner call show_view '{"screen":"task","task_id":"956418f5-bd1d-4ca2-b262-bbe539e87dbb"}'
+```
+
+Use a pairing name or UUID. Omit `device` if only one paired device has Planner visible. If the result is `choose_device`, ask the owner to choose from `choices` and use the chosen ID in a new request. An unavailable device receives nothing later. With multiple visible windows on one pairing, only the most recently connected window receives the request.
+
+| Screen | Selection |
+| --- | --- |
+| `lists` | Optionally narrow by `tag`. Set `query` for text or `status` to `open` (default), `completed` or `all`. |
+| `day` | Accepts the same text and status filters. Expand `section` with `due`, or with `overdue` or `missed` today. |
+| `calendar` | Keep the device's layout or set `mode` to `day` or `week`. |
+| `task` | Supply only `task_id` for the destination. Requires `get_task`. |
+
+Lists, Day and Calendar accept `view` and `list` together. Use names or IDs with `list_views`, `list_lists` and `list_tags` respectively for the selectors supplied. Omitted filters start at Everything and all lists. Use `Unscheduled` on Lists without a source list. For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) or `tomorrow` in Planner’s zone.
+
+Only `opened` confirms a visit. `sent` means a reply hasn't arrived yet. `offered` lets the owner finish an edit and choose **Open** or **Dismiss**. A request can also be `dismissed` or `unavailable`. Offers expire in one minute. Retrying the identical call returns its latest status while the server remembers the operation. This temporary cache covers up to 512 requests for ten minutes and clears on server restart. Do not retry old navigation requests automatically.
+
+## Estimate task effort
+
+Set `estimate_minutes` on `create_task`, a row in `create_tasks` or `update_task`. Use 1 to 1,440 whole minutes. Omission preserves an existing estimate. Send `null` to clear it in `update_task`. `duplicate_task` carries the estimate over even without a schedule. Appointments have their own duration.
+
+For a first session, `schedule_session` or `schedule_day_entry`, explicit `minutes` wins. When omitted, Planner uses the task's estimate if the caller has `get_task` or `list_tasks`. Otherwise the default is 60 minutes. Choose a start and duration that fit by midnight. Later estimate edits leave booked sessions alone.
+
 ## Add an Atlas task to Today and also book time
 
 1. Call `list_lists` to find the Atlas list UUID, or create it with `create_list`.
 2. Call `create_task` with its `list_id` and a `title`, such as **Draft FAQ**. The receipt's `id` identifies the task.
 3. Call `add_to_day_list` with that `task_id`. Omitting `day` means Today in the owner's time zone. The resulting ID and revision belong to the untimed entry.
-4. Call `schedule_session` with the same `task_id`, a date, local start time and duration. Keep this second placement's ID and revision separately.
+4. Call `schedule_session` with the same `task_id`, a date, local start time and optional duration. Keep this second placement's ID and revision separately.
 5. Call `remove_from_day_list` with the untimed entry's `id` and its `expected_revision`. The timed session remains.
 6. Call `unschedule_session` with the session's `id` and `expected_revision`. `get_task` still finds Draft FAQ in Atlas.
 
@@ -186,6 +216,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 9 adds [task estimates](#estimate-task-effort) and [`show_view`](#show-on-my-device).
 - Catalog version 8 adds [repeating Day entries](#repeat-an-untimed-day-entry) and the separate `finish_day_entry` and `reopen_day_entry` permissions. Custom agents need each tool granted explicitly.
 - Catalog version 7 adds [checklists](#work-through-a-checklist): six step tools, `checklist` on `create_task`, a `checklist` filter, and `checklist` and `checklist_progress` in results. `delete_step` needs an explicit grant.
 - Catalog version 7 adds `set_keep_on_list` and `set_list_keep_on_list` as separate write permissions. Use `"keep_on_list": true` on a task, or on a list for all of its current and future tasks, to leave them out of Calendar's **Unscheduled** sidebar and its count. They remain in their lists, search and saved views, and scheduling works as usual. The task setting survives a change to the list. Appointments have no such setting.

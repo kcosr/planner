@@ -474,6 +474,7 @@ button.doTask {
 .itemMeta .sourceLink,
 .itemMeta :is(.tagLink, .tagMore),
 .itemMeta > .source,
+.itemMeta .estimate,
 .itemMeta .dueText {
   font-size: 12px;
   padding: 2px 4px;

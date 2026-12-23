@@ -440,6 +440,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -1834,6 +1841,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -2450,6 +2464,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -3846,6 +3867,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -4462,6 +4490,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -5858,6 +5893,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -6037,7 +6079,7 @@
       }
     },
     {
-      "description": "Return one row per task with its checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none. Use url to check for an existing task before saving a link.",
+      "description": "Return one row per task with its estimate, checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none. Use url to check for an existing task before saving a link.",
       "input_schema": {
         "$defs": {
           "ChecklistState": {
@@ -6227,6 +6269,26 @@
             "description": "A home list, by UUID or unique exact name. Intersects the view.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -6784,6 +6846,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -7387,7 +7456,7 @@
       }
     },
     {
-      "description": "Read full task text, URL, checklist steps, deadline and every permitted placement with series rules, exceptions and reminder settings. A repeating task includes its latest 20 completions. Accepts a UUID or unique title.",
+      "description": "Read full task text, URL, estimate, checklist steps, deadline and every permitted placement with series rules, exceptions and reminder settings. A repeating task includes its latest 20 completions. Accepts a UUID or unique title.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -8180,6 +8249,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -8549,6 +8625,26 @@
             "description": "A home list, by UUID or unique exact name. Intersects the view.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -9106,6 +9202,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -9902,6 +10005,26 @@
               "null"
             ]
           },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missed": {
             "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
@@ -10456,6 +10579,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -11852,6 +11982,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -12221,6 +12358,26 @@
             "description": "A home list, by UUID or unique exact name. Intersects the view.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -12778,6 +12935,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -14174,6 +14338,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -14543,6 +14714,26 @@
             "description": "A home list, by UUID or unique exact name. Intersects the view.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -15100,6 +15291,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -16496,6 +16694,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -16865,6 +17070,26 @@
             "description": "A home list, by UUID or unique exact name. Intersects the view.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -17422,6 +17647,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -18818,6 +19050,13 @@
                   }
                 ]
               },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -19187,6 +19426,26 @@
             "description": "A home list, by UUID or unique exact name. Intersects the view.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -19744,6 +20003,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -20540,6 +20806,26 @@
               "null"
             ]
           },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missed": {
             "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
@@ -21094,6 +21380,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -21890,6 +22183,26 @@
               "null"
             ]
           },
+          "max_estimate_minutes": {
+            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "missed": {
             "description": "Whether a session ended unfinished or a one-time Day entry is unfinished on a past date. Repeating Day entries never count as missed. Requires list_tasks.",
             "type": [
@@ -22444,6 +22757,13 @@
                   {
                     "type": "null"
                   }
+                ]
+              },
+              "estimate_minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
                 ]
               },
               "excluded": {
@@ -27476,7 +27796,7 @@
       }
     },
     {
-      "description": "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, checklist, deadline, deadline repeat or first session. Extra actions need their own permissions.",
+      "description": "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, checklist, effort estimate, deadline, deadline repeat or first session. Extra actions need their own permissions.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -27697,7 +28017,7 @@
                 ]
               },
               "minutes": {
-                "description": "Default 60 minutes. End by local midnight.",
+                "description": "Defaults to the task's estimate, otherwise 60 minutes. End by local midnight.",
                 "format": "int32",
                 "maximum": 1440,
                 "minimum": 1,
@@ -27789,6 +28109,16 @@
               }
             ],
             "description": "Repeat that deadline. Requires set_recurrence."
+          },
+          "estimate_minutes": {
+            "description": "Estimated effort in whole minutes. Used as the default duration for new sessions.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "id": {
             "description": "A new UUID if the client needs to know the ID before sending.",
@@ -28090,11 +28420,21 @@
       }
     },
     {
-      "description": "Change the task title, full notes or URL. Omitted fields stay intact. Placement, list, deadline, checklist and completion use separate tools.",
+      "description": "Change the task title, full notes, URL or effort estimate. Omitted fields stay intact. Placement, list, deadline, checklist and completion use separate tools.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "estimate_minutes": {
+            "description": "Set the estimate in whole minutes. Pass null to clear it. Existing sessions keep their duration.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
@@ -31607,6 +31947,16 @@
                   "null"
                 ]
               },
+              "estimate_minutes": {
+                "description": "Estimated effort in whole minutes.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "description": "A new UUID if the client needs to know the ID before sending.",
                 "format": "uuid",
@@ -32126,7 +32476,7 @@
       }
     },
     {
-      "description": "Copy a task as a new open task with its notes, URL, star, keep-on-list choice, tags and checklist, all steps unchecked. Optionally copy its deadline with the repeat and unfinished plans from today on. Never copies completions or other history. Also requires get_task, create_task and the permissions for what it copies.",
+      "description": "Copy a task as a new open task with its notes, URL, estimate, star, keep-on-list choice, tags and checklist, all steps unchecked. Optionally copy its deadline with the repeat and unfinished plans from today on. Never copies completions or other history. Also requires get_task, create_task and the permissions for what it copies.",
       "input_schema": {
         "$defs": {
           "Deadline": {
@@ -36583,7 +36933,7 @@
             ]
           },
           "minutes": {
-            "description": "Default 60 minutes. End by midnight.",
+            "description": "Defaults to the task's estimate with get_task or list_tasks, otherwise 60 minutes. End by midnight.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -37061,7 +37411,7 @@
             "type": "string"
           },
           "minutes": {
-            "description": "Defaults to 60 minutes.",
+            "description": "Defaults to the task's estimate with get_task or list_tasks, otherwise 60 minutes. End by midnight.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -42900,7 +43250,245 @@
         ],
         "type": "object"
       }
+    },
+    {
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar or a task. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "input_schema": {
+        "$defs": {
+          "CalendarMode": {
+            "enum": [
+              "day",
+              "week"
+            ],
+            "type": "string"
+          },
+          "RowStatus": {
+            "enum": [
+              "open",
+              "completed",
+              "all"
+            ],
+            "type": "string"
+          },
+          "Screen": {
+            "enum": [
+              "lists",
+              "day",
+              "calendar",
+              "task"
+            ],
+            "type": "string"
+          },
+          "Section": {
+            "enum": [
+              "overdue",
+              "due",
+              "missed"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "Day or Calendar date in Planner's zone. YYYY-MM-DD, yesterday, today (default) or tomorrow.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device": {
+            "description": "Paired device UUID or exact name. Omit only when one device is connected.\nIf asked to choose, ask the owner and send a new operation with its ID.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "list": {
+            "description": "Source list name or UUID, optionally inside the view. Requires list_lists.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CalendarMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Calendar layout. Omit to keep this device's layout."
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "query": {
+            "description": "Text in the Lists or Day task filter.",
+            "maxLength": 256,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "screen": {
+            "$ref": "#/$defs/Screen",
+            "description": "Choose lists for a filtered list, day for an agenda or planning section,\ncalendar for a date or week, or task for a specific task's details."
+          },
+          "section": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Section"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Expand a Day planning section. Overdue and Missed are available today."
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RowStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lists or Day task filter, default open."
+          },
+          "tag": {
+            "description": "One further tag on Lists, by name or UUID. Requires list_tags.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "task_id": {
+            "description": "Task UUID from get_task or list_tasks. Only for screen task. Requires get_task.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "view": {
+            "description": "Saved view name or UUID, Everything (default), Focus, or Unscheduled on Lists. Requires list_views.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "screen",
+          "operation_id"
+        ],
+        "title": "Show",
+        "type": "object"
+      },
+      "kind": "display",
+      "name": "show_view",
+      "output_schema": {
+        "$defs": {
+          "Device": {
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Status": {
+            "enum": [
+              "choose_device",
+              "unavailable",
+              "sent",
+              "offered",
+              "opened",
+              "dismissed"
+            ],
+            "type": "string"
+          }
+        },
+        "anyOf": [
+          {
+            "properties": {
+              "choices": {
+                "description": "For choose_device, ask which device the owner means. Then use a new operation ID.",
+                "items": {
+                  "$ref": "#/$defs/Device"
+                },
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/Status",
+                "description": "Only opened confirms navigation. Sent is unconfirmed."
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "title": "Reply",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
     }
   ],
-  "version": 8
+  "version": 9
 }

@@ -1,7 +1,7 @@
 use crate::{
     auth::{self, Channel, Key},
     db::Database,
-    mcp,
+    display, mcp,
     model::{Error, Result},
     operations, registry, sync, time, upload,
 };
@@ -98,6 +98,7 @@ impl Service {
             .route("/api/sync/info", get(info))
             .route("/api/sync/pull", get(pull))
             .route("/api/sync/events", get(stream))
+            .route("/api/display", post(display_reply))
             .route("/api/sync/push", post(submit::<false>))
             .route("/api/sync/settle", post(submit::<true>))
             .route("/api/backup", post(backup))
@@ -442,22 +443,50 @@ async fn activity(
         json!({"rows":rows.into_iter().take(50).map(|(seq,at,client,action)|json!({"seq":seq,"at":at,"client":client,"action":action})).collect::<Vec<_>>(),"next":next}),
     ))
 }
-async fn stream(State(s): State<Service>, h: HeaderMap) -> Result<Response> {
+async fn display_reply(
+    State(s): State<Service>,
+    h: HeaderMap,
+    Json(reply): Json<display::Response>,
+) -> Result<Json<Value>> {
+    Ok(Json(display::respond(&s.db, &device(&h)?, reply).await?))
+}
+
+#[derive(Deserialize)]
+struct Events {
+    display: Option<u8>,
+}
+
+async fn stream(
+    State(s): State<Service>,
+    h: HeaderMap,
+    Query(params): Query<Events>,
+) -> Result<Response> {
     let key = device(&h)?;
-    key.verify(&mut *s.db.pool.acquire().await?).await?;
+    let actor = key.verify(&mut *s.db.pool.acquire().await?).await?;
+    let mut screen = (params.display == Some(1)).then(|| s.db.displays.connect(actor.id));
     let mut receiver = s.db.changed.subscribe();
     let events = async_stream::stream! {
         let mut ticker=interval(Duration::from_secs(12));
         let mut sent=None;
         loop{
-            tokio::select!{
-                _=ticker.tick()=>{},
-                c=receiver.changed()=>{if c.is_err(){break}}
-            }
+            let display = tokio::select!{
+                _=ticker.tick()=>None,
+                c=receiver.changed()=>{if c.is_err(){break} None},
+                hint=async {
+                    let Some(window) = &mut screen else { return std::future::pending().await };
+                    window.changed().await.ok()?;
+                    Some(*window.borrow_and_update())
+                }=>hint,
+            };
             let Ok(mut connection)=s.db.pool.acquire().await else{break};
             if let Err(e)=key.verify(&mut connection).await{
                 if e.code=="unauthorized"{yield Ok::<_,Infallible>(Event::default().data("revoked"));}
                 break
+            }
+            if let Some(id) = display {
+                drop(connection);
+                yield Ok(Event::default().event("display").data(id.to_string()));
+                continue
             }
             let Ok(seq)=sqlx::query_scalar::<_,i64>("SELECT seq FROM meta").fetch_one(&mut *connection).await else{break};
             drop(connection);

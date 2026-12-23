@@ -69,10 +69,19 @@ fn counterpart<'a>(
         .rfind(|c| c.completed_on == mine.completed_on)
 }
 
-/// Fix the deadline, local date and history ID once, before anything is saved.
-/// Earlier steps in the same save can start a repeat or move the deadline.
+/// Resolve implicit dates, history IDs and durations before saving. Earlier
+/// steps in the same batch can start a repeat or change the task estimate.
 pub(super) fn capture(steps: &mut [Value], data: &Data, now: DateTime<Utc>) {
-    if !steps.iter().any(|s| s["name"] == "complete_task") {
+    let implicit_duration = |s: &Value| {
+        matches!(
+            s["name"].as_str(),
+            Some("schedule_session" | "schedule_day_entry")
+        ) && s["arguments"]["minutes"].is_null()
+    };
+    if !steps
+        .iter()
+        .any(|s| s["name"] == "complete_task" || implicit_duration(s))
+    {
         return;
     }
     let mut scratch = data.clone();
@@ -97,8 +106,11 @@ pub(super) fn capture(steps: &mut [Value], data: &Data, now: DateTime<Utc>) {
             }
         }
         // The save itself reports the error.
-        if commands::run(&name, args.clone(), &mut scratch, &context).is_err() {
+        let Ok(receipt) = commands::run(&name, args.clone(), &mut scratch, &context) else {
             break;
+        };
+        if implicit_duration(step) {
+            step["arguments"]["minutes"] = receipt["minutes"].clone();
         }
     }
 }

@@ -26,6 +26,7 @@ Keep a personal backlog in **Lists**, plan one date at a time in **Day** and res
 - **[Plan offline on Android](docs/android.md).** Start with a private Inbox or connect to your server. Edits save on this phone, even in airplane mode. Pair later to review an import, or reconnect to send pending changes and resolve differences.
 - **Backups.** Export a [server snapshot](docs/server.md#backup-and-restore) from Settings in your browser. On Android, [export an encrypted phone backup](docs/android.md#backups) to include unsynced work.
 - **[Share to Planner on Android](docs/android.md#share-to-planner).** In another app, choose **Share → Planner** for a link or plain text. Review the task, choose a list and tap **Add**. The draft starts in Inbox with no date. If you already saved the link, open that task or add a note to it instead.
+- **Estimated effort.** In **Planned work**, choose an estimate to set the starting duration for new sessions. Enable **Show estimates** under **Settings → This device** to see it in Lists and Day.
 - **Task actions.** Tap the title to edit. Open **⋯** to star or unstar a task with the first action. The star appears beside the title in Lists and Day, including each scheduled session. Starred appointments also show a star in Day. Find starred tasks in **Lists → Starred** and starred tasks and appointments across tabs in **Saved views → Focus**. The menu also lets you schedule, move or delete a task and manage **Planned work**. When you filter Day to a specific list, **⋯ → Show in** opens the source list.
 - **Change several tasks.** In **Lists** or the **Day list**, hold a task on a phone or choose **⋯ → Select tasks**. With the keyboard, press **X**, then **Shift** with ↑ or ↓. Add the group to a day, move it, change its tags or complete it, with one **Undo**. [Work with a selection](docs/time.md#add-or-change-several-tasks)
 - **Duplicate a task.** Choose **⋯ → Duplicate task**, change the title if you like and tap **Duplicate**. The copy is open and unscheduled with the same notes, link, tags, star and unchecked checklist. Choose **Include schedule details** to keep the deadline and upcoming plans. [What a copy keeps](docs/time.md#duplicate-a-task)
@@ -56,7 +57,7 @@ To use a trusted LAN, pass `--listen 0.0.0.0:4180` to `serve` and visit the mach
 
 ## Connect an agent
 
-Use **Devices and agents** to issue an individual agent credential. Connect a Streamable HTTP client to `/mcp` using that bearer credential. Read-only access is the default. Choose read/write or grant individual tools, including separate permissions for deleting lists and saved views. The CLI uses `PLANNER_URL` and `PLANNER_TOKEN`.
+Use **Devices and agents** to issue an individual agent credential. Connect a Streamable HTTP client to `/mcp` using that bearer credential. Read-only access is the default. Choose read/write or grant individual tools, including separate permissions for deleting lists and saved views. In **Custom**, grant [Show on my device](docs/commands.md#show-on-my-device) separately to let an agent navigate one visible Planner screen. The CLI uses `PLANNER_URL` and `PLANNER_TOKEN`.
 
 ```sh
 target/release/planner tools

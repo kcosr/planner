@@ -22,7 +22,7 @@ import { bundled, request, serverOrigin } from '../offline'
 import './access.css'
 
 const permissions = { read: 'Read only', write: 'Read and write', custom: 'Custom' } as const
-const toolGroups = { read: 'Read', write: 'Write', delete: 'Delete' } as const
+const toolGroups = { display: 'Show on my device', read: 'Read', write: 'Write', delete: 'Delete' } as const
 type Preset = keyof typeof permissions
 type Client = {
   id: string
@@ -250,7 +250,7 @@ function AgentEditor({
   back: () => void
 }) {
   const read = tools.filter((t) => t.kind === 'read').map((t) => t.name)
-  const write = tools.filter((t) => t.kind !== 'delete').map((t) => t.name)
+  const write = tools.filter((t) => t.kind === 'read' || t.kind === 'write').map((t) => t.name)
   const [name, rename] = useState(entry?.name ?? '')
   const [selected, setSelected] = useState(entry?.tools ?? read)
   const [query, search] = useState('')
@@ -258,10 +258,13 @@ function AgentEditor({
   const [confirm, setConfirm] = useState(false)
   const deletions = tools.filter((t) => t.kind === 'delete' && selected.includes(t.name))
   const term = query.trim().toLowerCase()
-  const visible = tools.filter((t) => (t.name + ' ' + t.description).toLowerCase().includes(term))
+  const visible = tools.filter((t) =>
+    `${toolGroups[t.kind]} ${t.name} ${t.description}`.toLowerCase().includes(term),
+  )
   const groups = Object.entries(toolGroups)
     .map(([kind, label]) => ({ kind, label, group: visible.filter((t) => t.kind === kind) }))
     .filter(({ group }) => group.length)
+  const bulkGroups = groups.filter(({ kind }) => kind !== 'display')
   function selectTools(group: Tool[], checked: boolean) {
     setSelected((current) => {
       const next = new Set(current)
@@ -320,7 +323,7 @@ function AgentEditor({
         {preset === 'read'
           ? 'Includes all current and future read tools, including access to notes and completed work.'
           : preset === 'write'
-            ? 'Includes all current and future read and write tools. Deleting records requires custom permissions.'
+            ? 'Includes all current and future read and write tools. Use Custom to allow deletion or Show on my device.'
             : 'Select whole groups or individual tools. New tools stay off until you select them.'}
       </small>
       {preset === 'custom' && (
@@ -343,13 +346,12 @@ function AgentEditor({
               onChange={(e) => search(e.target.value)}
             />
           </label>
-          {!groups.length ? (
-            <p>No matching tools.</p>
-          ) : (
+          {!groups.length && <p>No matching tools.</p>}
+          {bulkGroups.length > 0 && (
             <>
               {term && <small>Group checkboxes affect matching tools only.</small>}
               <div className="grantGroups">
-                {groups.map(({ kind, label, group }) => {
+                {bulkGroups.map(({ kind, label, group }) => {
                   const count = group.filter((tool) => selected.includes(tool.name)).length
                   return (
                     <label key={kind}>
@@ -382,12 +384,13 @@ function AgentEditor({
                   <input
                     type="checkbox"
                     aria-label={t.name}
+                    aria-describedby={'grant-' + t.name}
                     checked={selected.includes(t.name)}
                     onChange={(e) => selectTools([t], e.target.checked)}
                   />
                   <span>
                     <code>{t.name}</code>
-                    <small>{t.description}</small>
+                    <small id={'grant-' + t.name}>{t.description}</small>
                   </span>
                 </label>
               ))}
@@ -506,8 +509,13 @@ export function Access({ close }: { close: () => void }) {
               <strong>{client.name}</strong>
               {isCurrent(client) && <span className="tag">This device</span>}
               <small>
-                {client.preset ? client.tools.length + ' tools · ' + permissions[client.preset] + ' · ' : ''}Added{' '}
-                {new Date(client.created).toLocaleDateString()}
+                {client.preset && (
+                  <>
+                    {client.tools.length} {client.tools.length === 1 ? 'tool' : 'tools'} ·{' '}
+                    {permissions[client.preset]} ·{' '}
+                  </>
+                )}
+                Added {new Date(client.created).toLocaleDateString()}
               </small>
             </div>
             <div className="row">

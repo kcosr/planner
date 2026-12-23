@@ -72,7 +72,9 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
-Repeating Day entries use sync protocol 4. Update both the server and the Android app together. Android 0.3.1 uses protocol 3. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
+[Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can ask to display a task, list, Day or Calendar. Finish any current edit before opening an offer. Dismissing an offer leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
+
+Task estimates use sync protocol 5. Repeating Day entries arrived in protocol 4. Update the server and Android app together. Android 0.3.1 uses protocol 3. Protocol 3 adds [checklists](../DESIGN.md#task-checklists), repeating deadlines, saved view conditions, creation times, **Keep on list**, copied tasks and notes added to a saved link. Update the server and install the APK over the existing app. If the sync protocols differ, sync pauses and you can keep working offline. Keep your app data and pairing. Once both are updated, use **Sync now** to send pending edits.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If Planner asks for an update, install matching Android and server versions, then retry. The installed interface changes with an APK update. If the interface cannot open, update Android System WebView and choose **Reopen Planner**. Keep the local app data while troubleshooting.

@@ -16,6 +16,8 @@ import java.nio.file.Files;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
@@ -155,6 +157,77 @@ public final class OfflineLiveTest {
             pull();
             assertEquals(0, status.getInt("pending"));
         }
+    }
+
+    private static String showView(ProcessBuilder command) throws Exception {
+        var child = command.start();
+        try {
+            assertTrue(child.waitFor(10, TimeUnit.SECONDS));
+            assertEquals(0, child.exitValue());
+            var output = new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return new JSONObject(output).getString("status");
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @Test(timeout = 60_000) public void nativeDisplayAcknowledgementDoesNotChangeThePlan() throws Exception {
+        phone.pull();
+        long cursor = phone.status.getLong("after");
+        var agent = PlannerApi.admin(origin, phone.identity, "/api/agents", new JSONObject().put("name", "Guide")
+                .put("preset", "custom").put("tools", new JSONArray().put("show_view")));
+        var args = new JSONObject().put("screen", "lists").put("operation_id", UUID.randomUUID().toString());
+        var command = new ProcessBuilder(System.getProperty("planner.binary"), "call", "show_view", args.toString());
+        command.environment().put("PLANNER_URL", origin.toString());
+        command.environment().put("PLANNER_TOKEN", agent.getString("token"));
+        command.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+        var connected = new CompletableFuture<Long>();
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var listener = worker.submit(() -> {
+                try (var events = new PlannerApi.Events()) {
+                    events.listen(origin, phone.identity, connected::complete, id -> {
+                        try {
+                            var reply = new JSONObject().put("request_id", id).put("action", "open");
+                            var target = PlannerApi.display(origin, phone.identity, reply).getJSONObject("target");
+                            assertEquals("lists", target.getString("screen"));
+                            PlannerApi.display(origin, phone.identity, reply.put("action", "opened"));
+                            events.close();
+                        } catch (Exception e) { throw new AssertionError(e); }
+                    });
+                }
+                return null;
+            });
+            assertEquals(cursor, connected.get(10, TimeUnit.SECONDS).longValue());
+            String status = showView(command);
+            listener.get(10, TimeUnit.SECONDS);
+            // A slow acknowledgement can arrive after the CLI has already returned.
+            assertEquals("opened", status.equals("sent") ? showView(command) : status);
+            assertEquals(cursor, PlannerApi.pull(origin, phone.identity, phone.status).getLong("seq"));
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 60_000) public void offlineEstimateCanBeClearedOnAnotherDevice() throws Exception {
+        phone.pull();
+        assertEquals(5, phone.status.getInt("protocol"));
+        var tablet = pairTablet();
+        var id = UUID.randomUUID().toString();
+        phone.command("create_task", new JSONObject().put("id", id)
+                .put("list_id", only(phone.snapshot(), "lists").getString("id"))
+                .put("title", "Review").put("estimate_minutes", 35));
+        assertEquals(35, phone.item().getInt("estimate_minutes"));
+        phone.syncOne();
+        tablet.pull();
+        var task = tablet.item();
+        assertEquals(35, task.getInt("estimate_minutes"));
+        tablet.command("update_task", new JSONObject().put("id", id)
+                .put("expected_revision", task.getLong("revision")).put("estimate_minutes", JSONObject.NULL));
+        tablet.syncOne();
+        phone.pull();
+        assertFalse(phone.item().has("estimate_minutes"));
     }
 
     @Test(timeout = 60_000) public void sameNamedListAndViewSurviveVersionSkewAndRebase() throws Exception {

@@ -62,6 +62,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     private final Consumer<JSONObject> alarmListener = alarm -> {
         if (showing()) browser.alert(alarm);
     };
+    private final Consumer<String> displayListener = id -> {
+        if (resumed && !gone() && showing()) browser.display(id);
+    };
 
     private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
         @Override public void onAvailable(Network network) {
@@ -411,7 +414,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     }
 
     @Override public void interactive() {
-        Reminders.screen(app, resumed && showing() && browser.interactive());
+        boolean visible = resumed && showing() && browser.interactive();
+        Reminders.screen(app, visible);
+        Phone.watchDisplay(app, visible && mode.equals("paired") ? displayListener : null);
     }
 
     @Override public void failed() {
@@ -694,9 +699,9 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
     }
 
     private void screen(int heading, int visible) {
-        Reminders.screen(app, false);
         panel.setVisibility(View.VISIBLE);
         holder.setVisibility(View.GONE);
+        interactive();
         title.setText(heading);
         message(null);
         for (int section : new int[]{R.id.welcome, R.id.setup, R.id.device, R.id.locked, R.id.storage}) {

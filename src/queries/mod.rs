@@ -3,6 +3,7 @@
 mod availability;
 mod conditions;
 mod contracts;
+pub(crate) mod display;
 mod evaluate;
 mod layouts;
 mod records;
@@ -45,11 +46,11 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_tasks",
-            "Return one row per task with its checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none. Use url to check for an existing task before saving a link.",
+            "Return one row per task with its estimate, checklist and all permitted schedules. Combine filters, e.g. view Work, tags_all [design], status open and placement none. Use url to check for an existing task before saving a link.",
         ),
         Tool::read::<Lookup, Row>(
             "get_task",
-            "Read full task text, URL, checklist steps, deadline and every permitted placement with series rules, exceptions and reminder settings. A repeating task includes its latest 20 completions. Accepts a UUID or unique title.",
+            "Read full task text, URL, estimate, checklist steps, deadline and every permitted placement with series rules, exceptions and reminder settings. A repeating task includes its latest 20 completions. Accepts a UUID or unique title.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "list_completions",
@@ -106,7 +107,7 @@ pub fn tools() -> Vec<Tool> {
     ]
 }
 
-fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     text.case_fold().nfc().collect()
 }
 

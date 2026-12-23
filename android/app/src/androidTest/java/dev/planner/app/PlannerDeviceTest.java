@@ -327,12 +327,13 @@ public class PlannerDeviceTest {
     @Test public void nativeCredentialNeverEntersWebViewAndRevocationLocksCopy() throws Exception {
         String token = "native_" + UUID.randomUUID();
         String baseline = "{\"device_id\":\"" + registration + "\",\"epoch\":\"" + UUID.randomUUID()
-                + "\",\"seq\":1,\"alarm_seq\":1,\"format\":9,\"protocol\":4,\"complete\":true,"
+                + "\",\"seq\":1,\"alarm_seq\":1,\"format\":9,\"protocol\":5,\"complete\":true,"
                 + "\"after\":null,\"settings\":{\"zone\":\"UTC\"},\"items\":[],\"views\":[],\"tags\":[],"
                 + "\"lists\":[{\"id\":\"" + UUID.randomUUID() + "\",\"name\":\"Inbox\",\"revision\":1,\"order\":0}],"
                 + "\"removed\":{\"items\":[],\"lists\":[],\"tags\":[],\"views\":[],\"settings\":[]}}";
         var granted = new AtomicBoolean(true);
         var authorization = new AtomicReference<String>();
+        var displayAuthorization = new AtomicReference<String>();
         var requestedUI = new AtomicBoolean();
         var form = new AtomicReference<String>();
         try (var server = new TestServer(request -> {
@@ -346,7 +347,8 @@ public class PlannerDeviceTest {
                 authorization.set(request.headers().get("Authorization"));
                 return TestServer.Reply.json(baseline);
             }
-            if (request.path().equals("/api/sync/events")) {
+            if (request.path().equals("/api/sync/events") || request.path().equals("/api/sync/events?display=1")) {
+                if (request.path().endsWith("?display=1")) displayAuthorization.set(request.headers().get("Authorization"));
                 return new TestServer.Reply(200, "Content-Type: text/event-stream", "data: 1\n\n");
             }
             requestedUI.set(true);
@@ -358,6 +360,8 @@ public class PlannerDeviceTest {
             workspace();
             assertTrue(form.get().contains("031415"));
             assertEquals("Bearer " + token, authorization.get());
+            await("visible page subscribed to display requests", () -> displayAuthorization.get() != null);
+            assertEquals("Bearer " + token, displayAuthorization.get());
             assertFalse(requestedUI.get());
             assertFalse(Device.storage(app).getAll().toString().contains(token));
             assertEquals(token, Device.current(app).credential(app).token());

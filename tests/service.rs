@@ -18,6 +18,8 @@ use uuid::Uuid;
 
 #[path = "service/bulk.rs"]
 mod bulk;
+#[path = "service/display.rs"]
+mod display;
 #[path = "service/feeds.rs"]
 mod feeds;
 

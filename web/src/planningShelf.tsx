@@ -15,7 +15,7 @@ import { IconButton } from './app/ui'
 import { ChecklistLink } from './checklistField'
 import { dateLabel, name, range, today, type Entry, type Item, type Plan } from './calendar'
 import { LinkedTitle } from './itemLink'
-import { CheckTask, RowTitle, Source, TaskTags, type Organize } from './organizer'
+import { CheckTask, Estimate, RowTitle, Source, TaskTags, type Organize } from './organizer'
 import { dueLabel, type Group, type Section } from './planning'
 import { usePreferences } from './preferences'
 import { DueDate } from './recurrence'
@@ -31,6 +31,7 @@ type PlanningProps = {
   device: string
   showSource: boolean
   week: boolean
+  reveal?: Section['kind']
   shortcuts: Shortcuts
   review: () => void
   preview: (i: Item, p: Plan | undefined, day: number, start: number | null) => string
@@ -122,9 +123,14 @@ export function PlanningShelf({ sections, ...props }: PlanningProps & { sections
 function PlanningSection(props: PlanningProps & Section & { single: boolean }) {
   const { o, date, device, week, rows, kind, shortcuts, review } = props
   const key = 'planner-expanded:' + device + ':' + kind
-  const [expanded, setExpanded] = useState(() => (week ? props.single : readStorage(key) === 'true'))
+  const [expanded, setExpanded] = useState(() =>
+    week ? props.single : props.reveal === kind || readStorage(key) === 'true',
+  )
   const id = useId()
   const section = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (props.reveal === kind) section.current?.scrollIntoView({ block: 'start' })
+  }, [props.reveal, kind])
   const opening = useRef(false)
   useLayoutEffect(() => {
     if (!opening.current || !expanded) return
@@ -273,6 +279,7 @@ function PlanningRow({
           <ChecklistLink i={i} open={() => o.checklist(i)} />
           {showSource && <Source o={o} i={i} />}
           {settings.showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
+          {settings.showEstimates && <Estimate i={i} />}
           {p && (
             <small className="missedDate">
               {dateLabel(p.day)}

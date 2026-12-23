@@ -31,10 +31,11 @@ const DialogStatus = createContext<RefCallback<HTMLDivElement> | null>(null)
 
 const ActiveDialog = createContext<HTMLDialogElement | null>(null)
 
-/** Keep an existing error reachable as dialogs open and close, even offline. */
-export function DialogNotice({ children }: { children: ReactNode }) {
+/** Keep controls inside the active modal, where the page behind it is inert. */
+export function DialogNotice({ children, header }: { children: ReactNode; header?: boolean }) {
   const dialog = useContext(ActiveDialog)
-  return dialog && children ? createPortal(children, dialog) : children
+  const target = header ? dialog?.querySelector(':scope > header') : dialog
+  return target && children ? createPortal(children, target) : children
 }
 
 export function ShellLayout({
@@ -213,7 +214,7 @@ export function Dialog({
           e.currentTarget.querySelectorAll<HTMLButtonElement>(
             menu ? '[role^="menuitem"]:not(:disabled)' : 'button:not(:disabled)',
           ),
-        ).filter((b) => !b.closest('.toast-region, .plannerFault') && b.getClientRects().length)
+        ).filter((b) => !b.closest('.toast-region, .plannerFault, .displayRequest') && b.getClientRects().length)
         const index = buttons.indexOf(target)
         if (index < 0) return
         e.preventDefault()

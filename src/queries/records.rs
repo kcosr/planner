@@ -410,6 +410,7 @@ impl<'a> Catalog<'a> {
         r.starred = Some(i.focus);
         if !i.event && (r.kind == Kind::Task || self.ctx.can("list_tasks")) {
             r.done = Some(i.done);
+            r.estimate_minutes = i.estimate_minutes;
             r.due = i.due;
             r.due_repeat = i.due_repeat;
             if !i.completions.is_empty() && self.ctx.can("list_completions") {

@@ -86,6 +86,7 @@ import {
   plan,
   range,
   reviseSeries,
+  sessionMinutes,
   suggestSession,
   time,
   today,
@@ -299,6 +300,12 @@ function resumeChanges(sent: Item, draft: Item, saved: Item) {
 }
 
 const tagKey = (tag: string) => nameKey(tag.trim().replace(/^#/, ''))
+const estimateChoices = [5, 15, 30, 45, 60, 90]
+
+// Keep a proposed session within the chosen day, including late grid slots.
+function estimatedSlot(start: number, minutes: number) {
+  return { start: Math.min(start, 1440 - minutes), minutes }
+}
 
 export type EditorDraft = FormDraft & {
   item?: Item
@@ -379,13 +386,21 @@ export function Details({
       ...initial,
       plans: initial.plans.map((p) => {
         if (p.id !== selected) return p
-        const { day, start, minutes } = suggestSession(items, suggestTime, p)
+        const { day, start, minutes } = suggestSession(
+          items,
+          suggestTime,
+          p,
+          p.start === null ? item.estimateMinutes : undefined,
+        )
         if (p.start !== null) return { ...p, day, start }
         return { ...p, day, start, minutes, carry: p.alert, alert: '' }
       }),
     }
   })
   const [draft, setDraft] = useState(proposal)
+  const [customMinutes, setCustomMinutes] = useState<string>()
+  const explicitDurations = useRef(new Set<string>())
+  const originalSlots = useRef(new Map<string, { start: number; minutes: number }>())
   const form = useRef<HTMLFormElement>(null)
   const [question, ask] = useState<{ about: 'close' | 'add' } | { about: 'open'; task: Item } | null>(null)
   const [correction, typeCorrection] = useState<Correction>()
@@ -438,14 +453,21 @@ export function Details({
   const hasTarget = !existingMode || !!picked
   const history = corrected(draft, correction)
   const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
+  const custom =
+    customMinutes ??
+    (i.estimateMinutes !== undefined && !estimateChoices.includes(i.estimateMinutes)
+      ? String(i.estimateMinutes)
+      : undefined)
+  const invalidEstimate = !existingMode && !i.event && custom !== undefined && !validMinutes(+custom)
   const draftKey = JSON.stringify(draft)
-  const edited = history.changed || JSON.stringify(initial) !== draftKey
+  const edited = invalidEstimate || history.changed || JSON.stringify(initial) !== draftKey
   // Shortcuts such as Unschedule can save from the editor or a nested dialog.
   // Capture the same draft for every path that can close this editor.
   // Undoing a typing change before pressing Add again is still the same
   // request. Compare fresh drafts by value, including the chosen placement.
   const guard = useFormDraft(
     draftKey,
+    invalidEstimate,
     JSON.stringify(correction),
     listId,
     JSON.stringify([...tagIds]),
@@ -520,9 +542,34 @@ export function Details({
   useEffect(() => explainDate(''), [i.id, p?.id, p?.day, daily])
   const reopenFirst = p?.finished || previous?.finished
   const scheduled = !!p && !daily
+  // The New and Existing task drafts share a placeholder plan ID but
+  // each has its own choice of duration.
+  const durationKey = existingMode ? 'selection' : p?.id
+  const keepDuration =
+    (!fresh && previous?.start != null) ||
+    (durationKey !== undefined && explicitDurations.current.has(durationKey))
   function editPlan(fields: Partial<Plan>) {
-    if (picked && selection) select({ ...selection, plan: { ...selection.plan, ...fields } })
-    else patch({ plans: draft.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
+    if (picked && selection) return select({ ...selection, plan: { ...selection.plan, ...fields } })
+    // A typed start or Find free time replaces the previous choice.
+    if (p && fields.start !== undefined) originalSlots.current.delete(p.id)
+    patch({ plans: draft.plans.map((x) => (x.id === p?.id ? { ...x, ...fields } : x)) })
+  }
+  function editDuration(fields: Partial<Plan>) {
+    if (durationKey) explicitDurations.current.add(durationKey)
+    editPlan(fields)
+  }
+  function changeEstimate(estimateMinutes?: number) {
+    if (estimateMinutes !== undefined && !validMinutes(estimateMinutes)) return
+    // Only the selected, unsaved proposal can follow the estimate. A saved
+    // session or an explicit duration is independent of the task estimate.
+    if (p?.start != null && !keepDuration) {
+      // Fitting a long estimate before midnight must not replace the
+      // owner's chosen slot when they shorten or clear that estimate.
+      const original = originalSlots.current.get(p.id) ?? { start: p.start, minutes: p.minutes }
+      originalSlots.current.set(p.id, original)
+      const slot = estimatedSlot(original.start, estimateMinutes ?? original.minutes)
+      patch({ estimateMinutes, plans: draft.plans.map((x) => (x.id === p.id ? { ...x, ...slot } : x)) })
+    } else patch({ estimateMinutes })
   }
   const options = i.plans.slice().sort((a, b) => a.day - b.day || (a.start ?? -1) - (b.start ?? -1))
   const [showEarlier, revealEarlier] = useState(false)
@@ -537,7 +584,10 @@ export function Details({
     guard.unconfirmed ||
     !!duplicateLinks.warning ||
     (touched &&
-      (suggestTime === undefined || history.changed || JSON.stringify(proposal) !== JSON.stringify(draft)))
+      (suggestTime === undefined ||
+        invalidEstimate ||
+        history.changed ||
+        JSON.stringify(proposal) !== JSON.stringify(draft)))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -567,7 +617,12 @@ export function Details({
     choose(false)
     if (event === draft.event) return
     const first = initialPlan
+    if (first) {
+      explicitDurations.current.delete(first.id)
+      originalSlots.current.delete(first.id)
+    }
     const changed = event ? { ...(first ?? plan(day, 540)), start: first?.start ?? 540 } : first
+    setCustomMinutes(undefined)
     setDraft({
       ...draft,
       event,
@@ -576,6 +631,7 @@ export function Details({
       dueAlert: '',
       dueRepeat: undefined,
       keepOnList: false,
+      estimateMinutes: undefined,
     })
     pick(changed?.id)
   }
@@ -643,6 +699,9 @@ export function Details({
   useLayoutEffect(() => {
     if (emptyStep && !expanded && !extra.includes('checklist')) reveal([...extra, 'checklist'])
   }, [emptyStep, expanded, extra])
+  useLayoutEffect(() => {
+    if (invalidEstimate && !expanded && !extra.includes('schedule')) reveal([...extra, 'schedule'])
+  }, [invalidEstimate, expanded, extra])
   const invalidDeadline = !i.event && (!validRepeat(i) || !history.valid)
   useLayoutEffect(() => {
     if (invalidDeadline && !expanded && !extra.includes('deadline')) reveal([...extra, 'deadline'])
@@ -655,6 +714,7 @@ export function Details({
     !invalidUrl &&
     !emptyStep &&
     !invalidDeadline &&
+    !invalidEstimate &&
     !staleTag &&
     !needsTag &&
     !needsList
@@ -706,20 +766,19 @@ export function Details({
     url: link?.host ?? '',
     tags: i.tags.map((t) => '#' + t).join(' '),
     timing: i.timing ? timingLabel(i.timing) : '',
-    schedule: i.plans.length
-      ? [
-          availableDays.length === 1
-            ? 'Day list · ' +
-              dateLabel(availableDays[0].day) +
-              (availableDays[0].repeat ? ' · ' + availableDays[0].repeat : '')
-            : availableDays.length
-              ? availableDays.length + ' Day lists'
-              : '',
-          i.plans.some((x) => x.start != null) ? i.plans.filter((x) => x.start !== null).length + ' timed' : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : '',
+    schedule: [
+      i.estimateMinutes !== undefined ? 'Est. ' + i.estimateMinutes + ' min' : '',
+      availableDays.length === 1
+        ? 'Day list · ' +
+          dateLabel(availableDays[0].day) +
+          (availableDays[0].repeat ? ' · ' + availableDays[0].repeat : '')
+        : availableDays.length
+          ? availableDays.length + ' Day lists'
+          : '',
+      i.plans.some((x) => x.start != null) ? i.plans.filter((x) => x.start !== null).length + ' timed' : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
   }
   // Keep the date and time in view when customizing a specific Calendar block.
   // Creation, quick scheduling and untimed Day entries retain their full controls.
@@ -816,12 +875,63 @@ export function Details({
               <button
                 type="button"
                 className="addSession"
-                onClick={() => add(suggestSession(withDraft(), p?.day ?? day, p))}
+                onClick={() => add(suggestSession(withDraft(), p?.day ?? day, p, i.estimateMinutes))}
               >
                 <Plus />
                 Add session
               </button>
             </>
+          )}
+        </div>
+      )}
+      {!i.event && !quick && !existingMode && (
+        <div className="stack compact">
+          <div className={custom !== undefined ? 'fields' : ''}>
+            <label>
+              Estimated effort
+              <select
+                value={custom !== undefined ? 'custom' : (i.estimateMinutes ?? '')}
+                onChange={(e) => {
+                  const value = e.target.value
+                  if (value === 'custom') return setCustomMinutes(String(i.estimateMinutes ?? ''))
+                  setCustomMinutes(undefined)
+                  changeEstimate(value ? +value : undefined)
+                }}
+              >
+                <option value="">None</option>
+                {estimateChoices.map((n) => (
+                  <option key={n} value={n}>
+                    {n} min
+                  </option>
+                ))}
+                <option value="custom">Custom…</option>
+              </select>
+            </label>
+            {custom !== undefined && (
+              <label>
+                Minutes
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  required
+                  min={1}
+                  max={1440}
+                  value={custom}
+                  aria-invalid={invalidEstimate}
+                  onChange={(e) => {
+                    setCustomMinutes(e.target.value)
+                    changeEstimate(e.target.valueAsNumber)
+                  }}
+                />
+              </label>
+            )}
+          </div>
+          {invalidEstimate ? (
+            <small className="danger" role="alert">
+              Enter a whole number from 1 to 1440 minutes.
+            </small>
+          ) : (
+            <small>Sets the default duration for new work sessions.</small>
           )}
         </div>
       )}
@@ -889,8 +999,9 @@ export function Details({
                   value={daily ? 'day' : 'slot'}
                   onChange={(e) => {
                     const slot = e.target.value === 'slot'
+                    const minutes = keepDuration ? p.minutes : sessionMinutes(i, p)
                     editPlan({
-                      start: slot ? 540 : null,
+                      ...(slot ? estimatedSlot(540, minutes) : { start: null }),
                       carry: slot ? p.alert : undefined,
                       alert: !slot && p.start != null ? p.carry || toClock(p.start, p.alert || effective) : '',
                       // A timed series converts only the selected occurrence.
@@ -957,7 +1068,7 @@ export function Details({
                 ) : (
                   <label>
                     Duration
-                    <Length p={p} edit={editPlan} />
+                    <Length p={p} estimate={i.estimateMinutes} edit={editDuration} />
                   </label>
                 )}
               </div>
@@ -1324,7 +1435,13 @@ export function Details({
                   value={picked?.id ?? ''}
                   onChange={(e) => {
                     const taskId = e.target.value
-                    select(taskId && initialPlan ? { taskId, plan: initialPlan } : undefined)
+                    explicitDurations.current.delete('selection')
+                    const minutes = available.find((task) => task.id === taskId)?.estimateMinutes
+                    const proposed =
+                      initialPlan?.start != null && minutes !== undefined
+                        ? { ...initialPlan, ...estimatedSlot(initialPlan.start, minutes) }
+                        : initialPlan
+                    select(taskId && proposed ? { taskId, plan: proposed } : undefined)
                   }}
                 >
                   <option value="">Choose a task…</option>
@@ -1566,10 +1683,13 @@ export function Details({
     </>
   )
 }
-function Length({ p, edit }: { p: Plan; edit: (v: Partial<Plan>) => void }) {
+function validMinutes(value: number) {
+  return Number.isInteger(value) && value >= 1 && value <= 1440
+}
+function Length({ p, estimate, edit }: { p: Plan; estimate?: number; edit: (v: Partial<Plan>) => void }) {
   return (
     <select aria-label="Duration" value={p.minutes} onChange={(e) => edit({ minutes: +e.target.value })}>
-      {[...new Set([15, 30, 45, 60, 75, 90, 120, 150, 180, p.minutes])]
+      {[...new Set([15, 30, 45, 60, 75, 90, 120, 150, 180, p.minutes, estimate ?? p.minutes])]
         .sort((a, b) => a - b)
         .map((n) => (
           <option key={n} value={n}>

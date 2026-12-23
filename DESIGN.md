@@ -28,7 +28,7 @@ The five milestones below cover planning, theme customization and offline use. T
 | Follow-up | What the current workstream covers |
 | --- | --- |
 | [Electron desktop client](#electron-desktop-follow-up) with tray operation and native background reminders | Desktop uses the browser. Android is the first native client. |
-| [Agent-controlled navigation](design/mcp.md#show-a-view-on-connected-devices) and following a view across devices | Agents can read views and change planning data within their grants. Refreshing that data preserves the open view on each device. |
+| Following ordinary navigation across devices | A permitted agent can [open one screen](design/mcp.md#show-a-view-on-connected-devices). Each pairing otherwise keeps its own place. |
 
 **Activity.** The recent [activity history](#optional-activity-history) uses existing change records. A separate audit system is deferred.
 
@@ -103,6 +103,8 @@ Design for one person and their authorized agents. Every limit or extra prompt s
 **Example.** The mockup’s **Launch brief** is one Atlas task, due Friday, January 15. Monday’s 12:45–2 PM session is finished. Wednesday’s 11:30 AM–1 PM and Thursday’s 2–3:30 PM sessions are planned. Finishing Monday’s session leaves the task open. Moving Thursday’s session changes neither Wednesday’s block nor Friday’s due date.
 
 ### Scheduling a task
+
+**Estimated effort.** Under **Planned work**, give a task an optional estimate of 1 to 1,440 whole minutes. Offer 5, 15, 30, 45, 60 and 90 minutes and a custom value. Use it as the initial duration when scheduling work, including converting a Day entry to a timed block. Keep deliberate duration choices and saved sessions intact. Changing the estimate leaves deadlines, reminders and existing bookings alone. **Show estimates** in **Settings → This device** starts off and applies to Lists and Day together.
 
 **Start with the work.** A task title opens the editor. Keep daily actions on the row and occasional actions such as **Schedule** in the **⋯** menu. Scheduling opens the editor focused on the proposed session and can expand to full task details without losing edits. **Add session** proposes another time on the selected date. The calendar draws a block for each scheduled occurrence. Its title, notes, URL, tags and source list come from the task. Each occurrence has an identity so the owner can move, finish or remove just that occurrence. Removing the last session leaves the task, its deadline and any Day list entries intact.
 
@@ -251,7 +253,7 @@ Make common queries easy to express in one call. For example, an agent should be
 
 Every MCP tool must publish **both input and output JSON Schemas** and return validated structured results. See [view and query requirements](design/mcp.md#views-search-and-queries) and [tool contracts](design/mcp.md#published-tool-contracts).
 
-**Later option.** An owner could separately authorize an agent to [show a filtered view across connected devices](design/mcp.md#show-a-view-on-connected-devices). Looking up a view or refreshing changed data leaves the owner’s navigation alone. Whether ordinary navigation should also follow across devices is open.
+**Show on my device.** The owner can [grant an agent permission to open one screen](design/mcp.md#show-a-view-on-connected-devices). Use the named pairing or the sole connected one. Ask which device when more than one is available. Navigate immediately when idle. Offer **Open** and **Dismiss** while the owner is busy and protect drafts. Keep browser history and the Android Back button. Looking up a view or refreshing data leaves navigation alone.
 
 ### Keyboard shortcuts
 
@@ -407,7 +409,7 @@ These are the implementation defaults where Kevin left a choice open.
 - **Calendar.** Monday starts the week. A typical slot is one hour, adjusted near midnight. Edit duration in the form. Later today and free-time suggestions start with a 09:00–17:00 workday. Free-time queries can override these hours. Split work at midnight. Use the [calendar zone and recurrence rules](docs/time.md) for date-only deadlines, DST, repeats and detached occurrences. Android and the server calculate reminder times from the same rules. Background sync timing depends on Android scheduling.
 - **List and view management.** Kevin explicitly requested that agents can create, rename and delete both lists and saved views. Each action has its own permission. Deleting a saved view keeps all records. A list must be empty, unused by saved views and not the last list. Move its tasks and meetings and update dependent views first.
 - **Deletion and recovery.** Removing a placement preserves its source task. Deletion is permanent. A browser can undo its last reversible planning change if intervening edits permit it. There is no Trash or automatic restoration of an agent deletion. Use a [SQLite backup](docs/server.md#backup-and-restore) for point-in-time recovery. A restored database has a new epoch and requires fresh client pairing.
-- **Appearance and settings.** System, Light or Dark, keyboard preference, layout overrides, Calendar display, empty-hour compression, list name and tag visibility, and row confirmations belong to this device. The calendar zone, shared editor layout, notifications, theme selection and saved themes follow the owner. Settings take effect immediately.
+- **Appearance and settings.** System, Light or Dark, keyboard preference, layout overrides, Calendar display, empty-hour compression, list name, tag and estimate visibility, and row confirmations belong to this device. The calendar zone, shared editor layout, notifications, theme selection and saved themes follow the owner. Settings take effect immediately.
 - **Access and updates.** [Pairing and operation](docs/server.md) and the [agent contract](design/mcp.md) specify client identities and grants. A change stream signals commits. Clients check their last applied cursor after a gap or refocus. Changes to an edited record cause a revision conflict and leave the local edit available. UI batches run the same named planning commands as HTTP, CLI and MCP inside one transaction.
 
 ### Optional activity history

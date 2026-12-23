@@ -3,6 +3,7 @@ pub mod batch;
 pub mod changes;
 pub mod commands;
 pub mod db;
+mod display;
 mod import;
 mod links;
 pub mod mcp;

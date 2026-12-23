@@ -110,6 +110,7 @@ export type Item = {
   event: boolean
   focus: boolean
   keepOnList: boolean
+  estimateMinutes?: number
   // Milliseconds, or null when the original capture time was never recorded.
   createdAt: number | null
   done: boolean
@@ -193,8 +194,14 @@ export function freeTime(items: Item[], d: number, minutes: number, skip?: strin
   return null
 }
 
-export function suggestSession(items: Item[], day: number, previous?: Plan) {
-  const minutes = previous?.start != null ? previous.minutes : 30
+// Moving a timed block preserves its duration. An untimed Day entry
+// doesn't reserve time, so use the task's estimate when placing it.
+export function sessionMinutes(i: Item, p?: Plan) {
+  return p?.start != null ? p.minutes : (i.estimateMinutes ?? p?.minutes ?? 60)
+}
+
+export function suggestSession(items: Item[], day: number, previous?: Plan, estimate?: number) {
+  const minutes = estimate ?? (previous?.start != null ? previous.minutes : 30)
   const after = previous?.start != null ? blockTimes(previous.day, previous.start, previous.minutes).end : 540
   const start =
     freeTime(items, day, minutes, undefined, after) ??

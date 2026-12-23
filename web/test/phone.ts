@@ -17,6 +17,9 @@ export class Phone {
   private db = new DatabaseSync(':memory:')
   private token = ''
   readonly network: string[] = []
+  readonly displayActions: string[] = []
+  refreshes = 0
+  private displayStream?: AbortController
   now = Date.parse('2030-02-01T08:00:00Z')
   readonly page: Page
   private readonly planner: Planner
@@ -31,6 +34,7 @@ export class Phone {
   }
 
   async close() {
+    this.displayStream?.abort()
     await this.page.close()
     this.db.close()
   }
@@ -77,6 +81,33 @@ export class Phone {
       const port = window.PlannerAndroid as unknown as { onmessage: (e: { data: string }) => void }
       port.onmessage({ data: JSON.stringify({ event: 'changed' }) })
     })
+  }
+
+  // Forward only display hints. Deliberately hold change signals until the
+  // test calls pull(), so the request can outrun replication.
+  async watchDisplay() {
+    this.displayStream = new AbortController()
+    const response = await fetch(this.planner.origin + '/api/sync/events?display=1', {
+      signal: this.displayStream.signal,
+      headers: { Authorization: 'Bearer ' + this.token },
+    })
+    expect(response.ok).toBeTruthy()
+    const reader = response.body!.getReader()
+    return async () => {
+      let buffer = ''
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) throw Error('Display stream disconnected')
+        buffer += Buffer.from(value).toString()
+        const id = buffer.match(/event: display\ndata: ([-a-f0-9]+)\n/)?.[1]
+        if (!id) continue
+        await this.page.evaluate((display) => {
+          const port = window.PlannerAndroid as unknown as { onmessage: (e: { data: string }) => void }
+          port.onmessage({ data: JSON.stringify({ display }) })
+        }, id)
+        return
+      }
+    }
   }
 
   private async sync(path: string, body?: string) {
@@ -133,8 +164,22 @@ export class Phone {
       this.run('pull', await this.sync('pull'))
     } else this.run('init', { zone: 'UTC' })
     await this.page.clock.setFixedTime(this.now)
-    await this.page.exposeFunction('phoneRequest', (method: string, arg: unknown) => {
+    await this.page.exposeFunction('phoneRequest', async (method: string, arg: unknown) => {
       if (method === 'requestShare') return { result: true }
+      if (method === 'refresh' && this.displayStream) {
+        this.refreshes++
+        return { result: true }
+      }
+      if (method === 'display' && this.displayStream) {
+        const response = await fetch(this.planner.origin + '/api/display', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
+          body: JSON.stringify(arg),
+        })
+        expect(response.ok).toBeTruthy()
+        this.displayActions.push((arg as { action: string }).action)
+        return { result: await response.json() }
+      }
       if (!['status', 'snapshot', 'alarms', 'edit', 'resolve'].includes(method))
         throw Error('Unexpected method ' + method)
       const { result, error } = this.frame(method, arg)

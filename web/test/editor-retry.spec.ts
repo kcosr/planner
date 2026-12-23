@@ -200,7 +200,7 @@ for (const synced of [true, false])
   }) => {
     if (!synced) {
       // Hold the event stream open without a disconnect triggering a refresh.
-      await page.route('**/api/sync/events', () => {})
+      await page.route('**/api/sync/events*', () => {})
       await page.reload()
     }
     const editor = await newTask(page)

@@ -71,6 +71,7 @@ type Prefs = {
   compact: boolean
   showListNames: boolean
   showTags: boolean
+  showEstimates: boolean
   singleKeys: boolean
   addToTop: boolean
   confirmDayRemoval: boolean
@@ -88,6 +89,7 @@ const initial: Prefs = {
   compact: false,
   showListNames: true,
   showTags: true,
+  showEstimates: false,
   singleKeys: true,
   addToTop: false,
   confirmDayRemoval: confirmTaps,
@@ -629,7 +631,7 @@ function ServerBackup() {
 }
 
 type SettingLink = 'fields' | 'shortcuts' | 'appearance' | 'access' | 'reminders'
-const deviceToggles = ['compact', 'showListNames', 'showTags', 'singleKeys', 'addToTop'] as const
+const deviceToggles = ['compact', 'showListNames', 'showTags', 'showEstimates', 'singleKeys', 'addToTop'] as const
 export function PlanningPreferences({ close, open }: { close: () => void; open: (key: SettingLink) => void }) {
   const { settings, patch } = usePreferences()
   const [invalid, explain] = useState(false)
@@ -755,7 +757,8 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         {local('compact', 'Hide empty hours')}
         {local('showListNames', 'Show list names')}
         {local('showTags', 'Show tags')}
-        <small>Both apply to Lists and Day. List names stay hidden when you filter to one list.</small>
+        {local('showEstimates', 'Show estimates')}
+        <small>These labels apply to Lists and Day. List names stay hidden when you filter to one list.</small>
         {local('addToTop', 'Add to top')}
         <small>
           Remember this choice for new tasks, quick entry and Add to Today. Timed entries stay in time order.

@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, ApiError, endSession } from './api'
 import { readClock, uid } from './calendar'
 import { instantAt } from './zoneTime'
-import { bundled, onChange, request } from './offline'
+import type { DisplayTarget } from './display'
+import { bundled, onChange, onPhoneDisplay, phoneGeneration, request } from './offline'
 import { Coordinator, PlannerUpdated, applyPull, phoneSnapshot, syncProtocol, type Feed, type Pull } from './feed'
 import { commandsFor, type Library, type SaveOptions, type SaveOutcome, type Snapshot } from './records'
 export type { Library, Snapshot }
@@ -360,17 +361,57 @@ if (bundled)
   })
 window.addEventListener('focus', revalidate)
 window.addEventListener('online', revalidate)
+// Keep syncing in background browser tabs, but only visible tabs are
+// destinations. Switching streams never replays a display request.
 document.addEventListener('visibilitychange', () => {
-  if (suspended()) disconnect()
-  else if (!document.hidden && state.status === 'ready') {
+  if (!bundled || suspended()) disconnect()
+  if (state.status === 'ready' && !suspended()) {
     connect()
-    revalidate()
+    if (!document.hidden) revalidate()
   }
 })
+
+const displays = new Set<(id: string) => void>()
+export function onDisplay(callback: (id: string) => void) {
+  displays.add(callback)
+  return () => {
+    displays.delete(callback)
+  }
+}
+function display(id: string) {
+  if (document.hidden || state.status !== 'ready' || state.updated) return
+  for (const callback of displays) callback(id)
+}
+if (bundled) onPhoneDisplay(display)
+
+export async function displayAction(
+  id: string,
+  action: 'offer' | 'open' | 'opened' | 'dismiss' | 'unavailable',
+): Promise<{ target?: DisplayTarget | null }> {
+  const body = { request_id: id, action }
+  if (!bundled) {
+    if (action === 'open' && !(await catchUp())) return { target: null }
+    return api('/api/display', body)
+  }
+  const send = () => request<{ target: DisplayTarget | null }>('display', body)
+  const current = epoch
+  const reply = await send()
+  if (action !== 'open' || !reply.target) return reply
+  const phone = await phoneGeneration(reply.target.seq)
+  if (current !== epoch || !phone || document.hidden) return { target: null }
+  if (!phone.refreshed && feed.raw.seq >= phone.seq) return reply
+  if (!(await catchUp(phone.seq)) || feed.raw.seq < phone.seq || document.hidden) return { target: null }
+  // Permission and foreground ownership may have changed during the pull.
+  return send()
+}
+
 function connect() {
   if (bundled || source || reconnect != null || suspended()) return
-  const stream = new EventSource('/api/sync/events')
+  const stream = new EventSource(document.hidden ? '/api/sync/events' : '/api/sync/events?display=1')
   source = stream
+  stream.addEventListener('display', (event) => {
+    if (source === stream) display((event as MessageEvent<string>).data)
+  })
   stream.onmessage = ({ data }) => {
     if (source !== stream) return
     backoff = 1000
@@ -592,6 +633,7 @@ const preferenceLabels: Record<string, string> = {
   singleKeys: 'Keyboard shortcuts',
   showListNames: 'Show list names',
   showTags: 'Show tags',
+  showEstimates: 'Show estimates',
   addToTop: 'Add to top',
   confirmDayRemoval: 'Day list removal confirmation',
   confirmUnschedule: 'Unscheduling confirmation',

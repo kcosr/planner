@@ -28,12 +28,16 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 8)
+assert.equal(catalog.version, 9)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
-const writes = names((t) => t.kind !== 'delete')
+const writes = names((t) => t.kind === 'read' || t.kind === 'write')
+const deletes = names((t) => t.kind === 'delete')
+const display = names((t) => t.kind === 'display')
 const all = names(() => true)
+assert.equal(all.length, 84)
 assert.equal(new Set(all).size, all.length)
+assert.deepEqual(display, ['show_view'])
 
 let cookie
 let origin
@@ -236,6 +240,116 @@ async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
     cursor = page.next_cursor
   } while (cursor)
   assert.deepEqual(pages, results.rows)
+}
+
+// Pairing alone is insufficient. No browser has opened an eligible screen yet.
+async function checkDisplay(planner, reader, { faq }) {
+  const day = { operation_id: randomUUID(), screen: 'day', date: 'today' }
+  for (const agent of [reader, planner]) {
+    await agent.unavailable('show_view', day)
+    await assert.rejects(request('ops/show_view', day, agent.token), /returned 403/)
+  }
+
+  await planner.grants('custom', display)
+  assert.deepEqual(
+    cli(['tools'], planner.token).tools.map((tool) => tool.name),
+    display,
+  )
+  const result = await compare(planner, 'show_view', day)
+  assert.equal(result.status, 'unavailable')
+  assert.equal(result.choices, undefined)
+  await planner.call('show_view', { ...day, date: 'tomorrow' }, 'operation_mismatch')
+  await planner.unavailable('get_task', { id: faq.id })
+  await planner.call('show_view', { screen: 'lists' }, 'invalid_input')
+  await planner.write('show_view', { screen: 'lists', url: 'https://example.org' }, 'invalid_input')
+  await planner.write('show_view', { screen: 'lists', mode: 'week' }, 'invalid_input')
+  const task = { operation_id: randomUUID(), screen: 'task', task_id: faq.id }
+  const filters = { view: 'Work', list: 'Atlas', tag: 'design' }
+  for (const [key, value] of Object.entries(filters))
+    await planner.write('show_view', { screen: 'lists', [key]: value }, 'forbidden')
+  await planner.call('show_view', task, 'forbidden')
+
+  await planner.grants('custom', [...display, 'list_lists', 'list_views', 'list_tags', 'get_task'])
+  for (const args of [
+    task,
+    { operation_id: randomUUID(), screen: 'lists', ...filters, status: 'open', query: 'Draft' },
+    {
+      operation_id: randomUUID(),
+      screen: 'calendar',
+      date: wednesday,
+      mode: 'week',
+      device: 'Acceptance browser',
+    },
+  ]) {
+    assert.equal((await compare(planner, 'show_view', args)).status, 'unavailable')
+  }
+  await planner.grants('custom', display)
+  await planner.call('show_view', task, 'grants_changed')
+  await planner.grants('write', [], writes)
+  await planner.unavailable('show_view', day)
+  await assert.rejects(request('ops/show_view', day, planner.token), /returned 403/)
+}
+
+async function checkEstimates(planner, reader) {
+  const { id: list } = await planner.write('create_list', { name: 'Estimates' })
+  const input = { list_id: list, title: 'Prepare slides' }
+  await planner.write('create_task', { ...input, estimate_minutes: 0 }, 'invalid_input')
+  const task = await compare(planner, 'create_task', {
+    ...input,
+    operation_id: randomUUID(),
+    estimate_minutes: 45,
+    session: { day: wednesday, start: '14:00' },
+  })
+  assert.equal(task.minutes, 45)
+  const detail = () => compare(reader, 'get_task', { id: task.id })
+  assert.equal((await detail()).estimate_minutes, 45)
+  await planner.write('create_tasks', {
+    list_id: list,
+    tasks: [
+      { title: 'Send invitation', estimate_minutes: 1 },
+      { title: 'Run workshop', estimate_minutes: 1440 },
+      { title: 'Follow up' },
+    ],
+  })
+  const estimates = async (filters = {}) =>
+    (await compare(reader, 'list_tasks', { list, ...filters })).rows.map((row) => row.estimate_minutes)
+  assert.deepEqual(await estimates(), [45, 1, 1440, undefined])
+  assert.deepEqual(await estimates({ max_estimate_minutes: 45 }), [45, 1])
+  assert.deepEqual(await estimates({ min_estimate_minutes: 45 }), [45, 1440])
+  assert.deepEqual(await estimates({ min_estimate_minutes: 45, max_estimate_minutes: 45 }), [45])
+  await reader.call('list_tasks', { min_estimate_minutes: 2, max_estimate_minutes: 1 }, 'invalid_input')
+
+  for (const estimate_minutes of [1.5, 1441])
+    await planner.write('update_task', { ...edit(task), estimate_minutes }, 'invalid_input')
+  const revised = await compare(planner, 'update_task', {
+    ...edit(task),
+    operation_id: randomUUID(),
+    estimate_minutes: 30,
+  })
+  await planner.write('update_task', { ...edit(revised), title: 'Finish slides' })
+  const changed = await detail()
+  assert.equal(changed.estimate_minutes, 30)
+  assert.equal(changed.schedules[0].minutes, 45)
+
+  // A session grant alone must not reveal an estimate through rows, filters or a default duration.
+  await planner.grants('custom', ['list_sessions', 'schedule_session'])
+  const sessions = { item_id: task.id, date: wednesday }
+  const { rows } = await planner.call('list_sessions', sessions)
+  assert.deepEqual(
+    rows.map((row) => row.estimate_minutes),
+    [undefined],
+  )
+  await planner.call('list_sessions', { ...sessions, max_estimate_minutes: 30 }, 'forbidden')
+  const second = await planner.write('schedule_session', { task_id: task.id, day: friday, start: '15:00' })
+  assert.equal(second.minutes, 60)
+  await planner.grants('write', [], writes)
+  await compare(planner, 'update_task', {
+    ...edit(await detail()),
+    operation_id: randomUUID(),
+    estimate_minutes: null,
+  })
+  assert.equal((await detail()).estimate_minutes, undefined)
+  assert.deepEqual(await estimates(), [undefined, 1, 1440, undefined])
 }
 
 async function checkBrowser({ call }, { brief }) {
@@ -892,6 +1006,7 @@ async function checkGroups(agent) {
     list_id: inbox.id,
     title: 'Plan review',
     notes: phrase,
+    estimate_minutes: 90,
     tags: [tag.id],
     due,
     session: { day: due, start: '16:00', minutes: 30 },
@@ -902,6 +1017,7 @@ async function checkGroups(agent) {
   const plainTask = await call('get_task', { id: plain.id })
   assert.equal(plainTask.title, 'Next review')
   assert.equal(plainTask.notes, phrase)
+  assert.equal(plainTask.estimate_minutes, 90)
   assert.equal(plainTask.due, undefined)
   assert.deepEqual(plainTask.schedules, [])
   assert.deepEqual(
@@ -913,6 +1029,8 @@ async function checkGroups(agent) {
   assert.ok(scheduled.overlaps.some((hit) => hit.item_id === source.id))
   const before = await call('get_task', { id: source.id })
   const after = await call('get_task', { id: scheduled.id })
+  assert.equal(after.estimate_minutes, 90)
+  assert.equal(after.schedules[0].minutes, 30)
   assert.equal(after.due, due)
   assert.deepEqual(
     after.schedules.map((p) => [p.day, p.start, p.minutes]),
@@ -1114,6 +1232,7 @@ async function run() {
   })
   await reader.unavailable('delete_task', { ...edit(week.faq), operation_id: randomUUID() })
   await checkQueries(reader, week)
+  await checkDisplay(planner, reader, week)
   // A timed session replaces its own untimed row in Day, but not in storage.
   const hidden = await planner.write('add_to_day_list', { task_id: week.brief.id, day: wednesday })
   await checkBrowser(reader, week)
@@ -1122,6 +1241,7 @@ async function run() {
   await checkPermissions(planner, week, booked)
   await checkRecurring(planner, week)
   await checkGroups(planner)
+  await checkEstimates(planner, reader)
   await checkReminders(planner, week)
   await checkDelete(planner, week)
   // Compare the remaining delete schemas too. These grants affect only the test database.
@@ -1150,8 +1270,10 @@ async function run() {
     'reads and',
     writes.length - reads.length,
     'ordinary writes and',
-    all.length - writes.length,
-    'explicit deletes',
+    deletes.length,
+    'explicit deletes and',
+    display.length,
+    'display tool',
   )
 }
 

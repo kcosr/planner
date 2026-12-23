@@ -75,6 +75,9 @@ struct NewTask {
     /// Existing tag IDs in addition to the shared tags. Requires attach_tag.
     #[serde(default)]
     tags: Vec<Uuid>,
+    /// Estimated effort in whole minutes.
+    #[schemars(range(min = 1, max = 1440))]
+    estimate_minutes: Option<i32>,
     /// Optional deadline. Requires set_due_date.
     due: Option<NaiveDate>,
 }
@@ -383,6 +386,7 @@ pub(super) fn create_tasks(a: CreateTasks, data: &mut Data, ctx: &Context) -> Re
             title: tasks::checked_title(task.title)?,
             notes: task.notes,
             url: task.url.trim().to_owned(),
+            estimate_minutes: task.estimate_minutes,
             tags,
             due: task.due,
             focus: a.starred,

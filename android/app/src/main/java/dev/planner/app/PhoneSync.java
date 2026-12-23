@@ -17,6 +17,7 @@ final class PhoneSync {
     private final ArrayList<Consumer<Boolean>> callbacks = new ArrayList<>();
     private final Phone phone;
     private volatile PlannerApi.Events stream;
+    private Consumer<String> display;
     volatile boolean foreground, running;
     volatile String problem = "";
     private boolean again;
@@ -39,13 +40,23 @@ final class PhoneSync {
         streamDelay = 1000;
         RefreshJob.schedule(phone.app);
         start(null);
-        connect();
+        // Let the activity report whether the bundled page is ready in this same turn.
+        Phone.MAIN.post(reconnect);
     }
 
     void pause() {
         foreground = false;
+        display = null;
         Phone.MAIN.removeCallbacks(retry);
         closeStream();
+    }
+
+    // Change the stream subscription when the foreground document appears or goes away.
+    void watchDisplay(Consumer<String> next) {
+        if (display == next) return;
+        display = next;
+        closeStream();
+        connect();
     }
 
     private void closeStream() {
@@ -59,6 +70,7 @@ final class PhoneSync {
         problem = "";
         Phone.MAIN.post(() -> {
             delay = streamDelay = 1000;
+            display = null;
             releaseJobs(true);
             Phone.MAIN.removeCallbacks(retry);
             closeStream();
@@ -73,6 +85,12 @@ final class PhoneSync {
         if (device == null) return;
         var listening = new PlannerApi.Events();
         stream = listening;
+        Consumer<String> hints = display == null ? null : id -> Phone.MAIN.post(() -> {
+            if (stream == listening && listening.currentDisplay(id) && display != null
+                    && device.equals(Device.current(phone.app)) && Phone.mode(phone.app).equals("paired")) {
+                display.accept(id);
+            }
+        });
         events.execute(() -> {
             try {
                 listening.listen(device.origin(), device.credential(phone.app), seq -> {
@@ -80,7 +98,7 @@ final class PhoneSync {
                     Phone.MAIN.post(() -> { if (stream == listening) streamDelay = 1000; });
                     var status = phone.db.status();
                     if (seq < 0 || status == null || status.optLong("after") != seq) start(null);
-                });
+                }, hints);
             } catch (IOException | GeneralSecurityException failure) {
                 if (listening == stream && SyncSession.locked(failure)) start(null);
             } finally {
@@ -176,6 +194,17 @@ final class PhoneSync {
             rejected(device, e);
             throw e;
         }
+    }
+
+    JSONObject display(JSONObject body) throws Exception {
+        var source = stream;
+        var device = Device.current(phone.app);
+        require(device);
+        if (!foreground || source == null || source != stream || !(body.opt("request_id") instanceof String id)
+                || !source.currentDisplay(id) || !Phone.mode(phone.app).equals("paired")) throw new IllegalStateException();
+        var result = PlannerApi.display(device.origin(), device.credential(phone.app), body);
+        if (source != stream || !source.currentDisplay(id)) throw new IllegalStateException();
+        return result;
     }
 
     private void run() {

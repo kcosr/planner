@@ -16,6 +16,7 @@ public final class SyncSessionTest {
     private static final PlannerApi.Identity PHONE =
             new PlannerApi.Identity("e13fe66d-9e40-47b3-b5d2-c63f3ac5233a", "test_device");
     private static final String EPOCH = "a9535923-bc9a-43fa-a7ef-e4591d9ec39f";
+    private static final int PROTOCOL = 5;
     private static final String PULL = "/api/sync/pull";
     private static final String PUSH = "/api/sync/push";
     private static final String SETTLE = "/api/sync/settle";
@@ -26,7 +27,7 @@ public final class SyncSessionTest {
 
     private static JSONObject snapshot(Object after, long seq, int format) throws JSONException {
         return new JSONObject().put("device_id", PHONE.id()).put("epoch", EPOCH)
-                .put("protocol", 4).put("complete", true).put("format", format)
+                .put("protocol", PROTOCOL).put("complete", true).put("format", format)
                 .put("after", after).put("seq", seq);
     }
 
@@ -59,7 +60,7 @@ public final class SyncSessionTest {
 
         @Override public JSONObject status() throws JSONException {
             return new JSONObject().put("epoch", EPOCH).put("format", format)
-                    .put("protocol", 4).put("after", cursor).put("pending", pending)
+                    .put("protocol", PROTOCOL).put("after", cursor).put("pending", pending)
                     .put("in_flight", attempt != null).put("awaiting_pull", accepted != null);
         }
 
@@ -71,7 +72,7 @@ public final class SyncSessionTest {
                     if (errors.contains("conflict")) return null;
                     if (attempt == null) {
                         attempt = new JSONObject().put("operation_id", UUID.randomUUID().toString())
-                                .put("epoch", EPOCH).put("protocol", 4).put("format", format)
+                                .put("epoch", EPOCH).put("protocol", PROTOCOL).put("format", format)
                                 .put("after", cursor).put("action", "batch").put("body", new JSONObject())
                                 .toString();
                     }
@@ -163,7 +164,7 @@ public final class SyncSessionTest {
             requests.add(request);
             journal.online = false;
             return TestServer.Reply.json("{\"device_id\":\"" + PHONE.id() + "\",\"after\":4,\"seq\":6,"
-                    + "\"format\":6,\"protocol\":4,\"complete\":true}");
+                    + "\"format\":6,\"protocol\":" + PROTOCOL + ",\"complete\":true}");
         })) {
             assertTrue(worker(server).drain());
         }
@@ -174,7 +175,7 @@ public final class SyncSessionTest {
 
     @Test public void evenAnUnchangedPullGoesToTheEngineWhenProtocolsDiffer() throws Exception {
         journal.pending = 0;
-        var older = snapshot(4, 4, 6).put("protocol", 1);
+        var older = snapshot(4, 4, 6).put("protocol", PROTOCOL - 1);
         try (var server = serve(pull(4, 4, 6), TestServer.Reply.json(older.toString()))) {
             assertTrue(worker(server).drain());
             assertEquals(0, journal.pulls);

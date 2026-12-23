@@ -111,6 +111,90 @@ fn tasks(data: &Data, ctx: &Context, args: Value) -> Vec<String> {
 }
 
 #[test]
+fn estimates_copy_and_filter_with_task_read_access() {
+    let (mut data, ctx) = fixture(vec![]);
+    let create = |minutes: i32| {
+        json!({"list_id":id(1),"tasks":[
+            {"id":id(10),"title":"Brief","estimate_minutes":1},
+            {"title":"Unknown"},
+            {"title":"Long","estimate_minutes":minutes}
+        ]})
+    };
+    assert_eq!(
+        commands::run("create_tasks", create(1441), &mut data, &ctx)
+            .unwrap_err()
+            .code,
+        "invalid_input"
+    );
+    assert!(data.items.is_empty());
+    write(&mut data, &ctx, "create_tasks", create(1440)).unwrap();
+    let brief = &mut data.items[0];
+    brief.plans.push(plan(11, "2027-01-13", Some(720)));
+    let rev = brief.revision;
+    write(
+        &mut data,
+        &ctx,
+        "duplicate_task",
+        json!({"id":id(10),"expected_revision":rev,"title":"Copy"}),
+    )
+    .unwrap();
+    let limits = json!({"min_estimate_minutes":1,"max_estimate_minutes":1});
+    assert_eq!(tasks(&data, &ctx, limits.clone()), ["Brief", "Copy"]);
+    assert_eq!(
+        tasks(&data, &ctx, json!({"min_estimate_minutes":1440})),
+        ["Long"]
+    );
+    assert_eq!(
+        tasks(&data, &ctx, json!({"max_estimate_minutes":1440})),
+        ["Brief", "Long", "Copy"]
+    );
+    assert_eq!(
+        read(
+            &data,
+            &ctx,
+            "list_tasks",
+            json!({"min_estimate_minutes":3,"max_estimate_minutes":2})
+        )
+        .unwrap_err()
+        .code,
+        "invalid_input"
+    );
+    let reader = allow(&ctx, &["get_task"]);
+    assert_eq!(
+        read(&data, &reader, "get_task", json!({"id":"Copy"})).unwrap()["estimate_minutes"],
+        1
+    );
+    assert!(
+        read(&data, &reader, "get_task", json!({"id":"Unknown"}))
+            .unwrap()
+            .get("estimate_minutes")
+            .is_none()
+    );
+    let sessions = allow(&ctx, &["list_sessions"]);
+    let limited = read(&data, &sessions, "list_sessions", json!({})).unwrap();
+    assert_eq!(limited["rows"][0]["title"], "Brief");
+    assert!(limited["rows"][0].get("estimate_minutes").is_none());
+    assert_eq!(
+        read(&data, &sessions, "list_sessions", limits.clone())
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+    let slot = &read(&data, &ctx, "list_sessions", limits.clone()).unwrap()["rows"][0];
+    assert_eq!(slot["schedule"]["minutes"], 60);
+    assert_eq!(slot["estimate_minutes"], 1);
+    let results = read(&data, &ctx, "search", limits).unwrap();
+    let rows = results["rows"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["task", "task", "session", "reminder"]
+    );
+    assert!(rows.iter().all(|r| r["estimate_minutes"] == 1));
+}
+
+#[test]
 fn keeping_a_task_or_list_only_changes_the_calendar_backlog_query() {
     let mut other = task(12, "Someday idea");
     other.list = id(2);

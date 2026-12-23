@@ -71,6 +71,21 @@ test('reorder addresses only the moved row and exact neighbor, even with tied ke
     [{ name: 'reorder_list', arguments: { id: 'a', expected_revision: 2, after: 'b' } }],
   )
 })
+test('a task estimate is omitted on unrelated edits and cleared only by an explicit null', () => {
+  const raw = data()
+  raw.items[0].estimate_minutes = 37
+  const ui = library(raw)
+  const value = ui.items[0]
+  const steps = () => commandsFor(raw, ui, { item: { id: value.id, value } }).steps
+  assert.equal(value.estimateMinutes, 37)
+  assert.deepEqual(steps(), [])
+  value.title = 'New title'
+  assert.equal('estimate_minutes' in steps()[0].arguments, false)
+  value.estimateMinutes = undefined
+  assert.equal(steps()[0].arguments.estimate_minutes, null)
+  value.estimateMinutes = 1440
+  assert.equal(steps()[0].arguments.estimate_minutes, 1440)
+})
 test('renaming a list never rewrites tasks or views linked by ID', () => {
   const raw = data(),
     ui = library(raw)
