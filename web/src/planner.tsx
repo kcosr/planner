@@ -1208,7 +1208,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       },
     )
   }
-  function offer(entries: Entry[], day: number, before?: string, dropped = false) {
+  function offer(
+    entries: Entry[],
+    day: number,
+    { before, dropped, previewed }: { before?: string; dropped?: boolean; previewed?: boolean } = {},
+  ) {
     if (busy || !entries.length) return
     const start = today
     const blocked = entries.map((row) => dayBlockReason(row, day)).find(Boolean)
@@ -1224,7 +1228,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       )
     const late = entries.filter(({ i }) => i.due !== null && day > i.due)
     const alerts = entries.filter(({ i, p }) => p?.start != null && alertTimes(p, i, settings.defaults).length)
-    if (!late.length && !alerts.length) return accept()
+    // The editor and Reschedule already show the reminder effect next to
+    // the shortcut. The compact rows, drag and footer need their own warning.
+    if (!late.length && (previewed || !alerts.length)) return accept()
     const one = entries.length === 1 ? entries[0].i : undefined
     confirm({
       title: late.length ? 'Work falls after the deadline' : 'Move to Day list?',
@@ -1261,7 +1267,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function dropPlan(entry: Entry, day: number, time: number | null, before?: string) {
     if (busy) return
-    if (time === null) return offer([entry], day, before, true)
+    if (time === null) return offer([entry], day, { before, dropped: true })
     move(entry.i, entry.p, day, time, undefined, { once: true })
   }
   const shortcutsForWork: Shortcuts = {
@@ -1269,7 +1275,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     skip,
     defaults: settings.defaults,
     day(entry, day) {
-      offer([entry], day)
+      offer([entry], day, { previewed: true })
     },
     more(entry) {
       options(null)
