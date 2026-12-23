@@ -118,6 +118,15 @@ fn reorders<'a>(body: &'a Value, command: &str) -> impl Iterator<Item = (Uuid, &
 // changes the series' skipped dates without moving any of its other dates.
 type Position = (Uuid, Option<NaiveDate>);
 
+// A server move must stay visible even if a later phone renumbering
+// happens to assign the same number. Only an agreed drag can settle it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReplayOrder {
+    Known,
+    Changed,
+}
+pub(super) type ReplayOrders = BTreeMap<Position, ReplayOrder>;
+
 fn day_position(path: &str) -> Option<(NaiveDate, Uuid)> {
     let (day, id) = path
         .split_once("/day/")?
@@ -156,6 +165,27 @@ fn positioned(mut rows: Vec<(i64, Uuid)>, target: (i64, Uuid), args: &Value) -> 
             rows.get(at + 1).map(|row| row.1) == uuid(&args["before"]).ok()
         }
     })
+}
+
+fn check_day_position(
+    data: &Data,
+    day: NaiveDate,
+    target: (i64, Uuid),
+    args: &Value,
+) -> Result<()> {
+    let rows = data
+        .items
+        .iter()
+        .flat_map(|i| &i.plans)
+        .filter(|p| p.on_day_list(day))
+        .map(|p| (p.order_on(day), p.id))
+        .collect();
+    if !positioned(rows, target, args) {
+        return Err(conflict(
+            "The Day list changed. Check where this entry belongs.",
+        ));
+    }
+    Ok(())
 }
 
 fn content<T: Serialize>(record: &T) -> Value {
@@ -717,7 +747,7 @@ impl Action {
         })
     }
 
-    fn positioned(&self) -> impl Iterator<Item = Position> + '_ {
+    pub(super) fn positioned(&self) -> impl Iterator<Item = Position> + '_ {
         let ordinary = steps(&self.body).iter().filter_map(|s| {
             let name = s["name"].as_str()?;
             if name.starts_with("reorder_") && name != "reorder_day_entry" {
@@ -732,36 +762,19 @@ impl Action {
         )
     }
 
-    pub(super) fn remember_positions(&self, base: &Data, positioned: &mut BTreeSet<Position>) {
-        positioned.extend(self.positioned());
-        if self.before.items.len() < 2 {
-            return;
-        }
-        // A tight gap renumbers neighbors too. Their new numbers may shift
-        // again on replay (e.g. after a desktop insertion at the top). Trust
-        // those numbers only if the server still had the original position.
-        for (_, target, args) in self.day_reorders() {
-            let day = occurrence(args).unwrap_or(target.day);
-            let orders = |d: &Data| {
-                d.items
-                    .iter()
-                    .flat_map(|i| &i.plans)
-                    .filter(|p| p.id != target.id && p.on_day_list(day))
-                    .map(|p| (p.id, p.order_on(day)))
-                    .collect::<BTreeMap<_, _>>()
-            };
-            let before = orders(&self.before);
-            let after = orders(&self.proposed);
-            for p in base.items.iter().flat_map(|i| &i.plans) {
-                if let Some(&old) = before.get(&p.id)
-                    && after.get(&p.id).is_some_and(|&new| new != old)
-                    && p.on_day_list(day)
-                    && p.order_on(day) == old
-                {
-                    positioned.insert((p.id, p.repeat.as_ref().map(|_| day)));
-                }
+    // A prior unopposed renumbering can change both numeric positions.
+    // When the server also moved this entry, compare the requested neighbor.
+    pub(super) fn check_replayed_orders(&self, data: &Data, prior: &ReplayOrders) -> Result<()> {
+        for (item, plan, args) in self.day_reorders() {
+            let date = plan.repeat.as_ref().and(occurrence(args));
+            let day = date.unwrap_or(plan.day);
+            if prior.get(&(plan.id, date)) == Some(&ReplayOrder::Changed)
+                && let Some(live) = day_entry(data, item, plan.id, day)
+            {
+                check_day_position(data, day, (live.order_on(day), plan.id), args)?;
             }
         }
+        Ok(())
     }
 
     // A prior phone save can place an entry at a different numeric position
@@ -772,16 +785,20 @@ impl Action {
         base: &Data,
         replayed: &Data,
         aliases: &Aliases,
-        positioned: &BTreeSet<Position>,
-    ) {
+        prior: &ReplayOrders,
+    ) -> Vec<(Position, ReplayOrder)> {
+        let mut neighbors = Vec::new();
         if self.action != "batch" {
-            return;
+            return neighbors;
         }
         // An earlier save may have inserted a row, moved it to this list,
         // or moved it beside a neighbor whose own position changed.
         let rebase = |id, old: &mut i64, confirmed: Option<i64>, live: Option<i64>| {
             if let Some(order) = live
-                && (confirmed.is_none_or(|c| c == *old) || positioned.contains(&(id, None)))
+                && match prior.get(&(id, None)) {
+                    Some(order) => *order == ReplayOrder::Known,
+                    None => confirmed.is_none_or(|c| c == *old),
+                }
             {
                 *old = order;
             }
@@ -831,9 +848,9 @@ impl Action {
                 }
             }
         }
-        let dates: Vec<_> = self
+        let dates: BTreeSet<_> = self
             .day_reorders()
-            .filter_map(|(_, p, args)| Some((p.id, occurrence(args)?)))
+            .map(|(_, p, args)| occurrence(args).unwrap_or(p.day))
             .collect();
         let mut sources: BTreeMap<_, _> = self
             .before
@@ -844,7 +861,7 @@ impl Action {
             .map(|p| ((p.id, p.day), (p, None)))
             .collect();
         if sources.is_empty() {
-            return;
+            return neighbors;
         }
         // An equivalent addition can have a different default order.
         // It may also carry a separate, competing drag on a later date.
@@ -866,20 +883,35 @@ impl Action {
             let Some((old, confirmed)) = sources.remove(&(p.id, p.day)) else {
                 continue;
             };
-            if old.repeat.is_some() {
-                for &(_, day) in dates.iter().filter(|(id, _)| *id == p.id) {
-                    if p.on_day_list(day)
-                        && old.on_day_list(day)
-                        && (confirmed.is_none_or(|c| c.order_on(day) == old.order_on(day))
-                            || positioned.contains(&(p.id, Some(day))))
-                    {
-                        // Copy the actual override. A phone-created series may also
-                        // have a new default when its addition is replayed.
-                        if let Some(&order) = p.day_orders.get(&day) {
-                            old.day_orders.insert(day, order);
+            // A tight gap renumbers neighbors as well as the dragged entry.
+            // Rebase them on the same date so a second renumbering can follow
+            // the first, even after the first save leaves the queue.
+            for &day in &dates {
+                if !p.on_day_list(day) || !old.on_day_list(day) {
+                    continue;
+                }
+                let position = (p.id, old.repeat.as_ref().map(|_| day));
+                if let Some(c) = confirmed {
+                    let status = prior.get(&position).copied().unwrap_or_else(|| {
+                        let status = if c.on_day_list(day) && c.order_on(day) == old.order_on(day) {
+                            ReplayOrder::Known
                         } else {
-                            old.day_orders.remove(&day);
-                        }
+                            ReplayOrder::Changed
+                        };
+                        neighbors.push((position, status));
+                        status
+                    });
+                    if status == ReplayOrder::Changed {
+                        continue;
+                    }
+                }
+                if old.repeat.is_some() {
+                    // Copy the actual override. A phone-created series may also
+                    // have a new default when its addition is replayed.
+                    if let Some(&order) = p.day_orders.get(&day) {
+                        old.day_orders.insert(day, order);
+                    } else {
+                        old.day_orders.remove(&day);
                     }
                 }
             }
@@ -892,6 +924,7 @@ impl Action {
                 Some(p.order),
             );
         }
+        neighbors
     }
 
     fn writes(&self) -> Fields {
@@ -1233,18 +1266,7 @@ impl Action {
                 }
                 (plan.order, id)
             };
-            let rows: Vec<_> = current
-                .items
-                .iter()
-                .flat_map(|i| &i.plans)
-                .filter(|p| p.on_day_list(day))
-                .map(|p| (p.order_on(day), p.id))
-                .collect();
-            if !positioned(rows, target, args) {
-                return Err(conflict(
-                    "The Day list changed. Check where this entry belongs.",
-                ));
-            }
+            check_day_position(current, day, target, args)?;
         }
         Ok(())
     }
