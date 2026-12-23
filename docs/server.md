@@ -26,7 +26,7 @@ Use one Planner process for all clients so they share a database and live update
 
 With the wildcard listener, both `http://192.168.1.25:4180` and `http://100.90.10.20:4180` can serve the same plan. Replace both examples with the host’s addresses. The wildcard covers **every IPv4 interface**. Restrict incoming connections to the desired networks on the host. Planner currently has one listener and accepts one explicit origin. Setting an explicit name excludes direct numeric URLs. A specific bind address must exist when the server starts.
 
-Each browser address has its own cookie. On Android, pair once and [switch between Local and Tailscale](android.md#switch-between-local-and-tailscale) in **Sync details**. Both addresses must reach the same running service. A copy of the database can pass the phone’s verification check and then diverge. Never run two copies of the plan. If the Tailscale address works everywhere you need it, you can save just that one.
+Each browser address has its own cookie. On Android, pair once and [switch between Home and Tailscale](android.md#switch-between-home-and-tailscale) in **Sync details**. Both addresses must reach the same running service. A copy of the database can pass the phone’s verification check and then diverge. Never run two copies of the plan. If the Tailscale address works everywhere you need it, you can save just that one.
 
 ### Long-running Linux service
 
@@ -72,7 +72,7 @@ Before a planned rebuild, sync the phone, resolve differences and check **Sync d
 
 | What survived | How to resume |
 | --- | --- |
-| The current database with its registration and history intact | Start one service. If its URL changed, [replace the address](android.md#switch-between-local-and-tailscale). Once the phone verifies the same registration and database history with no rollback, sync resumes with pending edits. |
+| The current database with its registration and history intact | Start one service. If its URL changed, [replace the address](android.md#switch-between-home-and-tailscale). Once the phone verifies the same registration and database history with no rollback, sync resumes with pending edits. |
 | A server backup | Run `planner restore` as above. [Keep a private copy](android.md#keep-a-private-copy) on the phone, pair with a new code and [review the import](android.md#bring-a-private-plan-into-a-shared-plan). A backup made before pairing may have no record of this phone, so the plan can remain open. |
 | Only the phone plan | Start a fresh server. Recover the private plan or restore its encrypted backup on an empty installation. Connect and review the import. Map Inbox to the new Inbox and select the missing records you want. You can recover only what the phone held. |
 | The server is intact but the phone was replaced | Pair the new installation to download the plan. If an encrypted phone backup has newer work, restore it first on an empty installation, then connect and review the import. |

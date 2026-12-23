@@ -358,32 +358,33 @@ final class Phone {
             p.require(plan);
             p.requireMode("paired");
             if (device == null || !device.equals(Device.current(context))) throw new IllegalStateException();
-            // A label correction can move the original URL between slots. Check every
-            // new URL independently, even when the selected one cannot be reached.
-            var proofs = new java.util.ArrayList<AddressProof.Result>();
-            for (URI candidate : new URI[]{updated.local(), updated.tailscale()}) {
-                if (candidate == null || candidate.equals(expected.local()) || candidate.equals(expected.tailscale())) continue;
+            updated.checkAndSave(expected, candidate -> {
+                String field = context.getString(candidate.equals(updated.local())
+                        ? R.string.address_home : R.string.address_tailscale);
                 var identity = device.credential(context);
+                var cursor = p.sync.cursor(route, device);
                 try {
-                    proofs.add(route.run(candidate, p.sync.network(), () -> AddressProof.check(candidate, identity)));
-                } catch (AddressProof.Failure failure) {
-                    throw failure;
+                    var proof = route.run(candidate, p.sync.network(), () -> AddressProof.check(candidate, identity));
+                    ServerConnection.compare(proof, cursor);
+                    return proof.seq();
+                } catch (AddressProof.Failure | ServerConnection.RecoveryRequired failure) {
+                    throw new AddressProof.Failure(field + " · " + failure.getMessage());
                 } catch (IOException unavailable) {
-                    throw new AddressProof.Failure("Address unavailable. Check the connection and try again.");
+                    throw new AddressProof.Failure(field + " unavailable. Check the connection and try again.");
                 }
-            }
-            return p.serial(() -> {
+            }, through -> p.serial(() -> {
                 p.require(plan);
                 p.requireMode("paired");
                 if (!route.active() || !device.equals(Device.current(context))
                         || !expected.equals(ServerAddresses.load(context, device))) throw new IllegalStateException();
                 p.db.read();
-                for (var proof : proofs) ServerConnection.compare(proof, p.db.status());
+                if (p.db.status().getLong("confirmed") > through) return false;
                 updated.save(context, device);
                 if (!updated.active().equals(expected.active())) p.sync.switched();
                 changed();
-                return null;
-            });
+                return true;
+            }));
+            return null;
         });
     }
 

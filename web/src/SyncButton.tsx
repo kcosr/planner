@@ -38,7 +38,7 @@ type Conflict = {
   phone: Data
   server: Data
 }
-export const connectionLabels = { local: 'Local', tailscale: 'Tailscale' }
+export const connectionLabels = { local: 'Home', tailscale: 'Tailscale' }
 type Connection = keyof typeof connectionLabels
 type Status = {
   pending: number
@@ -395,10 +395,7 @@ function SyncDetails({ status: s, error, close }: { status?: Status; error?: str
                 </small>
               </section>
             )}
-            <PhoneSettings
-              label={s.twoAddresses || !s.origin || error ? 'Server addresses' : 'Add another address'}
-              method="addresses"
-            />
+            <PhoneSettings label="Server addresses" method="addresses" />
           </>
         )}
         {s?.mode === 'local' && (

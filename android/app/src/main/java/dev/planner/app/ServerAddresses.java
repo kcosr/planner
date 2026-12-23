@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /** Approved destinations for one registration. Device.origin remains the enrollment binding. */
 record ServerAddresses(URI local, URI tailscale, String selected) {
-    // 100.64.0.0/10 is a label suggestion only. Never resolve a host or infer a network.
+    // Only the initial pairing uses this hint. Always respect the owner's saved fields.
     private static final Pattern SHARED_IPV4 = Pattern.compile(
             "100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(\\.[0-9]{1,3}){2}");
 
@@ -33,23 +33,36 @@ record ServerAddresses(URI local, URI tailscale, String selected) {
         return new ServerAddresses(local, tailscale, name);
     }
 
-    ServerAddresses edit(String name, URI address) {
-        return switch (name) {
-            case "local" -> new ServerAddresses(address, tailscale, selected);
-            case "tailscale" -> new ServerAddresses(local, address, selected);
-            default -> throw new IllegalArgumentException("Unknown address");
-        };
+    ServerAddresses edit(URI home, URI remote) {
+        // Validate the whole form together. Keep using the same URL if it
+        // moved between fields, otherwise keep the selected field if present.
+        String next = home == null ? "tailscale" : remote == null ? "local" : selected;
+        var updated = new ServerAddresses(home, remote, next);
+        return active().equals(updated.other()) ? updated.select(updated.otherName()) : updated;
     }
 
-    static ServerAddresses single(URI origin, String name) {
-        return "local".equals(name) ? new ServerAddresses(origin, null, name)
-                : new ServerAddresses(null, origin, name);
+    interface Check { long verify(URI candidate) throws Exception; }
+    interface Commit { boolean saveIfCurrent(long verifiedThrough) throws Exception; }
+
+    void checkAndSave(ServerAddresses saved, Check check, Commit commit) throws Exception {
+        // Sync can advance while checking the second URL. Retry once if it
+        // overtook a valid proof. Never commit against an older revision.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long through = Long.MAX_VALUE;
+            for (URI candidate : new URI[]{local, tailscale}) {
+                if (candidate == null || candidate.equals(saved.local) || candidate.equals(saved.tailscale)) continue;
+                through = Math.min(through, check.verify(candidate));
+            }
+            if (commit.saveIfCurrent(through)) return;
+        }
+        throw new AddressProof.Failure("Planner synced during the address check. Try saving again.");
     }
 
     static ServerAddresses restore(URI enrollment, String saved) {
         if (saved == null) {
-            boolean tailscale = SHARED_IPV4.matcher(enrollment.getHost()).matches();
-            return single(enrollment, tailscale ? "tailscale" : "local");
+            return SHARED_IPV4.matcher(enrollment.getHost()).matches()
+                    ? new ServerAddresses(null, enrollment, "tailscale")
+                    : new ServerAddresses(enrollment, null, "local");
         }
         try {
             var data = new JSONObject(saved);

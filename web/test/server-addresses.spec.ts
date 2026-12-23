@@ -38,7 +38,7 @@ test('adding and removing the second address updates the open dialog and keeps t
 }) => {
   const p = phone.page
   await p.setViewportSize({ width: 320, height: 568 })
-  Object.assign(phone.server, { origin: local, problem: offline('Local') })
+  Object.assign(phone.server, { origin: local, problem: offline('Home') })
   const calls: unknown[] = []
   await phone.open(true, {
     addresses(body) {
@@ -49,13 +49,14 @@ test('adding and removing the second address updates the open dialog and keeps t
   await expect(cloud(p)).toHaveAccessibleName(/Offline/)
   const dialog = await details(p)
   const group = dialog.getByRole('group', { name: 'Connection' })
+  await expect(dialog.getByText('Using Home')).toBeVisible()
   await expect(dialog.getByText(local)).toBeVisible()
   await expect(group).toHaveCount(0)
-  await button(dialog, 'Add another address').click()
+  await button(dialog, 'Server addresses').click()
   await expect.poll(() => calls).toEqual([{}])
   phone.server.twoAddresses = true
   await phone.notify()
-  await expect(button(group, 'Local')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(group, 'Home')).toHaveAttribute('aria-pressed', 'true')
   await expect(button(group, 'Tailscale')).toHaveAttribute('aria-pressed', 'false')
   await expect(dialog.getByRole('textbox')).toHaveCount(0)
   await button(dialog, 'Server addresses').click()
@@ -65,7 +66,7 @@ test('adding and removing the second address updates the open dialog and keeps t
   await expect(dialog.getByText('Using Tailscale')).toBeVisible()
   await expect(dialog.getByText(tailscale)).toBeVisible()
   await expect(dialog).not.toContainText(local)
-  await expect(button(dialog, 'Add another address')).toBeVisible()
+  await expect(button(dialog, 'Server addresses')).toBeVisible()
   expect(await p.evaluate(() => window.plannerBack?.())).toBe(true)
   await (await sidebarButton(p, 'Settings')).click()
   const settings = p.getByRole('dialog', { name: 'Settings' })
@@ -87,12 +88,30 @@ test('adding and removing the second address updates the open dialog and keeps t
   expect(phone.network).toEqual([])
 })
 
+test('correcting the fields updates status while the same address stays in use', async ({ phone }) => {
+  const p = phone.page
+  Object.assign(phone.server, { origin: tailscale, twoAddresses: true, problem: offline('Home') })
+  await phone.open(true)
+  const dialog = await details(p)
+  const group = dialog.getByRole('group', { name: 'Connection' })
+  await expect(button(group, 'Home')).toHaveAttribute('aria-pressed', 'true')
+  await expect(dialog.getByText(tailscale)).toBeVisible()
+  Object.assign(phone.server, { connection: 'tailscale', problem: offline('Tailscale') })
+  await phone.notify()
+  await expect(button(group, 'Tailscale')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(group, 'Home')).toHaveAttribute('aria-pressed', 'false')
+  await expect(dialog.getByText('Using Tailscale')).toBeVisible()
+  await expect(dialog.getByText(tailscale)).toBeVisible()
+  await expect(dialog.getByRole('alert')).toHaveText(offline('Tailscale'))
+  await expect(dialog).toContainText('Switch to Home')
+})
+
 test('an offline switch keeps the selected address, draft, filter and pending edit through retry', async ({
   phone,
 }) => {
   const p = phone.page
   await p.setViewportSize({ width: 360, height: 740 })
-  Object.assign(phone.server, { origin: local, twoAddresses: true, problem: offline('Local') })
+  Object.assign(phone.server, { origin: local, twoAddresses: true, problem: offline('Home') })
   const sent: unknown[] = []
   await phone.open(true, {
     selectAddress(body) {
@@ -116,7 +135,7 @@ test('an offline switch keeps the selected address, draft, filter and pending ed
   await draft.fill('Keep typing')
   const before = phone.snapshot
   const dialog = await details(p)
-  await expect(dialog.getByRole('alert')).toHaveText(offline('Local'))
+  await expect(dialog.getByRole('alert')).toHaveText(offline('Home'))
   const remote = button(dialog, 'Tailscale')
   await remote.focus()
   await remote.press('Enter')
@@ -145,7 +164,7 @@ test('an offline switch keeps the selected address, draft, filter and pending ed
   await p.reload()
   await details(p)
   await expect(remote).toHaveAttribute('aria-pressed', 'true')
-  await button(dialog, 'Local').click()
+  await button(dialog, 'Home').click()
   await expect(dialog.getByText(local)).toBeVisible()
   expect(sent.at(-1)).toEqual({ connection: 'local' })
   expect(phone.network).toEqual([])
@@ -171,13 +190,13 @@ test('a fast switch back supersedes a delayed bridge error', async ({ phone }) =
   const dialog = await details(p)
   await button(dialog, 'Tailscale').click()
   await expect(dialog.locator('.syncDetails').getByRole('status')).toHaveText('Switching to Tailscale…')
-  await button(dialog, 'Local').click()
+  await button(dialog, 'Home').click()
   await expect(dialog.locator('.syncDetails').getByRole('status')).toHaveText('Up to date')
   release()
-  phone.server.problem = offline('Local')
+  phone.server.problem = offline('Home')
   await phone.notify()
-  await expect(dialog.getByRole('alert')).toHaveText(offline('Local'))
-  await expect(button(dialog, 'Local')).toHaveAttribute('aria-pressed', 'true')
+  await expect(dialog.getByRole('alert')).toHaveText(offline('Home'))
+  await expect(button(dialog, 'Home')).toHaveAttribute('aria-pressed', 'true')
   expect(choices).toEqual(['tailscale', 'local'])
 })
 
@@ -221,9 +240,14 @@ test('both MCP copy controls track the selected address and its replacement', as
   await expect(endpoint).toHaveValue(phone.server.origin + '/mcp')
   await copy.click()
   await expect(p.locator('body')).toHaveAttribute('data-copied', phone.server.origin + '/mcp')
+  Object.assign(phone.server, { origin: local, connection: 'local' })
+  await phone.notify()
+  await expect(p.getByLabel('MCP endpoint · Home', { exact: true })).toHaveValue(local + '/mcp')
+  await button(p, 'Copy MCP endpoint · Home').click()
+  await expect(p.locator('body')).toHaveAttribute('data-copied', local + '/mcp')
   phone.server.origin = 'https://invalid.example.net/path'
   await phone.notify()
-  await expect(endpoint).toHaveCount(0)
+  await expect(p.getByLabel(/^MCP endpoint · /)).toHaveCount(0)
   await expect(p.getByText(/MCP endpoint unavailable/)).toBeVisible()
   expect(phone.network).toEqual([])
 })
