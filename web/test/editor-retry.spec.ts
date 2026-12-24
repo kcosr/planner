@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { expect, planMultipleTasks, test, type Planner } from './fixture'
+import { expect, planMultipleTasks, sidebarButton, test, type Planner } from './fixture'
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
@@ -799,4 +799,20 @@ test('confirming the same removal after a lost reply reuses the deleted appointm
   await confirm(remove)
   await expect(editor).toHaveCount(0)
   expect((await planner.state()).items).toHaveLength(0)
+})
+
+test('Retry confirms one menu move and closes its menu after lost replies', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const names = ['Breakfast', 'Dishes', 'Laundry']
+  for (const title of names) await planner.op('create_task', { list_id, title })
+  await (await sidebarButton(page, 'Inbox')).click()
+  await button(page, 'Actions for Dishes').click()
+  const confirm = await loseSave(page, page.getByRole('menuitem', { name: 'Move to top', exact: true }))
+  await confirm()
+  await expect(dialog(page, 'Dishes')).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveText('Moved to top')
+  const rows = page.locator('.entries .listTitle')
+  await expect(rows).toHaveText(['Dishes', 'Breakfast', 'Laundry'])
+  await button(page, 'Undo last change').click()
+  await expect(rows).toHaveText(names)
 })

@@ -115,6 +115,30 @@ test('no reorder actions for a shortcut, sorted list or single match', async ({ 
   await expect(action(page, 'Move to bottom')).toBeEnabled()
 })
 
+test('Search, planning suggestions and the Calendar backlog never offer manual moves', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const due = new Date().toISOString().slice(0, 10)
+  for (const title of ['Post letter', 'Send card']) await planner.op('create_task', { list_id, title, due })
+  await (await sidebarButton(page, 'Inbox')).click()
+  await titles(page).first().press('Control+k')
+  await page.getByRole('combobox', { name: 'Search everywhere' }).fill('Task actions')
+  await page.getByRole('option', { name: /^Task actions/ }).click()
+  await expectNoMoves(page)
+
+  const tabs = page.getByRole('navigation', { name: 'Main' })
+  await tabs.getByRole('button', { name: 'Day', exact: true }).click()
+  await button(page, 'Due today (2)').click()
+  await menu(page, 'Post letter')
+  await expectNoMoves(page)
+  await tabs.getByRole('button', { name: 'Calendar', exact: true }).click()
+  await button(page, 'Unscheduled 2').click()
+  await page.locator('#unscheduled .taskName').first().press('Shift+F10')
+  await expectNoMoves(page)
+})
+
 test('Day limits moves to the visible completion group and excludes timed work', async ({ page, planner }) => {
   const day = new Date().toISOString().slice(0, 10)
   const names = ['Call', 'First open', 'Read', 'Last open', 'Done first', 'Done last']

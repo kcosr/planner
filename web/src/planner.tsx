@@ -1231,7 +1231,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       edge,
     }
   }
-  async function reorderTask(
+  function reorderTask(
     i: Item,
     dest: Item,
     edge: 'before' | 'after',
@@ -1246,10 +1246,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (!entry || !neighbor) return
       reorder = dayOrder(entry, neighbor, edge)
     }
-    if (await persist(library, message, { reorder })) {
+    saveForm(library, message, { reorder }, null, () => {
       close()
       notify(message)
-    }
+    })
   }
   function move(
     i: Item,
