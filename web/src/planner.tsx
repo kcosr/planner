@@ -561,6 +561,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const drawer = screen === 'sidebar' || screen === 'sidebarFilter'
   const keepSidebar = drawer && settings.keepSidebarOpen
   const sidebar = useSidebar(catalog.device_id, pinned, drawer, mobile)
+  const editingSidebarFilter = useRef(false)
+  useEffect(() => {
+    // Reset can remove the “lists hidden” button the dialog would refocus.
+    if (editingSidebarFilter.current && screen === 'sidebar' && document.activeElement === document.body)
+      sidebar.frame.current?.querySelector<HTMLButtonElement>('.contextShelf [aria-pressed="true"]')?.focus()
+    editingSidebarFilter.current = screen === 'sidebarFilter'
+  }, [screen, sidebar.frame])
   function close() {
     popup(null)
     confirm(null)
@@ -2347,6 +2354,54 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       : name(day, { month: 'long', year: 'numeric' })
   const destinations = <Destinations selected={main} choose={(dest) => navigate(dest, true)} />
   const filtered = activeId !== 'Everything' || !!activeList
+  // Keep a single toolbar row while choosing filters on a phone. Wrapping
+  // badges would move the next sidebar target under the owner's finger.
+  const drawerBadges = keepSidebar && mobile
+  const badges = filtered && (
+    <div className="activeFilters">
+      {resolved ? (
+        <div className="activeView customBadge">
+          <button
+            aria-label={'Edit custom filter · ' + customLabel(resolved)}
+            title={viewSummary(resolved)}
+            aria-haspopup="dialog"
+            onClick={() => openCustom(false)}
+          >
+            <SlidersHorizontal />
+            <span className="clip">{customLabel(resolved)}</span>
+          </button>
+          <button aria-label="Clear custom filter" title="Clear custom filter" onClick={clearCustom}>
+            <X />
+          </button>
+        </div>
+      ) : (
+        activeId !== 'Everything' && (
+          <button
+            className="activeView"
+            aria-label={'Clear saved view · ' + scope.name}
+            title={'Clear saved view · ' + scope.name}
+            onClick={() => chooseView(views[0]!)}
+          >
+            <Layers />
+            <span className="clip">{scope.name}</span>
+            <X />
+          </button>
+        )
+      )}
+      {activeList && (
+        <button
+          className="activeList"
+          aria-label={'Clear list filter · ' + activeList}
+          title={'Clear list filter · ' + activeList}
+          onClick={() => selectSource()}
+        >
+          <ListDot list={activeList} />
+          <span className="clip">{activeList}</span>
+          <X />
+        </button>
+      )}
+    </div>
+  )
   return (
     <ShellLayout ref={sidebar.frame} toast={toast} message={notify}>
       <header className="toolbar topbar">
@@ -2364,51 +2419,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           <b>Planner</b>
         </div>
         {!mobile && destinations}
-        {filtered && (
-          <div className="activeFilters">
-            {resolved ? (
-              <div className="activeView customBadge">
-                <button
-                  aria-label={'Edit custom filter · ' + customLabel(resolved)}
-                  title={viewSummary(resolved)}
-                  aria-haspopup="dialog"
-                  onClick={() => openCustom(false)}
-                >
-                  <SlidersHorizontal />
-                  <span className="clip">{customLabel(resolved)}</span>
-                </button>
-                <button aria-label="Clear custom filter" title="Clear custom filter" onClick={clearCustom}>
-                  <X />
-                </button>
-              </div>
-            ) : (
-              activeId !== 'Everything' && (
-                <button
-                  className="activeView"
-                  aria-label={'Clear saved view · ' + scope.name}
-                  title={'Clear saved view · ' + scope.name}
-                  onClick={() => chooseView(views[0]!)}
-                >
-                  <Layers />
-                  <span className="clip">{scope.name}</span>
-                  <X />
-                </button>
-              )
-            )}
-            {activeList && (
-              <button
-                className="activeList"
-                aria-label={'Clear list filter · ' + activeList}
-                title={'Clear list filter · ' + activeList}
-                onClick={() => selectSource()}
-              >
-                <ListDot list={activeList} />
-                <span className="clip">{activeList}</span>
-                <X />
-              </button>
-            )}
-          </div>
-        )}
+        {!drawerBadges && badges}
         <span className="grow" />
         {canUndo && (
           <IconButton label="Undo last change" disabled={busy} onClick={undoLast}>
@@ -2463,8 +2474,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {sidebar.visible && (
           <aside id="library" className={drawer ? 'overlay' : ''}>
             {drawer && (
-              <div className="row">
-                <h3 className="grow">Planner</h3>
+              <div className={drawerBadges ? 'row drawerHeader' : 'row'}>
+                {drawerBadges && badges ? badges : <h3 className="grow">Planner</h3>}
                 <IconButton label="Dismiss sidebar" onClick={close}>
                   <X />
                 </IconButton>

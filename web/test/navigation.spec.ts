@@ -255,6 +255,31 @@ test.describe('Phone', () => {
     await expect(side).toHaveCount(0)
   })
 
+  test('view rows stay in place when badges wrap or clear at the top of a short sidebar', async ({
+    page,
+    planner,
+  }) => {
+    await planner.op('create_view', { name: 'Holidays', all_lists: true })
+    await page.setViewportSize({ width: 384, height: 900 })
+    await keepSidebarOpen(page)
+    await (await sidebarButton(page, 'Holidays')).tap()
+    const side = page.getByRole('complementary')
+    const inbox = button(side, 'Inbox')
+    const before = (await inbox.boundingBox())!
+    await inbox.tap()
+    await expect(page.locator('.activeList')).toHaveText('Inbox')
+    expect(Math.abs((await inbox.boundingBox())!.y - before.y)).toBeLessThan(2)
+    await button(side, 'Dismiss sidebar').tap()
+    const everything = await sidebarButton(page, 'Everything')
+    await expect(side.locator('.sidebarScroll')).toHaveJSProperty('scrollTop', 0)
+    const position = (await everything.boundingBox())!
+    await everything.tap()
+    await expect(everything).toHaveAttribute('aria-pressed', 'true')
+    await page.touchscreen.tap(position.x + 40, position.y + position.height / 2)
+    await expect(everything).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.activeList')).toHaveText('Inbox')
+  })
+
   test('tapping the current list again does not undo later scrolling on sync', async ({ page, planner }) => {
     for (let i = 0; i < 16; i++) await planner.op('create_list', { name: 'Project ' + i })
     await keepSidebarOpen(page)
@@ -296,6 +321,10 @@ test.describe('Phone', () => {
     await name.getByLabel('View name').fill('Weekend')
     await button(name, 'Save view').tap()
     await expect(button(side, 'Weekend')).toHaveAttribute('aria-pressed', 'true')
+    await hidden.tap()
+    await button(editor, 'Reset').tap()
+    await button(editor, 'Apply').tap()
+    await expect(button(side, 'Everything')).toBeFocused()
     await button(side, 'Custom filter…').tap()
     await expect(editor).toBeVisible()
     await page.keyboard.press('Escape')

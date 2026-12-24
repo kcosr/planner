@@ -72,6 +72,12 @@
   min-width: 0;
   margin-inline-start: 4px;
 }
+.drawerHeader {
+  min-height: 44px;
+}
+.drawerHeader .activeFilters {
+  flex: 1;
+}
 .activeFilters button {
   min-width: 0;
   max-width: 175px;
@@ -146,7 +152,7 @@
   .topbar:has(.activeView + .activeList) {
     flex-wrap: wrap;
   }
-  .activeFilters:has(.activeView + .activeList) {
+  .topbar .activeFilters:has(.activeView + .activeList) {
     order: 1;
     flex-basis: 100%;
     padding: 4px 4px 0;
