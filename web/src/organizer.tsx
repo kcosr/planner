@@ -204,9 +204,9 @@ export function Browser({
   const { device } = usePreferences()
   useEffect(() => set(''), [o.activeId])
   const ref = useRef<HTMLDivElement>(null)
-  const anchor = useRef<{ row: HTMLButtonElement; top: number }>(undefined)
+  const [anchor, setAnchor] = useState<{ row: HTMLButtonElement; top: number }>()
   function pick(row: HTMLButtonElement, select: () => void) {
-    if (keepOpen) anchor.current = { row, top: row.getBoundingClientRect().top }
+    if (keepOpen) setAnchor({ row, top: row.getBoundingClientRect().top })
     select()
     keepOpen?.()
   }
@@ -217,14 +217,13 @@ export function Browser({
       ref.current.querySelector('.sourceRow[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
   }, [])
   useLayoutEffect(() => {
-    // Toolbar badges can wrap onto a new line. Keep the next tap on the
-    // same row, as far as the drawer's scroll range allows.
-    const previous = anchor.current
-    anchor.current = undefined
-    if (previous?.row.isConnected) {
-      const pane = previous.row.closest<HTMLElement>('.sidebarScroll')
-      if (pane) pane.scrollTop += previous.row.getBoundingClientRect().top - previous.top
-    }
+    // Compensate for wrapping badges or moving shortcuts once per tap,
+    // even when picking the current row leaves navigation unchanged.
+    if (!anchor?.row.isConnected) return
+    const pane = anchor.row.closest<HTMLElement>('.sidebarScroll')
+    if (pane) pane.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top
+  }, [anchor])
+  useLayoutEffect(() => {
     const rows = [...ref.current!.querySelectorAll<HTMLButtonElement>('.sourceRow')]
     const focus =
       rows.find((el) => el === document.activeElement) ??

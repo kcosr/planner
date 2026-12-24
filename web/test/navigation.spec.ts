@@ -255,6 +255,20 @@ test.describe('Phone', () => {
     await expect(side).toHaveCount(0)
   })
 
+  test('tapping the current list again does not undo later scrolling on sync', async ({ page, planner }) => {
+    for (let i = 0; i < 16; i++) await planner.op('create_list', { name: 'Project ' + i })
+    await keepSidebarOpen(page)
+    const selected = await sidebarButton(page, 'Project 9')
+    await selected.tap()
+    await expect(selected).toHaveAttribute('aria-current', 'page')
+    await selected.tap()
+    const pane = page.locator('.sidebarScroll')
+    await pane.evaluate((el) => el.scrollTo(0, 0))
+    await planner.op('create_list', { name: 'Weekend' })
+    await expect(button(pane, 'Weekend')).toBeVisible()
+    await expect(pane).toHaveJSProperty('scrollTop', 0)
+  })
+
   test('only a custom filter started in the drawer returns there on Apply or Save as view', async ({
     page,
     planner,
