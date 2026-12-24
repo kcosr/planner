@@ -268,6 +268,13 @@ public final class OfflineLiveTest {
             var left = call(command);
             assertEquals("departed", left.getString("status"));
             assertEquals(item, only(left, "tasks").getString("task_id"));
+            // Re-enter and clear while the replacement stream is still connecting.
+            page.returning();
+            assertEquals("unavailable", call(command).getString("status"));
+            page.mirror(TaskSelection.Rows.parse(new JSONObject().put("generation", generation)
+                    .put("tasks", new JSONArray())));
+            page.leave(generation);
+            assertEquals("empty", call(command).getString("status"));
             assertEquals(phone.status.getLong("after"), PlannerApi.pull(origin, phone.identity, phone.status).getLong("seq"));
         } finally {
             leave.complete(null);

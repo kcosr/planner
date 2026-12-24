@@ -172,7 +172,7 @@ final class PhoneSync {
             closeStream();
             if (change != Change.PLAN) {
                 if (display != null) display.accept(null);
-                if (tasks != null) tasks.returning();
+                if (tasks != null) tasks.retire();
                 start(null);
             } else {
                 display = null;

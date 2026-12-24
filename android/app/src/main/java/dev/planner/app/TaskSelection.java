@@ -41,7 +41,7 @@ final class TaskSelection {
         }
     }
 
-    record Report(String source, long sequence, String request, Rows rows) {
+    record Report(String source, long sequence, String action, String request, Rows rows) {
         JSONObject body(JSONObject status) throws JSONException {
             // A local generation identifies what the owner saw. Only the server cursor
             // of that same clean replica can be used to check the selected revisions.
@@ -51,7 +51,7 @@ final class TaskSelection {
                     && !status.optBoolean("awaiting_pull", true)
                     && status.optJSONArray("conflicts") != null && status.optJSONArray("conflicts").length() == 0;
             return new JSONObject().put("source", source).put("sequence", sequence)
-                    .put("action", request == null ? "leave" : "reply").put("request_id", request)
+                    .put("action", action).put("request_id", request)
                     .put("tasks", new JSONArray(rows.tasks)).put("day", rows.day).put("hidden_count", rows.hidden)
                     .put("pending", !clean && !rows.tasks.isEmpty()).put("after", clean ? status.getLong("after") : null);
         }
@@ -60,6 +60,8 @@ final class TaskSelection {
     private final BiConsumer<Boolean, Boolean> status;
     private Rows rows = Rows.EMPTY;
     private String source, deferredRead;
+    private enum Connection { CONNECTING, LIVE, OFFLINE }
+    private Connection connection = Connection.CONNECTING;
     private boolean fresh;
     private long sequence;
     private Consumer<Report> send;
@@ -72,7 +74,8 @@ final class TaskSelection {
     String source() { return source; }
 
     void connect(String token, Consumer<Report> publish) {
-        returning();
+        retire();
+        connection = Connection.LIVE;
         sequence = 0;
         source = token;
         send = publish;
@@ -84,13 +87,25 @@ final class TaskSelection {
     void disable() {
         rows = Rows.EMPTY;
         enabled = shared = warned = false;
-        returning();
+        retire();
         status.accept(false, false);
     }
 
-    // A fresh screen subscription withdraws any departure on the server.
-    // Avoid warning on every resume while the connection is being established.
+    // The previous stream's verified publisher remains usable for a handoff
+    // until the replacement stream takes over. A quick second departure may
+    // overtake this withdrawal; both share the original sequence counter.
     void returning() {
+        connection = Connection.CONNECTING;
+        deferredRead = null;
+        latest = null;
+        away = fresh = false;
+        if (send != null && shared) publish("return", null, Rows.EMPTY);
+        if (enabled) status.accept(true, warned);
+    }
+
+    // A new route, grant or document must never use the previous publisher.
+    void retire() {
+        connection = Connection.CONNECTING;
         latest = null;
         source = deferredRead = null;
         send = null;
@@ -98,7 +113,8 @@ final class TaskSelection {
     }
 
     void disconnect() {
-        returning();
+        connection = Connection.OFFLINE;
+        deferredRead = null;
         if (shared || !rows.empty()) warn(true);
     }
 
@@ -106,21 +122,21 @@ final class TaskSelection {
         if (!enabled || fresh && rows.equals(next)) return;
         rows = next;
         fresh = send != null;
-        if (!fresh && (shared || !rows.empty())) warn(true);
+        if (connection == Connection.OFFLINE && (shared || !rows.empty())) warn(true);
         if (deferredRead != null) {
-            publish(deferredRead);
+            publish("reply", deferredRead, rows);
             deferredRead = null;
         }
         // A last tap may still be crossing the message port when onPause runs.
         // A later sync while away must not silently revise a previous handoff.
-        if (away && (rows.generation == departureGeneration || rows.empty() && rows.generation == 0)) publish(null);
+        if (away && (rows.generation == departureGeneration || rows.empty() && rows.generation == 0)) publishDeparture();
     }
 
     void read(String request) {
-        if (away || send == null) return;
+        if (away || connection != Connection.LIVE) return;
         // On grant or resume, selection_read can immediately follow selection.
         // Wait for React to mirror its current rows, even if the selection is empty.
-        if (fresh) publish(request);
+        if (fresh) publish("reply", request, rows);
         else deferredRead = request;
     }
 
@@ -129,13 +145,17 @@ final class TaskSelection {
         away = true;
         deferredRead = null;
         departureGeneration = generation;
-        if (fresh) publish(null);
+        if (fresh) publishDeparture();
     }
 
-    private void publish(String request) {
-        if (send == null || (request == null && rows.empty() && (latest == null || latest.rows.empty()))) return;
-        if (request == null && !rows.empty()) shared = true;
-        latest = new Report(source, ++sequence, request, rows);
+    private void publishDeparture() {
+        if (send == null || (rows.empty() && !shared && (latest == null || latest.rows.empty()))) return;
+        if (!rows.empty()) shared = true;
+        publish("leave", null, rows);
+    }
+
+    private void publish(String action, String request, Rows snapshot) {
+        latest = new Report(source, ++sequence, action, request, snapshot);
         send.accept(latest);
     }
 

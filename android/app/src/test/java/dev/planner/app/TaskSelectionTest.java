@@ -173,21 +173,87 @@ public final class TaskSelectionTest {
         assertTrue(sent.get(2).rows().tasks().isEmpty());
     }
 
-    @Test public void offlineClearAfterPublishingWarnsUntilReconnectWithoutSendingAgain() throws Exception {
+    @Test public void rapidReturnWithdrawsAndCanLeaveChangedOrClearedRowsBeforeReconnect() throws Exception {
         page.connect(SOURCE, sent::add);
         page.mirror(rows(A));
         page.leave(8);
         page.returning();
+        assertEquals(2, sent.size());
+        assertFalse(page.current(sent.get(0)));
+        var withdrawal = sent.get(1).body(clean());
+        assertEquals("return", withdrawal.getString("action"));
+        assertEquals(0, withdrawal.getJSONArray("tasks").length());
+        assertFalse(withdrawal.has("request_id"));
+        page.read(REQUEST);
+        page.mirror(rows(B));
         assertFalse(failed);
+        assertEquals(2, sent.size());
+        page.leave(8);
+        assertEquals(List.of(B), sent.get(2).rows().tasks());
+        page.completed(sent.get(1), false);
+        assertFalse(failed);
+
+        page.returning();
+        page.completed(sent.get(3), true);
         page.mirror(rows());
+        assertFalse(failed);
+        page.leave(8);
+        assertEquals(5, sent.size());
+        assertEquals("leave", sent.get(4).body(clean()).getString("action"));
+        assertTrue(sent.get(4).rows().tasks().isEmpty());
+        for (int i = 0; i < sent.size(); i++) {
+            assertEquals(SOURCE, sent.get(i).source());
+            assertEquals(i + 1, sent.get(i).sequence());
+        }
+    }
+
+    @Test public void returnBeforeReconnectDoesNotReuseStaleRowsButAcceptsALateTap() throws Exception {
+        page.connect(SOURCE, sent::add);
+        page.mirror(rows(A));
+        page.leave(8);
+        page.returning();
+        page.leave(8);
+        assertEquals(2, sent.size());
+        page.mirror(rows(B));
+        assertEquals(List.of(B), sent.get(2).rows().tasks());
+        page.returning();
+        page.connect(REQUEST, sent::add);
+        assertFalse(page.current(sent.get(3)));
+        page.read(SOURCE);
+        assertEquals(4, sent.size());
+        page.mirror(rows());
+        assertEquals(REQUEST, sent.get(4).source());
+        assertTrue(sent.get(4).rows().tasks().isEmpty());
+    }
+
+    @Test public void changingRoutesRetiresThePublisherWithoutAWayToSendOnTheOldConnection() throws Exception {
+        page.connect(SOURCE, sent::add);
+        page.mirror(rows(A));
+        page.leave(8);
+        page.returning();
+        page.retire();
+        assertFalse(page.current(sent.get(1)));
+        page.mirror(rows(B));
+        assertFalse(failed);
+        page.leave(8);
+        assertEquals(2, sent.size());
         page.disconnect();
         assertTrue(failed);
+    }
+
+    @Test public void failedWithdrawalWarnsAndReconnectRestoresSharing() throws Exception {
+        page.connect(SOURCE, sent::add);
+        page.mirror(rows(A));
         page.leave(8);
-        assertEquals(1, sent.size());
+        page.returning();
+        page.mirror(rows());
+        assertFalse(failed);
+        page.completed(sent.get(1), false);
+        assertTrue(failed);
         page.connect(REQUEST, sent::add);
         assertFalse(failed);
         page.leave(8);
-        assertEquals(1, sent.size());
+        assertEquals(2, sent.size());
     }
 
     @Test public void onlyACleanMatchingPhoneGenerationSuppliesAServerCursor() throws Exception {
