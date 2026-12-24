@@ -43,6 +43,15 @@ async fn report(s: &Service, device: &Device, body: Value) {
     assert_eq!(ok(s.write(device, "selection", &body)).await, json!({}));
 }
 
+async fn expired(s: &Service, device: &Device, body: Value) {
+    error(
+        s.write(device, "selection", &body),
+        409,
+        "selection_expired",
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn live_selection_is_bound_to_the_current_window_and_each_read_needs_a_new_reply() {
     let (s, desk, mobile) = Service::owners().await;
@@ -68,9 +77,9 @@ async fn live_selection_is_bound_to_the_current_window_and_each_read_needs_a_new
         assert_eq!(overlapping["status"], "unavailable");
         assert_eq!(overlapping["tasks"], json!([]));
         // Knowing the current hint doesn't let another pairing or an older window answer.
-        report(&s, &mobile, reply.clone()).await;
+        expired(&s, &mobile, reply.clone()).await;
         reply["source"] = json!(old);
-        report(&s, &desk, reply.clone()).await;
+        expired(&s, &desk, reply.clone()).await;
         reply["source"] = json!(current);
         reply["tasks"] = json!([b["id"], a["id"]]);
         reply["hidden_count"] = json!(1);
@@ -144,7 +153,7 @@ async fn departure_after_stream_close_is_per_device_and_superseded_on_return() {
     let mut reopened = window(&s, &mobile).await;
     let third = source(&mut reopened).await;
     assert_ne!(second, third);
-    report(&s, &mobile, leave(second, 3, &b)).await;
+    expired(&s, &mobile, leave(second, 3, &b)).await;
     let empty = async {
         let id = hint(&mut reopened).await;
         report(
@@ -331,7 +340,7 @@ async fn selection_permission_changes_apply_to_the_open_stream_and_pending_reads
             "forbidden",
         )
         .await;
-        report(&s, &desk, reply).await;
+        expired(&s, &desk, reply).await;
     };
     tokio::join!(error(get(), 403, "forbidden"), revoke);
     grant(&s, &desk, &credential, ACCESS).await;
@@ -451,5 +460,75 @@ async fn a_closed_task_keeps_its_own_status_on_an_unchecked_day_entry() {
     let result = ok(read(&s, &credential, json!({}))).await;
     assert_eq!(result["tasks"][0]["finished"], false);
     assert_eq!(result["tasks"][0]["done"], true);
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn day_permission_applies_to_the_chosen_rows_only() {
+    let (s, desk, phone) = Service::owners().await;
+    let credential = agent(&s, &desk, ACCESS).await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let a = ok(s.write(&desk, "ops/create_task", &task(list, "Batteries"))).await;
+    let desktop = source(&mut window(&s, &desk).await).await;
+    let mobile = source(&mut window(&s, &phone).await).await;
+    let get = || read(&s, &credential, json!({}));
+    let day = "2032-01-01";
+    let hidden = json!({"source":desktop,"action":"leave","sequence":1,"tasks":[],"day":day,"hidden_count":2});
+    report(&s, &desk, hidden).await;
+    let empty = ok(get()).await;
+    assert_eq!(empty["status"], "empty");
+    assert!(empty["day"].is_null());
+    assert_eq!(empty["hidden_count"], 0);
+    report(
+        &s,
+        &phone,
+        json!({"source":mobile,"action":"leave","sequence":1,
+        "tasks":[a["id"]],"after":a["revision"]}),
+    )
+    .await;
+    let lists = ok(get()).await;
+    assert_eq!(lists["status"], "departed");
+    assert_eq!(lists["tasks"][0]["task_id"], a["id"]);
+    report(
+        &s,
+        &desk,
+        json!({"source":desktop,"action":"leave","sequence":2,
+        "tasks":[a["id"]],"day":day,"after":a["revision"]}),
+    )
+    .await;
+    let both = ok(get()).await;
+    assert_eq!(both["status"], "choose_device");
+    assert_eq!(both["tasks"], json!([]));
+    error(
+        read(&s, &credential, json!({"device":desk.id})),
+        403,
+        "forbidden",
+    )
+    .await;
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn empty_reports_prefer_hidden_selections_then_the_last_active_device() {
+    let (s, desk, phone) = Service::owners().await;
+    let credential = agent(&s, &desk, ACCESS).await;
+    let desktop = source(&mut window(&s, &desk).await).await;
+    let mobile = source(&mut window(&s, &phone).await).await;
+    let hidden = |source, sequence, hidden_count| {
+        json!({
+            "source":source,"action":"leave","sequence":sequence,"tasks":[],"hidden_count":hidden_count
+        })
+    };
+    report(&s, &desk, hidden(desktop, 1, 2)).await;
+    report(&s, &phone, hidden(mobile, 1, 0)).await;
+    let get = || read(&s, &credential, json!({}));
+    let filtered = ok(get()).await;
+    assert_eq!(filtered["status"], "empty");
+    assert_eq!(filtered["device"]["id"], desk.id);
+    assert_eq!(filtered["hidden_count"], 2);
+    report(&s, &phone, hidden(mobile, 2, 1)).await;
+    assert_eq!(ok(get()).await["device"]["id"], phone.id);
+    report(&s, &desk, hidden(desktop, 2, 1)).await;
+    assert_eq!(ok(get()).await["device"]["id"], desk.id);
     s.stop().await;
 }

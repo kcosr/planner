@@ -141,11 +141,15 @@ impl Selections {
             return Err(Error::invalid("Invalid selection report"));
         }
         let mut hub = self.hub.lock().unwrap();
-        let Some(w) = hub.windows.get_mut(&id) else {
-            return Ok(());
-        };
+        // A server restart or a newer window can retire a source before the
+        // client learns about it. Do not acknowledge a lost departure.
+        let w = hub
+            .windows
+            .get_mut(&id)
+            .filter(|w| w.signal.borrow().source == Some(report.source))
+            .ok_or_else(|| Error::new("selection_expired", "Reconnect to share selected tasks."))?;
         let signal = *w.signal.borrow();
-        if signal.source != Some(report.source) || w.sequence >= report.sequence {
+        if w.sequence >= report.sequence {
             return Ok(());
         }
         if report.action == Action::Reply && (report.request_id != signal.read || w.read.is_none())
@@ -380,7 +384,7 @@ fn resolve(
     snapshot: &db::Snapshot,
 ) -> Result<Reply> {
     let mut candidates = Vec::new();
-    let mut empty = None;
+    let mut empty = Vec::new();
     let mut uncertain = false;
     let mut last_active = None;
     {
@@ -399,11 +403,15 @@ fn resolve(
                 continue;
             };
             let report = &capture.report;
-            if report.day.is_some() && !grants.contains("get_day_list") {
-                return Err(auth::forbidden());
-            }
             if report.tasks.is_empty() {
-                empty = Some((device, capture));
+                // An empty Day bar must neither block a Lists selection
+                // elsewhere nor disclose hidden Day rows without access.
+                let hidden = if report.day.is_none() || grants.contains("get_day_list") {
+                    report.hidden_count
+                } else {
+                    0
+                };
+                empty.push((device, hidden, w.active));
             } else {
                 candidates.push((device, capture, w.active));
             }
@@ -418,15 +426,22 @@ fn resolve(
         return Ok(reply);
     }
     let Some((device, capture, active)) = candidates.pop() else {
-        if !uncertain && let Some((device, capture)) = empty {
+        if !uncertain
+            && let Some((device, hidden, _)) = empty
+                .into_iter()
+                .max_by_key(|(_, hidden, active)| (*hidden > 0, *active))
+        {
             let mut reply = Reply::new(Status::Empty);
             reply.device = Some(device);
-            reply.hidden_count = capture.report.hidden_count;
+            reply.hidden_count = hidden;
             return Ok(reply);
         }
         return Ok(Reply::new(Status::Unavailable));
     };
     let report = &capture.report;
+    if report.day.is_some() && !grants.contains("get_day_list") {
+        return Err(auth::forbidden());
+    }
     let Some(after) = report
         .after
         .filter(|&a| !report.pending && (1..=snapshot.seq).contains(&a))

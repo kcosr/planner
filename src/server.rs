@@ -138,7 +138,7 @@ impl IntoResponse for Error {
             "rate_limited" => 429,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
             | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "rollback" | "stale_head"
-            | "cancelled" | "stale_alert" => 409,
+            | "cancelled" | "stale_alert" | "selection_expired" => 409,
             "contract_error" | "internal" | "invalid_record" | "backup_error" => 500,
             "storage_error" => 503,
             _ => 400,
