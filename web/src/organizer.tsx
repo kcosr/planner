@@ -189,12 +189,14 @@ export function Browser({
   o,
   main,
   selectSource,
+  keepOpen,
   quickAdd,
   children,
 }: {
   o: Organize
   main: Destination
   selectSource: (list?: string) => void
+  keepOpen?: () => void
   quickAdd?: (list: string) => void
   children?: ReactNode
 }) {
@@ -202,6 +204,12 @@ export function Browser({
   const { device } = usePreferences()
   useEffect(() => set(''), [o.activeId])
   const ref = useRef<HTMLDivElement>(null)
+  const anchor = useRef<{ row: HTMLButtonElement; top: number }>(undefined)
+  function pick(row: HTMLButtonElement, select: () => void) {
+    if (keepOpen) anchor.current = { row, top: row.getBoundingClientRect().top }
+    select()
+    keepOpen?.()
+  }
   // A long list of views can put the current source below the fold on
   // short phones. Reveal it once on opening, without moving focus.
   useLayoutEffect(() => {
@@ -209,6 +217,14 @@ export function Browser({
       ref.current.querySelector('.sourceRow[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
   }, [])
   useLayoutEffect(() => {
+    // Toolbar badges can wrap onto a new line. Keep the next tap on the
+    // same row, as far as the drawer's scroll range allows.
+    const previous = anchor.current
+    anchor.current = undefined
+    if (previous?.row.isConnected) {
+      const pane = previous.row.closest<HTMLElement>('.sidebarScroll')
+      if (pane) pane.scrollTop += previous.row.getBoundingClientRect().top - previous.top
+    }
     const rows = [...ref.current!.querySelectorAll<HTMLButtonElement>('.sourceRow')]
     const focus =
       rows.find((el) => el === document.activeElement) ??
@@ -245,7 +261,7 @@ export function Browser({
         className="sourceRow grow"
         aria-label={l}
         aria-current={current ? 'page' : undefined}
-        onClick={() => (src ? selectSource(l) : o.browse(l))}
+        onClick={(e) => pick(e.currentTarget, () => (src ? selectSource(l) : o.browse(l)))}
         title={l + ' · ' + count + ' open tasks'}
         onDragOver={(e) => {
           if (src && e.dataTransfer.types.includes('application/x-planner-task')) {
@@ -270,7 +286,7 @@ export function Browser({
     )
   }
   const overview = (
-    <div className="quick overview">
+    <div key="overview" className="quick overview">
       {main === 'Day' && (
         <div className="sectionLabel">
           <b>Open in Lists</b>
@@ -321,7 +337,7 @@ export function Browser({
                 className="sourceRow grow"
                 aria-pressed={o.active === v}
                 title={viewSummary(v)}
-                onClick={() => o.chooseView(v)}
+                onClick={(e) => pick(e.currentTarget, () => o.chooseView(v))}
               >
                 {v.id ? <ListFilter /> : v.focus ? <Star /> : <Layers />}
                 <span className="grow clip">{v.name}</span>
@@ -375,7 +391,7 @@ export function Browser({
           <button
             className="sourceRow"
             aria-current={shortcuts.includes(o.selected) ? 'page' : undefined}
-            onClick={() => selectSource()}
+            onClick={(e) => pick(e.currentTarget, () => selectSource())}
           >
             <Layers />
             All lists
@@ -414,7 +430,7 @@ export function Browser({
             <button
               key={t}
               aria-current={main === 'Lists' && o.tag === t ? 'page' : undefined}
-              onClick={() => o.browse('All tasks', t)}
+              onClick={(e) => pick(e.currentTarget, () => o.browse('All tasks', t))}
             >
               <Hash />
               <span className="grow clip">{t}</span>

@@ -90,7 +90,7 @@ Android backups are manual. The app excludes its private database from Android b
 
 [Read selected tasks](commands.md#read-selected-tasks) lets an authorized agent use a selection after you switch to chat. Select tasks in Lists or Day, then switch apps. The phone sends task IDs when you leave, or when an agent asks while Planner is open. Returning to Planner withdraws the previous report once connected. If a warning says agents may see an earlier selection, reconnect, let sync finish and check the selection again. The phone never queues a selection for later upload.
 
-[Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can open a task, Lists, Day or Calendar. If requests stop arriving after a server upgrade, install the matching APK. Older apps can’t receive requests from servers that support [custom filters](time.md#custom-filters). Finish any current edit before opening an offer. Dismissing an offer or switching addresses clears the offer and leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
+[Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can open a task, its checklist, Lists, Day or Calendar. If the checklist is empty, the editor opens at **Checklist**. If only checklist requests are unavailable or requests stop arriving after a server upgrade, install the matching APK. Older apps can’t receive requests from servers that support [custom filters](time.md#custom-filters). Finish any current edit before opening an offer. Dismissing an offer or switching addresses clears the offer and leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.
 - If you see **Couldn’t verify this Planner server**, check the URL, the server’s [origin setting](server.md#lan-and-tailscale), server version, HTTPS certificate and both clocks. Tap **Sync now** or [change the address](#switch-between-home-and-tailscale). A failed check alone leaves your copy and local reminders available.
@@ -135,6 +135,8 @@ Planner checks the shared link against every task on the phone, including comple
 - If the notes also changed on another device before the phone syncs, Planner keeps both. If the task was deleted or given another link there, the note waits in **Sync details** for you to decide.
 
 ## Back and notifications
+
+To make several choices in the sidebar, turn on **Settings → This device → Keep sidebar open after selections**. Tap outside the sidebar or tap **×** to close it.
 
 **Back** closes the current dialog or menu first and asks before discarding edits. While you’re selecting tasks, Back then ends the selection. From Lists, Day or Calendar, Back opens the sidebar. Press Back with the sidebar open to leave Planner. From **This phone**, Back returns to Planner.
 

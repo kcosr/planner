@@ -170,6 +170,7 @@ import {
 } from './calendar'
 type Popup =
   | 'sidebar'
+  | 'sidebarFilter'
   | 'review'
   | 'search'
   | 'reminders'
@@ -556,7 +557,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
-  const sidebar = useSidebar(catalog.device_id, pinned, screen === 'sidebar', mobile)
+  // Keep the drawer mounted behind its custom filter so it retains scroll and focus.
+  const drawer = screen === 'sidebar' || screen === 'sidebarFilter'
+  const keepSidebar = drawer && settings.keepSidebarOpen
+  const sidebar = useSidebar(catalog.device_id, pinned, drawer, mobile)
   function close() {
     popup(null)
     confirm(null)
@@ -594,14 +598,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     setChoice('Everything')
     reveal(undefined)
   }
-  function openCustom() {
+  function openCustom(fromDrawer: boolean) {
     // Prefer the owner's last hand-built filter over an agent's suggestion.
     const previous = activeId === 'Everything' && (lastCustom.current ?? lastRequest.current)
     configure((previous && localFilter(previous, catalog)?.view) || scope)
-    popup('custom')
+    popup(fromDrawer ? 'sidebarFilter' : 'custom')
   }
   function applyCustom(v: View) {
     close()
+    if (keepSidebar) popup('sidebar')
     const rules = customLabel(v) ? customRules(v, catalog) : undefined
     lastCustom.current = rules
     lastRequest.current = undefined
@@ -1671,7 +1676,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     active: scope,
     activeId,
     custom: !!resolved,
-    openCustom,
+    openCustom: () => openCustom(keepSidebar),
     hiddenLists: lists.length - visibleLists.length,
     chooseView,
     items: matching,
@@ -1893,10 +1898,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
   )
   function showRequest(target: DisplayTarget) {
-    if (target.screen === 'task') {
+    if (target.screen === 'task' || target.screen === 'checklist') {
       const task = items.find((i) => i.id === target.task_id && !i.event)
       if (!task) return false
-      open(task)
+      if (target.screen === 'checklist') checklist(task)
+      else open(task)
     } else {
       const place = displayPlace(target, route, catalog, views, mobile)
       if (!place) return false
@@ -2231,11 +2237,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   if (screen === 'reminders')
     modal = <Notifications items={items} open={open} close={close} zone={zone} more={alertActions.more} />
   if (screen === 'fields') modal = <FieldSettings close={close} />
-  if (screen === 'view' || screen === 'custom')
+  if (screen === 'view' || screen === 'custom' || screen === 'sidebarFilter')
     modal = (
       <ViewEditor
         current={seed}
-        apply={screen === 'custom' ? applyCustom : undefined}
+        apply={screen === 'view' ? undefined : applyCustom}
         source={activeList ? selectedId : undefined}
         close={close}
         remove={
@@ -2272,6 +2278,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           saveForm({ ...library, views: next }, 'View saved', {}, draft, () => {
             if (!builder) chooseView(saved)
             else close()
+            if (keepSidebar) popup('sidebar')
           })
         }}
       />
@@ -2365,7 +2372,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                   aria-label={'Edit custom filter · ' + customLabel(resolved)}
                   title={viewSummary(resolved)}
                   aria-haspopup="dialog"
-                  onClick={openCustom}
+                  onClick={() => openCustom(false)}
                 >
                   <SlidersHorizontal />
                   <span className="clip">{customLabel(resolved)}</span>
@@ -2452,10 +2459,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         )}
       </header>
       <div className={sidebar.dragging ? 'workspace resizingSidebar' : 'workspace'}>
-        {screen === 'sidebar' && <button aria-label="Close sidebar" className="scrim" onClick={close} />}
+        {drawer && <button aria-label="Close sidebar" className="scrim" onClick={close} />}
         {sidebar.visible && (
-          <aside id="library" className={screen === 'sidebar' ? 'overlay' : ''}>
-            {screen === 'sidebar' && (
+          <aside id="library" className={drawer ? 'overlay' : ''}>
+            {drawer && (
               <div className="row">
                 <h3 className="grow">Planner</h3>
                 <IconButton label="Dismiss sidebar" onClick={close}>
@@ -2468,6 +2475,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                 o={organizer}
                 main={main}
                 selectSource={selectSource}
+                keepOpen={keepSidebar ? () => popup('sidebar') : undefined}
                 quickAdd={main === 'Calendar' ? (l) => add(day, null, false, l) : undefined}
               >
                 {main === 'Calendar' && (
@@ -2646,7 +2654,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       </div>
       <DisplayRequests
         catalog={catalog}
-        busy={busy || !!screen || sidebar.dragging || selection.active || quickSaves.drafts.length > 0}
+        busy={
+          busy ||
+          (!!screen && screen !== 'sidebar') ||
+          sidebar.dragging ||
+          selection.active ||
+          quickSaves.drafts.length > 0
+        }
+        drawerOpen={drawer}
         visit={visit}
         open={showRequest}
         notify={notify}

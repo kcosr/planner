@@ -31,6 +31,7 @@ fn local_toggle(key: &str) -> bool {
             | "showListNames"
             | "showTags"
             | "showEstimates"
+            | "keepSidebarOpen"
     )
 }
 pub(crate) fn local(key: &str) -> bool {

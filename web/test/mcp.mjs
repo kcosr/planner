@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 12)
+assert.equal(catalog.version, 13)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
@@ -247,7 +247,7 @@ async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
 }
 
 // Pairing alone is insufficient. No browser has opened an eligible screen yet.
-async function checkDisplay(planner, reader, { faq, atlas, home, design }) {
+async function checkDisplay(planner, reader, { faq, atlas, home, design, event }) {
   const day = { operation_id: randomUUID(), screen: 'day', date: 'today' }
   for (const agent of [reader, planner]) {
     await agent.unavailable('get_selection', {})
@@ -274,10 +274,12 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design }) {
   await planner.write('show_on_device', { screen: 'lists', url: 'https://example.org' }, 'invalid_input')
   await planner.write('show_on_device', { screen: 'lists', mode: 'week' }, 'invalid_input')
   const task = { operation_id: randomUUID(), screen: 'task', task_id: faq.id }
+  const checklist = { operation_id: randomUUID(), screen: 'checklist', task_id: faq.id }
   const filters = { view: 'Work', list: 'Atlas', tag: 'design' }
   for (const [key, value] of Object.entries(filters))
     await planner.write('show_on_device', { screen: 'lists', [key]: value }, 'forbidden')
   await planner.call('show_on_device', task, 'forbidden')
+  await planner.call('show_on_device', checklist, 'forbidden')
 
   const custom = (filter) => ({ ...day, operation_id: randomUUID(), filter })
   for (const filter of [
@@ -307,9 +309,14 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design }) {
   await planner.call('show_on_device', { ...filteredDay, filter: { lists: ['Atlas'] } }, 'operation_mismatch')
 
   await planner.grants('custom', [...display, 'list_lists', 'list_views', 'list_tags', 'get_task'])
+  await planner.write('show_on_device', { screen: 'checklist', task_id: event.id }, 'not_found')
   for (const args of [
     { ...custom({ focus: true }), view: 'Work' },
     { ...task, operation_id: randomUUID(), filter: { focus: true } },
+    { operation_id: randomUUID(), screen: 'checklist' },
+    { ...checklist, operation_id: randomUUID(), filter: { focus: true } },
+    { ...checklist, operation_id: randomUUID(), list: 'Atlas' },
+    { ...checklist, operation_id: randomUUID(), view: 'Work' },
     custom({}),
     custom({ lists: [], focus: true }),
     custom({ lists: ['Home'], exclude_lists: ['Atlas'] }),
@@ -321,6 +328,7 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design }) {
   }
   for (const args of [
     task,
+    checklist,
     { operation_id: randomUUID(), screen: 'lists', ...filters, status: 'open', query: 'Draft' },
     {
       operation_id: randomUUID(),
@@ -332,8 +340,10 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design }) {
   ]) {
     assert.equal((await compare(planner, 'show_on_device', args)).status, 'unavailable')
   }
+  await planner.call('show_on_device', { ...checklist, screen: 'task' }, 'operation_mismatch')
   await planner.grants('custom', display)
   await planner.call('show_on_device', task, 'grants_changed')
+  await planner.call('show_on_device', checklist, 'grants_changed')
   await planner.call('show_on_device', filteredDay, 'grants_changed')
   await planner.grants('write', [], writes)
   await planner.unavailable('show_on_device', day)

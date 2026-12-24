@@ -147,6 +147,45 @@ async fn offer(
 }
 
 #[tokio::test]
+async fn checklist_offers_recheck_the_task_and_its_read_grant() {
+    let (s, desk, _) = Service::owners().await;
+    let credential = agent(&s, &desk).await;
+    let tools = &["show_on_device", "get_task"];
+    grants(&s, &desk, &credential, tools).await;
+    let bearer = credential["token"].as_str().unwrap();
+    let show = |args: &Value| s.post("ops/show_on_device", args).bearer_auth(bearer);
+    let open = |id: &str| s.write(&desk, "display", &json!({"request_id":id,"action":"open"}));
+
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let mut create = task(list, "Packing");
+    create["checklist"] = json!([{"title":"Passport"}]);
+    let saved = ok(s.write(&desk, "ops/create_task", &create)).await;
+    let args = || op(json!({"screen":"checklist","task_id":saved["id"]}));
+    let before = s.state(&desk).await;
+    let mut events = window(&s, &desk).await;
+    let first = args();
+    let (id, target) = offer(&s, &desk, &mut events, show(&first)).await;
+    assert_eq!(
+        target,
+        json!({"screen":"checklist","task_id":saved["id"],"seq":before["seq"]})
+    );
+    assert_eq!(s.state(&desk).await, before);
+    grants(&s, &desk, &credential, &["show_on_device"]).await;
+    assert_eq!(ok(open(&id)).await, json!({"target":null}));
+    error(show(&first), 403, "grants_changed").await;
+
+    grants(&s, &desk, &credential, tools).await;
+    let second = args();
+    let (id, _) = offer(&s, &desk, &mut events, show(&second)).await;
+    let remove = op(json!({"id":saved["id"],"expected_revision":saved["revision"]}));
+    ok(s.write(&desk, "ops/delete_task", &remove)).await;
+    assert_eq!(ok(open(&id)).await, json!({"target":null}));
+    assert_eq!(ok(show(&second)).await["status"], "unavailable");
+    error(show(&args()), 404, "not_found").await;
+    s.stop().await;
+}
+
+#[tokio::test]
 async fn custom_filter_sends_only_resolved_rules_and_never_retargets_a_pending_offer() {
     let (s, desk, _) = Service::owners().await;
     let credential = agent(&s, &desk).await;

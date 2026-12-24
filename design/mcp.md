@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 23 December 2026.** Planner exposes 86 tools in catalog version 12 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 24 December 2026.** Planner exposes 86 tools in catalog version 13 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -53,10 +53,11 @@
 Use `show_on_device` only when the owner asks to see something on a screen. It has a separate **Show on my device** permission in **Custom**, excluded from both presets. `query_view`, ordinary navigation and sync leave other screens alone. See the [command examples](../docs/commands.md#show-on-my-device).
 
 - Accept a built-in or saved `view`, or inline `filter` rules on Lists, Day and Calendar. Start from Everything if neither is supplied. A custom filter uses stable IDs and the same matching and task defaults as a saved view. Reject unknown, empty or contradictory rules. Require `list_views` for a view lookup, `list_lists` for list references and `list_tags` for tag references or `untagged: true`.
-- Only visible windows subscribed with `display=2` can receive requests. Older clients could silently ignore a custom filter.
+- For `task` and `checklist`, accept only a task UUID in `task_id` as the destination and require `get_task`. Open task details for `task`. For `checklist`, open the check-off dialog or, if there are no steps, the editor at **Checklist**. Both count as `opened`. Displaying the checklist requires no step write grants.
+- Only visible windows subscribed with `display=2` can receive requests. Clients that support custom filters but do not recognize `checklist` report `unavailable`.
 - Resolve the requested pairing by name or UUID. Without a device, select the only connected pairing or return `choose_device` with the eligible names and IDs. Multiple visible windows of a pairing count once. Use its most recently connected visible window. Never broadcast or queue for reconnect.
 - Resolve task, saved view, list and tag identities under the agent's current read grants. Compute dates in Planner's calendar zone. Send only a random request ID over the selected live stream. The paired client requests the selection over the authenticated device API. The agent gets a delivery status, never the screen contents or a device credential.
-- An idle window can open the selection immediately. While a dialog, draft or other action is in progress, show **Open** and **Dismiss**. Keep unfinished work intact. Before opening, recheck both credentials, the relevant grants, the connection and the latest request. A newer request on the same device supersedes an earlier offer. Each offer expires after one minute.
+- An idle window can open the selection immediately. While the sidebar overlay is open or an action is in progress, show **Open** and **Dismiss**. **Open** may close the sidebar. Keep unfinished work intact, including dialogs, drafts, drags and task selections. Before opening, recheck both credentials, the relevant grants, the connection and the latest request. A newer request on the same device supersedes an earlier offer. Each offer expires after one minute.
 - Use ordinary browser history for the visit. Back across the request restores the prior view or custom filter. Android Back closes a dialog or opens the sidebar. No shared navigation history is stored. A display request creates no planning edit, Undo or activity entry.
 
 ## Read selected rows on a device

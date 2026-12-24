@@ -16,10 +16,11 @@ pub(crate) struct Show {
     /// If asked to choose, ask the owner and send a new operation with its ID.
     #[schemars(length(min = 1, max = 256))]
     pub device: Option<String>,
-    /// Choose lists for a filtered list, day for an agenda or planning section,
-    /// calendar for a date or week, or task for a specific task's details.
+    /// Choose lists for a list, day for an agenda or planning section, calendar for a
+    /// date or week, task for task details, or checklist to check off steps inside
+    /// one task. If there are no steps, checklist opens the task editor at Checklist.
     screen: Screen,
-    /// Task UUID from get_task or list_tasks. Only for screen task. Requires get_task.
+    /// Task UUID from get_task or list_tasks. Required only for task and checklist. Both need get_task.
     task_id: Option<Uuid>,
     /// Saved view name or UUID, Everything, Focus, or Unscheduled on Lists. Requires list_views.
     view: Option<String>,
@@ -222,9 +223,9 @@ impl Show {
         if self.view.is_some() && self.filter.is_some() {
             return Err(Error::invalid("Choose either view or filter."));
         }
-        if (screen == Task) != self.task_id.is_some()
-            || screen == Task
-                && (self.view.is_some() || self.filter.is_some() || self.list.is_some())
+        let task_screen = matches!(screen, Task | Checklist);
+        if task_screen != self.task_id.is_some()
+            || task_screen && (self.view.is_some() || self.filter.is_some() || self.list.is_some())
             || self.tag.is_some() && screen != Lists
             || self.date.is_some() && !matches!(screen, Day | Calendar)
             || self.mode.is_some() && screen != Calendar
@@ -232,7 +233,7 @@ impl Show {
             || (self.status.is_some() || self.query.is_some()) && !matches!(screen, Lists | Day)
         {
             return Err(Error::invalid(
-                "Use task_id alone for task. Use tag on Lists, status and query on Lists or Day, date on Day or Calendar, section on Day and mode on Calendar.",
+                "Use task_id alone for task or checklist. Use tag on Lists, status and query on Lists or Day, date on Day or Calendar, section on Day and mode on Calendar.",
             ));
         }
         for (requested, grant) in [

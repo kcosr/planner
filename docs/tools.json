@@ -43780,7 +43780,7 @@
       }
     },
     {
-      "description": "Ask one visible Planner screen to open Lists, Day, Calendar or a task. Use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
       "input_schema": {
         "$defs": {
           "CalendarMode": {
@@ -43883,7 +43883,8 @@
               "lists",
               "day",
               "calendar",
-              "task"
+              "task",
+              "checklist"
             ],
             "type": "string"
           },
@@ -43960,7 +43961,7 @@
           },
           "screen": {
             "$ref": "#/$defs/Screen",
-            "description": "Choose lists for a filtered list, day for an agenda or planning section,\ncalendar for a date or week, or task for a specific task's details."
+            "description": "Choose lists for a list, day for an agenda or planning section, calendar for a\ndate or week, task for task details, or checklist to check off steps inside\none task. If there are no steps, checklist opens the task editor at Checklist."
           },
           "section": {
             "anyOf": [
@@ -43992,7 +43993,7 @@
             ]
           },
           "task_id": {
-            "description": "Task UUID from get_task or list_tasks. Only for screen task. Requires get_task.",
+            "description": "Task UUID from get_task or list_tasks. Required only for task and checklist. Both need get_task.",
             "format": "uuid",
             "type": [
               "string",
@@ -44327,5 +44328,5 @@
       }
     }
   ],
-  "version": 12
+  "version": 13
 }
