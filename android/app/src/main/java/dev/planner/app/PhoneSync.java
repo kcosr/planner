@@ -240,15 +240,23 @@ final class PhoneSync {
     // the event socket. Never wait behind a pull, enqueue a sync edit or replay it.
     private void publish(Watch source, Device device, TaskSelection page, TaskSelection.Report report) {
         var status = phone.db.status();
+        boolean live = stream == source;
         checks.execute(() -> {
             try {
                 require(source.route, device);
                 if (!Phone.mode(phone.app).equals("paired") || !page.current(report)) return;
-                source.route.run(source.origin, source.network, () -> {
-                    var identity = device.credential(phone.app);
-                    if (page.current(report)) PlannerApi.selection(source.origin, identity, report, status);
+                Operation<Void> send = server -> {
+                    if (page.current(report)) PlannerApi.selection(server.origin(), server.identity(), report, status);
                     return null;
-                });
+                };
+                if (live) {
+                    source.route.run(source.origin, source.network,
+                            () -> send.call(new ServerConnection(source.origin, device.credential(phone.app))));
+                } else {
+                    // A return can reuse the last selection token hours after pause.
+                    // Authenticate the address again before sending a credential.
+                    verified(source.route, device, network(), send);
+                }
                 Phone.MAIN.post(() -> page.completed(report, true));
             } catch (Exception error) {
                 Phone.MAIN.post(() -> page.completed(report, false));
