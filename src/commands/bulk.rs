@@ -6,6 +6,38 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct MoveDayEntries {
+    /// Destination date. Each task must be absent from that date's Day list.
+    day: NaiveDate,
+    /// One untimed entry per task. Append to the destination in this order.
+    #[schemars(length(min = 1))]
+    entries: Vec<DayEntry>,
+    /// Echo the supplied list only after deciding to plan beyond each deadline.
+    #[serde(default)]
+    confirm_past_due: Vec<Deadline>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct DayEntry {
+    /// schedule.plan_id from get_day_list, including for a series.
+    id: Uuid,
+    /// schedule.plan_revision of the Day entry.
+    expected_revision: i64,
+    /// item_revision of the task behind this entry.
+    expected_task_revision: i64,
+    /// Original date of the selected occurrence. Required for a series.
+    occurrence: Option<NaiveDate>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub(super) struct DayMoves {
+    /// One move_day_entry receipt per entry in request order.
+    entries: Vec<Change>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct UpdateTasks {
     /// Each task once, with its current revision. New positions follow this order.
     #[schemars(length(min = 1))]
@@ -156,6 +188,101 @@ fn orders(values: impl Iterator<Item = i64>, top: bool, count: usize) -> Result<
     Ok(orders)
 }
 
+/// Resolve only requested plans in one pass and report every stale entry.
+fn day_indices(data: &Data, entries: &[DayEntry]) -> Result<Vec<(usize, usize)>> {
+    let mut requested = HashSet::new();
+    if entries.is_empty() || !entries.iter().all(|e| requested.insert(e.id)) {
+        return Err(Error::invalid(
+            "Choose one or more Day entries, each only once.",
+        ));
+    }
+    let mut known = HashMap::new();
+    for (i, item) in data.items.iter().enumerate() {
+        for (j, plan) in item.plans.iter().enumerate() {
+            if plan.start.is_none() && requested.contains(&plan.id) {
+                known.insert(plan.id, (i, j));
+            }
+        }
+    }
+    let mut tasks = HashSet::new();
+    let mut indices = Vec::with_capacity(entries.len());
+    let (mut changed, mut missing) = (Vec::new(), Vec::new());
+    for entry in entries {
+        let Some(&(i, j)) = known.get(&entry.id) else {
+            missing.push(entry.id);
+            continue;
+        };
+        let item = &data.items[i];
+        let plan = &item.plans[j];
+        if !tasks.insert(i) {
+            return Err(Error::invalid("Move only one Day entry per task."));
+        }
+        if plan.revision != entry.expected_revision || item.revision != entry.expected_task_revision
+        {
+            changed.push(entry.id);
+        } else if plan.repeat.is_some() && entry.occurrence.is_none() {
+            return Err(Error::invalid(
+                "Specify the occurrence date for this repeating plan.",
+            ));
+        } else if entry.occurrence.is_some_and(|day| !time::occurs(plan, day)) {
+            missing.push(entry.id);
+        } else {
+            indices.push((i, j));
+        }
+    }
+    if changed.is_empty() && missing.is_empty() {
+        return Ok(indices);
+    }
+    Err(Error::new(
+        "conflict",
+        "Some Day entries or their tasks changed or are unavailable. Nothing was moved. Read them again before retrying.",
+    )
+    .details(json!({"changed":changed,"missing":missing})))
+}
+
+pub(super) fn move_day_entries(
+    a: MoveDayEntries,
+    data: &mut Data,
+    ctx: &Context,
+) -> Result<DayMoves> {
+    ctx.require("move_day_entry")?;
+    let indices = day_indices(data, &a.entries)?;
+    let positions = orders(schedule::day_keys(data, a.day), false, indices.len())?;
+    let mut decisions = Decisions::new(a.confirm_past_due);
+    let mut rows = Vec::with_capacity(indices.len());
+    let mut entries = Vec::with_capacity(indices.len());
+    for ((entry, (i, j)), order) in a.entries.into_iter().zip(indices).zip(positions) {
+        let item = &data.items[i];
+        let old = &item.plans[j];
+        let from = entry.occurrence.unwrap_or(old.day);
+        if old.finished {
+            return Err(Error::invalid("Reopen this occurrence before moving it."));
+        }
+        if from == a.day {
+            return Err(Error::invalid("Choose a different date for the move."));
+        }
+        let next = Plan {
+            day: a.day,
+            order,
+            ..old.clone()
+        };
+        let splits = time::split_series(old, from, Some(next), Scope::Once)?;
+        let next = splits.last().expect("nonempty replacement");
+        decisions.plan(
+            |d| d.source_plan_id = Some(old.id),
+            |ack| schedule::deadline(item, next, ack, ctx),
+        )?;
+        let (moved, receipt) = schedule::replacement(item, j, splits, a.day, ctx)?;
+        rows.push((i, moved));
+        entries.push(receipt);
+    }
+    decisions.finish()?;
+    for (i, item) in rows {
+        data.items[i] = item;
+    }
+    Ok(DayMoves { entries })
+}
+
 struct Pending {
     index: Option<usize>,
     item: Item,
@@ -204,13 +331,7 @@ fn finish(
                 missing += 1;
             }
         }
-        let existing = data
-            .items
-            .iter()
-            .flat_map(|i| &i.plans)
-            .filter(|p| p.on_day_list(day))
-            .map(|p| p.order_on(day));
-        let positions = orders(existing, top, missing)?;
+        let positions = orders(schedule::day_keys(data, day), top, missing)?;
         let new = rows
             .iter_mut()
             .enumerate()

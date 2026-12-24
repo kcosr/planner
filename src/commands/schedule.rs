@@ -37,7 +37,7 @@ pub(super) struct Deadline {
     /// Position in the tasks of create_tasks, starting at 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) row: Option<u32>,
-    /// Plan of the source task that duplicate_task copies.
+    /// Source plan being copied by duplicate_task or moved by move_day_entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) source_plan_id: Option<Uuid>,
 }
@@ -386,15 +386,16 @@ pub(super) struct Defer {
     confirm_past_due: Option<Deadline>,
 }
 
+pub(super) fn day_keys(data: &Data, day: NaiveDate) -> impl Iterator<Item = i64> + '_ {
+    data.items
+        .iter()
+        .flat_map(|i| &i.plans)
+        .filter(move |p| p.on_day_list(day))
+        .map(move |p| p.order_on(day))
+}
+
 pub(super) fn day_order(data: &Data, day: NaiveDate, at_top: bool) -> Result<i64> {
-    catalog::insertion_order(
-        data.items
-            .iter()
-            .flat_map(|i| &i.plans)
-            .filter(|p| p.on_day_list(day))
-            .map(|p| p.order_on(day)),
-        at_top,
-    )
+    catalog::insertion_order(day_keys(data, day), at_top)
 }
 
 fn add_plan(
@@ -605,7 +606,6 @@ impl Target {
             change.item_revision = Some(original.revision);
             return Ok(change);
         }
-        let mut item = original.clone();
         let day = p.day;
         let mut splits = time::split_series(&self.plan, self.day, Some(p), self.scope)?;
         if let Some(id) = self.exception_id {
@@ -630,23 +630,9 @@ impl Target {
         if let Effect::Schedule(decision) = effect {
             deadline(original, next, decision, ctx)?;
         }
-        let changed_plan = next != &self.plan;
-        let mut change = Change::plan(
-            original,
-            next,
-            changed(self.plan.revision, changed_plan, ctx),
-        );
-        change.item_revision = Some(changed(original.revision, changed_plan, ctx));
         let start = next.start;
         let minutes = next.minutes;
-        let retained = splits.iter().find(|part| part.id == self.plan.id);
-        change.series(
-            &self.plan,
-            retained.map(|part| changed(self.plan.revision, part != &self.plan, ctx)),
-        );
-        change.day = Some(day);
-        item.plans.splice(self.j..=self.j, splits);
-        time::validate_item(&item)?;
+        let (item, mut change) = replacement(original, self.j, splits, day, ctx)?;
         data.items[self.i] = item;
         catalog::apply_day_keys(data, self.day, bystanders);
         if let Some(t) = start {
@@ -674,6 +660,32 @@ impl Target {
         data.items[self.i].plans.splice(self.j..=self.j, pieces);
         Ok(change)
     }
+}
+
+/// Prepare one replacement without publishing it. A group waits for all
+/// placements and deadline decisions before installing any of its rows.
+pub(super) fn replacement(
+    original: &Item,
+    index: usize,
+    splits: Vec<Plan>,
+    day: NaiveDate,
+    ctx: &Context,
+) -> Result<(Item, Change)> {
+    let old = &original.plans[index];
+    let next = splits.last().expect("nonempty replacement");
+    let differs = next != old;
+    let mut change = Change::plan(original, next, changed(old.revision, differs, ctx));
+    change.item_revision = Some(changed(original.revision, differs, ctx));
+    let retained = splits.iter().find(|part| part.id == old.id);
+    change.series(
+        old,
+        retained.map(|part| changed(old.revision, part != old, ctx)),
+    );
+    change.day = Some(day);
+    let mut item = original.clone();
+    item.plans.splice(index..=index, splits);
+    time::validate_item(&item)?;
+    Ok((item, change))
 }
 
 pub(super) fn move_day_entry(a: MoveDay, data: &mut Data, ctx: &Context) -> Result<Change> {
