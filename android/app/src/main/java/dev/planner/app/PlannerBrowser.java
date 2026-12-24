@@ -132,6 +132,7 @@ final class PlannerBrowser extends WebViewClient {
         PlannerMessages current = page;
         if (current == null || !mainFrame || !local(source) || message.getType() != WebMessageCompat.TYPE_STRING) return;
         port = sender;
+        var selectionSource = selection.source();
         String wire = message.getData();
         CODEC.execute(() -> {
             if (current != page) return;
@@ -154,7 +155,9 @@ final class PlannerBrowser extends WebViewClient {
                             invalid(sender, request.id());
                             return;
                         }
-                        selection.mirror(selectedRows);
+                        // A reconnect or permission change can supersede this page's
+                        // selection source while its message is waiting for the codec.
+                        if (java.util.Objects.equals(selectionSource, selection.source())) selection.mirror(selectedRows);
                     }
                     case "requestShare" -> {
                         // React requests its first share only after the editor and reminder

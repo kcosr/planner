@@ -24,7 +24,7 @@ public final class TaskSelectionTest {
 
     private static JSONObject clean() throws JSONException {
         return new JSONObject().put("after", 3).put("generation", 8).put("pending", 0).put("blocked", 0)
-                .put("in_flight", false).put("conflicts", new JSONArray());
+                .put("in_flight", false).put("awaiting_pull", false).put("conflicts", new JSONArray());
     }
 
     private static JSONObject mirror(String... ids) throws JSONException {
@@ -77,6 +77,48 @@ public final class TaskSelectionTest {
         assertEquals(new JSONArray(List.of(A)).toString(), last.getJSONArray("tasks").toString());
     }
 
+    @Test public void firstProbeWaitsForTheEnabledPageEvenWhenRowsAreUnchangedOrEmpty() throws Exception {
+        // The owner selected A before the agent received its grant.
+        page.mirror(rows(A));
+        page.connect(SOURCE, sent::add);
+        page.read(REQUEST);
+        assertTrue(sent.isEmpty());
+        page.mirror(rows(A));
+        assertEquals(List.of(A), sent.get(0).rows().tasks());
+        assertEquals(REQUEST, sent.get(0).request());
+
+        // The same generation can have a different selection after suspension.
+        page.returning();
+        page.connect(REQUEST, sent::add);
+        page.read(SOURCE);
+        assertEquals(1, sent.size());
+        page.mirror(rows());
+        assertTrue(sent.get(1).rows().tasks().isEmpty());
+        page.connect(SOURCE, sent::add);
+        page.read(REQUEST);
+        page.mirror(rows());
+        assertEquals(3, sent.size());
+        assertTrue(sent.get(2).rows().tasks().isEmpty());
+    }
+
+    @Test public void retiredRequestsAndOldRowsNeverCrossSources() throws Exception {
+        page.connect(SOURCE, sent::add);
+        page.mirror(rows(A));
+        page.leave(8);
+        page.connect(REQUEST, sent::add);
+        page.read(SOURCE);
+        page.leave(8);
+        assertEquals(1, sent.size());
+        page.connect(SOURCE, sent::add);
+        page.read(REQUEST);
+        page.disconnect();
+        page.connect(REQUEST, sent::add);
+        page.mirror(rows(B));
+        assertEquals(1, sent.size());
+        page.read(SOURCE);
+        assertEquals(List.of(B), sent.get(1).rows().tasks());
+    }
+
     @Test public void lastTapCanCorrectAnInFlightDepartureButALaterPullCannot() throws Exception {
         page.connect(SOURCE, sent::add);
         page.mirror(rows(A));
@@ -126,6 +168,8 @@ public final class TaskSelectionTest {
         assertEquals(2, sent.size());
         page.connect(REQUEST, sent::add);
         page.read(REQUEST);
+        assertEquals(2, sent.size());
+        page.mirror(rows());
         assertTrue(sent.get(2).rows().tasks().isEmpty());
     }
 
@@ -152,7 +196,7 @@ public final class TaskSelectionTest {
         page.leave(8);
         for (var state : new JSONObject[] { null, clean().put("after", 0), clean().put("generation", 11),
                 clean().put("pending", 1), clean().put("blocked", 1), clean().put("in_flight", true),
-                clean().put("conflicts", new JSONArray().put(new JSONObject())) }) {
+                clean().put("awaiting_pull", true), clean().put("conflicts", new JSONArray().put(new JSONObject())) }) {
             var result = sent.get(0).body(state);
             assertTrue(result.getBoolean("pending"));
             assertFalse(result.has("after"));

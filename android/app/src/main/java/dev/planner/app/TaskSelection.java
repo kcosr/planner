@@ -48,6 +48,7 @@ final class TaskSelection {
             boolean clean = status != null && status.optLong("generation", -1) == rows.generation
                     && status.optLong("after") > 0 && status.optInt("pending", -1) == 0
                     && status.optInt("blocked", -1) == 0 && !status.optBoolean("in_flight", true)
+                    && !status.optBoolean("awaiting_pull", true)
                     && status.optJSONArray("conflicts") != null && status.optJSONArray("conflicts").length() == 0;
             return new JSONObject().put("source", source).put("sequence", sequence)
                     .put("action", request == null ? "leave" : "reply").put("request_id", request)
@@ -58,7 +59,8 @@ final class TaskSelection {
 
     private final BiConsumer<Boolean, Boolean> status;
     private Rows rows = Rows.EMPTY;
-    private String source;
+    private String source, deferredRead;
+    private boolean fresh;
     private long sequence;
     private Consumer<Report> send;
     private boolean enabled, away, shared, warned;
@@ -67,8 +69,10 @@ final class TaskSelection {
 
     TaskSelection(BiConsumer<Boolean, Boolean> status) { this.status = status; }
 
+    String source() { return source; }
+
     void connect(String token, Consumer<Report> publish) {
-        latest = null;
+        returning();
         sequence = 0;
         source = token;
         send = publish;
@@ -88,9 +92,9 @@ final class TaskSelection {
     // Avoid warning on every resume while the connection is being established.
     void returning() {
         latest = null;
-        source = null;
+        source = deferredRead = null;
         send = null;
-        away = false;
+        away = fresh = false;
     }
 
     void disconnect() {
@@ -99,23 +103,33 @@ final class TaskSelection {
     }
 
     void mirror(Rows next) {
-        if (!enabled || rows.equals(next)) return;
+        if (!enabled || fresh && rows.equals(next)) return;
         rows = next;
-        if (send == null && (shared || !rows.empty())) warn(true);
+        fresh = send != null;
+        if (!fresh && (shared || !rows.empty())) warn(true);
+        if (deferredRead != null) {
+            publish(deferredRead);
+            deferredRead = null;
+        }
         // A last tap may still be crossing the message port when onPause runs.
         // A later sync while away must not silently revise a previous handoff.
         if (away && (rows.generation == departureGeneration || rows.empty() && rows.generation == 0)) publish(null);
     }
 
     void read(String request) {
-        if (!away) publish(request);
+        if (away || send == null) return;
+        // On grant or resume, selection_read can immediately follow selection.
+        // Wait for React to mirror its current rows, even if the selection is empty.
+        if (fresh) publish(request);
+        else deferredRead = request;
     }
 
     void leave(long generation) {
         if (away) return;
         away = true;
+        deferredRead = null;
         departureGeneration = generation;
-        publish(null);
+        if (fresh) publish(null);
     }
 
     private void publish(String request) {
