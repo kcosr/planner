@@ -161,13 +161,13 @@ public final class OfflineLiveTest {
         }
     }
 
-    private static String showOnDevice(ProcessBuilder command) throws Exception {
+    private static JSONObject call(ProcessBuilder command) throws Exception {
         var child = command.start();
         try {
             assertTrue(child.waitFor(10, TimeUnit.SECONDS));
             assertEquals(0, child.exitValue());
             var output = new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            return new JSONObject(output).getString("status");
+            return new JSONObject(output);
         } finally {
             child.destroyForcibly();
         }
@@ -192,7 +192,8 @@ public final class OfflineLiveTest {
         try {
             var listener = worker.submit(() -> {
                 try (var events = new PlannerApi.Events()) {
-                    events.listen(origin, phone.identity, connected::complete, id -> {
+                    events.listen(origin, phone.identity, connected::complete, (event, id) -> {
+                        if (!event.equals("display")) return;
                         try {
                             var reply = new JSONObject().put("request_id", id).put("action", "open");
                             var target = PlannerApi.display(origin, phone.identity, reply).getJSONObject("target");
@@ -208,12 +209,75 @@ public final class OfflineLiveTest {
                 return null;
             });
             assertEquals(cursor, connected.get(10, TimeUnit.SECONDS).longValue());
-            String status = showOnDevice(command);
+            String status = call(command).getString("status");
             listener.get(10, TimeUnit.SECONDS);
             // A slow acknowledgement can arrive after the CLI has already returned.
-            assertEquals("opened", status.equals("sent") ? showOnDevice(command) : status);
+            assertEquals("opened", status.equals("sent") ? call(command).getString("status") : status);
             assertEquals(cursor, PlannerApi.pull(origin, phone.identity, phone.status).getLong("seq"));
         } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 60_000) public void nativeSelectionCanAnswerLiveAndLeaveAfterTheStreamCloses() throws Exception {
+        phone.pull();
+        phone.create();
+        phone.syncOne();
+        var item = phone.item().getString("id");
+        long generation = phone.status.getLong("generation");
+        var rows = TaskSelection.Rows.parse(new JSONObject().put("generation", generation)
+                .put("tasks", new JSONArray().put(item)));
+        var agent = PlannerApi.admin(origin, phone.identity, "/api/agents", new JSONObject().put("name", "Reader")
+                .put("preset", "custom").put("tools", new JSONArray().put("get_selection").put("list_tasks")));
+        var command = new ProcessBuilder(System.getProperty("planner.binary"), "call", "get_selection");
+        command.environment().put("PLANNER_URL", origin.toString());
+        command.environment().put("PLANNER_TOKEN", agent.getString("token"));
+        command.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+        var ready = new CompletableFuture<Void>();
+        var leave = new CompletableFuture<Void>();
+        var worker = Executors.newSingleThreadExecutor();
+        var page = new TaskSelection((enabled, failed) -> assertFalse(failed));
+        try {
+            var listener = worker.submit(() -> {
+                try (var events = new PlannerApi.Events()) {
+                    events.listen(origin, phone.identity, seq -> {}, (event, id) -> {
+                        if (event.equals("selection")) {
+                            page.connect(id, report -> {
+                                try { PlannerApi.selection(origin, phone.identity, report, phone.status); }
+                                catch (Exception error) { throw new AssertionError(error); }
+                            });
+                            page.mirror(rows);
+                            ready.complete(null);
+                        } else if (event.equals("selection_read")) {
+                            page.read(id);
+                            leave.orTimeout(10, TimeUnit.SECONDS).join();
+                            events.close();
+                        }
+                    });
+                }
+                return null;
+            });
+            ready.get(10, TimeUnit.SECONDS);
+            var live = call(command);
+            assertEquals("live", live.getString("status"));
+            assertEquals(item, only(live, "tasks").getString("task_id"));
+            leave.complete(null);
+            listener.get(10, TimeUnit.SECONDS);
+            page.leave(generation);
+            var left = call(command);
+            assertEquals("departed", left.getString("status"));
+            assertEquals(item, only(left, "tasks").getString("task_id"));
+            // Re-enter and clear while the replacement stream is still connecting.
+            page.returning();
+            assertEquals("unavailable", call(command).getString("status"));
+            page.mirror(TaskSelection.Rows.parse(new JSONObject().put("generation", generation)
+                    .put("tasks", new JSONArray())));
+            page.leave(generation);
+            assertEquals("empty", call(command).getString("status"));
+            assertEquals(phone.status.getLong("after"), PlannerApi.pull(origin, phone.identity, phone.status).getLong("seq"));
+        } finally {
+            leave.complete(null);
             worker.shutdownNow();
         }
     }

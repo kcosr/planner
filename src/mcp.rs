@@ -48,7 +48,7 @@ fn fault(id: &Value, code: i32, message: &str) -> Response {
 
 fn definition(t: &registry::Tool) -> Tool {
     let mut hints = ToolAnnotations::new();
-    hints.read_only_hint = Some(t.kind == "read");
+    hints.read_only_hint = Some(matches!(t.kind, "read" | "selection"));
     hints.destructive_hint = Some(t.kind == "delete");
     hints.idempotent_hint = Some(true);
     hints.open_world_hint = Some(false);

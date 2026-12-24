@@ -4,6 +4,7 @@ import { readClock, uid } from './calendar'
 import { instantAt } from './zoneTime'
 import type { DisplayTarget } from './display'
 import { bundled, onChange, onPhoneDisplay, phoneGeneration, request } from './offline'
+import { selectionSharing } from './selectionShare'
 import { Coordinator, PlannerUpdated, applyPull, phoneSnapshot, syncProtocol, type Feed, type Pull } from './feed'
 import { commandsFor, type Library, type SaveOptions, type SaveOutcome, type Snapshot } from './records'
 export type { Library, Snapshot }
@@ -29,6 +30,7 @@ type State = {
   alarms: Schedule | null
   alarmPending: boolean
   alarmFault?: Fault
+  selectionWarning: boolean
   busy: boolean
   offline: boolean
   updated: boolean
@@ -42,6 +44,7 @@ const initial: State = {
   settings: {},
   alarms: null,
   alarmPending: false,
+  selectionWarning: false,
   alarmFault: undefined,
   busy: false,
   offline: false,
@@ -56,7 +59,7 @@ let lastUndo: string | undefined
 let undoSeq = -1
 let source: EventSource | undefined
 let timer: number | undefined
-let reconnect: number | undefined
+let reconnect: { timer: number; terminal: boolean } | undefined
 let backoff = 1000
 const listeners = new Set<() => void>()
 const subscribe = (fn: () => void) => {
@@ -70,6 +73,13 @@ function emit(patch: Partial<State>) {
   for (const listener of listeners) listener()
 }
 export const useStore = () => useSyncExternalStore(subscribe, () => state)
+const sharing = selectionSharing(
+  (selectionWarning) => {
+    if (state.selectionWarning !== selectionWarning) emit({ selectionWarning })
+  },
+  () => state.offline || state.updated || state.busy,
+)
+export const shareSelection = sharing.update
 const pending = new Map<string, { value: unknown; op: string }>()
 const committed = new Map<string, { value: unknown; seq: number }>()
 function settings() {
@@ -87,7 +97,9 @@ function fail(e: unknown, retry?: () => void, preference?: Fault['preference']) 
   emit({ fault: { message, retry, preference } })
 }
 export function dismissError() {
-  emit(state.fault ? { fault: undefined } : { alarmFault: undefined })
+  if (state.fault) emit({ fault: undefined })
+  else if (state.alarmFault) emit({ alarmFault: undefined })
+  else emit({ selectionWarning: false })
 }
 /** Whether the plan still has an item just saved. Without a fresh copy, assume that it does. */
 export const stillSaved = (id: string) => state.offline || feed.byId.has(id)
@@ -166,13 +178,14 @@ export type FormDraft = ReturnType<typeof useFormDraft>
 function disconnect() {
   source?.close()
   window.clearInterval(timer)
-  window.clearTimeout(reconnect)
+  window.clearTimeout(reconnect?.timer)
   reconnect = undefined
   source = undefined
   timer = undefined
 }
 function stop() {
   disconnect()
+  sharing.reset()
   backoff = 1000
   coordinator?.stop()
   endSession()
@@ -340,7 +353,15 @@ async function catchUp(seq?: number, full = false) {
   const current = epoch
   try {
     await coordinator.reach(seq, full)
-    if (current === epoch && state.status === 'ready') connect()
+    if (current === epoch && state.status === 'ready') {
+      // Keep the retry until every pull has succeeded. Only a terminal
+      // stream failure still needs its backoff after a successful refresh.
+      if (reconnect && !reconnect.terminal) {
+        window.clearTimeout(reconnect.timer)
+        reconnect = undefined
+      }
+      connect()
+    }
     return current === epoch
   } catch (e) {
     if (current === epoch && e instanceof PlannerUpdated) emit({ updated: true })
@@ -359,7 +380,15 @@ if (bundled)
   onChange(() => {
     if (!suspended() && (state.status === 'ready' || state.status === 'loading')) void catchUp()
   })
-window.addEventListener('focus', revalidate)
+window.addEventListener('focus', () => {
+  const current = source
+  sharing.focus(() => {
+    if (state.status !== 'ready' || current !== source) return
+    disconnect()
+    connect()
+  })
+  revalidate()
+})
 window.addEventListener('online', revalidate)
 // Keep syncing in background browser tabs, but only visible tabs are
 // destinations. Switching streams never replays a display request.
@@ -414,8 +443,11 @@ export async function displayAction(
 
 function connect() {
   if (bundled || source || reconnect != null || suspended()) return
-  const stream = new EventSource(document.hidden ? '/api/sync/events' : '/api/sync/events?display=2')
+  const claim = !document.hidden && sharing.canClaim()
+  const query = document.hidden ? '' : claim ? '?display=2&selection=1' : '?display=2'
+  const stream = new EventSource('/api/sync/events' + query)
   source = stream
+  if (!document.hidden) sharing.connect(stream, claim, () => source === stream)
   stream.addEventListener('display', (event) => {
     if (source === stream) display((event as MessageEvent<string>).data)
   })
@@ -432,17 +464,21 @@ function connect() {
   stream.onerror = () => {
     if (source !== stream) return
     if (!state.offline) emit({ offline: true })
-    // EventSource retries transport failures itself. A terminal failure (such
-    // as a revoked cookie) needs a fresh authority check and a new stream.
-    if (stream.readyState === EventSource.CLOSED) {
+    // EventSource's automatic retry would reuse a selection claim even
+    // after a different window took focus. Retry those streams ourselves,
+    // just as for terminal failures (such as a revoked cookie).
+    const terminal = stream.readyState === EventSource.CLOSED
+    if (claim || terminal) {
       source = undefined
       stream.close()
-      reconnect = window.setTimeout(() => {
+      const delay = terminal ? backoff : Math.min(backoff, 3000)
+      const retry = window.setTimeout(() => {
         reconnect = undefined
-        if (state.status === 'ready' && !state.offline) connect()
-      }, backoff)
-      backoff = Math.min(backoff * 2, 60000)
-      revalidate()
+        if (state.status === 'ready' && (!terminal || !state.offline)) connect()
+      }, delay)
+      reconnect = { timer: retry, terminal }
+      backoff = Math.min(delay * 2, 60000)
+      if (terminal) revalidate()
     }
   }
   timer ??= window.setInterval(revalidate, 60000)

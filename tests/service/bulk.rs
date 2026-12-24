@@ -2,6 +2,51 @@
 use super::*;
 
 #[tokio::test]
+async fn retrying_a_day_move_returns_the_original_split_ids_and_rechecks_permissions() {
+    let (s, first) = Service::start().await;
+    let desk = s.pair(&first, "Desk").await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let mut entries = Vec::new();
+    for title in ["First", "Second"] {
+        let task = ok(s.write(&desk, "ops/create_task", &task(list, title))).await;
+        let add = op(json!({"task_id":task["id"],"day":"2027-01-06","repeat":"weekly"}));
+        let plan = ok(s.write(&desk, "ops/add_to_day_list", &add)).await;
+        entries.push(json!({
+            "id":plan["id"],"expected_revision":plan["revision"],
+            "expected_task_revision":plan["item_revision"],"occurrence":"2027-01-13"
+        }));
+    }
+    let agent = ok(s.write(
+        &desk,
+        "agents",
+        &json!({
+            "name":"Mover","preset":"custom","tools":["move_day_entries","move_day_entry"]
+        }),
+    ))
+    .await;
+    let args = op(json!({"day":"2027-01-14","entries":entries}));
+    let send = || {
+        s.post("ops/move_day_entries", &args)
+            .bearer_auth(agent["token"].as_str().unwrap())
+    };
+    let before = s.state(&desk).await;
+    let receipt = ok(send()).await;
+    for (n, entry) in entries.iter().enumerate() {
+        let row = &receipt["entries"][n];
+        assert_eq!(row["series_id"], entry["id"]);
+        assert_ne!(row["id"], entry["id"]);
+    }
+    let after = s.state(&desk).await;
+    assert_eq!(after["seq"], before["seq"].as_i64().unwrap() + 1);
+    assert_eq!(ok(send()).await, receipt);
+    assert_eq!(s.state(&desk).await, after);
+    let limit = json!({"id":agent["id"],"preset":"custom","tools":["move_day_entries"]});
+    ok(s.write(&desk, "grants", &limit)).await;
+    error(send(), 403, "grants_changed").await;
+    s.stop().await;
+}
+
+#[tokio::test]
 async fn a_group_is_saved_once_and_its_receipt_needs_every_permission_it_used() {
     let (s, first) = Service::start().await;
     let desk = s.pair(&first, "Desk").await;

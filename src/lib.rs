@@ -11,6 +11,7 @@ pub mod model;
 pub mod operations;
 pub mod queries;
 pub mod registry;
+mod selection;
 pub mod server;
 mod sync;
 pub mod time;

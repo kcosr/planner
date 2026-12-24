@@ -88,6 +88,8 @@ Android backups are manual. The app excludes its private database from Android b
 
 ## Connection problems and recovery
 
+[Read selected tasks](commands.md#read-selected-tasks) lets an authorized agent use a selection after you switch to chat. Select tasks in Lists or Day, then switch apps. The phone sends task IDs when you leave, or when an agent asks while Planner is open. Returning to Planner withdraws the previous report once connected. If a warning says agents may see an earlier selection, reconnect, let sync finish and check the selection again. The phone never queues a selection for later upload.
+
 [Show on my device](commands.md#show-on-my-device) works while the paired app is visible and connected. An agent with this separate permission can open a task, Lists, Day or Calendar. If requests stop arriving after a server upgrade, install the matching APK. Older apps can’t receive requests from servers that support [custom filters](time.md#custom-filters). Finish any current edit before opening an offer. Dismissing an offer or switching addresses clears the offer and leaves the draft alone. Android Back keeps its usual behavior. Background sync never opens an old request.
 
 - **Offline** leaves the local plan usable. Check the server, network and last successful sync. Before relying on changes made on another device, reconnect and check **Sync details**.

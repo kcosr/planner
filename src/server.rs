@@ -5,7 +5,7 @@ use crate::{
     db::Database,
     display, mcp,
     model::{Error, Result},
-    operations, registry, sync, time, upload,
+    operations, registry, selection, sync, time, upload,
 };
 use axum::{
     Json, Router,
@@ -111,6 +111,7 @@ impl Service {
             .route("/api/sync/pull", get(pull))
             .route("/api/sync/events", get(stream))
             .route("/api/display", post(display_reply))
+            .route("/api/selection", post(report_selection))
             .route("/api/sync/push", post(submit::<false>))
             .route("/api/sync/settle", post(submit::<true>))
             .route("/api/backup", post(backup))
@@ -137,7 +138,7 @@ impl IntoResponse for Error {
             "rate_limited" => 429,
             "conflict" | "stale_cursor" | "deadline_warning" | "operation_mismatch"
             | "day_entry_exists" | "wrong_epoch" | "wrong_format" | "rollback" | "stale_head"
-            | "cancelled" | "stale_alert" => 409,
+            | "cancelled" | "stale_alert" | "selection_expired" => 409,
             "contract_error" | "internal" | "invalid_record" | "backup_error" => 500,
             "storage_error" => 503,
             _ => 400,
@@ -464,9 +465,23 @@ async fn display_reply(
     Ok(Json(display::respond(&s.db, &device(&h)?, reply).await?))
 }
 
+async fn report_selection(
+    State(s): State<Service>,
+    h: HeaderMap,
+    Json(report): Json<selection::Report>,
+) -> Result<Json<Value>> {
+    let id = device(&h)?
+        .verify(&mut *s.db.pool.acquire().await?)
+        .await?
+        .id;
+    s.db.selections.report(id, report)?;
+    Ok(Json(json!({})))
+}
+
 #[derive(Deserialize)]
 struct Events {
     display: Option<u8>,
+    selection: Option<u8>,
 }
 
 async fn stream(
@@ -479,12 +494,32 @@ async fn stream(
     // Only clients that understand custom filters can open a request.
     // Older clients would ignore the rules and show Everything.
     let mut screen = (params.display == Some(2)).then(|| s.db.displays.connect(actor.id));
+    let mut selections = (params.selection == Some(1) && screen.is_some()).then(|| {
+        let mut rx = s.db.selections.connect(actor.id);
+        rx.mark_changed();
+        rx
+    });
     let mut receiver = s.db.changed.subscribe();
     let events = async_stream::stream! {
         let mut ticker=interval(Duration::from_secs(12));
         let mut sent=None;
+        let mut selection_source=None;
         loop{
+            let mut selection = None;
             let display = tokio::select!{
+                next=async {
+                    let Some(rx) = &mut selections else { return std::future::pending().await };
+                    rx.changed().await.ok()?;
+                    Some(*rx.borrow_and_update())
+                }=>{
+                    if next.is_none() {
+                        selections = None;
+                        yield Ok(Event::default().event("selection").data("superseded"));
+                        continue;
+                    }
+                    selection = next;
+                    None
+                },
                 _=ticker.tick()=>None,
                 c=receiver.changed()=>{if c.is_err(){break} None},
                 hint=async {
@@ -497,6 +532,18 @@ async fn stream(
             if let Err(e)=key.verify(&mut connection).await{
                 if e.code=="unauthorized"{yield Ok::<_,Infallible>(Event::default().data("revoked"));}
                 break
+            }
+            if let Some(signal) = selection {
+                drop(connection);
+                if selection_source != Some(signal.source) {
+                    selection_source = Some(signal.source);
+                    let state = signal.source.map_or_else(|| "off".into(), |id| id.to_string());
+                    yield Ok(Event::default().event("selection").data(state));
+                }
+                if let Some(id) = signal.read {
+                    yield Ok(Event::default().event("selection_read").data(id.to_string()));
+                }
+                continue
             }
             if let Some(id) = display {
                 drop(connection);

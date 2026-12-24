@@ -58,7 +58,7 @@ To use a trusted LAN, pass `--listen 0.0.0.0:4180` to `serve` and visit the mach
 
 ## Connect an agent
 
-Use **Devices and agents** to issue an individual agent credential. Connect a Streamable HTTP client to `/mcp` using that bearer credential. Read-only access is the default. Choose read/write or grant individual tools, including separate permissions for deleting lists and saved views. In **Custom**, grant [Show on my device](docs/commands.md#show-on-my-device) separately to let an agent navigate one visible Planner screen. The CLI uses `PLANNER_URL` and `PLANNER_TOKEN`.
+Use **Devices and agents** to issue an individual agent credential. Connect a Streamable HTTP client to `/mcp` using that bearer credential. Read-only access is the default. Choose read/write or grant individual tools, including separate permissions for deleting lists and saved views. In **Custom**, grant [Show on my device](docs/commands.md#show-on-my-device) separately to let an agent navigate one visible Planner screen. Enable [Read selected tasks](docs/commands.md#read-selected-tasks) separately to let an agent work on tasks selected in Lists or Day. The CLI uses `PLANNER_URL` and `PLANNER_TOKEN`.
 
 ```sh
 target/release/planner tools

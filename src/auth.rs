@@ -277,10 +277,24 @@ fn grants(preset: &str, set: &BTreeSet<String>) -> Result<String> {
     }
     db::encode(&json!({"preset":preset,"tools":set}))
 }
+// Selection traffic is opt-in. Both read presets deliberately exclude it.
+pub(crate) async fn selection_enabled(db: &mut SqliteConnection) -> Result<bool> {
+    for rule in sqlx::query_scalar::<_,String>("SELECT grants FROM devices WHERE kind='agent' AND revoked IS NULL AND json_extract(grants,'$.preset')='custom'")
+        .fetch_all(db).await? {
+        let tools = effective(&rule)?;
+        if tools.contains("get_selection") && tools.contains("list_tasks") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub async fn administer(store: &Database, key: &Key, op: &str, params: Value) -> Result<Value> {
+    let _access = store.selections.access.lock().await;
     let mut tx = store.write().await?;
     let actor = key.verify(&mut tx).await?;
     actor.owner()?;
+    let mut revoked = None;
     let result = match op {
         "codes" => json!(issue(&mut tx).await?),
         "agents" => {
@@ -313,6 +327,7 @@ pub async fn administer(store: &Database, key: &Key, op: &str, params: Value) ->
         }
         "revoke" => {
             let Revoke { id } = registry::input(params)?;
+            revoked = Some(id);
             if sqlx::query("UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL")
                 .bind(Utc::now().to_rfc3339())
                 .bind(id.to_string())
@@ -327,7 +342,9 @@ pub async fn administer(store: &Database, key: &Key, op: &str, params: Value) ->
         }
         _ => return Err(Error::new("not_found", "Unknown operation")),
     };
+    let selection = selection_enabled(&mut tx).await?;
     tx.commit().await?;
+    store.selections.configure(selection, revoked);
     store.changed.send_modify(|_| {});
     Ok(result)
 }

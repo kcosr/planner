@@ -22,6 +22,8 @@ mod bulk;
 mod display;
 #[path = "service/feeds.rs"]
 mod feeds;
+#[path = "service/selection.rs"]
+mod selection;
 
 fn planner(dir: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_planner"));

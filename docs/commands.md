@@ -36,6 +36,60 @@ For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) 
 
 Only `opened` confirms a visit. `sent` means a reply hasn't arrived yet. `offered` lets the owner finish an edit and choose **Open** or **Dismiss**. A request can also be `dismissed` or `unavailable`. Offers expire in one minute. Retrying the identical call returns its latest status while the server remembers the operation. This temporary cache covers up to 512 requests for ten minutes and clears on server restart. Do not retry old navigation requests automatically.
 
+## Read selected tasks
+
+Select tasks in **Lists** or the untimed **Day list**, then ask an agent to act on them. For example, select two Day entries on your phone, switch to chat and say “Move these to tomorrow.” Enable **Devices and agents → Custom → Read selected tasks** for that agent, plus `list_tasks` and, for Day, `get_day_list`. Grant each write separately. Both presets leave selection access off. [Show on my device](#show-on-my-device) is independent.
+
+```sh
+planner call get_selection
+planner call get_selection '{"device":"Pixel"}'
+```
+
+Use `get_selection` only when the owner refers to a Planner selection. It reads the visible selected rows in display order, including rows scrolled out of sight. A filter can hide other selected tasks. Only their count appears in `hidden_count`. An open task, a saved view, a highlighted list or a calendar block alone selects no tasks.
+
+| Status | How to respond |
+| --- | --- |
+| `live` | The foreground app just replied. Use the returned IDs and revisions for the requested action. |
+| `departed` | The owner left Planner with this selection. Check `captured_at`, the device and the intended date. |
+| `choose_device` | Ask which pairing in `choices` the owner means. Repeat the read with its UUID as `device`. |
+| `empty` | No selected rows are visible. Leave the plan alone. |
+| `unavailable` | No reliable report. Ask the owner to open Planner briefly and check the connection. |
+| `sync_required` or `stale` | Sync or refresh the device and select again. The entire group is withheld. |
+
+Name the device and affected tasks. Ask before acting when `confirm` is true, the request is ambiguous or the action would delete something. A previously read departure, an earlier calendar day or possible activity on another device may require confirmation. If Planner had no connection, a later selection or clear may never have reached the server. The task revisions protect against intervening edits to the records themselves.
+
+Each device reports its own selection. The most recently active browser tab takes over that pairing. An authorized request can ask the foreground window directly. When leaving Planner with selected rows, the device sends the selection once and withdraws it on return. There is no timer. The server holds the report in memory until it is replaced, withdrawn or cleared by a restart, device revocation or removal of the last eligible grant. Only returning to the app can refresh a missed handoff.
+
+On Lists, each row has `task_id`, `revision`, `title` and `done`. The `done` flag records completion of the whole task. On Day, the result also gives the displayed `day` and each row’s `plan_id`, `plan_revision`, `occurrence_id`, `routine` and `finished`. For a routine, use `finish_day_entry` or `reopen_day_entry` to check or uncheck that date. A series needs `occurrence` set to the returned `day`. An already detached date has its own plan ID and a null `occurrence_id`. Completing the underlying task is a different action.
+
+## Move selected Day entries
+
+Use `move_day_entries` to change the date of existing untimed entries. It also requires `move_day_entry`. Supply the destination in Planner’s calendar zone. Each row uses `plan_id` as `id`, `plan_revision` as `expected_revision`, and the task’s `revision` as `expected_task_revision`. For a repeating series include the original `day` as `occurrence`. For example, this moves one date of a series and one ordinary entry together.
+
+```json
+{
+  "operation_id": "70eae86e-dafb-4aee-aa47-d42723fd4abb",
+  "day": "2027-01-14",
+  "entries": [
+    {
+      "id": "07971f16-2130-47ad-b8a0-e7c11f2e1921",
+      "expected_revision": 8,
+      "expected_task_revision": 12,
+      "occurrence": "2027-01-13"
+    },
+    {
+      "id": "ea87e200-e45c-4919-8b88-10e52723eaf2",
+      "expected_revision": 10,
+      "expected_task_revision": 10
+    }
+  ]
+}
+```
+
+The move appends in request order and keeps the clock reminders, deadlines, timed sessions and other occurrences. Read the new IDs and revisions from `entries` in the response. Submit one open entry per task. Leave out completed tasks (`done`) and checked routine entries (`finished`). A stale revision, an existing Day entry or work already completed on the destination date stops the entire group. If a deadline warning occurs, get the owner’s decision and supply the returned `confirm_past_due` array with a new operation ID. If you confirm in stages, include earlier decisions for the same moves along with the latest ones. If delivery is uncertain, repeat the original request unchanged.
+
+From Lists, `update_tasks` with `day` adds a Day entry and keeps existing dates. Ask which entry to move if the intended source date is unclear.
+
 ## Estimate task effort
 
 Set `estimate_minutes` on `create_task`, a row in `create_tasks` or `update_task`. Use 1 to 1,440 whole minutes. Omission preserves an existing estimate. Send `null` to clear it in `update_task`. `duplicate_task` carries the estimate over even without a schedule. Appointments have their own duration.
@@ -225,6 +279,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 12 adds [`get_selection`](#read-selected-tasks) and [`move_day_entries`](#move-selected-day-entries). Reload older browser tabs and install the matching APK to share selections and manage the new Custom permission.
 - Catalog version 11 removes `exception_id` from `reorder_day_entry`. [Reordering a routine](#repeat-an-untimed-day-entry) now keeps the date in its series.
 - Catalog version 10 replaces `show_view` with [`show_on_device`](#show-on-my-device) and adds `filter`. Existing Custom grants migrate automatically. Update scripts and allowlists to the new name. Reload open browser tabs and update the Android app to receive requests.
 - Catalog version 9 adds [task estimates](#estimate-task-effort) and [`show_view`](#show-on-my-device).
@@ -283,7 +338,7 @@ Catalog version 7 replaces the monthly deadline flag with `due_repeat`. Existing
 
 **Overlap.** Planner allows overlapping blocks. A write to scheduled time reports overlaps for the requested date when the caller has both `list_sessions` and `list_events`. A null result means the check wasn't applicable or the caller lacks access. An empty array means no matches. `duplicate_task` reports overlaps for every session it copies, including the source's own session at the same time.
 
-**Deadline.** A plan extending past the task's deadline returns `deadline_warning` without saving. This includes a routine starting before the deadline with any occurrence after it. Explain the conflict. If the owner chooses to go ahead, add `error.details.confirm_past_due` as `confirm_past_due` and submit the revised request with a new operation ID. The warning binds the task revision, due date, proposed schedule, repeat and end date. An existing task requires `get_task` or `list_tasks` to resolve that decision. The deadline stays in place. For `create_tasks`, `update_tasks` and `duplicate_task`, `confirm_past_due` is a list with one decision per affected plan. A new task is identified by `row`, its position in `tasks` starting at 0. A copied plan is identified by `source_plan_id`. Return only the decisions the owner accepted. Anything missing is reported again and nothing is saved.
+**Deadline.** A plan extending past the task's deadline returns `deadline_warning` without saving. This includes a routine starting before the deadline with any occurrence after it. Explain the conflict. If the owner chooses to go ahead, add `error.details.confirm_past_due` as `confirm_past_due` and submit the revised request with a new operation ID. The warning binds the task revision, due date, proposed schedule, repeat and end date. An existing task requires `get_task` or `list_tasks` to resolve that decision. The deadline stays in place. For `move_day_entries`, `create_tasks`, `update_tasks` and `duplicate_task`, `confirm_past_due` is a list with one decision per affected plan. A new task is identified by `row`, its position in `tasks` starting at 0. A copied or moved plan is identified by `source_plan_id`. Moving an occurrence also binds the decision to `source_occurrence`. Return only the decisions the owner accepted. Anything missing is reported again and nothing is saved.
 
 **Defer.** `defer_plan` requires the appropriate move permission. `later_today` finds a free start in 15-minute increments between 09:00 and 17:00. This requires access to both collections. If none fits, `no_opening` invites manual scheduling. For an untimed entry, this shortcut keeps it untimed and sets a clock reminder two hours ahead, capped at 23:59. That action requires `set_reminder`. `next_week` preserves the weekday, any start and duration.
 

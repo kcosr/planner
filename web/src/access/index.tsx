@@ -23,7 +23,13 @@ import { connectionLabels, usePhoneStatus } from '../SyncButton'
 import './access.css'
 
 const permissions = { read: 'Read only', write: 'Read and write', custom: 'Custom' } as const
-const toolGroups = { display: 'Show on my device', read: 'Read', write: 'Write', delete: 'Delete' } as const
+const toolGroups = {
+  display: 'Show on my device',
+  selection: 'Read selected tasks',
+  read: 'Read',
+  write: 'Write',
+  delete: 'Delete',
+} as const
 type Preset = keyof typeof permissions
 type Client = {
   id: string
@@ -278,7 +284,7 @@ function AgentEditor({
   const groups = Object.entries(toolGroups)
     .map(([kind, label]) => ({ kind, label, group: visible.filter((t) => t.kind === kind) }))
     .filter(({ group }) => group.length)
-  const bulkGroups = groups.filter(({ kind }) => kind !== 'display')
+  const bulkGroups = groups.filter(({ kind }) => kind === 'read' || kind === 'write' || kind === 'delete')
   function selectTools(group: Tool[], checked: boolean) {
     setSelected((current) => {
       const next = new Set(current)
@@ -335,9 +341,9 @@ function AgentEditor({
       </label>
       <small>
         {preset === 'read'
-          ? 'Includes all current and future read tools, including access to notes and completed work.'
+          ? 'Includes all current and future planning data, including notes and completed work. Use Custom to share selected tasks.'
           : preset === 'write'
-            ? 'Includes all current and future read and write tools. Use Custom to allow deletion or Show on my device.'
+            ? 'Includes current and future planning reads and writes. Use Custom to allow deletion, open a screen or read selected tasks.'
             : 'Select whole groups or individual tools. New tools stay off until you select them.'}
       </small>
       {preset === 'custom' && (
@@ -360,6 +366,14 @@ function AgentEditor({
               onChange={(e) => search(e.target.value)}
             />
           </label>
+          {selected.includes('get_selection') &&
+            (!selected.includes('list_tasks') || !selected.includes('get_day_list')) && (
+              <small role="status">
+                {!selected.includes('list_tasks')
+                  ? 'To read selected tasks, also enable list_tasks.'
+                  : 'To read tasks selected on Day, also enable get_day_list.'}
+              </small>
+            )}
           {!groups.length && <p>No matching tools.</p>}
           {bulkGroups.length > 0 && (
             <>

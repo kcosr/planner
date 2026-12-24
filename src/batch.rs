@@ -199,7 +199,7 @@ pub fn run(data: &mut Data, ctx: &Context, args: Value) -> Result<String> {
         let result = match label.as_str() {
             // One batch is already atomic. Single-task steps keep the merge,
             // review and Undo of each task separate on a phone.
-            "create_tasks" | "update_tasks" => {
+            "create_tasks" | "update_tasks" | "move_day_entries" => {
                 return Err(Error::invalid("List each task as its own step."));
             }
             "insert_copy" => {

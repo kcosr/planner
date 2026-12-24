@@ -155,8 +155,8 @@ final class Phone {
         if (open(context)) get(context).sync.pause();
     }
 
-    static void watchDisplay(Context context, Consumer<String> listener) {
-        if (open(context)) get(context).sync.watchDisplay(listener);
+    static void watchScreen(Context context, Consumer<String> listener, TaskSelection selection) {
+        if (open(context)) get(context).sync.watchScreen(listener, selection);
     }
 
     private static boolean open(Context context) {

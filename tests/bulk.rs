@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
+#[path = "bulk/day_moves.rs"]
+mod day_moves;
+
 struct Harness {
     _dir: tempfile::TempDir,
     db: Database,
@@ -1218,7 +1221,12 @@ async fn a_scheduled_copy_reports_overlaps_only_with_both_calendar_grants() {
 #[test]
 fn copied_records_are_an_owner_step_and_never_a_published_tool() {
     assert!(tools().iter().all(|t| t.name != "insert_copy"));
-    for name in ["create_tasks", "update_tasks", "duplicate_task"] {
+    for name in [
+        "create_tasks",
+        "update_tasks",
+        "move_day_entries",
+        "duplicate_task",
+    ] {
         assert_eq!(tool(name).unwrap().kind, "write");
     }
 }

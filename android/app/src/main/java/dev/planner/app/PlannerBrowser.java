@@ -69,6 +69,7 @@ final class PlannerBrowser extends WebViewClient {
     private final String planKey;
     private final WebViewAssetLoader loader;
     private volatile PlannerMessages page;
+    private TaskSelection selection;
     private JavaScriptReplyProxy port;
     private Set<String> manifest;
     private boolean closed, ready, shareRequested, mounted;
@@ -131,6 +132,7 @@ final class PlannerBrowser extends WebViewClient {
         PlannerMessages current = page;
         if (current == null || !mainFrame || !local(source) || message.getType() != WebMessageCompat.TYPE_STRING) return;
         port = sender;
+        var selectionSource = selection.source();
         String wire = message.getData();
         CODEC.execute(() -> {
             if (current != page) return;
@@ -139,9 +141,24 @@ final class PlannerBrowser extends WebViewClient {
                 expireLater(current);
                 return;
             }
+            TaskSelection.Rows rows = null;
+            if (request.method().equals("selection")) {
+                try { rows = TaskSelection.Rows.parse(request.body()); }
+                catch (JSONException invalid) { /* Report a malformed local request below. */ }
+            }
+            var selectedRows = rows;
             web.post(() -> {
                 if (!belongsToPlan(current)) return;
                 switch (request.method()) {
+                    case "selection" -> {
+                        if (selectedRows == null) {
+                            invalid(sender, request.id());
+                            return;
+                        }
+                        // A reconnect or permission change can supersede this page's
+                        // selection source while its message is waiting for the codec.
+                        if (java.util.Objects.equals(selectionSource, selection.source())) selection.mirror(selectedRows);
+                    }
                     case "requestShare" -> {
                         // React requests its first share only after the editor and reminder
                         // listeners have mounted. A loaded HTML page alone is too early.
@@ -162,15 +179,26 @@ final class PlannerBrowser extends WebViewClient {
                         return;
                     }
                     default -> {
-                        send(sender, "{\"id\":" + JSONObject.quote(request.id())
-                                + ",\"status\":400,\"error\":{\"code\":\"invalid_request\","
-                                + "\"message\":\"Invalid phone request.\"}}");
+                        invalid(sender, request.id());
                         return;
                     }
                 }
                 send(sender, "{\"id\":" + JSONObject.quote(request.id()) + ",\"result\":true}");
             });
         });
+    }
+
+    private static void invalid(JavaScriptReplyProxy sender, String id) {
+        send(sender, "{\"id\":" + JSONObject.quote(id) + ",\"status\":400,\"error\":{\"code\":\"invalid_request\","
+                + "\"message\":\"Invalid phone request.\"}}");
+    }
+
+    TaskSelection selection() { return selection; }
+
+    private void selectionStatus(boolean enabled, boolean failed) {
+        if (belongsToPlan(page)) {
+            send(port, "{\"event\":\"selection_status\",\"enabled\":" + enabled + ",\"failed\":" + failed + "}");
+        }
     }
 
     private static void expireLater(PlannerMessages current) {
@@ -264,6 +292,7 @@ final class PlannerBrowser extends WebViewClient {
         closed = true;
         page = null;
         port = null;
+        if (selection != null) selection.disable();
         frame.removeView(web);
         web.destroy();
     }
@@ -375,6 +404,8 @@ final class PlannerBrowser extends WebViewClient {
         host.interactive();
         pendingBack = 0;
         port = null;
+        if (selection != null) selection.disable();
+        selection = new TaskSelection(this::selectionStatus);
         page = new PlannerMessages();
         if (!entry(Uri.parse(url))) {
             view.stopLoading();

@@ -11,7 +11,7 @@ const offer = (page: Page) => page.getByRole('region', { name: 'Show on my devic
 const quickEntry = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
 
 async function stream(page: Page, visible = true) {
-  const path = visible ? '/api/sync/events?display=2' : '/api/sync/events'
+  const path = visible ? '/api/sync/events?display=2&selection=1' : '/api/sync/events'
   const response = await page.waitForResponse((r) => r.url().endsWith(path))
   expect(response.ok()).toBeTruthy()
 }

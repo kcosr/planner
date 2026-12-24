@@ -85,7 +85,12 @@ export class Phone {
     this.run('edit', { operation_id: randomUUID(), action: 'batch', body: { steps } })
   }
 
-  async notify(event: { event: 'changed' | 'display_clear' } | { display: string } = { event: 'changed' }) {
+  async notify(
+    event:
+      | { event: 'changed' | 'display_clear' }
+      | { display: string }
+      | { event: 'selection_status'; enabled: boolean; failed: boolean } = { event: 'changed' },
+  ) {
     await this.page.evaluate((event) => {
       const port = window.PlannerAndroid as unknown as { onmessage: (e: { data: string }) => void }
       port.onmessage({ data: JSON.stringify(event) })

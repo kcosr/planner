@@ -41,7 +41,8 @@ public final class DisplayTest {
                 sequences.add(seq);
                 if (seq == 10) assertTrue(events.currentDisplay(FIRST));
                 if (seq == -1) assertFalse(events.currentDisplay(SECOND));
-            }, id -> {
+            }, (event, id) -> {
+                assertEquals("display", event);
                 hints.add(id);
                 assertTrue(events.currentDisplay(id));
                 if (id.equals(SECOND)) assertFalse(events.currentDisplay(FIRST));
@@ -52,7 +53,7 @@ public final class DisplayTest {
         assertEquals(List.of(FIRST, SECOND), hints);
         assertEquals(1, requests.size());
         var request = requests.get(0);
-        assertEquals("/api/sync/events?display=2", request.path());
+        assertEquals("/api/sync/events?display=2&selection=1", request.path());
         assertEquals("GET", request.method());
         assertEquals("Bearer " + PHONE.token(), request.headers().get("Authorization"));
         assertEquals("text/event-stream", request.headers().get("Accept"));
@@ -65,14 +66,52 @@ public final class DisplayTest {
              var setup = new PlannerApi.Events(); var visible = new PlannerApi.Events()) {
             setup.listen(server.origin(), PHONE, sequences::add, null);
             assertFalse(setup.currentDisplay(FIRST));
-            visible.listen(server.origin(), PHONE, sequences::add, hints::add);
+            visible.listen(server.origin(), PHONE, sequences::add, (event, id) -> hints.add(id));
             assertFalse(visible.currentDisplay(FIRST));
             assertFalse(visible.currentDisplay(SECOND));
         }
         assertEquals(List.of(11L, 11L), sequences);
         assertEquals(List.of(FIRST), hints);
         assertEquals("/api/sync/events", requests.get(0).path());
-        assertEquals("/api/sync/events?display=2", requests.get(1).path());
+        assertEquals("/api/sync/events?display=2&selection=1", requests.get(1).path());
+    }
+
+    @Test public void selectionHintsRequireCompleteFramesAndNeverReplaceDisplayRequests() throws Exception {
+        String wire = "event: display\ndata: " + FIRST + "\n\n"
+                + "event: selection\ndata: " + SECOND + "\n\n"
+                + "event: selection_read\ndata: " + FIRST + "\n\n"
+                + "event: selection_read\ndata: off\n\nevent: selection\ndata: revoked\n\n"
+                + "event: selection\ndata: " + SECOND + "\ndata: extra\n\n"
+                + "event: selection\ndata: superseded\n\nevent: selection\ndata: off\n\n"
+                + "event: selection_read\ndata: " + SECOND + "\n";
+        var hints = new ArrayList<String>();
+        try (var server = stream(wire); var events = new PlannerApi.Events()) {
+            events.listen(server.origin(), PHONE, seq -> fail(), (event, id) -> {
+                assertTrue(events.currentDisplay(FIRST));
+                hints.add(event + "/" + id);
+            });
+        }
+        assertEquals(List.of("display/" + FIRST, "selection/" + SECOND, "selection_read/" + FIRST,
+                "selection/off", "selection/off"), hints);
+    }
+
+    @Test public void onlyWithdrawingAnExpiredSelectionIsAlreadySuccessful() throws Exception {
+        try (var server = new TestServer(request -> {
+            requests.add(request);
+            return new TestServer.Reply(409, "Content-Type: application/json",
+                    requests.size() == 4 ? "{\"error\":{\"code\":\"conflict\"}}"
+                            : "{\"error\":{\"code\":\"selection_expired\"}}");
+        })) {
+            var rows = new TaskSelection.Rows(List.of(SECOND), null, 0, 8);
+            var withdrawal = new TaskSelection.Report(FIRST, 1, "return", null, TaskSelection.Rows.EMPTY);
+            PlannerApi.selection(server.origin(), PHONE, withdrawal, null);
+            for (var report : List.of(new TaskSelection.Report(FIRST, 2, "leave", null, rows),
+                    new TaskSelection.Report(FIRST, 3, "reply", SECOND, rows), withdrawal)) {
+                var error = assertThrows(PlannerApi.Rejected.class,
+                        () -> PlannerApi.selection(server.origin(), PHONE, report, null));
+                assertEquals(409, error.status);
+            }
+        }
     }
 
     private static JSONObject body(String action) throws JSONException {

@@ -16,7 +16,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.LongConsumer;
 import java.util.regex.Pattern;
 
@@ -191,11 +191,11 @@ final class PlannerApi {
         return new JSONObject(request(origin, path, owner.token, body == null ? null : body.toString()).body);
     }
 
-    private static final Pattern DISPLAY_ID = Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
+    static final Pattern EVENT_ID = Pattern.compile("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
     private static final Set<String> DISPLAY_ACTIONS = Set.of("offer", "open", "opened", "dismiss", "unavailable");
 
     static JSONObject display(URI origin, Identity device, JSONObject body) throws IOException, JSONException {
-        if (body.length() != 2 || !(body.opt("request_id") instanceof String id) || !DISPLAY_ID.matcher(id).matches()
+        if (body.length() != 2 || !(body.opt("request_id") instanceof String id) || !EVENT_ID.matcher(id).matches()
                 || !(body.opt("action") instanceof String action) || !DISPLAY_ACTIONS.contains(action)) {
             throw new JSONException("Invalid display request");
         }
@@ -205,6 +205,20 @@ final class PlannerApi {
             throw new JSONException("Invalid display response");
         }
         return result;
+    }
+
+    static void selection(URI origin, Identity device, TaskSelection.Report report, JSONObject status)
+            throws IOException, JSONException {
+        try {
+            String result = request(origin, "/api/selection", device.token, report.body(status).toString()).body;
+            if (new JSONObject(result).length() != 0) throw new JSONException("Invalid selection response");
+        } catch (Rejected rejection) {
+            // A replacement stream may have withdrawn the previous departure
+            // before the phone receives its new source.
+            if (report.action().equals("return") && rejection.status == 409
+                    && rejection.code().equals("selection_expired")) return;
+            throw rejection;
+        }
     }
 
     static JSONObject pull(URI origin, Identity device, JSONObject cursor) throws IOException, JSONException {
@@ -236,8 +250,8 @@ final class PlannerApi {
             return !stopped && id != null && id.equals(latestDisplay);
         }
 
-        void listen(URI origin, Identity device, LongConsumer signal, Consumer<String> display) throws IOException {
-            String path = "/api/sync/events" + (display == null ? "" : "?display=2");
+        void listen(URI origin, Identity device, LongConsumer signal, BiConsumer<String, String> hints) throws IOException {
+            String path = "/api/sync/events" + (hints == null ? "" : "?display=2&selection=1");
             var call = HttpRoute.connect(origin, path);
             stream = call;
             try {
@@ -251,7 +265,7 @@ final class PlannerApi {
                 int status = call.getResponseCode();
                 if (status != 200) throw rejected(call, status);
                 try (var in = new BufferedReader(new InputStreamReader(call.getInputStream(), StandardCharsets.UTF_8))) {
-                    read(in, signal, display);
+                    read(in, signal, hints);
                 }
             } finally {
                 latestDisplay = null;
@@ -261,7 +275,7 @@ final class PlannerApi {
         }
 
         // Dispatch only complete events. A named event cannot signal a sync or revoke the device.
-        private void read(BufferedReader in, LongConsumer signal, Consumer<String> display) throws IOException {
+        private void read(BufferedReader in, LongConsumer signal, BiConsumer<String, String> hints) throws IOException {
             String event = "", data = null, line;
             while (!stopped && (line = in.readLine()) != null) {
                 if (line.startsWith("event:")) {
@@ -270,9 +284,16 @@ final class PlannerApi {
                     // Planner's hints are all single-line values. Reject split or duplicate payloads.
                     data = data == null ? line.substring(line.startsWith("data: ") ? 6 : 5) : "";
                 } else if (line.isEmpty() && !stopped) {
-                    if (event.equals("display") && display != null && data != null && DISPLAY_ID.matcher(data).matches()) {
-                        latestDisplay = data;
-                        display.accept(data);
+                    if (!event.isEmpty() && hints != null && data != null) {
+                        boolean uuid = EVENT_ID.matcher(data).matches();
+                        if (event.equals("display") && uuid) {
+                            latestDisplay = data;
+                            hints.accept(event, data);
+                        } else if (uuid && (event.equals("selection") || event.equals("selection_read"))) {
+                            hints.accept(event, data);
+                        } else if (event.equals("selection") && (data.equals("off") || data.equals("superseded"))) {
+                            hints.accept(event, "off");
+                        }
                     } else if (event.isEmpty() && data != null) {
                         if (data.equals("revoked")) {
                             latestDisplay = null;

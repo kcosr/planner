@@ -192,6 +192,10 @@ fn a_batch_lists_tasks_one_by_one_and_copies_one_at_a_time() {
             "create_tasks",
             json!({"list_id":LIST,"tasks":[{"title":"A"}]})
         )]),
+        json!([step(
+            "move_day_entries",
+            json!({"entries":[{"id":PLAN,"expected_revision":40,"expected_task_revision":40}],"day":"2027-01-15"})
+        )]),
     ] {
         let error = call(&mut s, "edit", batch(steps)).unwrap_err();
         assert_eq!(error.code, "invalid_input");
