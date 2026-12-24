@@ -209,8 +209,16 @@ final class PlannerApi {
 
     static void selection(URI origin, Identity device, TaskSelection.Report report, JSONObject status)
             throws IOException, JSONException {
-        String result = request(origin, "/api/selection", device.token, report.body(status).toString()).body;
-        if (new JSONObject(result).length() != 0) throw new JSONException("Invalid selection response");
+        try {
+            String result = request(origin, "/api/selection", device.token, report.body(status).toString()).body;
+            if (new JSONObject(result).length() != 0) throw new JSONException("Invalid selection response");
+        } catch (Rejected rejection) {
+            // A replacement stream may have withdrawn the previous departure
+            // before the phone receives its new source.
+            if (report.action().equals("return") && rejection.status == 409
+                    && rejection.code().equals("selection_expired")) return;
+            throw rejection;
+        }
     }
 
     static JSONObject pull(URI origin, Identity device, JSONObject cursor) throws IOException, JSONException {

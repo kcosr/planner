@@ -95,6 +95,25 @@ public final class DisplayTest {
                 "selection/off", "selection/off"), hints);
     }
 
+    @Test public void onlyWithdrawingAnExpiredSelectionIsAlreadySuccessful() throws Exception {
+        try (var server = new TestServer(request -> {
+            requests.add(request);
+            return new TestServer.Reply(409, "Content-Type: application/json",
+                    requests.size() == 4 ? "{\"error\":{\"code\":\"conflict\"}}"
+                            : "{\"error\":{\"code\":\"selection_expired\"}}");
+        })) {
+            var rows = new TaskSelection.Rows(List.of(SECOND), null, 0, 8);
+            var withdrawal = new TaskSelection.Report(FIRST, 1, "return", null, TaskSelection.Rows.EMPTY);
+            PlannerApi.selection(server.origin(), PHONE, withdrawal, null);
+            for (var report : List.of(new TaskSelection.Report(FIRST, 2, "leave", null, rows),
+                    new TaskSelection.Report(FIRST, 3, "reply", SECOND, rows), withdrawal)) {
+                var error = assertThrows(PlannerApi.Rejected.class,
+                        () -> PlannerApi.selection(server.origin(), PHONE, report, null));
+                assertEquals(409, error.status);
+            }
+        }
+    }
+
     private static JSONObject body(String action) throws JSONException {
         return new JSONObject().put("request_id", FIRST).put("action", action);
     }
