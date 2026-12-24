@@ -2,6 +2,7 @@ import { api } from './api'
 import { bundled, onPhoneSelection, request } from './offline'
 
 type Rows = { tasks: string[]; day?: string; hidden_count: number; generation: number }
+type Snapshot = Rows & { pending: boolean }
 type Source = { token: string; sequence: number }
 const empty: Rows = { tasks: [], hidden_count: 0, generation: 0 }
 
@@ -11,15 +12,15 @@ export function selectionSharing(warn: (failed: boolean) => void, pending: () =>
   let current = empty
   let source: Source | undefined
   let superseded = false
-  let shared = false
-  let away = false
+  let shared: Snapshot | undefined
+  let activity: 'active' | 'away' | 'left-empty' = 'active'
   let phoneEnabled = false
 
   function mirror() {
     if (!phoneEnabled || document.hidden) return
-    const snapshot = current
-    void request('selection', snapshot).catch(() => {
-      if (phoneEnabled && snapshot === current) warn(true)
+    const rows = current
+    void request('selection', rows).catch(() => {
+      if (phoneEnabled && rows === current) warn(true)
     })
   }
   if (bundled) {
@@ -31,27 +32,24 @@ export function selectionSharing(warn: (failed: boolean) => void, pending: () =>
     document.addEventListener('visibilitychange', mirror)
   }
 
-  async function send(action: 'leave' | 'return' | 'reply', request_id?: string) {
+  const snapshot = (rows: Rows) => ({ ...rows, pending: rows.tasks.length > 0 && pending() })
+  async function send(action: 'leave' | 'return' | 'reply', report: Snapshot, request_id?: string) {
     if (!source) return
     const origin = source
     const sequence = ++origin.sequence
-    const { tasks, day, hidden_count, generation } =
-      action === 'return' || (action === 'reply' && away) ? empty : current
+    const { generation, ...rows } = report
     const data = {
       source: origin.token,
       sequence,
       action,
       request_id,
-      tasks,
-      day,
-      hidden_count,
+      ...rows,
       after: generation || undefined,
-      pending: tasks.length > 0 && pending(),
     }
     try {
-      await api('/api/selection', data, { keepalive: action === 'leave' })
+      await api('/api/selection', data, { keepalive: action !== 'reply' })
       if (origin !== source || origin.sequence !== sequence) return
-      if (action !== 'leave') shared = false
+      if (action === 'return') shared = undefined
       warn(false)
     } catch {
       if (origin !== source || origin.sequence !== sequence) return
@@ -60,22 +58,40 @@ export function selectionSharing(warn: (failed: boolean) => void, pending: () =>
     }
   }
   function leave() {
-    if (away) return
-    away = true
-    if (!source || (!current.tasks.length && !current.hidden_count && !shared)) return
+    if (activity !== 'active') return
+    activity = 'away'
+    if (!source) return
+    if (!current.tasks.length && !current.hidden_count && !shared) {
+      activity = 'left-empty'
+      return
+    }
     // A return must withdraw even a departure whose reply hasn't arrived.
-    shared = true
-    void send('leave')
+    shared = snapshot(current)
+    void send('leave', shared)
+  }
+  function focus(reconnect?: () => void) {
+    if (document.hidden || bundled) return
+    const returned = activity !== 'active'
+    activity = 'active'
+    // Withdraw immediately, even if the replacement stream hasn't opened.
+    // A late withdrawal only applies to its own source and sequence.
+    if (returned && shared)
+      void send('return', snapshot(empty)).then((ok) => {
+        if (ok === false && activity === 'active' && !document.hidden) reconnect?.()
+      })
+    // An unfocused window may be connected for display only. Reclaim the
+    // selection on focus. Becoming visible already starts a new stream.
+    if (superseded) {
+      superseded = false
+      reconnect?.()
+    }
   }
   if (!bundled) {
     window.addEventListener('blur', leave)
     window.addEventListener('pagehide', leave)
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) leave()
-      else {
-        away = false
-        superseded = false
-      }
+      else if (document.hasFocus()) focus()
     })
   }
 
@@ -97,15 +113,17 @@ export function selectionSharing(warn: (failed: boolean) => void, pending: () =>
       current = empty
       source = undefined
       superseded = false
-      shared = false
-      away = false
+      shared = undefined
+      activity = 'active'
       phoneEnabled = false
     },
     canClaim() {
-      return !away && !superseded && document.hasFocus()
+      return activity === 'active' && !superseded && document.hasFocus()
     },
+    focus,
     connect(stream: EventSource, claim: boolean, connected: () => boolean) {
-      source = undefined
+      // Keep the last token until its replacement arrives. The owner can
+      // change the selection and leave again while this stream is opening.
       superseded = !claim
       if (!claim) return
       stream.addEventListener('error', () => {
@@ -116,32 +134,21 @@ export function selectionSharing(warn: (failed: boolean) => void, pending: () =>
         const token = (event as MessageEvent<string>).data
         superseded = token === 'superseded'
         source = token === 'off' || superseded ? undefined : { token, sequence: 0 }
-        shared = false
+        // If the new stream won the race on the server, a quick departure
+        // sent with the old token was ignored. Use only the rows at departure.
+        if (activity === 'away' && shared && source) return void send('leave', shared)
+        shared = undefined
         warn(false)
       })
       stream.addEventListener('selection_read', (event) => {
-        // An in-flight leave already answers the probe. An empty reply
-        // with a higher sequence would cancel that departure.
-        if (connected() && !document.hidden && !(away && shared))
-          void send('reply', (event as MessageEvent<string>).data)
+        // A reply with a higher sequence could overtake a pending departure
+        // or its withdrawal. Only report empty while away if we observed it
+        // on departure with sharing enabled.
+        if (connected() && !document.hidden && !shared && activity !== 'away') {
+          const rows = activity === 'active' ? current : empty
+          void send('reply', snapshot(rows), (event as MessageEvent<string>).data)
+        }
       })
-    },
-    focus(reconnect: () => void) {
-      if (document.hidden || bundled) return
-      away = false
-      // A different visible window of this pairing acquired a newer
-      // source. Open a fresh stream so its late replies can't replace ours.
-      if (superseded) {
-        superseded = false
-        return reconnect()
-      }
-      // If withdrawing the last report failed, force a new stream to
-      // invalidate it. A failed withdrawal must not silently persist while
-      // the owner selects a different set of tasks in this window.
-      if (shared)
-        void send('return').then((ok) => {
-          if (ok === false && !away && !document.hidden) reconnect()
-        })
     },
   }
 }

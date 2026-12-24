@@ -9,6 +9,11 @@ const filter = (p: Page) => p.getByRole('searchbox', { name: 'Filter tasks' })
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const blur = (p: Page) => p.evaluate(() => window.dispatchEvent(new Event('blur')))
 const focus = (p: Page) => p.evaluate(() => window.dispatchEvent(new Event('focus')))
+const visibility = (page: Page, hidden: boolean) =>
+  page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
 const selection = (url: string) => url.endsWith('/api/selection')
 const watch = (p: Page, action: string) =>
   p.waitForResponse((r) => selection(r.url()) && r.request().postDataJSON().action === action)
@@ -21,6 +26,10 @@ async function observeStream(page: Page) {
         this.addEventListener('selection_read', () => {
           document.body.dataset.probed = 'true'
         })
+        this.addEventListener('error', () => {
+          const { dataset } = document.body
+          dataset.drops = String(Number(dataset.drops ?? 0) + 1)
+        })
         document.addEventListener('drop-stream', () => this.dispatchEvent(new Event('error')), { once: true })
       }
     }
@@ -28,19 +37,23 @@ async function observeStream(page: Page) {
   await page.reload()
 }
 
-async function delayDeparture(page: Page) {
-  let release!: () => void
-  const held = new Promise<void>((resolve) => {
-    release = resolve
+function hold() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
   })
+  return { promise, resolve }
+}
+async function delayDeparture(page: Page) {
+  const gate = hold()
   await page.route('**/api/selection', async (route) => {
-    if (route.request().postDataJSON().action === 'leave') await held
+    if (route.request().postDataJSON().action === 'leave') await gate.promise
     await route.continue()
   })
   const sent = page.waitForRequest((r) => selection(r.url()) && r.postDataJSON().action === 'leave')
   await blur(page)
   await sent
-  return release
+  return gate.resolve
 }
 
 async function reader(page: Page, request: APIRequestContext, planner: Planner) {
@@ -129,14 +142,9 @@ test('leaving sends one complete Day snapshot even when blur precedes hiding; re
   await button(page, 'Select all').click()
   await expect(page.getByText('2 selected')).toBeVisible()
   expect(reports).toEqual([])
-  const visibility = (hidden: boolean) =>
-    page.evaluate((hidden) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, hidden)
   const departure = watch(page, 'leave')
   await blur(page)
-  await visibility(true)
+  await visibility(page, true)
   expect((await departure).ok()).toBeTruthy()
   expect(await read()).toMatchObject({
     status: 'departed',
@@ -154,10 +162,80 @@ test('leaving sends one complete Day snapshot even when blur precedes hiding; re
   await expect(page.locator('.agendaTask .listTitle').first()).toHaveText('Renamed elsewhere')
   expect(await read()).toMatchObject({ status: 'stale', tasks: [] })
   expect(reports).toHaveLength(1)
-  await visibility(false)
+  await visibility(page, false)
   await expect.poll(async () => (await read()).status).toBe('live')
   await button(page, 'Stop selecting').click()
   expect(await read()).toMatchObject({ status: 'empty', tasks: [] })
+})
+
+test('returning while opening a plan establishes a focused selection stream', async ({
+  page,
+  planner,
+  request,
+}) => {
+  const { first } = await seed(planner)
+  const read = await reader(page, request, planner)
+  const initial = '**/api/sync/pull'
+  const gate = hold()
+  await page.route(initial, async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  await Promise.all([page.waitForRequest(initial), page.reload()])
+  await blur(page)
+  await focus(page)
+  gate.resolve()
+  await rows(page).first().press('x')
+  await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
+})
+
+test('granting selection access after blur cannot make the window claim an empty selection', async ({
+  page,
+  planner,
+  request,
+}) => {
+  const { first } = await seed(planner)
+  await rows(page).first().press('x')
+  await blur(page)
+  const read = await reader(page, request, planner)
+  expect((await read()).status).toBe('unavailable')
+  await focus(page)
+  await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
+})
+
+test('a quick departure can replace or clear a selection while the next stream is still connecting', async ({
+  page,
+  planner,
+  request,
+}) => {
+  const { first, second } = await seed(planner)
+  const read = await reader(page, request, planner)
+  await rows(page).first().press('x')
+  await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
+  await Promise.all([watch(page, 'leave'), visibility(page, true)])
+  const gate = hold()
+  const claim = '**/api/sync/events?display=2&selection=1'
+  await page.route(claim, async (route) => {
+    await gate.promise
+    await route.abort()
+  })
+  try {
+    for (const replace of [true, false]) {
+      await Promise.all([page.waitForRequest(claim), watch(page, 'return'), visibility(page, false)])
+      await focus(page)
+      await button(page, 'Stop selecting').click()
+      if (replace) {
+        await rows(page).last().press('x')
+        await Promise.all([watch(page, 'leave'), visibility(page, true)])
+        expect(await read()).toMatchObject({ status: 'departed', tasks: [{ task_id: second.id }] })
+      } else {
+        await visibility(page, true)
+        expect((await read()).tasks).toEqual([])
+      }
+    }
+  } finally {
+    gate.resolve()
+  }
 })
 
 test('returning focus withdraws an in-flight departure before its delayed request arrives', async ({
@@ -178,6 +256,37 @@ test('returning focus withdraws an in-flight departure before its delayed reques
   release()
   expect((await delayed).ok()).toBeTruthy()
   expect(await read()).toMatchObject({ status: 'empty', tasks: [] })
+})
+
+test('a late replacement stream gets the departure snapshot before any background edits', async ({
+  page,
+  planner,
+  request,
+}) => {
+  const { first } = await seed(planner)
+  const read = await reader(page, request, planner)
+  await rows(page).first().press('x')
+  await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
+  await Promise.all([watch(page, 'leave'), visibility(page, true)])
+  const gate = hold()
+  const claim = '**/api/sync/events?display=2&selection=1'
+  await page.route(claim, async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  await Promise.all([page.waitForRequest(claim), watch(page, 'return'), visibility(page, false)])
+  const [original] = await Promise.all([watch(page, 'leave'), blur(page)])
+  const task = (await planner.state()).items.find((i) => i.id === first.id)!
+  await planner.op('update_task', { id: first.id, expected_revision: task.revision, title: 'Changed elsewhere' })
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(rows(page).first()).toHaveText('Changed elsewhere')
+  const next = watch(page, 'leave')
+  gate.resolve()
+  const before = original.request().postDataJSON()
+  const after = (await next).request().postDataJSON()
+  expect(after.source).not.toBe(before.source)
+  expect(after.after).toBe(before.after)
+  expect(await read()).toMatchObject({ status: 'stale', tasks: [] })
 })
 
 test('a probe during a pending departure waits for those rows instead of replacing them with an empty answer', async ({
@@ -229,21 +338,62 @@ test('a transport failure while offline retries the focused stream without waiti
 }) => {
   const { first } = await seed(planner)
   const read = await reader(page, request, planner)
+  const now = Date.now()
+  await page.clock.install({ time: new Date(now - 30000) })
   await observeStream(page)
   await rows(page).first().press('x')
   await expect.poll(async () => (await read()).status).toBe('live')
-  // The first retry fails before the connection comes back. No event on
-  // window announces a Planner server restart.
+  await page.clock.pauseAt(new Date(now))
+  // No event on window announces a Planner server restart. Even a longer
+  // outage must not push the retry beyond three seconds.
   let offline = true
-  await page.route('**/api/sync/events*', (route) => {
-    if (!offline) return route.continue()
-    offline = false
-    return route.abort()
-  })
+  await page.route('**/api/sync/events*', (route) => (offline ? route.abort() : route.continue()))
+  await page.evaluate(() => document.dispatchEvent(new Event('drop-stream')))
+  for (const expected of ['2', '3', '4', '5']) {
+    await page.clock.fastForward(3000)
+    await expect(page.locator('body')).toHaveAttribute('data-drops', expected)
+  }
+  offline = false
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2&selection=1')),
-    page.evaluate(() => document.dispatchEvent(new Event('drop-stream'))),
+    page.clock.fastForward(3000),
   ])
+  await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
+})
+
+test('a successful refresh replaces a lost stream immediately and clears an expired source warning', async ({
+  page,
+  planner,
+  request,
+}) => {
+  const { first } = await seed(planner)
+  const read = await reader(page, request, planner)
+  const now = Date.now()
+  await page.clock.install({ time: new Date(now - 30000) })
+  await observeStream(page)
+  await rows(page).first().press('x')
+  await expect.poll(async () => (await read()).status).toBe('live')
+  await page.clock.pauseAt(new Date(now))
+  await page.evaluate(() => document.dispatchEvent(new Event('drop-stream')))
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2&selection=1')),
+    page.evaluate(() => window.dispatchEvent(new Event('online'))),
+  ])
+  await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
+  await page.route('**/api/selection', (route) =>
+    route.request().postDataJSON().action === 'reply'
+      ? route.continue()
+      : route.fulfill({ status: 409, json: { error: { code: 'selection_expired', message: 'Expired' } } }),
+  )
+  await page.evaluate(() => document.dispatchEvent(new Event('drop-stream')))
+  await blur(page)
+  await expect(page.getByText(/Agents may see an earlier selection/)).toBeVisible()
+  // The replacement stream must open while the retry timer is paused.
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2&selection=1')),
+    focus(page),
+  ])
+  await expect(page.getByText(/Agents may see an earlier selection/)).toHaveCount(0)
   await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
 })
 

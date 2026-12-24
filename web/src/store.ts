@@ -59,7 +59,7 @@ let lastUndo: string | undefined
 let undoSeq = -1
 let source: EventSource | undefined
 let timer: number | undefined
-let reconnect: number | undefined
+let reconnect: { timer: number; terminal: boolean } | undefined
 let backoff = 1000
 const listeners = new Set<() => void>()
 const subscribe = (fn: () => void) => {
@@ -178,7 +178,7 @@ export type FormDraft = ReturnType<typeof useFormDraft>
 function disconnect() {
   source?.close()
   window.clearInterval(timer)
-  window.clearTimeout(reconnect)
+  window.clearTimeout(reconnect?.timer)
   reconnect = undefined
   source = undefined
   timer = undefined
@@ -329,6 +329,12 @@ async function pull(full: boolean) {
   const cursor = previous?.raw
   const next = bundled ? await readPhone(previous) : await readBrowser(full, previous)
   if (!next || current !== epoch) return -1
+  // A successful pull is enough to retry a dropped connection now. A
+  // terminal failure still needs its backoff even when pulls keep working.
+  if (reconnect && !reconnect.terminal) {
+    window.clearTimeout(reconnect.timer)
+    reconnect = undefined
+  }
   const refresh = !cursor || cursor.alarm_seq !== next.raw.alarm_seq || cursor.format !== next.raw.format
   if (next !== previous) {
     feed = next
@@ -373,12 +379,12 @@ if (bundled)
     if (!suspended() && (state.status === 'ready' || state.status === 'loading')) void catchUp()
   })
 window.addEventListener('focus', () => {
-  if (state.status === 'ready') {
-    sharing.focus(() => {
-      disconnect()
-      connect()
-    })
-  }
+  const current = source
+  sharing.focus(() => {
+    if (state.status !== 'ready' || current !== source) return
+    disconnect()
+    connect()
+  })
   revalidate()
 })
 window.addEventListener('online', revalidate)
@@ -463,11 +469,13 @@ function connect() {
     if (claim || terminal) {
       source = undefined
       stream.close()
-      reconnect = window.setTimeout(() => {
+      const delay = terminal ? backoff : Math.min(backoff, 3000)
+      const retry = window.setTimeout(() => {
         reconnect = undefined
         if (state.status === 'ready' && (!terminal || !state.offline)) connect()
-      }, backoff)
-      backoff = Math.min(backoff * 2, 60000)
+      }, delay)
+      reconnect = { timer: retry, terminal }
+      backoff = Math.min(delay * 2, 60000)
       if (terminal) revalidate()
     }
   }
