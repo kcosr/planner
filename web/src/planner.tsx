@@ -1826,7 +1826,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function menuOrder({ orderFrom, i, placement, moveOnly }: NonNullable<typeof menu>) {
     if (!orderFrom || orderFrom !== main || moveOnly) return
     const source = tasks.find((row) => row.id === i.id)
-    if (!source) return
+    // The menu heading still names the task as it was when opened.
+    if (!source || source.title !== i.title) return
     let rows: Item[]
     if (orderFrom === 'Lists') {
       if (!activeList || listState.current.sort) return

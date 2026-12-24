@@ -31,7 +31,10 @@ test('manual order uses visible ends, including completed rows under All, with o
   const jim = titles(page).filter({ hasText: 'Call Jim' })
   await jim.press('Shift+F10')
   await expect(action(page, 'Move to bottom')).toBeDisabled()
-  await action(page, 'Move to top').click()
+  // Arrow navigation skips the disabled Move to bottom.
+  await action(page, 'Move to list').press('ArrowUp')
+  await expect(action(page, 'Move to top')).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(titles(page)).toHaveText(['Call Jim', 'Call Lee', 'Call Mae'])
   await expect(jim).toBeFocused()
   await expect(page.locator('.toast')).toHaveText('Moved to top')
@@ -62,6 +65,34 @@ test('a list menu follows changes from another device while it is open', async (
   await expect(titles(page)).toHaveText(['First', 'New last', 'Last'])
   await button(page, 'Undo last change').click()
   await expect(titles(page)).toHaveText(['First', 'Last', 'New last'])
+
+  await menu(page, 'Last')
+  const task = (await planner.state()).items.find((i) => i.title === 'Last')!
+  await planner.op('update_task', { id: task.id, expected_revision: task.revision, title: 'Renamed' })
+  await expect(titles(page)).toHaveText(['First', 'Renamed', 'New last'])
+  await expectNoMoves(page)
+  await menu(page, 'Renamed')
+  await expect(action(page, 'Move to top')).toBeEnabled()
+})
+
+test('both moves are disabled while the first one saves', async ({ page, planner }) => {
+  await seed(planner, ['First', 'Middle', 'Last'])
+  await (await sidebarButton(page, 'Inbox')).click()
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/batch', async (route) => {
+    await held
+    await route.continue()
+  })
+  await menu(page, 'Middle')
+  try {
+    await action(page, 'Move to top').click()
+    await expect(action(page, 'Move to top')).toBeDisabled()
+    await expect(action(page, 'Move to bottom')).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(titles(page)).toHaveText(['Middle', 'First', 'Last'])
 })
 
 test('no reorder actions for a shortcut, sorted list or single match', async ({ page, planner }) => {
@@ -117,23 +148,25 @@ test('Day limits moves to the visible completion group and excludes timed work',
   await expect(rows).toHaveText(names.slice(1))
 })
 
-test('moving a task out of sight retains its focus without following it down the list', async ({
-  page,
-  planner,
-}) => {
-  await page.setViewportSize({ width: 1024, height: 600 })
-  const names = Array.from({ length: 24 }, (_, i) => 'Task ' + (i + 1))
-  await seed(planner, names)
-  await (await sidebarButton(page, 'Inbox')).click()
-  const trigger = button(page, 'Actions for Task 10')
-  await trigger.click()
-  const pos = () => page.locator('main .catalog').evaluate((el) => el.scrollTop)
-  const before = await pos()
-  expect(before).toBeGreaterThan(0)
-  await action(page, 'Move to bottom').click()
-  await expect(titles(page).last()).toHaveText('Task 10')
-  await expect(trigger).toBeFocused()
-  await expect(trigger).not.toBeInViewport()
-  await expect(page.locator('.toast')).toHaveText('Moved to bottom')
-  expect(await pos()).toEqual(before)
+test.describe('Touch task menu', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 740 } })
+  test('moving a task out of sight retains its focus without following it down the list', async ({
+    page,
+    planner,
+  }) => {
+    const names = Array.from({ length: 24 }, (_, i) => 'Task ' + (i + 1))
+    await seed(planner, names)
+    await (await sidebarButton(page, 'Inbox')).tap()
+    const trigger = button(page, 'Actions for Task 10')
+    await trigger.tap()
+    const pos = () => page.locator('main .catalog').evaluate((el) => el.scrollTop)
+    const before = await pos()
+    expect(before).toBeGreaterThan(0)
+    await action(page, 'Move to bottom').tap()
+    await expect(titles(page).last()).toHaveText('Task 10')
+    await expect(trigger).toBeFocused()
+    await expect(trigger).not.toBeInViewport()
+    await expect(page.locator('.toast')).toHaveText('Moved to bottom')
+    expect(await pos()).toEqual(before)
+  })
 })
