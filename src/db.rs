@@ -41,6 +41,7 @@ pub struct Database {
     pub pool: SqlitePool,
     pub changed: watch::Sender<i64>,
     pub(crate) displays: crate::display::Displays,
+    pub(crate) selections: crate::selection::Selections,
     cache: Arc<Mutex<Option<Snapshot>>>,
 }
 #[derive(Clone)]
@@ -154,11 +155,14 @@ impl Database {
                 .execute(&mut *tx)
                 .await?;
         }
+        let selections = crate::selection::Selections::default();
+        selections.configure(crate::auth::selection_enabled(&mut tx).await?, None);
         tx.commit().await?;
         Ok(Self {
             pool,
             changed: watch::channel(0).0,
             displays: Default::default(),
+            selections,
             cache: Arc::default(),
         })
     }
@@ -203,6 +207,7 @@ impl Database {
             pool,
             changed: watch::channel(0).0,
             displays: Default::default(),
+            selections: Default::default(),
             cache: Arc::default(),
         })
     }

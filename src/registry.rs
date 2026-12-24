@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const CATALOG_VERSION: u32 = 11;
+pub const CATALOG_VERSION: u32 = 12;
 
 mod context;
 pub use context::{Context, forbidden, input, output};
@@ -116,7 +116,7 @@ impl Tool {
         kind: &'static str,
     ) -> Self {
         let mut input_schema = schema::<I>();
-        if kind != "read" {
+        if !matches!(kind, "read" | "selection") {
             input_schema["properties"]["operation_id"] = json!({"type":"string","format":"uuid","description":"A new UUID for this change. Reuse the same ID and input to safely retry."});
             if input_schema.get("required").is_none() {
                 input_schema["required"] = json!([]);
@@ -180,6 +180,11 @@ pub fn tools() -> &'static [Tool] {
             "show_on_device",
             "Ask one visible Planner screen to open Lists, Day, Calendar or a task. Use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
             "display",
+        ));
+        all.push(Tool::new::<crate::selection::Request, crate::selection::Reply>(
+            "get_selection",
+            "Read tasks the owner selected in Lists or Day on a paired device. Requires Custom selection access, list_tasks and, for Day, get_day_list. Use only at the owner's request. Name the device and tasks. Ask before acting if confirm is true, the request is ambiguous, or deleting. Use move_day_entries for a Day move and finish_day_entry to check a routine date.",
+            "selection",
         ));
         all
     })

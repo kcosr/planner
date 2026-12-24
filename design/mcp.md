@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 23 December 2026.** Planner exposes 84 tools in catalog version 11 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 23 December 2026.** Planner exposes 86 tools in catalog version 12 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -59,6 +59,13 @@ Use `show_on_device` only when the owner asks to see something on a screen. It h
 - An idle window can open the selection immediately. While a dialog, draft or other action is in progress, show **Open** and **Dismiss**. Keep unfinished work intact. Before opening, recheck both credentials, the relevant grants, the connection and the latest request. A newer request on the same device supersedes an earlier offer. Each offer expires after one minute.
 - Use ordinary browser history for the visit. Back across the request restores the prior view or custom filter. Android Back closes a dialog or opens the sidebar. No shared navigation history is stored. A display request creates no planning edit, Undo or activity entry.
 
+## Read selected rows on a device
+
+- [`get_selection`](../docs/commands.md#read-selected-tasks) is an agent-only read. Require **Read selected tasks** in Custom plus `list_tasks`, and `get_day_list` for Day. Keep the permission independent of both presets, the Read group and display access. Recheck grants and device registration after waiting for replies.
+- A foreground client subscribes with `display=2&selection=1`. A new source token supersedes earlier streams for that pairing. Use the selection event for capability changes and a separate `selection_read` request ID to ask the visible window for its rows. Only authenticated paired clients can answer through `POST /api/selection`. Responses, withdrawals and departure reports carry increasing sequence numbers within that source.
+- Keep the effective selection locally, including a native copy on Android. Send no selection data on individual taps. Report a selection upon leaving and withdraw on return. Each pairing has its own in-memory report. Selection reports never enter the change feed, backups, Undo or the phone’s upload queue.
+- Withhold the entire group on stale, missing or unsynced rows. Use the server cursor of the displayed snapshot to validate the tasks and resolve current server revisions. Day rows include the dated entry and its routine status. Ask which pairing if several have selections. Confirm ambiguous and repeated handoffs before writing.
+
 ## Published tool contracts
 
 **Required for every tool.** Follow the [Planner operation registry](../src/registry.rs) and [MCP adapter](../src/mcp.rs). Generate discovery metadata, runtime validation and a versioned, machine-readable schema catalog from the same typed definitions. Publish the catalog with the operator and agent reference, with examples of inputs, results and errors. Per-agent discovery still reflects current permissions.
@@ -84,7 +91,7 @@ Follow the [same record identities, revisions and retry rules as the UI](../DESI
 
 ## Tool matrix
 
-The read/write preset includes the read column. **Custom** can select tools from either column and grant `show_on_device` independently.
+The read/write preset includes the read column. **Custom** can select tools from either column and grant `show_on_device` and `get_selection` independently.
 
 | Area | Read-only tools | Additional read/write tools |
 | --- | --- | --- |
@@ -92,7 +99,7 @@ The read/write preset includes the read column. **Custom** can select tools from
 | Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `set_list_color`, `set_list_keep_on_list`, `reorder_list`, `move_task_to_list`, `reorder_task`, `set_keep_on_list` |
 | Tasks and deadlines | `get_task` with its home list, optional estimate, due date and permitted placements, `list_completions` | `create_task`, `update_task`, `append_note`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date`, `update_completion`, `duplicate_task`. Use `create_tasks` and `update_tasks` for a group. |
 | Checklists | `get_task` and `list_tasks` with every step. `checklist_progress` on tasks and their placements | `create_step`, `rename_step`, `complete_step`, `reopen_step`, `reorder_step`. `create_task` with a nonempty `checklist` also needs `create_step`. |
-| Untimed Day lists | `get_day_list` for a date or range, `get_day_entry` for a plan or occurrence | `add_to_day_list`, `move_day_entry`, `reorder_day_entry`, `remove_from_day_list`, `finish_day_entry`, `reopen_day_entry`, `defer_plan` |
+| Untimed Day lists | `get_day_list` for a date or range, `get_day_entry` for a plan or occurrence | `add_to_day_list`, `move_day_entry`, `move_day_entries`, `reorder_day_entry`, `remove_from_day_list`, `finish_day_entry`, `reopen_day_entry`, `defer_plan` |
 | Calendar and work sessions | `get_calendar` for a day, week or range, `find_free_time`, `list_sessions`, `get_session` | `schedule_session`, `reschedule_session`, `schedule_day_entry`, `move_session_to_day_list`, `finish_session`, `reopen_session`, `unschedule_session` |
 | Appointments and meetings | `list_events`, `get_event` | `create_event`, `update_event`, `reschedule_event` |
 | Reminders and repeat rules | `list_reminders`, `get_reminder`, schedules on source items | `set_reminder`, `snooze_reminder`, `dismiss_reminder`, `set_recurrence` |
@@ -105,6 +112,7 @@ Use `at_top: true` with `create_task` or `add_to_day_list` to insert a new recor
 **Groups and copies.** `create_tasks` and `update_tasks` save every task or none, in the order given, under one operation ID. `duplicate_task` starts a new open task from an existing one. A grant for one of these tools is never enough by itself. Each effect also needs the grant of its single-task tool, checked on every call and again when a receipt is replayed.
 
 - `create_tasks` needs `create_task`, plus `attach_tag`, `set_starred`, `set_due_date` or `add_to_day_list` for the effects used. It accepts no checklist, so its tasks start without steps.
+- [`move_day_entries`](../docs/commands.md#move-selected-day-entries) also needs `move_day_entry`. Check the task and plan revisions, move just the specified occurrences and return each new entry in input order. Save all or none.
 - `update_tasks` needs `move_task_to_list`, `attach_tag`, `detach_tag`, `set_starred`, `add_to_day_list`, `complete_task` or `reopen_task` for the effects used. It cannot change text or deadlines, move existing plans or delete.
 - `duplicate_task` needs `get_task` and `create_task`. It needs `list_tags` unless `include_tags` is false. With `include_schedule` it needs `list_sessions`, `get_day_list`, `list_reminders` and `list_completions`. These reads depend only on the request, so a refusal never reveals what the source contains. It then needs the write grant of each tag, star, deadline, repeat, plan and reminder it copies, `create_step` if the source has checklist steps, and `set_keep_on_list` if the source has that setting. Copying a routine, including a detached routine date, needs `add_to_day_list` and `set_recurrence`.
 

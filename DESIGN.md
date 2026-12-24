@@ -255,6 +255,8 @@ Make common queries easy to express in one call. For example, an agent should be
 
 Every MCP tool must publish **both input and output JSON Schemas** and return validated structured results. See [view and query requirements](design/mcp.md#views-search-and-queries) and [tool contracts](design/mcp.md#published-tool-contracts).
 
+**Read selected tasks.** With explicit [Custom permission](docs/commands.md#read-selected-tasks), an agent can act on tasks selected in Lists or Day. Report the same visible rows as the selection bar, in order. Keep changes local until the owner leaves Planner or an agent asks. Keep a single report per pairing in server memory and withdraw it on return. A selected Day routine identifies just that occurrence. An agent can [move several Day entries](docs/commands.md#move-selected-day-entries) together. If any entry fails its checks, leave all dates unchanged.
+
 **Show on my device.** The owner can [grant an agent permission to open one screen](design/mcp.md#show-a-view-on-connected-devices). Use `show_on_device` with the named pairing or the sole connected one. The agent can specify a saved view or apply a custom filter to that window. Ask which device when more than one is available. Navigate immediately when idle. Offer **Open** and **Dismiss** while the owner is busy and protect drafts. Keep browser history and the Android Back button. Looking up a view or refreshing data leaves navigation alone.
 
 ### Keyboard shortcuts

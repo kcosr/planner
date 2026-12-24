@@ -63,6 +63,10 @@ async fn live_selection_is_bound_to_the_current_window_and_each_read_needs_a_new
             "source":current, "action":"reply", "sequence":1, "request_id":request_id,
             "tasks":[], "after":before["seq"]
         });
+        // A second read must not reuse a reply already in transit for the first.
+        let overlapping = ok(read(&s, &credential, json!({"device":desk.id}))).await;
+        assert_eq!(overlapping["status"], "unavailable");
+        assert_eq!(overlapping["tasks"], json!([]));
         // Knowing the current hint doesn't let another pairing or an older window answer.
         report(&s, &mobile, reply.clone()).await;
         reply["source"] = json!(old);

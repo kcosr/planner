@@ -27857,8 +27857,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -31920,8 +31928,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -32240,8 +32256,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -32537,8 +32561,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -34853,8 +34885,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -35247,8 +35287,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -35653,6 +35701,418 @@
               "series_removed"
             ],
             "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Move one Day entry per task to a common date, all or none, in the given order. Moves only the named occurrence of a series. Keeps clock reminders, deadlines and other plans. Also requires move_day_entry.",
+      "input_schema": {
+        "$defs": {
+          "DayEntry": {
+            "additionalProperties": false,
+            "properties": {
+              "expected_revision": {
+                "description": "schedule.plan_revision of the Day entry.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "expected_task_revision": {
+                "description": "item_revision of the task behind this entry.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "id": {
+                "description": "schedule.plan_id from get_day_list, including for a series.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "occurrence": {
+                "description": "Original date of the selected occurrence. Required for a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "expected_revision",
+              "expected_task_revision"
+            ],
+            "type": "object"
+          },
+          "Deadline": {
+            "additionalProperties": false,
+            "description": "A decision is bound to the task revision and proposed schedule. Echo only\nafter deciding to proceed despite the deadline. A changed proposal warns again.",
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "due": {
+                "format": "date",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "repeat": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "revision": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "row": {
+                "description": "Position in the tasks of create_tasks, starting at 0.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "source_plan_id": {
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "task_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "until": {
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "revision",
+              "due",
+              "day"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "confirm_past_due": {
+            "default": [],
+            "description": "Echo the supplied list only after deciding to plan beyond each deadline.",
+            "items": {
+              "$ref": "#/$defs/Deadline"
+            },
+            "type": "array"
+          },
+          "day": {
+            "description": "Destination date. Each task must be absent from that date's Day list.",
+            "format": "date",
+            "type": "string"
+          },
+          "entries": {
+            "description": "One untimed entry per task. Append to the destination in this order.",
+            "items": {
+              "$ref": "#/$defs/DayEntry"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "entries",
+          "operation_id"
+        ],
+        "title": "MoveDayEntries",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "move_day_entries",
+      "output_schema": {
+        "$defs": {
+          "Change": {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "completion_id": {
+                "description": "The affected entry in a repeating task's history.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due": {
+                "description": "Deadline after setting it, completing or reopening a repeating task, or correcting its history.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For placements, the ID of the resulting single plan or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "type": "object"
+          },
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "properties": {
+              "entries": {
+                "description": "One move_day_entry receipt per entry in request order.",
+                "items": {
+                  "$ref": "#/$defs/Change"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "entries"
+            ],
+            "title": "DayMoves",
             "type": "object"
           },
           {
@@ -36874,8 +37334,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -37276,8 +37744,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -37761,8 +38237,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -38150,8 +38634,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -39505,8 +39997,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -40535,8 +41035,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -42619,8 +43127,16 @@
                   "null"
                 ]
               },
+              "source_occurrence": {
+                "description": "Original date when move_day_entries moves one occurrence of a series.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "source_plan_id": {
-                "description": "Plan of the source task that duplicate_task copies.",
+                "description": "Source plan being copied by duplicate_task or moved by move_day_entries.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -43591,7 +44107,220 @@
         ],
         "type": "object"
       }
+    },
+    {
+      "description": "Read tasks the owner selected in Lists or Day on a paired device. Requires Custom selection access, list_tasks and, for Day, get_day_list. Use only at the owner's request. Name the device and tasks. Ask before acting if confirm is true, the request is ambiguous, or deleting. Use move_day_entries for a Day move and finish_day_entry to check a routine date.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "device": {
+            "description": "Pairing name or UUID. Omit to find the only device with selected tasks.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "Request",
+        "type": "object"
+      },
+      "kind": "selection",
+      "name": "get_selection",
+      "output_schema": {
+        "$defs": {
+          "Device": {
+            "properties": {
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Status": {
+            "enum": [
+              "live",
+              "departed",
+              "empty",
+              "unavailable",
+              "stale",
+              "sync_required",
+              "choose_device"
+            ],
+            "type": "string"
+          },
+          "Task": {
+            "properties": {
+              "finished": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "occurrence_id": {
+                "description": "For a series, plan_id@YYYY-MM-DD. Use the day as occurrence in commands.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For Day selections, the untimed placement, including a routine's series ID.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "plan_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "revision": {
+                "description": "Server task revision. Use as expected_task_revision on move_day_entries.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "routine": {
+                "description": "Use finish_day_entry or reopen_day_entry for this routine date.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "task_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "task_id",
+              "revision",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "properties": {
+              "captured_at": {
+                "description": "Server time when the device reported this selection.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "choices": {
+                "items": {
+                  "$ref": "#/$defs/Device"
+                },
+                "type": "array"
+              },
+              "confirm": {
+                "description": "When true, resolve the ambiguity with the owner before changing anything.",
+                "type": "boolean"
+              },
+              "day": {
+                "description": "The selected Day list date. Null for Lists.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "device": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Device"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hidden_count": {
+                "description": "Filtered-out selections are never included in tasks.",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/Status"
+              },
+              "tasks": {
+                "description": "Only actionable selected rows, in display order.",
+                "items": {
+                  "$ref": "#/$defs/Task"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "status",
+              "message",
+              "confirm",
+              "tasks",
+              "hidden_count"
+            ],
+            "title": "Reply",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
     }
   ],
-  "version": 11
+  "version": 12
 }

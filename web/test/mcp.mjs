@@ -28,16 +28,20 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 11)
+assert.equal(catalog.version, 12)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
 const deletes = names((t) => t.kind === 'delete')
 const display = names((t) => t.kind === 'display')
 const all = names(() => true)
-assert.equal(all.length, 84)
+assert.equal(all.length, 86)
 assert.equal(new Set(all).size, all.length)
 assert.deepEqual(display, ['show_on_device'])
+assert.deepEqual(
+  names((t) => t.kind === 'selection'),
+  ['get_selection'],
+)
 
 let cookie
 let origin
@@ -70,7 +74,7 @@ async function discover(client, expected) {
     assert.equal(tool.description, published.description)
     assert.deepEqual(tool.inputSchema, published.input_schema)
     assert.deepEqual(tool.outputSchema, published.output_schema)
-    assert.equal(tool.annotations.readOnlyHint, published.kind === 'read')
+    assert.equal(tool.annotations.readOnlyHint, ['read', 'selection'].includes(published.kind))
     assert.equal(tool.annotations.destructiveHint, published.kind === 'delete')
     assert.equal(tool.annotations.idempotentHint, true)
     assert.equal(tool.annotations.openWorldHint, false)
@@ -246,10 +250,16 @@ async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
 async function checkDisplay(planner, reader, { faq, atlas, home, design }) {
   const day = { operation_id: randomUUID(), screen: 'day', date: 'today' }
   for (const agent of [reader, planner]) {
+    await agent.unavailable('get_selection', {})
     await agent.unavailable('show_on_device', day)
     await assert.rejects(request('ops/show_on_device', day, agent.token), /returned 403/)
   }
 
+  await planner.grants('custom', ['get_selection'])
+  await planner.call('get_selection', {}, 'forbidden')
+  await planner.grants('custom', ['get_selection', 'list_tasks'])
+  assert.equal((await compare(planner, 'get_selection', {})).status, 'unavailable')
+  await planner.call('get_selection', { operation_id: randomUUID() }, 'invalid_input')
   await planner.grants('custom', display)
   assert.deepEqual(
     cli(['tools'], planner.token).tools.map((tool) => tool.name),
@@ -457,6 +467,67 @@ async function checkBrowser({ call }, { brief }) {
     await nextDay.click()
     await nextDay.click()
     await checkDay(friday)
+  } finally {
+    await browser.close()
+  }
+}
+
+// Select real Day rows, switch to chat, and move exactly those occurrences
+// using only the returned references. The SDK validates both tool results.
+async function checkSelection(agent) {
+  const { write, call, grants } = agent
+  const list = await write('create_list', { name: 'Handoff' })
+  const ids = []
+  for (const title of ['Wash towels', 'Collect keys']) {
+    const { id } = await write('create_task', { list_id: list.id, title })
+    await write('add_to_day_list', { task_id: id, day: wednesday, ...(ids.length ? {} : { repeat: 'weekly' }) })
+    ids.push(id)
+  }
+  await grants('custom', ['get_selection', 'get_day_list', 'list_tasks', 'move_day_entries', 'move_day_entry'])
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ timezoneId: 'UTC' })
+    page.setDefaultTimeout(8000)
+    const [name, value] = cookie.split('=')
+    await page.context().addCookies([{ name, value, url: origin, httpOnly: true, sameSite: 'Strict' }])
+    await page.clock.setFixedTime(new Date(wednesday + 'T12:00:00Z'))
+    await page.goto(origin)
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+    for (const id of ids)
+      await page.locator('[data-day-entry="' + id + '"] .listTitle').click({ modifiers: ['Control'] })
+    await expect(page.getByText('2 selected', { exact: true })).toBeVisible()
+    const live = await call('get_selection')
+    assert.equal(live.status, 'live')
+    assert.deepEqual(
+      live.tasks.map((t) => t.task_id),
+      ids,
+    )
+    const leaving = page.waitForResponse(
+      (r) => r.url().endsWith('/api/selection') && r.request().postDataJSON().action === 'leave',
+    )
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    assert.ok((await leaving).ok())
+    const selected = await call('get_selection', { device: live.device.id })
+    assert.equal(selected.status, 'departed')
+    assert.equal(selected.confirm, false)
+    assert.deepEqual(selected.tasks, live.tasks)
+    const entries = selected.tasks.map((t) => ({
+      id: t.plan_id,
+      expected_revision: t.plan_revision,
+      expected_task_revision: t.revision,
+      ...(t.occurrence_id && { occurrence: selected.day }),
+    }))
+    const args = { day: friday, entries, operation_id: randomUUID() }
+    const moved = await compare(agent, 'move_day_entries', args)
+    assert.equal(moved.entries.length, 2)
+    // Filtering the verification read by home list requires list access.
+    await grants('custom', ['get_selection', 'get_day_list', 'list_tasks', 'list_lists'])
+    assert.deepEqual(
+      (await call('get_day_list', { date: friday, list: list.id })).rows.map((row) => row.item_id),
+      ids,
+    )
+    assert.equal((await call('get_day_list', { date: wednesday, list: list.id })).rows.length, 0)
+    assert.equal((await call('get_selection')).status, 'stale')
   } finally {
     await browser.close()
   }
@@ -1308,6 +1379,7 @@ async function run() {
   await checkRepeatingDeadline(planner, all)
   await checkChecklists(planner)
   await checkDayRoutine(planner, week)
+  await checkSelection(planner)
   // Rotate by issuing a fresh agent credential, testing it, then revoking the old credential.
   const replacement = await agent('Replacement', { preset: 'write' }, writes)
   const detail = { id: week.brief.id }
@@ -1328,7 +1400,7 @@ async function run() {
     deletes.length,
     'explicit deletes and',
     display.length,
-    'display tool',
+    'display tool and 1 selection tool',
   )
 }
 

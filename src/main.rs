@@ -85,7 +85,7 @@ async fn request(url: String, call: Option<(String, String)>) -> Result<(), Fail
             std::io::stdin().read_to_string(&mut text)?;
         }
         let mut args: Value = serde_json::from_str(&text)?;
-        if t.kind != "read" && args.get("operation_id").is_none() {
+        if !matches!(t.kind, "read" | "selection") && args.get("operation_id").is_none() {
             let id = uuid::Uuid::new_v4();
             eprintln!("operation_id {id}");
             args.as_object_mut()
