@@ -4,6 +4,9 @@ import {
   ListDialog,
   TaskLists,
   DayAgenda,
+  agendaRows,
+  listRows,
+  filteredTasks,
   openTasks,
   listMatch,
   todaysEntry,
@@ -118,7 +121,7 @@ import {
 import { useMatching } from './viewMatches'
 import { isKept, useKeptLists } from './keepOnList'
 import { Details, toClock, type EditorDraft } from './editor'
-import { Backlog, Month, Schedule } from './schedule'
+import { Backlog, Month, Schedule, calendarRows } from './schedule'
 import {
   type Entry,
   readClock,
@@ -1218,6 +1221,36 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (due === undefined) return
     save(skipped(i, due), 'Skipped missed dates · Due ' + (due === today ? 'today' : datedLabel(due)))
   }
+  // Both Day and Calendar reorder just the date of the visible occurrence.
+  function dayOrder(p: Plan, dest: Plan, edge: 'before' | 'after'): SaveOptions['reorder'] {
+    return {
+      kind: 'day_entry',
+      target: seriesKey(p),
+      neighbor: seriesKey(dest),
+      occurrence: p.series ? p.day : undefined,
+      edge,
+    }
+  }
+  function reorderTask(
+    i: Item,
+    dest: Item,
+    edge: 'before' | 'after',
+    date?: number,
+    message = date === undefined ? 'Task order updated' : 'Day list order updated',
+  ) {
+    let reorder: SaveOptions['reorder']
+    if (date === undefined) reorder = { kind: 'task', target: i.id, neighbor: dest.id, edge }
+    else {
+      const entry = dayEntry(i, date)
+      const neighbor = dayEntry(dest, date)
+      if (!entry || !neighbor) return
+      reorder = dayOrder(entry, neighbor, edge)
+    }
+    saveForm(library, message, { reorder }, null, () => {
+      close()
+      notify(message)
+    })
+  }
   function move(
     i: Item,
     p: Plan | undefined,
@@ -1237,13 +1270,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (!dest) return
       const message = 'Day list order updated'
       return void persist(library, message, {
-        reorder: {
-          kind: 'day_entry',
-          target: seriesKey(p),
-          neighbor: seriesKey(dest),
-          occurrence: p.series ? p.day : undefined,
-          edge: before ? 'before' : 'after',
-        },
+        reorder: dayOrder(p, dest, before ? 'before' : 'after'),
       }).then((saved) => {
         if (saved) notify(message)
       })
@@ -1507,7 +1534,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     add,
     finish,
     more: (i: Item, p?: Plan, anchor?: HTMLElement) =>
-      more(i, { placement: p, calendar: true, ...(anchor && { anchor }) }),
+      more(i, { placement: p, calendar: true, orderFrom: 'Calendar', ...(anchor && { anchor }) }),
     schedule,
   }
   function openView(v?: View) {
@@ -1774,7 +1801,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     move: (i, list, moveDraft) => {
       if (i.list !== list) save({ ...i, list }, 'Moved to ' + list, undefined, { moveDraft })
     },
-    order: async (rows, i, dest) => {
+    order: (rows, i, dest) => {
       if (!rows.includes(i) || !rows.includes(dest) || i === dest) return
       const dated = main === 'Day'
       const day = dated ? dayEntry(i, agendaDay) : undefined
@@ -1788,29 +1815,39 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         close()
         return notify('The list changed. Check the order and try again.')
       }
-      const other = dated ? dayEntry(dest, agendaDay) : undefined
-      const target = dated ? day && seriesKey(day) : i.id
-      const neighbor = dated ? other && seriesKey(other) : dest.id
-      if (!target || !neighbor) return
       // Neighbors in a sorted list say nothing about the manual order.
       if (!dated && listState.current.sort) return notify('Return to manual order to move tasks up or down.')
       const edge = rows.indexOf(i) < rows.indexOf(dest) ? 'after' : 'before'
-      const message = dated ? 'Day list order updated' : 'Task order updated'
-      if (
-        !(await persist(library, message, {
-          reorder: {
-            kind: dated ? 'day_entry' : 'task',
-            target,
-            neighbor,
-            edge,
-            occurrence: day?.series ? day.day : undefined,
-          },
-        }))
-      )
-        return
-      close()
-      notify(message)
+      return reorderTask(i, dest, edge, dated ? agendaDay : undefined)
     },
+  }
+  // Keep only the origin in the menu. A sync can change the visible ends
+  // while it is open, including which tasks still have a standalone Day row.
+  function menuOrder({ orderFrom, i, placement, moveOnly }: NonNullable<typeof menu>) {
+    if (!orderFrom || orderFrom !== main || moveOnly) return
+    const source = tasks.find((row) => row.id === i.id)
+    // The menu heading still names the task as it was when opened.
+    if (!source || source.title !== i.title) return
+    let rows: Item[]
+    if (orderFrom === 'Lists') {
+      if (!activeList || listState.current.sort) return
+      rows = filteredTasks(listRows(organizer), listState.current)
+    } else {
+      if (placement?.start !== null || dayEntry(source, placement.day)?.id !== placement.id) return
+      if (orderFrom === 'Day') {
+        if (placement.day !== agendaDay) return
+        rows = agendaRows(tasks, agendaDay, dayFilter).group(source)
+      } else rows = calendarRows(blocks, placement.day).map(({ i }) => i)
+    }
+    if (rows.length < 2 || !rows.includes(source)) return
+    const first = rows[0]!
+    const last = rows.at(-1)!
+    return {
+      top:
+        source === first ? undefined : () => reorderTask(source, first, 'before', placement?.day, 'Moved to top'),
+      bottom:
+        source === last ? undefined : () => reorderTask(source, last, 'after', placement?.day, 'Moved to bottom'),
+    }
   }
   const route = {
     main,
@@ -2136,7 +2173,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           }}
         />
       ) : (
-        <TaskActions o={{ ...organizer, lists }} {...menu} close={close} />
+        <TaskActions o={{ ...organizer, lists }} {...menu} order={menuOrder(menu)} close={close} />
       )
   }
   // Outside the lists and dates below, so a change elsewhere can't reset the text.

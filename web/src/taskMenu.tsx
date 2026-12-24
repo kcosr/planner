@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowDownToLine,
+  ArrowUpToLine,
   CalendarClock,
   CalendarDays,
   CalendarMinus,
@@ -38,11 +40,12 @@ import {
 } from './calendar'
 import { doneOn, skipTo } from './deadlines'
 import { keepAction, useKeptLists } from './keepOnList'
-import { todaysEntry, type Organize } from './organizer'
+import { todaysEntry, type Destination, type Organize } from './organizer'
 import { dayBlockReason } from './reschedule'
 import { usePreferences } from './preferences'
 
 export type MenuContext = {
+  orderFrom?: Destination
   planningDay?: number
   anchor?: HTMLElement
   placement?: Plan
@@ -142,7 +145,8 @@ export function TaskActions({
   moveOnly,
   canSelect,
   planningDay,
-}: MenuContext & { o: Organize; i: Item; close: () => void }) {
+  order,
+}: MenuContext & { o: Organize; i: Item; close: () => void; order?: { top?: () => void; bottom?: () => void } }) {
   const [panel, show] = useState<'actions' | 'move' | 'plans'>(moveOnly ? 'move' : 'actions')
   const { busy, catalog } = useLibrary()
   const [to, set] = useState(() => catalog.lists.find((l) => l.name === i.list)?.id)
@@ -310,6 +314,16 @@ export function TaskActions({
           <button role="menuitem" onClick={() => o.browse(i.list, '', i.id)}>
             <ListTodo /> Show in {i.list}
           </button>
+        )}
+        {order && (
+          <>
+            <button role="menuitem" disabled={busy || !order.top} onClick={order.top}>
+              <ArrowUpToLine /> Move to top
+            </button>
+            <button role="menuitem" disabled={busy || !order.bottom} onClick={order.bottom}>
+              <ArrowDownToLine /> Move to bottom
+            </button>
+          </>
         )}
         <button role="menuitem" onClick={() => show('move')}>
           <FolderInput /> Move to list {showKeys && <kbd aria-hidden="true">M</kbd>}

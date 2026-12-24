@@ -32,6 +32,12 @@ Under **Settings → This device → Confirmations**, choose separately whether 
 
 These prompts cover **×** on date and time chips in Lists, the **Remove** and **Unschedule** row actions in Day, and **Unschedule** in a Calendar block’s menu. Check the task, date, time and affected reminder before confirming. The task stays in its list and keeps its other plans. You can still remove individual plans from **Planned work**, the editor and the command palette. Repeating sessions and Day entries ask which occurrences to remove just once. Deleting a task always requires confirmation.
 
+### Move a task to the top or bottom
+
+Open a list such as **Inbox**, then choose **⋯ → Move to top** or **Move to bottom** on the task. With a filter on, the task moves just before the first match or just after the last one. The other tasks stay in their relative order. Use **Undo** to put the task back.
+
+These actions appear in manual order when there’s another task to move past. To use them from **All tasks**, **Starred** or **Unscheduled**, first open the task’s own list.
+
 ### Sort Lists temporarily
 
 In **Lists**, tap the arrows beside **Filter tasks** and choose an order. The bar below shows the current sort. Tap its name to reverse the direction, or **×** to return to **Manual order**.
@@ -41,7 +47,7 @@ In **Lists**, tap the arrows beside **Filter tasks** and choose an order. The ba
 - **Starred** puts starred tasks first.
 - **Created** starts with the newest and shows each task’s creation date in the Planner time zone. Planner recovers older creation dates from its change log when possible. Tasks marked **Created date unknown** come last in both directions.
 
-Tasks with the same date or star keep your manual order. Sorting changes only what you see. It never saves new positions, so your order is intact when you return. While a list is sorted you can’t reorder it by dragging or with Alt + ↑/↓. You can still drag a task to another list. The sort lasts while you stay in the same list, including after switching tabs or reloading. Another list opens in its manual order.
+Tasks with the same date or star keep your manual order. Sorting changes only what you see. It never saves new positions, so your order is intact when you return. Return to manual order to reorder tasks with the task menu, by dragging or with Alt + ↑/↓. You can still drag a task to another list. The sort lasts while you stay in the same list, including after switching tabs or reloading. Another list opens in its manual order.
 
 ### Keep tasks out of Unscheduled
 
@@ -86,7 +92,8 @@ In **Calendar**, choose **Day list** for just the tasks, **Schedule** for just t
 The **Calendar** link inside Day opens that date. On Android, the bottom Calendar tab returns to the date you last viewed there. Both routes keep the current list and active filter. The status and text filters stay in Day. Opening a placement from Lists or Day can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
 
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.
-- Each date has its own manual order. New entries go to the end unless you choose **Add to top**. Drag the dotted grip in Day or Calendar’s Day list or press Alt + ↑/↓ on the task. Day groups open tasks first and lets you reorder within each group. Reordering a day leaves other dates and the source list alone.
+- Each date has its own manual order. New entries go to the end unless you choose **Add to top**. Use **⋯ → Move to top** or **Move to bottom**, drag the dotted grip or press Alt + ↑/↓. Reordering a day leaves other dates and the source list alone.
+- **Day** moves a task within its open or completed group. **Calendar** uses the same order but shows both groups together, including entries that also have timed sessions. The move applies to the date in the column you chose.
 - The circle in Lists or beside a one-time Day entry completes the task and keeps its placements. Reopen it from **Done** in its list or on any planned date. To finish one block and keep the task open, choose **⋯ → Finish this session** in Day or press **Space** on the session title. Use **Reopen this session** to reverse it. For a repeating Day entry, the circle checks only that date, even when a session carries its Day details. A task with a [repeating deadline](#repeating-deadlines) stays open for its next date.
 - A block can end at midnight. Split overnight work across two dates. Planner permits overlapping commitments and treats two adjacent blocks as separate intervals. Free-time calculations include commitments outside the selected view.
 - Timed blocks use their advertised number of elapsed minutes. A 60-minute session starting at 1:45 AM during a spring clock change can end at 3:45 AM. The server resolves a skipped 2:20 AM to 3:20 AM during a one-hour jump. For a repeated local time, the earlier instant wins. A recurring 9 AM meeting remains at 9 AM as clocks change.
