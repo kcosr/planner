@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /** Coalesces foreground signals, manual sync and scheduled work. The stream only carries hints. */
@@ -42,6 +43,7 @@ final class PhoneSync {
     }
     private volatile Watch stream;
     private Consumer<String> display;
+    private TaskSelection tasks;
     volatile boolean foreground, switching;
     private volatile Problem problem = Problem.NONE;
     private volatile HttpRoute busy;
@@ -121,14 +123,22 @@ final class PhoneSync {
     }
 
     void pause() {
+        if (tasks != null) {
+            var status = phone.db.status();
+            tasks.leave(status == null ? -1 : status.optLong("generation", -1));
+            tasks = null;
+        }
         foreground = false;
         display = null;
         Phone.MAIN.removeCallbacks(retry);
         closeStream();
     }
 
-    void watchDisplay(Consumer<String> next) {
-        if (display == next) return;
+    void watchScreen(Consumer<String> next, TaskSelection page) {
+        if (display == next && tasks == page) return;
+        if (tasks != null) tasks.disable();
+        tasks = page;
+        if (page != null) page.returning();
         display = next;
         closeStream();
         connect();
@@ -162,9 +172,12 @@ final class PhoneSync {
             closeStream();
             if (change != Change.PLAN) {
                 if (display != null) display.accept(null);
+                if (tasks != null) tasks.returning();
                 start(null);
             } else {
                 display = null;
+                if (tasks != null) tasks.disable();
+                tasks = null;
                 releaseJobs(true);
             }
             RefreshJob.schedule(phone.app);
@@ -179,10 +192,18 @@ final class PhoneSync {
         if (device == null) return;
         var source = new Watch(route, network());
         stream = source;
-        Consumer<String> hints = display == null ? null : id -> Phone.MAIN.post(() -> {
-            if (stream == source && source.route == route && source.events.currentDisplay(id)
-                    && display != null && device.equals(Device.current(phone.app))
-                    && Phone.mode(phone.app).equals("paired")) display.accept(id);
+        var page = tasks;
+        BiConsumer<String, String> hints = display == null ? null : (event, id) -> Phone.MAIN.post(() -> {
+            if (stream != source || source.route != route || display == null || !device.equals(Device.current(phone.app))
+                    || !Phone.mode(phone.app).equals("paired")) return;
+            switch (event) {
+                case "display" -> { if (source.events.currentDisplay(id)) display.accept(id); }
+                case "selection" -> {
+                    if (id.equals("off")) page.disable();
+                    else page.connect(id, report -> publish(source, device, page, report));
+                }
+                case "selection_read" -> page.read(id);
+            }
         });
         checks.execute(() -> {
             try {
@@ -205,11 +226,33 @@ final class PhoneSync {
                     if (stream != source || source.route != route) return;
                     stream = null;
                     if (display != null) display.accept(null);
+                    if (tasks != null) tasks.disconnect();
                     if (foreground && registered()) {
                         Phone.MAIN.postDelayed(reconnect, jitter(streamDelay));
                         streamDelay = Math.min(60_000, streamDelay * 2);
                     }
                 });
+            }
+        });
+    }
+
+    // A departure uses the verified stream's route and network even as pause closes
+    // the event socket. Never wait behind a pull, enqueue a sync edit or replay it.
+    private void publish(Watch source, Device device, TaskSelection page, TaskSelection.Report report) {
+        var status = phone.db.status();
+        checks.execute(() -> {
+            try {
+                require(source.route, device);
+                if (!Phone.mode(phone.app).equals("paired") || !page.current(report)) return;
+                source.route.run(source.origin, source.network, () -> {
+                    var identity = device.credential(phone.app);
+                    if (page.current(report)) PlannerApi.selection(source.origin, identity, report, status);
+                    return null;
+                });
+                Phone.MAIN.post(() -> page.completed(report, true));
+            } catch (Exception error) {
+                Phone.MAIN.post(() -> page.completed(report, false));
+                if (foreground && source.route == route && SyncSession.needsVerification(error)) start(null);
             }
         });
     }

@@ -438,7 +438,8 @@ public final class MainActivity extends ComponentActivity implements PlannerBrow
         boolean visible = resumed && showing() && browser.interactive();
         if (!visible && browser != null) browser.display(null);
         Reminders.screen(app, visible);
-        Phone.watchDisplay(app, visible && mode.equals("paired") ? displayListener : null);
+        boolean paired = visible && mode.equals("paired");
+        Phone.watchScreen(app, paired ? displayListener : null, paired ? browser.selection() : null);
     }
 
     @Override public void failed() {
