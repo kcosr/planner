@@ -269,7 +269,10 @@ pub(super) fn move_day_entries(
         let splits = time::split_series(old, from, Some(next), Scope::Once)?;
         let next = splits.last().expect("nonempty replacement");
         decisions.plan(
-            |d| d.source_plan_id = Some(old.id),
+            |d| {
+                d.source_plan_id = Some(old.id);
+                d.source_occurrence = old.repeat.is_some().then_some(from);
+            },
             |ack| schedule::deadline(item, next, ack, ctx),
         )?;
         let (moved, receipt) = schedule::replacement(item, j, splits, a.day, ctx)?;

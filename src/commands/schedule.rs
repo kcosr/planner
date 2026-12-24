@@ -40,6 +40,9 @@ pub(super) struct Deadline {
     /// Source plan being copied by duplicate_task or moved by move_day_entries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) source_plan_id: Option<Uuid>,
+    /// Original date when move_day_entries moves one occurrence of a series.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) source_occurrence: Option<NaiveDate>,
 }
 
 pub(super) fn deadline(item: &Item, p: &Plan, ack: Option<Deadline>, ctx: &Context) -> Result<()> {
@@ -71,6 +74,7 @@ pub(super) fn deadline(item: &Item, p: &Plan, ack: Option<Deadline>, ctx: &Conte
         until: p.until,
         row: None,
         source_plan_id: None,
+        source_occurrence: None,
     };
     if ack.as_ref() != Some(&warning) {
         return Err(Error::new(

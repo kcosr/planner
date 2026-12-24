@@ -169,6 +169,7 @@ async fn each_late_move_requires_its_own_decision_and_task_read_permission() {
     let decisions = error.details.unwrap()["confirm_past_due"].clone();
     assert_eq!(decisions.as_array().unwrap().len(), 2);
     assert_eq!(decisions[0]["source_plan_id"], entries[0]["id"]);
+    assert!(decisions[0].get("source_occurrence").is_none());
     args["confirm_past_due"] = json!([decisions[0]]);
     let error = h.reject(MOVE, args.clone(), "deadline_warning");
     assert_eq!(
@@ -183,4 +184,30 @@ async fn each_late_move_requires_its_own_decision_and_task_read_permission() {
     assert!(used.contains("list_tasks"));
     assert!(h.data.items.iter().all(|i| i.due == Some(day(FROM))));
     assert_eq!(h.on_day(TO), ["One", "Two"]);
+}
+
+#[tokio::test]
+async fn a_late_move_decision_cannot_move_another_date_of_the_same_routine() {
+    let mut h = Harness::new().await;
+    let mut weekly = plan("2027-01-06", None);
+    weekly.repeat = Some("weekly".into());
+    let mut item = task("Water plants", vec![weekly]);
+    item.due = Some(day("2027-01-08"));
+    let id = h.seed(item).await;
+    let mut args = json!({"day":TO,"entries":[entry(h.item(id),FROM)]});
+    let first = h.reject(MOVE, args.clone(), "deadline_warning");
+    args["confirm_past_due"] = first.details.unwrap()["confirm_past_due"].clone();
+    let mut other = args.clone();
+    other["entries"][0]["occurrence"] = json!("2027-01-20");
+    let warning = h.reject(MOVE, other, "deadline_warning");
+    assert_eq!(
+        warning.details.unwrap()["confirm_past_due"][0]["source_occurrence"],
+        "2027-01-20"
+    );
+    assert_eq!(args["confirm_past_due"][0]["source_occurrence"], FROM);
+    h.call(MOVE, args).await;
+    let plans = &h.item(id).plans;
+    assert!(!plans.iter().any(|p| p.on_day_list(day(FROM))));
+    assert!(plans.iter().any(|p| p.on_day_list(day(TO))));
+    assert!(plans.iter().any(|p| p.on_day_list(day("2027-01-20"))));
 }
