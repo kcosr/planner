@@ -280,6 +280,20 @@ test.describe('Phone', () => {
     await expect(page.locator('.activeList')).toHaveText('Inbox')
   })
 
+  test('returning from Day to the same shortcut keeps focus in the open sidebar', async ({ page, planner }) => {
+    const list_id = (await planner.state()).lists[0].id
+    await planner.op('create_task', { list_id, title: 'Book train' })
+    await keepSidebarOpen(page)
+    await page.locator('.entries .listTitle').focus()
+    await tab(page, 'Day').tap()
+    const shortcut = await sidebarButton(page, 'All tasks')
+    await shortcut.tap()
+    await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+    await expect(shortcut).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
   test('tapping the current list again does not undo later scrolling on sync', async ({ page, planner }) => {
     for (let i = 0; i < 16; i++) await planner.op('create_list', { name: 'Project ' + i })
     await keepSidebarOpen(page)

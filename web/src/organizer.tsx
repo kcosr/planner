@@ -989,7 +989,7 @@ export function filteredTasks(rows: Item[], filters: TaskFilter) {
   return rows.filter((i) => matches(i))
 }
 
-export function TaskLists({ o }: { o: Organize }) {
+export function TaskLists({ o, restoreFocus }: { o: Organize; restoreFocus: boolean }) {
   const viewKey = o.listKey
   const previous = o.listState.current
   const returning = previous.key === viewKey
@@ -1009,6 +1009,8 @@ export function TaskLists({ o }: { o: Organize }) {
     const s = o.listState.current
     if (s.key === viewKey) {
       scroll.current!.scrollTop = s.top
+      // A shortcut can remount Lists behind the still-active sidebar.
+      if (!restoreFocus) return
       const row = Array.from(scroll.current!.querySelectorAll<HTMLElement>('[data-task]')).find(
         (el) => el.dataset.task === s.task,
       )

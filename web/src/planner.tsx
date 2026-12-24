@@ -2533,7 +2533,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         {sidebar.separator}
         <main className="planner" key={group}>
           {main === 'Lists' ? (
-            <TaskLists key={listKey} o={organizer} />
+            <TaskLists key={listKey} o={organizer} restoreFocus={!drawer} />
           ) : main === 'Day' ? (
             <DayAgenda
               o={{ ...organizer, items: tasks }}
