@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api, ApiError } from './api'
 import { bundled, onPhoneSelection, request } from './offline'
 
 type Rows = { tasks: string[]; day?: string; hidden_count: number; generation: number }
@@ -51,9 +51,19 @@ export function selectionSharing(warn: (failed: boolean) => void, pending: () =>
       if (origin !== source || origin.sequence !== sequence) return
       if (action === 'return') shared = undefined
       warn(false)
-    } catch {
+    } catch (error) {
       if (origin !== source || origin.sequence !== sequence) return
-      warn(true)
+      // A newer stream already withdrew the old report. Reconnect for
+      // future selections without suggesting the old rows are still shared.
+      if (
+        action === 'return' &&
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.problem.code === 'selection_expired'
+      ) {
+        shared = undefined
+        warn(false)
+      } else warn(true)
       return false
     }
   }

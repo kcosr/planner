@@ -329,12 +329,6 @@ async function pull(full: boolean) {
   const cursor = previous?.raw
   const next = bundled ? await readPhone(previous) : await readBrowser(full, previous)
   if (!next || current !== epoch) return -1
-  // A successful pull is enough to retry a dropped connection now. A
-  // terminal failure still needs its backoff even when pulls keep working.
-  if (reconnect && !reconnect.terminal) {
-    window.clearTimeout(reconnect.timer)
-    reconnect = undefined
-  }
   const refresh = !cursor || cursor.alarm_seq !== next.raw.alarm_seq || cursor.format !== next.raw.format
   if (next !== previous) {
     feed = next
@@ -359,7 +353,15 @@ async function catchUp(seq?: number, full = false) {
   const current = epoch
   try {
     await coordinator.reach(seq, full)
-    if (current === epoch && state.status === 'ready') connect()
+    if (current === epoch && state.status === 'ready') {
+      // Keep the retry until every pull has succeeded. Only a terminal
+      // stream failure still needs its backoff after a successful refresh.
+      if (reconnect && !reconnect.terminal) {
+        window.clearTimeout(reconnect.timer)
+        reconnect = undefined
+      }
+      connect()
+    }
     return current === epoch
   } catch (e) {
     if (current === epoch && e instanceof PlannerUpdated) emit({ updated: true })

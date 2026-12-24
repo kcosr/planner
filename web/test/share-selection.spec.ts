@@ -460,3 +460,63 @@ phoneTest(
     expect(phone.network).toEqual([])
   },
 )
+
+test('an expired withdrawal reconnects without warning about already-withdrawn rows', async ({
+  page,
+  planner,
+  request,
+}) => {
+  await seed(planner)
+  const read = await reader(page, request, planner)
+  await rows(page).first().press('x')
+  await expect.poll(async () => (await read()).status).toBe('live')
+  await Promise.all([watch(page, 'leave'), blur(page)])
+  await page.route('**/api/selection', (route) =>
+    route.request().postDataJSON().action === 'return'
+      ? route.fulfill({ status: 409, json: { error: { code: 'selection_expired', message: 'Expired' } } })
+      : route.continue(),
+  )
+  const claim = '**/api/sync/events?display=2&selection=1'
+  const gate = hold()
+  await page.route(claim, async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  try {
+    await Promise.all([page.waitForRequest(claim), focus(page)])
+    await expect(page.getByText(/Agents may see an earlier selection/)).toHaveCount(0, { timeout: 1500 })
+  } finally {
+    gate.resolve()
+  }
+  await expect.poll(async () => (await read()).status).toBe('live')
+})
+
+test('a failed second pull leaves the dropped stream retry scheduled', async ({ page, planner, request }) => {
+  const read = await reader(page, request, planner)
+  const now = Date.now()
+  await page.clock.install({ time: new Date(now - 30000) })
+  await observeStream(page)
+  await expect.poll(async () => (await read()).status).toBe('empty')
+  await page.clock.pauseAt(new Date(now))
+  const gate = hold()
+  let pulls = 0
+  const path = '**/api/sync/pull?*'
+  await page.route(path, async (route) => {
+    if (++pulls === 1) await gate.promise
+    if (pulls === 2) await route.abort()
+    else await route.continue()
+  })
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.evaluate(() => document.dispatchEvent(new Event('drop-stream')))
+  await Promise.all([page.waitForRequest(path), refresh()])
+  await refresh()
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/sync/pull?'))
+  gate.resolve()
+  await failed
+  await expect(page.getByText('Reconnecting to Planner…')).toBeVisible()
+  await Promise.all([
+    page.waitForRequest('**/api/sync/events?display=2&selection=1', { timeout: 2500 }),
+    page.clock.fastForward(3001),
+  ])
+  await expect.poll(async () => (await read()).status).toBe('empty')
+})
