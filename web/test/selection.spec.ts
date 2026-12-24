@@ -683,6 +683,7 @@ test.describe('Touch', () => {
     await expect(row(page, 'Idea 2')).toBeChecked()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(bar(page)).toContainText('1 selected')
+    await expect(button(page, 'Edit estimates')).toBeDisabled()
     // Rows stay where they were, so the next tap lands on the expected task.
     expect((await listRows(page).nth(1).boundingBox())!).toEqual(at)
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0)

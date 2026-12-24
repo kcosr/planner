@@ -281,6 +281,18 @@ button.globalFind svg.lucide {
 .catalogHead .icon {
   color: var(--sub);
 }
+/* Preserve the underlying filter, scroll position and unsent quick entry
+   while the estimate editor occupies this pane. */
+.planner > .catalog[inert] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.catalogHead .icon.editEstimates {
+  margin-left: auto;
+  min-width: 40px;
+  min-height: 40px;
+}
 .catalogHead h1 {
   letter-spacing: -0.04em;
   gap: 12px;

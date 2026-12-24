@@ -187,7 +187,7 @@ test('Add to top in Calendar and the existing-task picker only orders that date'
   ])
 })
 
-test('the Lists heading keeps only the pencil and New task uses the selected list', async ({
+test('the Lists heading has a pencil and timer, and New task uses the selected list', async ({
   page,
   planner,
 }, info) => {
@@ -205,7 +205,8 @@ test('the Lists heading keeps only the pencil and New task uses the selected lis
     expect(Math.abs(edit.y + edit.height / 2 - (title.y + title.height / 2))).toBeLessThan(1)
   }
   await expect(newTask).toBeVisible()
-  await expect(header.getByRole('button')).toHaveCount(1)
+  await expect(header.getByRole('button')).toHaveCount(2)
+  await expect(button(page, 'Edit estimates')).toBeDisabled()
   await checkPencil()
   await page.screenshot({ path: info.outputPath('lists-toolbar.png'), animations: 'disabled' })
   await newTask.click()
@@ -219,7 +220,8 @@ test('the Lists heading keeps only the pencil and New task uses the selected lis
   expect((await planner.state()).items).toMatchObject([{ title: 'Buy milk', list: errands.id, plans: [] }])
   await page.setViewportSize({ width: 384, height: 730 })
   await expect(button(page, 'New item')).toHaveClass(/fab/)
-  await expect(header.getByRole('button')).toHaveCount(1)
+  await expect(header.getByRole('button')).toHaveCount(2)
+  await expect(button(page, 'Edit estimates')).toBeEnabled()
   await checkPencil()
   await page.screenshot({ path: info.outputPath('lists-phone.png'), animations: 'disabled' })
 })

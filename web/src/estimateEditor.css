@@ -1,0 +1,249 @@
+.app:has(.estimateEditor) {
+  container: editorWindow / size;
+  position: relative;
+}
+.app:has(.estimateEditor) :is(.topbar, #library)[inert] {
+  opacity: 0.55;
+}
+.app:has(.estimateEditor) > :is(.plannerFault, .toast-region) {
+  bottom: calc(118px + env(safe-area-inset-bottom));
+}
+@container editorWindow (max-height: 490px) {
+  .topbar[inert] {
+    display: none;
+  }
+}
+.estimateEditor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  container: estimates / size;
+  font-variant-numeric: tabular-nums;
+}
+.estimateEditor:focus {
+  outline: none;
+}
+.estimateHeader,
+.estimateGroup,
+.estimateBar {
+  width: min(100%, 1060px);
+  margin-inline: auto;
+  padding-inline: clamp(12px, 3.4cqw, 42px);
+}
+.estimateHeader {
+  padding-top: clamp(10px, 2cqw, 24px);
+  padding-bottom: 6px;
+}
+.estimateHeader button {
+  min-height: 38px;
+  white-space: nowrap;
+}
+.estimateSummary {
+  margin-top: 4px;
+  gap: 8px;
+}
+.estimateSummary h2,
+.estimateSummary output {
+  font-size: 14px;
+  font-weight: 600;
+}
+.estimateSummary h2 {
+  gap: 6px;
+  color: var(--accent);
+}
+.estimateSummary button {
+  padding: 4px 2px;
+  gap: 3px;
+  font-size: 13px;
+}
+.estimateSummary button:not(.danger) {
+  color: var(--accent);
+}
+.estimateEditor .scroll {
+  border-block: 1px solid var(--line);
+  scroll-padding-block: 4px;
+}
+.estimateGroup h3 {
+  padding: 20px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.estimateRow {
+  min-height: 62px;
+  padding-block: var(--row-padding);
+  border-bottom: 1px solid var(--muted-line);
+}
+.estimateRow[data-selected='true'] {
+  margin-inline: -10px;
+  padding-inline: 10px;
+  background: var(--sel);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.estimateRow > .grow {
+  padding-block: 4px;
+}
+.estimateRow:has(input:enabled) > .grow {
+  cursor: pointer;
+}
+.estimateName {
+  font-family: var(--font-task);
+  font-size: var(--task-size);
+  font-weight: var(--task-weight);
+  line-height: var(--task-height);
+  white-space: pre-wrap;
+}
+.estimateName s {
+  color: var(--sub);
+}
+.estimateName svg.lucide {
+  color: var(--star);
+  margin-right: 5px;
+  vertical-align: -2px;
+  width: 14px;
+  height: 14px;
+}
+.estimateMeta {
+  gap: 2px 10px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.estimateMeta:not(:empty) {
+  margin-top: 3px;
+}
+.estimateTime {
+  color: var(--session);
+}
+.estimateCopy {
+  max-width: 100px;
+  overflow-wrap: anywhere;
+  color: var(--sub);
+}
+.estimateField {
+  position: relative;
+  flex: none;
+  width: 96px;
+}
+.estimateField input {
+  padding-right: 36px;
+  text-align: right;
+  min-height: 40px;
+  font-size: 16px;
+  font-weight: 550;
+}
+.estimateField span {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  transform: translateY(-50%);
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 400;
+  pointer-events: none;
+}
+.estimateField[data-edited='true'] input {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.estimateField[data-edited='true']::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 2px);
+  left: -9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.estimateField input[aria-invalid='true'] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.estimateBar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-block: 12px max(12px, env(safe-area-inset-bottom));
+}
+.estimateBar button {
+  min-height: 42px;
+  padding-inline: 10px;
+  min-width: 42px;
+}
+.estimateChoices {
+  gap: 6px;
+  flex: 1;
+}
+.estimateChoices button {
+  flex: 1;
+}
+.estimateChoices button[aria-pressed='true'],
+.estimateNext {
+  background: var(--sel);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.estimateNext {
+  width: 88px;
+}
+.estimateSteps span {
+  flex: 1;
+  min-width: 74px;
+  text-align: center;
+}
+@container estimates (max-width: 720px) {
+  .estimateBar {
+    flex-direction: column;
+    gap: 8px;
+    padding-block: 9px max(9px, env(safe-area-inset-bottom));
+  }
+  .estimateChoices,
+  .estimateSteps {
+    width: 100%;
+    flex: none;
+  }
+  .estimateChoices button {
+    min-width: 0;
+    padding-inline: 2px;
+  }
+}
+@container estimates (max-width: 520px) {
+  .estimateHeader .row {
+    gap: 4px;
+  }
+  .estimateSummary .muted {
+    visibility: hidden;
+    height: 0;
+  }
+  .estimateSummary output {
+    white-space: nowrap;
+  }
+  .estimateSteps {
+    gap: 6px;
+  }
+  .estimateSteps span {
+    min-width: 0;
+  }
+}
+@container estimates (max-width: 355px) {
+  .estimateSummary h2 svg,
+  .estimateSummary button svg {
+    display: none;
+  }
+}
+@container estimates (max-height: 420px) {
+  .estimateHeader {
+    padding-block: 2px;
+  }
+  .estimateSummary {
+    margin-top: 0;
+  }
+  .estimateBar {
+    gap: 4px;
+    padding-block: 4px max(4px, env(safe-area-inset-bottom));
+  }
+  .estimateBar button,
+  .estimateHeader button {
+    min-height: 34px;
+  }
+}

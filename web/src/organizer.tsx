@@ -31,6 +31,7 @@ import {
   SlidersHorizontal,
   Star,
   Sun,
+  Timer,
   Users,
   X,
 } from 'lucide-react'
@@ -72,6 +73,7 @@ import { usePreferences, type Field } from './preferences'
 import { isKept, useKeptLists } from './keepOnList'
 import { createdLabel, sortTasks, type Sort } from './listSort'
 import { SortButton, SortStatus } from './sortMenu'
+import type { EstimateScope } from './quickEstimates'
 import { markInsertion, useTaskDrag } from './taskDrag'
 import { taskLines } from './bulk'
 import { SelectionBar, SelectMark, useSelectable, type Selection } from './selection'
@@ -146,6 +148,8 @@ export type Organize = {
     added?: { draft?: string }
   }
   selection: Selection
+  estimating: boolean
+  editEstimates: (scope: EstimateScope, opener: HTMLButtonElement) => void
   group: Pick<Parameters<typeof SelectionBar>[0], 'items' | 'zone' | 'busy' | 'save'>
   /** Start selecting at a task that is on screen. */
   select: (i: Item) => void
@@ -989,6 +993,19 @@ export function filteredTasks(rows: Item[], filters: TaskFilter) {
   return rows.filter((i) => matches(i))
 }
 
+function EstimateButton({ o, disabled, scope }: { o: Organize; disabled: boolean; scope: () => EstimateScope }) {
+  return (
+    <IconButton
+      label="Edit estimates"
+      className="icon editEstimates"
+      disabled={disabled || o.group.busy || o.selection.active}
+      onClick={(e) => o.editEstimates(scope(), e.currentTarget)}
+    >
+      <Timer />
+    </IconButton>
+  )
+}
+
 export function TaskLists({ o, restoreFocus }: { o: Organize; restoreFocus: boolean }) {
   const viewKey = o.listKey
   const previous = o.listState.current
@@ -1067,6 +1084,7 @@ export function TaskLists({ o, restoreFocus }: { o: Organize; restoreFocus: bool
     <>
       <div
         className="scroll catalog"
+        inert={o.estimating}
         ref={scroll}
         onScroll={(e) => {
           o.listState.current.top = e.currentTarget.scrollTop
@@ -1103,6 +1121,15 @@ export function TaskLists({ o, restoreFocus }: { o: Organize; restoreFocus: bool
                   Clear tag
                 </button>
               )}
+              <EstimateButton
+                o={o}
+                disabled={!filtered.length}
+                scope={() => ({
+                  title: o.tag ? '#' + o.tag : o.selected,
+                  showSource: !named && settings.showListNames,
+                  groups: [{ rows: filtered.map((i) => ({ i })) }],
+                })}
+              />
             </div>
             <small>
               {o.tag ? 'Across matching lists · ' : ''}
@@ -1399,10 +1426,22 @@ export function DayAgenda({
   const selectable = useSelectable(entries.ref, o.selection, rows, singleKeys)
   return (
     <>
-      <div className="scroll catalog" data-remember-scroll={'agenda-' + date}>
+      <div className="scroll catalog" inert={o.estimating} data-remember-scroll={'agenda-' + date}>
         <div className="pageBody dayPage">
           <div className="row wrap catalogHead">
             <DayPicker date={date} choose={chooseDay} />
+            <EstimateButton
+              o={o}
+              disabled={noTasks}
+              scope={() => ({
+                title: name(date),
+                showSource,
+                groups: [
+                  { name: 'Day list', rows: daily },
+                  { name: 'On the calendar', rows: blocks },
+                ],
+              })}
+            />
           </div>
           {!selecting && planning}
           <div className="dayLayout">

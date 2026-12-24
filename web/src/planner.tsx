@@ -70,6 +70,7 @@ import { DisplayRequests, displayPlace, type DisplayTarget } from './display'
 import { Finder } from './finder'
 import { copyOf, createTasks, duplicateTask } from './bulk'
 import { BulkEntry } from './bulkEntry'
+import { QuickEstimates, type EstimateScope } from './quickEstimates'
 import { entryAttempt, type Sent, type SentEntry } from './attempt'
 import { DuplicateTask } from './duplicate'
 import { useSelection } from './selection'
@@ -526,6 +527,15 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [reminder, remind] = useState<{ alarm: Alarm; pick: boolean } | null>(null)
   const [duplicating, setDuplicating] = useState<string | null>(null)
   const [several, setSeveral] = useState<{ text: string; draft?: string; list?: string } | null>(null)
+  const [estimates, setEstimates] = useState<EstimateScope>()
+  const estimateBack = useRef<() => void>(null)
+  const estimateOpener = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!estimates && estimateOpener.current) {
+      estimateOpener.current.focus({ preventScroll: true })
+      estimateOpener.current = null
+    }
+  }, [estimates])
   const [added, setAdded] = useState<{ draft?: string }>()
   const [warn, warning] = useState<Update | null>(null)
   // Series and removal choices can also invoke an earlier render's save.
@@ -757,7 +767,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   // Android shares come from outside Planner. Don't silently inherit the
   // last tab's date, list, star or tags, or replace an existing draft.
   useAndroidShare(
-    busy,
+    busy || !!estimates,
     ({ title, url, notes }) => {
       close()
       setEdit({ fresh: true, shared: true, item: item(title, inboxOrFirst(lists), [], { url, notes }) })
@@ -968,10 +978,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       alert: alert ?? (metadataOnly ? undefined : trigger),
     }
     const finish = () => {
-      if (main === 'Day' && edit?.fresh && !edit.shared) setDayFilter(openTasks)
+      // An in-app reminder can open an editor over an estimate draft.
+      // Saving that reminder must leave the original view in place.
+      const follow = !edit?.shared && !estimates
+      if (main === 'Day' && edit?.fresh && follow) setDayFilter(openTasks)
       warning(null)
       close()
-      if (main === 'Lists' && !edit?.shared) listState.current.task = i.id
+      if (main === 'Lists' && follow) listState.current.task = i.id
       const savedItem = withCatalogTags(i)
       // Completing work is reason enough for it to leave a view of open tasks. A
       // repeating task stays open and leaves with the deadline it settled.
@@ -987,7 +1000,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         !(i.event && !i.plans.length) && !matches(savedItem, scope) && !(finishing && matches(unfinished, scope))
       if (hidden) message += hiddenNote(savedItem)
       else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
-      else if (!edit?.shared) {
+      else if (follow) {
         if (jump && target) calendar(i, target)
         else if (target && main === 'Calendar') show(target.day, target.start)
         else if (main === 'Lists') {
@@ -1679,6 +1692,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
   }
   const organizer: Organize = {
+    estimating: !!estimates,
+    editEstimates(scope, opener) {
+      visit.current++
+      estimateOpener.current = opener
+      setEstimates(scope)
+    },
     views,
     active: scope,
     activeId,
@@ -1873,7 +1892,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     mode,
     phoneMode,
   }
-  const endSelection = selection.active && screen !== 'sidebar' ? selection.clear : undefined
+  const endMode = estimates
+    ? () => estimateBack.current?.()
+    : selection.active && screen !== 'sidebar'
+      ? selection.clear
+      : undefined
   const [requestedSection, requestSection] = useState<DisplayTarget['section']>()
   const { rememberScroll, display, group } = useNavigation(
     catalog,
@@ -1886,7 +1909,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     () => {
       popup(screen === 'sidebar' ? null : 'sidebar')
     },
-    endSelection,
+    endMode,
     (r, restoreView) => {
       close()
       selectMain(r.main)
@@ -1929,6 +1952,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }, [requestedSection])
   // An alert can go stale at any time. Confirm it, then edit the latest records.
   const alertEdits = {
+    estimating: !!estimates,
     finish({ i, p, primary }: AlertWork, alarm: Alarm, whole?: boolean) {
       // The save checks this again. Another device can still handle it first.
       const alert = { id: alarm.id, at: alarm.at }
@@ -1962,7 +1986,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const finishEdit = () => notify('Finish the current edit before opening another item.')
   useEffect(() => {
     const showItem = async (event: Event) => {
-      if (document.querySelector('dialog[open]')) return finishEdit()
+      if (latest.current.estimating || document.querySelector('dialog[open]')) return finishEdit()
       const current = alertVisit()
       const id = (event as CustomEvent<string>).detail
       if (!(await refreshNotificationPlan())) return
@@ -2017,7 +2041,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
   }
   useAlertRequests(async ({ id, at, view }) => {
-    if (document.querySelector('dialog[open]')) return finishEdit()
+    if (estimates || document.querySelector('dialog[open]')) return finishEdit()
     const active = alertVisit()
     const alarm = await findAlarm(id, at, true)
     if (!alarm) return
@@ -2035,6 +2059,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.repeat) return
+      if (estimates) {
+        if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+          e.preventDefault()
+          estimateBack.current?.()
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') e.preventDefault()
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         if (screen === 'search') close()
@@ -2052,7 +2084,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         return
       }
       if (e.key === 'Escape') {
-        if (endSelection) endSelection()
+        if (endMode) endMode()
         else popup(null)
       }
       if (e.ctrlKey || e.metaKey || e.altKey || !settings.singleKeys) return
@@ -2305,7 +2337,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         lists={edit.fresh && !edit.shared ? (main === 'Lists' ? visibleLists : eligible) : lists}
         unschedule={detach}
         sessionActions={
-          edit.source?.start != null && !edit.newSession
+          edit.source?.start != null && !edit.newSession && !estimates
             ? () => {
                 const original = items.find((x) => x.id === edit.item.id)
                 if (!original || original.revision !== edit.item.revision)
@@ -2404,7 +2436,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   )
   return (
     <ShellLayout ref={sidebar.frame} toast={toast} message={notify}>
-      <header className="toolbar topbar">
+      <header className="toolbar topbar" inert={!!estimates}>
         <div className="brandline">
           <IconButton
             label="Toggle sidebar"
@@ -2472,7 +2504,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       <div className={sidebar.dragging ? 'workspace resizingSidebar' : 'workspace'}>
         {drawer && <button aria-label="Close sidebar" className="scrim" onClick={close} />}
         {sidebar.visible && (
-          <aside id="library" className={drawer ? 'overlay' : ''}>
+          <aside id="library" className={drawer ? 'overlay' : ''} inert={!!estimates}>
             {drawer && (
               <div className={drawerBadges ? 'row drawerHeader' : 'row'}>
                 {drawerBadges && badges ? badges : <h3 className="grow">Planner</h3>}
@@ -2530,7 +2562,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             </div>
           </aside>
         )}
-        {sidebar.separator}
+        {!estimates && sidebar.separator}
         <main className="planner" key={group}>
           {main === 'Lists' ? (
             <TaskLists key={listKey} o={organizer} restoreFocus={!drawer} />
@@ -2650,7 +2682,18 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               )}
             </>
           )}
-          {mobile && main !== 'Calendar' && !selection.active && (
+          {estimates && (
+            <QuickEstimates
+              scope={estimates}
+              items={items}
+              busy={busy}
+              back={estimateBack}
+              close={() => setEstimates(undefined)}
+              save={saveDraft}
+              notify={notify}
+            />
+          )}
+          {mobile && main !== 'Calendar' && !selection.active && !estimates && (
             <IconButton
               label={
                 main === 'Day' ? 'Add task to ' + (agendaDay === today ? 'Today' : name(agendaDay)) : 'New item'
@@ -2669,6 +2712,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           busy ||
           (!!screen && screen !== 'sidebar') ||
           sidebar.dragging ||
+          !!estimates ||
           selection.active ||
           quickSaves.drafts.length > 0
         }
@@ -2678,7 +2722,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         notify={notify}
       />
       <DialogNotice>{notice}</DialogNotice>
-      {mobile && !selection.active && destinations}
+      {mobile && !selection.active && !estimates && destinations}
       {modal}
       {rescheduling && (
         <Reschedule

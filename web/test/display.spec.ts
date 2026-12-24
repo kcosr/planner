@@ -417,6 +417,28 @@ test.describe('Checklist offers on mobile', () => {
     await expect(page.locator('.activeList')).toHaveText('Inbox')
   })
 
+  test('a display request waits even after a preset leaves estimate inputs unfocused', async ({
+    page,
+    planner,
+    agent,
+  }) => {
+    const list_id = (await planner.state()).lists[0].id
+    await planner.op('create_task', { list_id, title: 'Pack' })
+    await button(page, 'Edit estimates').tap()
+    await button(page, '15 minutes').tap()
+    await agent.show({ screen: 'day' }, 'offered')
+    await button(offer(page), 'Open').tap()
+    await expect(offer(page)).toContainText('Finish the current action first.')
+    await expect(page.getByRole('textbox', { name: 'Pack, minutes' })).toHaveValue('15')
+    await button(page, 'Save').tap()
+    await expect(page.getByRole('region', { name: 'Edit estimates' })).toHaveCount(0)
+    // An in-progress tap or a pending save also blocks an explicit Open.
+    await expect(button(page, 'Edit estimates')).toBeEnabled()
+    await expect(page.locator('.workspace :active')).toHaveCount(0)
+    await Promise.all([action(page, 'opened'), button(offer(page), 'Open').tap()])
+    await expect(page.locator('.dayPage')).toBeVisible()
+  })
+
   test('Open still protects a quick entry draft and selected tasks', async ({ page, planner, agent }) => {
     const list_id = (await planner.state()).lists[0].id
     const { id: task_id } = await planner.op('create_task', { list_id, title: 'Pack' })
