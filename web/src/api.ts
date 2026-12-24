@@ -18,15 +18,19 @@ export function endSession() {
   session.abort()
   session = new AbortController()
 }
-export async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown, options?: Pick<RequestInit, 'keepalive'>): Promise<T> {
   const { signal } = session
+  const payload = JSON.stringify(body)
   const result = await fetch(path, {
     signal,
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'X-Planner': '1', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-    body: JSON.stringify(body),
+    body: payload,
     cache: 'no-store',
     redirect: 'error',
+    // Large selections can still transfer while the tab is loaded, beyond
+    // the browser's 64 KiB budget for outstanding keepalive requests.
+    keepalive: options?.keepalive && new Blob([payload]).size <= 64 * 1024,
   })
   if (!signal.aborted && result.status === 401) {
     window.dispatchEvent(new Event('planner:unpaired'))

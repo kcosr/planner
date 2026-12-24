@@ -13,8 +13,8 @@ import { Check, CheckCheck, CheckCircle2, FolderInput, Hash, Sun, Undo2, X } fro
 import { IconButton } from './app/ui'
 import { useAttempt } from './attempt'
 import { finishTasks, selectionStatus } from './bulk'
-import type { Item } from './calendar'
-import { useFormDraft } from './store'
+import { iso, type Item } from './calendar'
+import { shareSelection, useFormDraft, useLibrary } from './store'
 import {
   CompleteTasks,
   completionMessage,
@@ -234,6 +234,16 @@ export function SelectionBar({
   const tasks = rows.filter((i) => selection.ids.has(i.id))
   const count = tasks.length
   const hidden = items.filter((i) => selection.ids.has(i.id)).length - count
+  const { sequence } = useLibrary()
+  useLayoutEffect(() => {
+    shareSelection({
+      tasks: tasks.map((i) => i.id),
+      day: day === undefined ? undefined : iso(day),
+      hidden_count: hidden,
+      generation: sequence,
+    })
+  })
+  useLayoutEffect(() => () => shareSelection(), [])
   const statuses = tasks.map((i) => selectionStatus(i, day))
   const reopen = count > 0 && statuses.every((s) => s.done)
   const review = statuses.some((s) => s.done === reopen && s.review)

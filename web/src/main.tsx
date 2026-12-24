@@ -11,8 +11,13 @@ import { start, useStore, dismissError } from './store'
 import './service.css'
 
 function Bootstrap() {
-  const { status, fault: serviceFault, alarmFault, offline, deadline, updated } = useStore()
-  const fault = serviceFault ?? alarmFault
+  const { status, fault: serviceFault, alarmFault, selectionWarning, offline, deadline, updated } = useStore()
+  const fault =
+    serviceFault ??
+    alarmFault ??
+    (selectionWarning
+      ? { message: 'Could not share selected tasks. Agents may see an earlier selection.', retry: undefined }
+      : undefined)
   const reload = updated && (
     <>
       <span>{new PlannerUpdated().message}</span>

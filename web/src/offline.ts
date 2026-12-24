@@ -12,6 +12,10 @@ const chunkSize = 32 * 1024
 const streams = /^\/read\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const pending = new Map<string, (message: Record<string, unknown>) => void>()
 const displays = new Set<(id: string | null) => void>()
+let selectionStatus: ((enabled: boolean, failed: boolean) => void) | undefined
+export function onPhoneSelection(callback: (enabled: boolean, failed: boolean) => void) {
+  selectionStatus = callback
+}
 export function onPhoneDisplay(callback: (id: string | null) => void) {
   displays.add(callback)
   return () => {
@@ -116,6 +120,8 @@ if (bundled && bridge) {
       for (const listener of displays) listener(message.display)
     } else if (message.event === 'display_clear') {
       for (const listener of displays) listener(null)
+    } else if (message.event === 'selection_status') {
+      selectionStatus?.(message.enabled === true, message.failed === true)
     } else if (message.event === 'changed') {
       for (const listener of changes) listener()
     } else if (message.event === 'alarm' && isAlarm(message.alarm)) {
