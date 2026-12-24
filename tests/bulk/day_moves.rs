@@ -211,3 +211,25 @@ async fn a_late_move_decision_cannot_move_another_date_of_the_same_routine() {
     assert!(plans.iter().any(|p| p.on_day_list(day(TO))));
     assert!(plans.iter().any(|p| p.on_day_list(day("2027-01-20"))));
 }
+
+#[tokio::test]
+async fn a_closed_task_or_a_settled_destination_stops_the_entire_move() {
+    let mut h = Harness::new().await;
+    let a = h.seed(task("Open", vec![plan(FROM, None)])).await;
+    let b = h
+        .seed(Item {
+            done: true,
+            ..task("Done", vec![plan(FROM, None)])
+        })
+        .await;
+    let c = h
+        .seed(Item {
+            plans: vec![plan(FROM, None)],
+            ..weekly("Already paid")
+        })
+        .await;
+    for (date, id) in [(TO, b), ("2027-01-16", c)] {
+        let entries = [entry(h.item(a), FROM), entry(h.item(id), FROM)];
+        h.reject(MOVE, json!({"entries":entries,"day":date}), "invalid_input");
+    }
+}

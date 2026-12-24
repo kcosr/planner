@@ -255,8 +255,16 @@ pub(super) fn move_day_entries(
         let item = &data.items[i];
         let old = &item.plans[j];
         let from = entry.occurrence.unwrap_or(old.day);
+        if item.done {
+            return Err(Error::invalid("Leave completed tasks out of the move."));
+        }
         if old.finished {
             return Err(Error::invalid("Reopen this occurrence before moving it."));
+        }
+        if time::settled(item, a.day) {
+            return Err(Error::invalid(
+                "Work on the destination date is already complete.",
+            ));
         }
         if from == a.day {
             return Err(Error::invalid("Choose a different date for the move."));

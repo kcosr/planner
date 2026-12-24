@@ -227,6 +227,8 @@ struct Task {
     /// Server task revision. Use as expected_task_revision on move_day_entries.
     revision: i64,
     title: String,
+    /// Whether the task itself is complete. Leave completed tasks out of Day moves.
+    done: bool,
     /// For Day selections, the untimed placement, including a routine's series ID.
     plan_id: Option<Uuid>,
     plan_revision: Option<i64>,
@@ -458,6 +460,7 @@ fn resolve(
         tasks.push(Task {
             task_id: *id,
             title: item.title.clone(),
+            done: item.done,
             revision: item.revision,
             plan_id: plan.map(|p| p.id),
             plan_revision: plan.map(|p| p.revision),
@@ -474,10 +477,10 @@ fn resolve(
     let repeated = left && capture.read.swap(true, Ordering::Relaxed);
     if uncertain
         || repeated
+        || (!explicit && last_active > Some(active))
         || (left
-            && (capture.at.with_timezone(&data.zone()).date_naive()
-                != Utc::now().with_timezone(&data.zone()).date_naive()
-                || (!explicit && last_active > Some(active))))
+            && capture.at.with_timezone(&data.zone()).date_naive()
+                != Utc::now().with_timezone(&data.zone()).date_naive())
     {
         reply.confirm = true;
         reply.message =

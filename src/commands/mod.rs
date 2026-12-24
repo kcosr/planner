@@ -340,7 +340,7 @@ commands! {
     delete checklist::delete_step(Edit) => "Permanently remove one checklist step. Keeps its task and the other steps.";
     write schedule::add_to_day_list(schedule::AddDay) => "Add a task to a day’s untimed list, defaulting to Today. Optionally repeat daily, weekly or monthly. Returns the same entry if already present. Never books time.";
     write schedule::move_day_entry(schedule::MoveDay) => "Move an untimed entry. For a series specify occurrence and scope. Keeps its clock reminder. A duplicate destination leaves both entries untouched.";
-    write bulk::move_day_entries(bulk::MoveDayEntries) -> bulk::DayMoves => "Move one Day entry per task to a common date, all or none, in the given order. Moves only the named occurrence of a series. Keeps clock reminders, deadlines and other plans. Also requires move_day_entry.";
+    write bulk::move_day_entries(bulk::MoveDayEntries) -> bulk::DayMoves => "Move one open Day entry per task to a common date, all or none, in the given order. Exclude completed tasks and finished entries. Moves only the named occurrence of a series. Keeps clock reminders, deadlines and other plans. Also requires move_day_entry.";
     write catalog::reorder_day_entry(catalog::DayPosition) => "Reorder an untimed Day entry on one date using the neighbor’s plan ID. For a series, specify occurrence. The series keeps its ID and its order on other dates.";
     write schedule::remove_from_day_list(schedule::RemovePlan) => "Remove an untimed entry, occurrence or series, retaining its task, deadline and all timed sessions.";
     write schedule::finish_day_entry(schedule::Finish) => "Check off one occurrence of a repeating Day entry. Pass occurrence on the series. The task and its deadline stay unchanged.";

@@ -240,6 +240,7 @@ async fn day_selection_requires_day_access_and_resolves_the_exact_routine_occurr
     assert!(row["occurrence_id"].is_null());
     assert_eq!(row["routine"], true);
     assert_eq!(row["finished"], true);
+    assert_eq!(row["done"], false);
     s.stop().await;
 }
 
@@ -384,5 +385,71 @@ async fn an_uncertain_read_cannot_make_the_same_departure_fresh_again() {
     let repeated = ok(read(&s, &credential, json!({"device":mobile.id}))).await;
     assert_eq!(repeated["tasks"], first["tasks"]);
     assert_eq!(repeated["confirm"], true);
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn an_older_live_selection_needs_confirmation_after_using_another_device() {
+    let (s, desk, mobile) = Service::owners().await;
+    let credential = agent(&s, &desk, ACCESS).await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let a = ok(s.write(&desk, "ops/create_task", &task(list, "Desk task"))).await;
+    let mut desktop = window(&s, &desk).await;
+    let first = source(&mut desktop).await;
+    let mut phone = window(&s, &mobile).await;
+    let second = source(&mut phone).await;
+    let answer = async {
+        let request = hint(&mut desktop).await;
+        report(
+            &s,
+            &desk,
+            json!({
+                "source":first,"action":"reply","sequence":1,"request_id":request,
+                "tasks":[a["id"]],"after":a["revision"]
+            }),
+        )
+        .await;
+        let request = hint(&mut phone).await;
+        report(
+            &s,
+            &mobile,
+            json!({
+                "source":second,"action":"reply","sequence":1,"request_id":request,"tasks":[]
+            }),
+        )
+        .await;
+    };
+    let (result, ()) = tokio::join!(ok(read(&s, &credential, json!({}))), answer);
+    assert_eq!(result["status"], "live");
+    assert_eq!(result["device"]["id"], desk.id);
+    assert_eq!(result["tasks"][0]["task_id"], a["id"]);
+    assert_eq!(result["confirm"], true);
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn a_closed_task_keeps_its_own_status_on_an_unchecked_day_entry() {
+    let (s, desk, _) = Service::owners().await;
+    let credential = agent(&s, &desk, &["get_selection", "list_tasks", "get_day_list"]).await;
+    let list = &s.state(&desk).await["lists"][0]["id"];
+    let task = ok(s.write(&desk, "ops/create_task", &task(list, "Paid bill"))).await;
+    let day = "2032-01-01";
+    let add = op(json!({"task_id":task["id"], "day":day}));
+    let entry = ok(s.write(&desk, "ops/add_to_day_list", &add)).await;
+    let finish = op(json!({"id":task["id"], "expected_revision":entry["item_revision"]}));
+    let closed = ok(s.write(&desk, "ops/complete_task", &finish)).await;
+    let token = source(&mut window(&s, &desk).await).await;
+    report(
+        &s,
+        &desk,
+        json!({
+            "source":token,"sequence":1,"action":"leave","tasks":[task["id"]],"day":day,
+            "after":closed["revision"]
+        }),
+    )
+    .await;
+    let result = ok(read(&s, &credential, json!({}))).await;
+    assert_eq!(result["tasks"][0]["finished"], false);
+    assert_eq!(result["tasks"][0]["done"], true);
     s.stop().await;
 }

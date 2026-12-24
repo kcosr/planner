@@ -35721,7 +35721,7 @@
       }
     },
     {
-      "description": "Move one Day entry per task to a common date, all or none, in the given order. Moves only the named occurrence of a series. Keeps clock reminders, deadlines and other plans. Also requires move_day_entry.",
+      "description": "Move one open Day entry per task to a common date, all or none, in the given order. Exclude completed tasks and finished entries. Moves only the named occurrence of a series. Keeps clock reminders, deadlines and other plans. Also requires move_day_entry.",
       "input_schema": {
         "$defs": {
           "DayEntry": {
@@ -44179,6 +44179,10 @@
           },
           "Task": {
             "properties": {
+              "done": {
+                "description": "Whether the task itself is complete. Leave completed tasks out of Day moves.",
+                "type": "boolean"
+              },
               "finished": {
                 "type": [
                   "boolean",
@@ -44230,7 +44234,8 @@
             "required": [
               "task_id",
               "revision",
-              "title"
+              "title",
+              "done"
             ],
             "type": "object"
           }

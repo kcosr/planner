@@ -60,7 +60,7 @@ Name the device and affected tasks. Ask before acting when `confirm` is true, th
 
 Each device reports its own selection. The most recently active browser tab takes over that pairing. An authorized request can ask the foreground window directly. When leaving Planner with selected rows, the device sends the selection once and withdraws it on return. There is no timer. The server holds the report in memory until it is replaced, withdrawn or cleared by a restart, device revocation or removal of the last eligible grant. Only returning to the app can refresh a missed handoff.
 
-On Lists, each row has `task_id`, `revision` and `title`. On Day, the result also gives the displayed `day` and each row’s `plan_id`, `plan_revision`, `occurrence_id`, `routine` and `finished`. For a routine, use `finish_day_entry` or `reopen_day_entry` to check or uncheck that date. A series needs `occurrence` set to the returned `day`. An already detached date has its own plan ID and a null `occurrence_id`. Completing the underlying task is a different action.
+On Lists, each row has `task_id`, `revision`, `title` and `done`. The `done` flag records completion of the whole task. On Day, the result also gives the displayed `day` and each row’s `plan_id`, `plan_revision`, `occurrence_id`, `routine` and `finished`. For a routine, use `finish_day_entry` or `reopen_day_entry` to check or uncheck that date. A series needs `occurrence` set to the returned `day`. An already detached date has its own plan ID and a null `occurrence_id`. Completing the underlying task is a different action.
 
 ## Move selected Day entries
 
@@ -86,7 +86,7 @@ Use `move_day_entries` to change the date of existing untimed entries. It also r
 }
 ```
 
-The move appends in request order and keeps the clock reminders, deadlines, timed sessions and other occurrences. Read the new IDs and revisions from `entries` in the response. Submit one open entry per task. A stale revision or another Day entry for the same task on the destination date stops the entire group. If a deadline warning occurs, get the owner’s decision and supply the returned `confirm_past_due` array with a new operation ID. If you confirm in stages, include earlier decisions for the same moves along with the latest ones. If delivery is uncertain, repeat the original request unchanged.
+The move appends in request order and keeps the clock reminders, deadlines, timed sessions and other occurrences. Read the new IDs and revisions from `entries` in the response. Submit one open entry per task. Leave out completed tasks (`done`) and checked routine entries (`finished`). A stale revision, an existing Day entry or work already completed on the destination date stops the entire group. If a deadline warning occurs, get the owner’s decision and supply the returned `confirm_past_due` array with a new operation ID. If you confirm in stages, include earlier decisions for the same moves along with the latest ones. If delivery is uncertain, repeat the original request unchanged.
 
 From Lists, `update_tasks` with `day` adds a Day entry and keeps existing dates. Ask which entry to move if the intended source date is unclear.
 
