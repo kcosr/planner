@@ -561,7 +561,7 @@ function MoreActions({ o, i, placement }: { o: Organize; i: Item; placement?: Pl
     <IconButton
       label={'Actions for ' + i.title + (placement?.start != null ? ' · ' + time(placement.start) : '')}
       aria-haspopup="menu"
-      onClick={(e) => o.more(i, { placement, anchor: e.currentTarget })}
+      onClick={(e) => o.more(i, { placement, anchor: e.currentTarget, orderFrom: placement ? 'Day' : 'Lists' })}
     >
       <Ellipsis />
     </IconButton>
@@ -965,6 +965,15 @@ function useTaskFocus(region: React.RefObject<HTMLDivElement | null>, rows: Item
   }
 }
 
+export function listRows({ items, selected, tag }: Organize) {
+  return items.filter((i) => listMatch(i, selected) && (!tag || i.tags.includes(tag)))
+}
+
+export function filteredTasks(rows: Item[], filters: TaskFilter) {
+  const matches = taskPredicate(filters)
+  return rows.filter((i) => matches(i))
+}
+
 export function TaskLists({ o }: { o: Organize }) {
   const viewKey = o.listKey
   const previous = o.listState.current
@@ -1003,20 +1012,11 @@ export function TaskLists({ o }: { o: Organize }) {
   const named = o.lists.includes(o.selected)
   const keptLists = useKeptLists()
   const { settings } = usePreferences()
-  const rows = useMemo(
-    () => o.items.filter((x) => listMatch(x, o.selected) && (!o.tag || x.tags.includes(o.tag))),
-    [o.items, o.selected, o.tag],
-  )
+  const rows = useMemo(() => listRows(o), [o.items, o.selected, o.tag])
   // Inviting a new task is no help when the view would hide it.
   const emptyInView = !rows.length && o.active.name !== 'Everything' && (named || !!o.capture.hidden)
   const active = rows.filter((x) => !x.done)
-  const filtered = useMemo(() => {
-    const matchesTask = taskPredicate(filters)
-    return sortTasks(
-      rows.filter((i) => matchesTask(i)),
-      sort,
-    )
-  }, [rows, filters, sort])
+  const filtered = useMemo(() => sortTasks(filteredTasks(rows, filters), sort), [rows, filters, sort])
   const selecting = o.selection.active
   const entries = useRows('.listTask', '.listTitle', [
     filtered,
@@ -1162,8 +1162,8 @@ export function TaskLists({ o }: { o: Organize }) {
                   .filter((p) => !p.finished)
                   .sort((a, b) => a.day - b.day)[0]
                 if (p) o.open(i, p)
-                else o.more(i)
-              } else o.more(i, { moveOnly: key === 'm' })
+                else o.more(i, { orderFrom: 'Lists' })
+              } else o.more(i, { orderFrom: 'Lists', moveOnly: key === 'm' })
             }}
           >
             {filtered.map((i) => (
@@ -1285,29 +1285,8 @@ function DayDetails({ i, entry, date }: { i: Item; entry?: Plan; date: number })
   )
 }
 
-export function DayAgenda({
-  o,
-  date,
-  chooseDay,
-  showSource,
-  taskFilter,
-  setTaskFilter,
-  planning,
-}: {
-  o: Organize
-  date: number
-  chooseDay: (date: number) => void
-  showSource: boolean
-  taskFilter: TaskFilter
-  setTaskFilter: (next: TaskFilter) => void
-  planning: ReactNode
-}) {
-  const entries = useRows('.agendaTask', '.listTitle')
-  const agenda = useRows('.agendaRow', '.agendaTitle')
-  const {
-    settings: { singleKeys, showTags, showEstimates },
-  } = usePreferences()
-  const all = plansFor(o.items, date, date)
+export function agendaRows(items: Item[], date: number, taskFilter: TaskFilter) {
+  const all = plansFor(items, date, date)
   const matchesTask = taskPredicate(taskFilter)
   // A skipped clock time can resolve after a later wall time. Use the same
   // order for the displayed rows and the session carrying the Day details.
@@ -1334,11 +1313,41 @@ export function DayAgenda({
     .filter(({ i, p }) => matchesTask(i, p))
     .sort((a, b) => Number(doneOn(a.i, a.p)) - Number(doneOn(b.i, b.p)) || planOrder(a.p, b.p))
   const rows = daily.map(({ i }) => i)
-  const completing = useTaskFocus(entries.ref, rows, o.selection.active)
   const isDone = (i: Item) => doneOn(i, dayEntries.get(i.id))
   const active = rows.filter((i) => !isDone(i))
   const completed = rows.filter(isDone)
   const group = (i: Item) => (isDone(i) ? completed : active)
+  return { blocks, firstSession, checkTarget, dayEntries, standalone, doneCount, daily, rows, group }
+}
+
+export function DayAgenda({
+  o,
+  date,
+  chooseDay,
+  showSource,
+  taskFilter,
+  setTaskFilter,
+  planning,
+}: {
+  o: Organize
+  date: number
+  chooseDay: (date: number) => void
+  showSource: boolean
+  taskFilter: TaskFilter
+  setTaskFilter: (next: TaskFilter) => void
+  planning: ReactNode
+}) {
+  const entries = useRows('.agendaTask', '.listTitle')
+  const agenda = useRows('.agendaRow', '.agendaTitle')
+  const {
+    settings: { singleKeys, showTags, showEstimates },
+  } = usePreferences()
+  const { blocks, firstSession, checkTarget, dayEntries, standalone, doneCount, daily, rows, group } = agendaRows(
+    o.items,
+    date,
+    taskFilter,
+  )
+  const completing = useTaskFocus(entries.ref, rows, o.selection.active)
   const drag = useTaskDrag(o.items, JSON.stringify([date, taskFilter.status, taskFilter.query]))
   const noTasks = !daily.length && !blocks.some(({ i }) => !i.event)
   const label = date === today ? 'Today' : name(date)
@@ -1367,7 +1376,7 @@ export function DayAgenda({
     else if (key === 's' || key === 'd') o.open(i, p)
     else if (key === 't') {
       if (!i.done && !todaysEntry(i)) o.today(i)
-    } else o.more(i, { placement: p, moveOnly: key === 'm' })
+    } else o.more(i, { placement: p, orderFrom: 'Day', moveOnly: key === 'm' })
   }
   const selecting = o.selection.active
   const selectable = useSelectable(entries.ref, o.selection, rows, singleKeys)

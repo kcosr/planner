@@ -130,6 +130,10 @@ type Interact = {
 }
 type Block = { i: Item; p: Plan }
 
+export function calendarRows(blocks: Block[], day: number) {
+  return blocks.filter(({ p }) => p.day === day && p.start === null).sort((a, b) => planOrder(a.p, b.p))
+}
+
 function calendarContext(actions: Interact, i: Item, p?: Plan) {
   return (e: ReactMouseEvent<HTMLElement>) => {
     const target = e.target as Element
@@ -928,8 +932,7 @@ export function Schedule({
       stops[0]
     slots.forEach((b) => markSlot(b, b === entry))
   })
-  const daily = (d: number) =>
-    blocks.filter(({ p }) => p.day === d && p.start === null).sort((a, b) => planOrder(a.p, b.p))
+  const daily = (d: number) => calendarRows(blocks, d)
   const vars = { '--days': days.length, '--slots': segments.length } as CSSProperties
   const hoursLabel = dragging && compact ? 'All hours open' : compact ? 'Show all hours' : 'Hide empty hours'
   const scrollKey = [active, days.length, mobile, pane, tight].join('-')
