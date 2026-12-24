@@ -6,7 +6,7 @@ Keep a personal backlog in **Lists**, plan one date at a time in **Day** and res
 
 ## Plan from your lists
 
-- **Sidebar.** On desktop, drag the right edge or focus it and press the left or right arrow. Double-click the edge to reset its width. Planner remembers your choice on this device. On a phone, use the button in the upper left to open the sidebar. Tap outside it to close it.
+- **Sidebar.** On desktop, drag the right edge or focus it and press the left or right arrow. Double-click the edge to reset its width. Planner remembers your choice on this device. On a phone, use the button in the upper left to open the sidebar. To pick a view and then a list without reopening the sidebar, turn on **Settings → This device → Keep sidebar open after selections**. Tap outside it or use **×** to close it.
 - **Unscheduled.** In Calendar, expand **Unscheduled** above the fixed sidebar controls to see the first 10 open tasks that have no plans. The count follows your active view and list selection. **Show more** reveals 10 more at a time. Use **+** even when collapsed. Planner remembers whether you left the section open on this device.
 - **Keep on list.** Some tasks never need a date, such as a reading list. Open **⋯ → Keep on list** on one task, or edit a list and turn on **Keep tasks on this list**. Those tasks leave Calendar’s **Unscheduled** section and its count. They stay in Lists, search and saved views, and you can still schedule them.
 - **List colors.** In **Lists**, open a list and tap the pencil. Choose a color under **List color** and tap **Save**. Choose **Automatic** to follow the theme again.
@@ -58,7 +58,7 @@ To use a trusted LAN, pass `--listen 0.0.0.0:4180` to `serve` and visit the mach
 
 ## Connect an agent
 
-Use **Devices and agents** to issue an individual agent credential. Connect a Streamable HTTP client to `/mcp` using that bearer credential. Read-only access is the default. Choose read/write or grant individual tools, including separate permissions for deleting lists and saved views. In **Custom**, grant [Show on my device](docs/commands.md#show-on-my-device) separately to let an agent navigate one visible Planner screen. Enable [Read selected tasks](docs/commands.md#read-selected-tasks) separately to let an agent work on tasks selected in Lists or Day. The CLI uses `PLANNER_URL` and `PLANNER_TOKEN`.
+Use **Devices and agents** to issue an individual agent credential. Connect a Streamable HTTP client to `/mcp` using that bearer credential. Read-only access is the default. Choose read/write or grant individual tools, including separate permissions for deleting lists and saved views. In **Custom**, grant [Show on my device](docs/commands.md#show-on-my-device) separately to let an agent navigate one visible Planner screen. With `get_task` access it can also open a task’s checklist for you to check off steps. Enable [Read selected tasks](docs/commands.md#read-selected-tasks) separately to let an agent work on tasks selected in Lists or Day. The CLI uses `PLANNER_URL` and `PLANNER_TOKEN`.
 
 ```sh
 target/release/planner tools

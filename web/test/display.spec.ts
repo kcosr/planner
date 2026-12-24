@@ -347,6 +347,102 @@ test('a task opens by ID outside the selected list and a later offer protects it
   expect((await planner.state()).items[0].title).toBe('Review new layout')
 })
 
+test('a checklist opens outside the selected list and only checking a step changes the task', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  const { id: list_id } = await planner.op('create_list', { name: 'Travel' })
+  const { id: task_id } = await planner.op('create_task', {
+    list_id,
+    title: 'Pack for the trip',
+    checklist: [{ title: 'Check passport' }],
+  })
+  await button(page, 'Inbox').press('Enter')
+  const before = (await planner.state()).items
+  await agent.show({ screen: 'checklist', task_id })
+  const panel = page.getByRole('dialog', { name: 'Checklist' })
+  await expect(panel).toContainText('Pack for the trip')
+  const step = panel.getByLabel('Check passport')
+  await expect(step).not.toBeChecked()
+  expect((await planner.state()).items).toEqual(before)
+  await step.check()
+  await button(panel, 'Done').click()
+  await expect(panel).toHaveCount(0)
+  await expect(page.locator('.activeList')).toHaveText('Inbox')
+  const [task] = (await planner.state()).items
+  expect(task.checklist[0].done).toBe(true)
+  expect(task.done).toBe(false)
+})
+
+test('an empty checklist opens the task editor ready for its first step', async ({ page, planner, agent }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { list_id, title: 'Plan the trip' })
+  await agent.show({ screen: 'checklist', task_id })
+  const editor = page.getByRole('dialog')
+  await expect(editor.getByLabel('Title', { exact: true })).toHaveValue('Plan the trip')
+  await expect(editor.getByLabel('New step')).toBeFocused()
+  expect((await planner.state()).items[0].checklist).toEqual([])
+})
+
+test.describe('Checklist offers on mobile', () => {
+  test.use({ isMobile: true, hasTouch: true, viewport: { width: 384, height: 780 } })
+
+  test('Open dismisses a sidebar left open after selecting a list', async ({ page, planner, agent }) => {
+    const list_id = (await planner.state()).lists[0].id
+    const { id: task_id } = await planner.op('create_task', {
+      list_id,
+      title: 'Plan the trip',
+      checklist: [{ title: 'Book the train' }],
+    })
+    await button(page, 'Toggle sidebar').tap()
+    await button(page, 'Settings').tap()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('checkbox', { name: 'Keep sidebar open after selections' }).check()
+    await expect.poll(async () => (await planner.state()).settings.keepSidebarOpen).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(settings).toHaveCount(0)
+    await button(page, 'Toggle sidebar').tap()
+    await button(page, 'Inbox').tap()
+    await expect(page.locator('.activeList')).toHaveText('Inbox')
+    await agent.show({ screen: 'checklist', task_id }, 'offered')
+    await expect(offer(page)).toContainText('Checklist')
+    await expect(button(page, 'Dismiss sidebar')).toBeVisible()
+    await Promise.all([action(page, 'opened'), button(offer(page), 'Open').tap()])
+    const panel = page.getByRole('dialog', { name: 'Checklist' })
+    await expect(panel.getByLabel('Book the train')).toBeVisible()
+    await button(panel, 'Done').tap()
+    await expect(panel).toHaveCount(0)
+    await expect(button(page, 'Dismiss sidebar')).toHaveCount(0)
+    await expect(page.locator('.activeList')).toHaveText('Inbox')
+  })
+
+  test('Open still protects a quick entry draft and selected tasks', async ({ page, planner, agent }) => {
+    const list_id = (await planner.state()).lists[0].id
+    const { id: task_id } = await planner.op('create_task', { list_id, title: 'Pack' })
+    const draft = quickEntry(page)
+    await draft.fill('Print tickets')
+    await button(page, 'Toggle sidebar').tap()
+    await agent.show({ screen: 'checklist', task_id }, 'offered')
+    const open = button(offer(page), 'Open')
+    await open.tap()
+    await expect(offer(page)).toContainText('Add or clear the new task first.')
+    await expect(draft).toHaveValue('Print tickets')
+    await button(page, 'Toggle sidebar').tap()
+    await draft.clear()
+    await button(page, 'Actions for Pack').tap()
+    await page.getByRole('menuitem', { name: 'Select tasks' }).tap()
+    const selection = page.getByRole('toolbar', { name: 'Selected tasks' })
+    await expect(selection).toContainText('1 selected')
+    await button(page, 'Toggle sidebar').tap()
+    await open.tap()
+    await expect(offer(page)).toContainText('Finish the current action first.')
+    await expect(button(page, 'Dismiss sidebar')).toBeVisible()
+    await expect(selection).toContainText('1 selected')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+})
+
 test('quick entry blocks a switch and a revoked agent cannot open a pending offer', async ({ page, agent }) => {
   const draft = quickEntry(page)
   await draft.fill('Print tickets')
@@ -447,6 +543,33 @@ for (const during of ['idle', 'editing', 'revoked', 'switching'] as const) {
     },
   )
 }
+
+phoneTest(
+  'phone waits for a new step before opening a checklist and Back closes it',
+  async ({ page, phone, planner, request }) => {
+    const agent = await register(page, planner, request)
+    const screen = phone.page
+    await screen.setViewportSize({ width: 380, height: 800 })
+    const list_id = (await planner.state()).lists[0].id
+    const { id: task_id } = await planner.op('create_task', { list_id, title: 'Pack' })
+    await phone.open(true)
+    const deliver = await phone.watchDisplay()
+    await planner.op('create_step', { task_id, title: 'Find passport' })
+    const reply = agent.send({ device: 'Phone', screen: 'checklist', task_id })
+    await deliver()
+    await expect.poll(() => phone.refreshes).toBe(1)
+    expect(phone.snapshot.items[0].checklist).toEqual([])
+    await expect(screen.getByRole('dialog')).toHaveCount(0)
+    await phone.pull()
+    const panel = screen.getByRole('dialog', { name: 'Checklist' })
+    await expect(panel.getByLabel('Find passport')).toBeVisible()
+    await expect.poll(() => phone.displayActions.at(-1)).toBe('opened')
+    expect(['sent', 'opened']).toContain((await reply).status)
+    expect(await screen.evaluate(() => window.plannerBack?.())).toBe(true)
+    await expect(panel).toHaveCount(0)
+    expect(phone.network).toEqual([])
+  },
+)
 
 phoneTest(
   'phone opens an agent filter after syncing its new source lists',

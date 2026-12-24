@@ -12,7 +12,7 @@ import './display.css'
 
 export type DisplayTarget = {
   seq: number
-  screen: 'lists' | 'day' | 'calendar' | 'task'
+  screen: 'lists' | 'day' | 'calendar' | 'task' | 'checklist'
   view_id?: string
   filter?: RawFilter
   list_id?: string
@@ -71,7 +71,7 @@ export function displayPlace(
 
 type Request = { id: string; expires: number }
 type Offer = { request: Request; target: DisplayTarget; opening?: boolean; hint?: string }
-const screens = { lists: 'Lists', day: 'Day', calendar: 'Calendar', task: 'Task details' }
+const screens = { lists: 'Lists', day: 'Day', calendar: 'Calendar', task: 'Task details', checklist: 'Checklist' }
 
 function report(id: string, action: 'opened' | 'dismiss' | 'unavailable') {
   // Receipts are best effort. Never enqueue them in the plan's offline edits.
@@ -81,12 +81,14 @@ function report(id: string, action: 'opened' | 'dismiss' | 'unavailable') {
 export function DisplayRequests({
   catalog,
   busy,
+  drawerOpen,
   visit,
   open,
   notify,
 }: {
   catalog: Pick<Snapshot, 'lists' | 'tags'>
   busy: boolean
+  drawerOpen: boolean
   visit: RefObject<number>
   open: (target: DisplayTarget) => boolean
   notify: (text: string) => void
@@ -95,9 +97,9 @@ export function DisplayRequests({
   const active = useRef<Request>(undefined)
   const activity = useRef(0)
   const timeout = useRef<number>(undefined)
-  const latest = useRef({ busy, open })
+  const latest = useRef({ busy, drawerOpen, open })
   useLayoutEffect(() => {
-    latest.current = { busy, open }
+    latest.current = { busy, drawerOpen, open }
   })
   function clear() {
     clearTimeout(timeout.current)
@@ -108,7 +110,12 @@ export function DisplayRequests({
     if (document.querySelector('dialog')) return 'Finish the current dialog first.'
     if (document.querySelector<HTMLInputElement>('.entryInput input')?.value)
       return 'Add or clear the new task first.'
-    if (latest.current.busy || document.querySelector('.dragGhost, [data-native-drag], .workspace :active'))
+    // Offer while browsing the sidebar. An explicit Open may dismiss it.
+    if (
+      (!explicit && latest.current.drawerOpen) ||
+      latest.current.busy ||
+      document.querySelector('.dragGhost, [data-native-drag], .workspace :active')
+    )
       return 'Finish the current action first.'
     if (!explicit && document.activeElement?.matches('input, textarea, select, [contenteditable]'))
       return 'Finish editing first.'

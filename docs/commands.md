@@ -15,6 +15,7 @@ planner call show_on_device '{"device":"Desktop","screen":"calendar","date":"tom
 planner call show_on_device '{"screen":"day","section":"overdue"}'
 planner call show_on_device '{"screen":"lists","view":"Work","tag":"Ops","status":"all"}'
 planner call show_on_device '{"screen":"task","task_id":"956418f5-bd1d-4ca2-b262-bbe539e87dbb"}'
+planner call show_on_device '{"device":"Pixel","screen":"checklist","task_id":"956418f5-bd1d-4ca2-b262-bbe539e87dbb"}'
 ```
 
 Use a pairing name or UUID. Omit `device` if only one paired device has Planner visible. If the result is `choose_device`, ask the owner to choose from `choices` and use the chosen ID in a new request. An unavailable device receives nothing later. With multiple visible windows on one pairing, only the most recently connected window receives the request.
@@ -24,11 +25,14 @@ Use a pairing name or UUID. Omit `device` if only one paired device has Planner 
 | `lists` | Optionally narrow by `tag`. Set `query` for text or `status` to `open` (default), `completed` or `all`. |
 | `day` | Accepts the same text and status filters. Expand `section` with `due`, or with `overdue` or `missed` today. |
 | `calendar` | Keep the device's layout or set `mode` to `day` or `week`. |
-| `task` | Supply only `task_id` for the destination. Requires `get_task`. |
+| `task` | Open task details. Supply only `task_id` for the destination. Requires `get_task`. |
+| `checklist` | Open the steps inside one task. Supply only `task_id` for the destination. Requires `get_task`. |
+
+Use `get_task` with a unique exact title or search with `list_tasks` to find the task UUID. If the task has no steps, `checklist` opens the editor at **Checklist**. Either destination counts as `opened`. To show a list named “Packing”, use `"screen":"lists","list":"Packing"`.
 
 For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) or `tomorrow` in Planner’s zone.
 
-**Omitting both `view` and `filter` starts from Everything.** Repeat any filter you want to keep in a follow-up. On Lists, Day and Calendar, use `list` for one home list. Set either `view` for a built-in or saved view, or `filter` for [custom rules](time.md#custom-filters) in that window. The owner can edit, clear or save the rules. The request itself creates no saved view.
+**On Lists, Day and Calendar, omitting both `view` and `filter` starts from Everything.** Repeat any filter you want to keep in a follow-up. Use `list` for one home list. Set either `view` for a built-in or saved view, or `filter` for [custom rules](time.md#custom-filters) in that window. The owner can edit, clear or save the rules. The request itself creates no saved view.
 
 - Use exact names or UUIDs. Only `view` needs `list_views`. List references need `list_lists`. Tag references and `untagged: true` need `list_tags`. A top-level `list` or `tag` may narrow the results if the rules allow it. Use `Unscheduled` on Lists without a source list.
 - Supply at least one active rule in `filter`. Use a nonempty `lists` array for fixed sources. Omit it for all current and future lists, optionally hiding some with `exclude_lists`. Leave at least one list available. Omit `all_lists`, which belongs to [saved view commands](#manage-lists-and-saved-views).
@@ -279,6 +283,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 13 adds `checklist` to [`show_on_device`](#show-on-my-device). If only this screen is `unavailable`, reload the browser tab or install the matching APK.
 - Catalog version 12 adds [`get_selection`](#read-selected-tasks) and [`move_day_entries`](#move-selected-day-entries). Reload older browser tabs and install the matching APK to share selections and manage the new Custom permission.
 - Catalog version 11 removes `exception_id` from `reorder_day_entry`. [Reordering a routine](#repeat-an-untimed-day-entry) now keeps the date in its series.
 - Catalog version 10 replaces `show_view` with [`show_on_device`](#show-on-my-device) and adds `filter`. Existing Custom grants migrate automatically. Update scripts and allowlists to the new name. Reload open browser tabs and update the Android app to receive requests.

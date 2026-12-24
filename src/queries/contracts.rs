@@ -55,7 +55,8 @@ choices!(Screen {
     Lists,
     Day,
     Calendar,
-    Task
+    Task,
+    Checklist
 });
 choices!(RowStatus {
     Open,

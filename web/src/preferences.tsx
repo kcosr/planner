@@ -72,6 +72,7 @@ type Prefs = {
   showListNames: boolean
   showTags: boolean
   showEstimates: boolean
+  keepSidebarOpen: boolean
   singleKeys: boolean
   addToTop: boolean
   confirmDayRemoval: boolean
@@ -90,6 +91,7 @@ const initial: Prefs = {
   showListNames: true,
   showTags: true,
   showEstimates: false,
+  keepSidebarOpen: false,
   singleKeys: true,
   addToTop: false,
   confirmDayRemoval: confirmTaps,
@@ -631,7 +633,15 @@ function ServerBackup() {
 }
 
 type SettingLink = 'fields' | 'shortcuts' | 'appearance' | 'access' | 'reminders'
-const deviceToggles = ['compact', 'showListNames', 'showTags', 'showEstimates', 'singleKeys', 'addToTop'] as const
+const deviceToggles = [
+  'compact',
+  'showListNames',
+  'showTags',
+  'showEstimates',
+  'keepSidebarOpen',
+  'singleKeys',
+  'addToTop',
+] as const
 export function PlanningPreferences({ close, open }: { close: () => void; open: (key: SettingLink) => void }) {
   const { settings, patch } = usePreferences()
   const [invalid, explain] = useState(false)
@@ -759,6 +769,8 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
         {local('showTags', 'Show tags')}
         {local('showEstimates', 'Show estimates')}
         <small>These labels apply to Lists and Day. List names stay hidden when you filter to one list.</small>
+        {local('keepSidebarOpen', 'Keep sidebar open after selections')}
+        <small>Choose views, lists and filters in the sidebar. Tap outside it or use × when you’re done.</small>
         {local('addToTop', 'Add to top')}
         <small>
           Remember this choice for new tasks, quick entry and Add to Today. Timed entries stay in time order.

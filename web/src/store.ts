@@ -677,6 +677,7 @@ const preferenceLabels: Record<string, string> = {
   showListNames: 'Show list names',
   showTags: 'Show tags',
   showEstimates: 'Show estimates',
+  keepSidebarOpen: 'Keep sidebar open after selections',
   addToTop: 'Add to top',
   confirmDayRemoval: 'Day list removal confirmation',
   confirmUnschedule: 'Unscheduling confirmation',

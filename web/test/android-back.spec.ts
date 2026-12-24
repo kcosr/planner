@@ -87,6 +87,26 @@ test('Back protects a draft and a manually opened sidebar also hands Back to And
   expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
 })
 
+test('a retained Calendar sidebar hands Back to Android but closes on a date tap', async ({ page, planner }) => {
+  await planner.op('create_list', { name: 'Weekend' })
+  await button(page, 'Toggle sidebar').tap()
+  await button(page, 'Settings').tap()
+  await page.getByRole('checkbox', { name: 'Keep sidebar open after selections' }).check()
+  await expect.poll(async () => (await planner.state()).settings.keepSidebarOpen).toBe(true)
+  await back(page)
+  await tab(page, 'Calendar').tap()
+  await back(page)
+  const side = page.getByRole('complementary')
+  await button(side, 'Weekend').tap()
+  await expect(page.locator('.activeList')).toHaveText('Weekend')
+  await expect(button(side, 'Weekend')).toBeFocused()
+  expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
+  await button(side, 'All lists').tap()
+  await expect(page.locator('.activeList')).toHaveCount(0)
+  await side.locator('.monthGrid button.today').tap()
+  await expect(side).toHaveCount(0)
+})
+
 test('Back ends a task selection before it opens the sidebar', async ({ page, planner }) => {
   const list_id = (await planner.state()).lists[0].id
   await planner.op('create_task', { list_id, title: 'Water plants' })

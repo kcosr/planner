@@ -200,6 +200,151 @@ test('keyboard focus follows remaining unscheduled tasks and returns to the empt
 test.describe('Phone', () => {
   test.use({ isMobile: true, hasTouch: true, viewport: { width: 384, height: 730 } })
 
+  async function keepSidebarOpen(page: Page) {
+    await (await sidebarButton(page, 'Settings')).tap()
+    const option = page.getByRole('checkbox', { name: 'Keep sidebar open after selections' })
+    await expect(option).not.toBeChecked()
+    await option.check()
+    await expect(option).toBeChecked()
+    await page.keyboard.press('Escape')
+  }
+
+  test('the drawer can stay open across view, list, shortcut and tag taps until dismissed', async ({
+    page,
+    planner,
+  }) => {
+    const list = await planner.op('create_list', { name: 'Travel' })
+    const tag = await planner.op('create_tag', { name: 'errands' })
+    await planner.op('create_task', { list_id: list.id, title: 'Buy tickets', tags: [tag.id] })
+    await planner.op('create_view', { name: 'Holidays', all_lists: true })
+    for (let i = 0; i < 14; i++) await planner.op('create_list', { name: 'Project ' + i })
+    const side = page.getByRole('complementary')
+    const row = (name: string) => button(side, name)
+    await (await sidebarButton(page, 'Travel')).tap()
+    await expect(side).toHaveCount(0)
+    await keepSidebarOpen(page)
+    await tab(page, 'Day').tap()
+    await (await sidebarButton(page, 'All lists')).tap()
+    await row('Focus').tap()
+    await expect(row('Focus')).toHaveAttribute('aria-pressed', 'true')
+    await row('Holidays').tap()
+    await expect(row('Holidays')).toHaveAttribute('aria-pressed', 'true')
+    const travel = row('Travel')
+    await travel.scrollIntoViewIfNeeded()
+    const before = (await travel.boundingBox())!
+    await travel.tap()
+    await expect(page.locator('.activeList')).toHaveText('Travel')
+    await expect(travel).toBeFocused()
+    expect(Math.abs((await travel.boundingBox())!.y - before.y)).toBeLessThan(2)
+    await page.touchscreen.tap(before.x + 20, before.y + before.height * 1.5)
+    await expect(page.locator('.activeList')).toHaveText('Project 0')
+    await row('Starred').tap()
+    await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+    await expect(row('Starred')).toBeFocused()
+    await row('All tasks').tap()
+    const errands = side.locator('.tagShelf button').filter({ hasText: 'errands' })
+    await errands.tap()
+    await expect(errands).toHaveAttribute('aria-current', 'page')
+    await page.touchscreen.tap(372, 300)
+    await expect(side).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.locator('.entries .listTitle')).toHaveText(['Buy tickets'])
+    await page.setViewportSize({ width: 900, height: 500 })
+    await (await sidebarButton(page, 'Everything')).tap()
+    await row('Dismiss sidebar').tap()
+    await expect(side).toHaveCount(0)
+  })
+
+  test('view rows stay in place when badges wrap or clear at the top of a short sidebar', async ({
+    page,
+    planner,
+  }) => {
+    await planner.op('create_view', { name: 'Holidays', all_lists: true })
+    await page.setViewportSize({ width: 384, height: 900 })
+    await keepSidebarOpen(page)
+    await (await sidebarButton(page, 'Holidays')).tap()
+    const side = page.getByRole('complementary')
+    const inbox = button(side, 'Inbox')
+    const before = (await inbox.boundingBox())!
+    await inbox.tap()
+    await expect(page.locator('.activeList')).toHaveText('Inbox')
+    expect(Math.abs((await inbox.boundingBox())!.y - before.y)).toBeLessThan(2)
+    await button(side, 'Dismiss sidebar').tap()
+    const everything = await sidebarButton(page, 'Everything')
+    await expect(side.locator('.sidebarScroll')).toHaveJSProperty('scrollTop', 0)
+    const position = (await everything.boundingBox())!
+    await everything.tap()
+    await expect(everything).toHaveAttribute('aria-pressed', 'true')
+    await page.touchscreen.tap(position.x + 40, position.y + position.height / 2)
+    await expect(everything).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.activeList')).toHaveText('Inbox')
+  })
+
+  test('returning from Day to the same shortcut keeps focus in the open sidebar', async ({ page, planner }) => {
+    const list_id = (await planner.state()).lists[0].id
+    await planner.op('create_task', { list_id, title: 'Book train' })
+    await keepSidebarOpen(page)
+    await page.locator('.entries .listTitle').focus()
+    await tab(page, 'Day').tap()
+    const shortcut = await sidebarButton(page, 'All tasks')
+    await shortcut.tap()
+    await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
+    await expect(shortcut).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('tapping the current list again does not undo later scrolling on sync', async ({ page, planner }) => {
+    for (let i = 0; i < 16; i++) await planner.op('create_list', { name: 'Project ' + i })
+    await keepSidebarOpen(page)
+    const selected = await sidebarButton(page, 'Project 9')
+    await selected.tap()
+    await expect(selected).toHaveAttribute('aria-current', 'page')
+    await selected.tap()
+    const pane = page.locator('.sidebarScroll')
+    await pane.evaluate((el) => el.scrollTo(0, 0))
+    await planner.op('create_list', { name: 'Weekend' })
+    await expect(button(pane, 'Weekend')).toBeVisible()
+    await expect(pane).toHaveJSProperty('scrollTop', 0)
+  })
+
+  test('only a custom filter started in the drawer returns there on Apply or Save as view', async ({
+    page,
+    planner,
+  }) => {
+    await planner.op('create_list', { name: 'Work' })
+    for (let i = 0; i < 14; i++) await planner.op('create_list', { name: 'Project ' + i })
+    await keepSidebarOpen(page)
+    const side = page.getByRole('complementary')
+    const editor = page.getByRole('dialog', { name: 'Custom filter', exact: true })
+    await (await sidebarButton(page, 'Custom filter…')).tap()
+    await button(editor, 'Everything except').tap()
+    await button(editor, 'Work').tap()
+    await button(editor, 'Apply').tap()
+    await expect(button(side, 'Work')).toHaveCount(0)
+    const hidden = button(side, '1 list hidden')
+    await hidden.tap()
+    await button(editor, 'Apply').tap()
+    await expect(hidden).toBeInViewport()
+    await button(page, 'Edit custom filter · Except Work').tap()
+    await button(editor, 'Apply').tap()
+    await expect(side).toHaveCount(0)
+    await (await sidebarButton(page, '1 list hidden')).tap()
+    await button(editor, 'Save as view').tap()
+    const name = page.getByRole('dialog', { name: 'Save as view', exact: true })
+    await name.getByLabel('View name').fill('Weekend')
+    await button(name, 'Save view').tap()
+    await expect(button(side, 'Weekend')).toHaveAttribute('aria-pressed', 'true')
+    await hidden.tap()
+    await button(editor, 'Reset').tap()
+    await button(editor, 'Apply').tap()
+    await expect(button(side, 'Everything')).toBeFocused()
+    await button(side, 'Custom filter…').tap()
+    await expect(editor).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(side).toHaveCount(0)
+  })
+
   test('the phone toolbar leaves tab names to the bottom navigation', async ({ page, planner }) => {
     await planner.op('create_list', { name: 'Travel' })
     const header = page.locator('.topbar')
