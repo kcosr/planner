@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { dayEntry, fromISO, type View } from '../src/calendar.ts'
+import { estimateChanged, updateEstimates, validEstimate } from '../src/estimates.ts'
 import { createdLabel, sortTasks } from '../src/listSort.ts'
 import { commandsFor, library, type Snapshot } from '../src/records.ts'
 
@@ -126,6 +127,38 @@ test('a task estimate is omitted on unrelated edits and cleared only by an expli
   assert.equal(steps()[0].arguments.estimate_minutes, null)
   value.estimateMinutes = 1440
   assert.equal(steps()[0].arguments.estimate_minutes, 1440)
+})
+test('quick estimates guard only changed tasks and preserve unrelated updates', () => {
+  const raw = data()
+  raw.items[0].estimate_minutes = 15
+  const ui = library(raw)
+  const first = ui.items.find((i) => i.id === 'first')!
+  const second = ui.items.find((i) => i.id === 'second')!
+  assert.equal(estimateChanged(first, '015'), false)
+  assert.equal(estimateChanged(second, ''), false)
+  for (const text of ['0', '1441', '1.5', '-5', '1e2', ' ']) assert.equal(validEstimate(text), false)
+  const build = updateEstimates(
+    new Map([
+      [first, ''],
+      [second, '1440'],
+    ]),
+  )
+  Object.assign(raw.items[0], { revision: 12, title: 'New title' })
+  const save = () => commandsFor(raw, ui, { build })
+  assert.deepEqual(save(), {
+    guard: [
+      { id: 'first', revision: 12 },
+      { id: 'second', revision: 6 },
+    ],
+    steps: [
+      { name: 'update_task', arguments: { id: 'first', expected_revision: 12, estimate_minutes: null } },
+      { name: 'update_task', arguments: { id: 'second', expected_revision: 6, estimate_minutes: 1440 } },
+    ],
+  })
+  raw.items[1].estimate_minutes = 25
+  assert.throws(save, /changed elsewhere/)
+  raw.items.splice(1, 1)
+  assert.throws(save, /changed elsewhere/)
 })
 test('renaming a list never rewrites tasks or views linked by ID', () => {
   const raw = data(),

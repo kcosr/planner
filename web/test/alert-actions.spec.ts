@@ -103,6 +103,47 @@ test('Finish on a card ends one occurrence and keeps the series and its deadline
   expect((await overrides(page, planner)).map((a) => a.day)).toEqual([day(2), day(3), day(4)])
 })
 
+test('scheduling from a reminder leaves an estimate draft and its original list in place', async ({
+  page,
+  planner,
+}) => {
+  const work = await task(planner, { title: 'File report', due: day(2) })
+  await planner.op('set_reminder', {
+    id: work.id,
+    expected_revision: (await work.read()).revision,
+    source: 'deadline',
+    when_due: 'day_before',
+  })
+  const when = (await overrides(page, planner))[0].at
+  await page.clock.install({ time: new Date(when - 60000) })
+  await page.clock.pauseAt(new Date(when - 2000))
+  const loaded = schedule(page)
+  await page.reload()
+  await loaded
+  await button(page, 'Edit estimates').click()
+  const field = page.getByRole('textbox', { name: 'File report, minutes' })
+  await field.fill('45')
+  await page.clock.fastForward(3000)
+  await cards(page).getByRole('button', { name: 'More…' }).click()
+  await options(page)
+    .getByRole('button', { name: /^Plan time for this/ })
+    .click()
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Schedule…/ })
+    .click()
+  await button(page, 'Add to Calendar').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.schedule')).toHaveCount(0)
+  await expect(field).toHaveValue('45')
+  await cards(page).getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await expect(cards(page)).toHaveCount(0)
+  await button(page, 'Save').click()
+  await expect(page.locator('.listTask')).toHaveCount(1)
+  await expect(field).toHaveCount(0)
+  expect(await work.read()).toMatchObject({ estimate_minutes: 45, plans: [{ day: day(1) }] })
+})
+
 test('a repeating Day reminder completes only that date and leaves the task open', async ({ page, planner }) => {
   const work = await task(planner, { title: 'Replace cat water' })
   const entry = await planner.op('add_to_day_list', {
@@ -248,6 +289,30 @@ test('Complete on a monthly deadline advances it once and names the next date', 
   expect(saved.done).toBeFalsy()
   expect(saved.completions).toMatchObject([{ due: day(0), completed_on: day(0), next_due: saved.due }])
   expect(saved.due!.slice(0, 7) > day(0).slice(0, 7)).toBe(true)
+})
+
+test('an appointment card can open over estimates without offering a view switch', async ({ page, planner }) => {
+  const work = await task(planner, { title: 'Pack' })
+  const id = randomUUID()
+  await planner.op('create_event', {
+    id,
+    list_id: (await work.read()).list,
+    title: 'Studio visit',
+    day: day(1),
+    start: '14:00',
+  })
+  await remindAtStart(planner, id)
+  await deliver(page, at(1, '14:00'))
+  await button(page, 'Edit estimates').press('Enter')
+  const field = page.getByRole('textbox', { name: 'Pack, minutes' })
+  await field.fill('15')
+  await cards(page)
+    .getByRole('button', { name: /^Studio visit/ })
+    .click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(button(page, 'Actions for Studio visit')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveValue('15')
 })
 
 test('an appointment offers every quick time but no completion', async ({ page, planner }) => {

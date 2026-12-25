@@ -35,6 +35,7 @@ import { useDuplicateLinks, type DuplicateActions } from './duplicateLink'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { joinNote, trimUrl, webLink } from './links'
 import { useFormDraft, useLibrary, type FormDraft } from './store'
+import { estimateChoices, validMinutes } from './estimates'
 import { nameKey } from './catalogNames'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
@@ -300,7 +301,6 @@ function resumeChanges(sent: Item, draft: Item, saved: Item) {
 }
 
 const tagKey = (tag: string) => nameKey(tag.trim().replace(/^#/, ''))
-const estimateChoices = [5, 15, 30, 45, 60, 90]
 
 // Keep a proposed session within the chosen day, including late grid slots.
 function estimatedSlot(start: number, minutes: number) {
@@ -1682,9 +1682,6 @@ export function Details({
       )}
     </>
   )
-}
-function validMinutes(value: number) {
-  return Number.isInteger(value) && value >= 1 && value <= 1440
 }
 function Length({ p, estimate, edit }: { p: Plan; estimate?: number; edit: (v: Partial<Plan>) => void }) {
   return (

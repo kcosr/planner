@@ -9,6 +9,11 @@ const go = (p: Page, name: string) => button(p.getByRole('navigation', { name: '
 const estimate = (p: Page) => p.getByRole('combobox', { name: 'Estimated effort', exact: true })
 const duration = (p: Page) => p.getByRole('combobox', { name: 'Duration', exact: true })
 const editor = (p: Page) => p.getByRole('dialog')
+async function customEstimate(page: Page, minutes: number) {
+  await estimate(page).selectOption('custom')
+  await editor(page).getByRole('spinbutton', { name: 'Minutes', exact: true }).fill(String(minutes))
+}
+
 async function calendar(page: Page) {
   await go(page, 'Calendar')
   await button(page.getByRole('group', { name: 'Calendar range' }), 'Day').click()
@@ -25,12 +30,12 @@ test('a task keeps its custom effort through edits and duplication until explici
   const choices = estimate(page)
   await expect(choices.locator('option')).toHaveText([
     'None',
+    '1 min',
     '5 min',
     '15 min',
     '30 min',
     '45 min',
     '60 min',
-    '90 min',
     'Custom…',
   ])
   await choices.selectOption('custom')
@@ -168,7 +173,7 @@ test('Schedule and Find free time use the estimate while explicit and saved sess
   const state = async () => (await planner.state()).items.find((i) => i.id === task.id)!
   expect(await state()).toMatchObject({ estimate_minutes: 15, plans: [{ start: 600, minutes: 45 }] })
   await page.locator('.blockItem').filter({ hasText: 'Call' }).click()
-  await estimate(page).selectOption('90')
+  await customEstimate(page, 90)
   await expect(duration(page)).toHaveValue('45')
   await button(page, 'More options').click()
   await button(editor(page), 'Add session').click()
@@ -187,7 +192,7 @@ test('Calendar slots and Day conversion fit estimated work before midnight witho
   await calendar(page)
   const late = page.locator('.emptySlot[data-minute="1410"]')
   await late.click()
-  await estimate(page).selectOption('90')
+  await customEstimate(page, 90)
   await expect(duration(page)).toHaveValue('90')
   await expect(editor(page).getByLabel('Starts', { exact: true })).toHaveValue('22:30')
   await button(page, 'Appointment').click()
@@ -258,17 +263,17 @@ test('correcting estimated effort restores the chosen slot after a midnight adju
   const form = editor(page)
   const starts = form.getByLabel('Starts', { exact: true })
   await form.getByLabel('Title').fill('Study')
-  await estimate(page).selectOption('90')
+  await customEstimate(page, 90)
   await expect(starts).toHaveValue('22:30')
   await estimate(page).selectOption('30')
   await expect(starts).toHaveValue('23:00')
-  await estimate(page).selectOption('90')
+  await customEstimate(page, 90)
   await estimate(page).selectOption('')
   await expect(starts).toHaveValue('23:00')
   await expect(duration(page)).toHaveValue('60')
 
   await starts.fill('23:15')
-  await estimate(page).selectOption('90')
+  await customEstimate(page, 90)
   await expect(starts).toHaveValue('22:30')
   await estimate(page).selectOption('15')
   await expect(starts).toHaveValue('23:15')
@@ -276,8 +281,7 @@ test('correcting estimated effort restores the chosen slot after a midnight adju
   await form.getByLabel('Planned date').fill(day(1))
   await button(form, 'Find free time').click()
   await expect(starts).toHaveValue('09:00')
-  await estimate(page).selectOption('custom')
-  await form.getByRole('spinbutton', { name: 'Minutes', exact: true }).fill('1440')
+  await customEstimate(page, 1440)
   await expect(starts).toHaveValue('00:00')
   await estimate(page).selectOption('15')
   await expect(starts).toHaveValue('09:00')
