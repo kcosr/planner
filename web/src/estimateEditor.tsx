@@ -343,7 +343,7 @@ export function EstimateEditor({
               key={n}
               disabled={locked}
               className="border"
-              aria-label={n + ' minutes'}
+              aria-label={n === 1 ? '1 minute' : n + ' minutes'}
               aria-pressed={minutes === n}
               onClick={() => fill(String(n))}
             >
