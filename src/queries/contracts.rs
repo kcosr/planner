@@ -1,5 +1,6 @@
 //! Public JSON contracts. Collection rows keep stable source IDs, with occurrence
 //! IDs on schedules so callers can edit a series or one selected date.
+use crate::model::EstimateFilter;
 use crate::time::{Completion, DueRepeat};
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
@@ -121,6 +122,17 @@ pub(super) struct Browse {
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
+// The flattened Filter already denies unknown fields, including those
+// passed through to its own flattened estimate conditions.
+#[schemars(deny_unknown_fields)]
+pub(super) struct ViewQuery {
+    /// Day agenda only. True returns timed sessions and appointments. False returns Day list tasks with no work session on the same date, even when a different date has one. Requires list_sessions to check for absent sessions. Omit for both. Defaults to today's agenda.
+    pub has_time_slot: Option<bool>,
+    #[serde(flatten)]
+    pub filter: Filter,
+}
+
+#[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Filter {
     /// Saved or built-in view by UUID or exact name. Use list to filter by home list.
@@ -154,16 +166,12 @@ pub(super) struct Filter {
     pub starred: Option<bool>,
     /// Whether a task is kept on its list, individually or through the whole list. Calendar's Unscheduled section shows open tasks with placement none and keep_on_list false.
     pub keep_on_list: Option<bool>,
-    /// Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date.
+    /// Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions.
     pub status: Option<Status>,
     /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
     pub checklist: Option<ChecklistState>,
-    /// Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.
-    #[schemars(range(min = 1, max = 1440))]
-    pub min_estimate_minutes: Option<i32>,
-    /// Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.
-    #[schemars(range(min = 1, max = 1440))]
-    pub max_estimate_minutes: Option<i32>,
+    #[serde(flatten)]
+    pub estimate: EstimateFilter,
     /// Only tasks or sessions with a matching timed session on the selected dates.
     pub session_status: Option<SessionStatus>,
     /// Whether a task is incomplete with a deadline before today's local date.
@@ -278,6 +286,10 @@ pub(super) struct ViewInfo {
     pub untagged: bool,
     /// Matches items with a repeating placement or deadline.
     pub recurring: bool,
+    /// True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.
+    pub has_time_slot: Option<bool>,
+    #[serde(flatten)]
+    pub estimate: EstimateFilter,
     pub unscheduled: bool,
     pub default_layout: Layout,
     pub default_dated_layout: Layout,

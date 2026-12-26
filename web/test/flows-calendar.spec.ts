@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { test, expect, scheduleTask, type Planner } from './fixture'
-import { at, iso, fromISO, nextMonth } from '../src/calendar'
+import { at, iso, fromISO, monday, nextMonth } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -37,7 +37,8 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   const pane = (name: string) => display.getByRole('button', { name, exact: true })
   const fraction = () => list.evaluate((el) => el.getBoundingClientRect().height / el.parentElement!.clientHeight)
   await expect(pane('Both')).toHaveAttribute('aria-pressed', 'true')
-  await expect(rows.locator('.task')).toHaveCount(1)
+  await expect(grid.locator('.blockItem')).toContainText('Dishes')
+  await expect(rows.locator('.task')).toHaveCount(0)
   expect(await fraction()).toBeLessThan(0.2)
   for (const name of [
     'Breakfast',
@@ -54,7 +55,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   ]) {
     await create(planner, name, date)
   }
-  await expect(rows.locator('.task')).toHaveCount(12)
+  await expect(rows.locator('.task')).toHaveCount(11)
   expect(await fraction()).toBeCloseTo(0.5, 2)
   const scroll = await grid.evaluate((el) => el.scrollTop)
   await page.screenshot({ path: info.outputPath('both-384.png'), animations: 'disabled' })
@@ -63,6 +64,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   expect(await grid.evaluate((el) => el.scrollTop)).toBe(scroll)
   await pane('Day list').click()
   await expect(grid).toBeHidden()
+  await expect(rows.locator('.task')).toHaveCount(12)
   await expect(button(page, 'Hide empty hours')).toBeHidden()
   await expect(button(page, 'Week')).toBeVisible()
   expect(await fraction()).toBeCloseTo(1, 2)
@@ -87,7 +89,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
       other.getByRole('group', { name: 'Calendar display' }).getByRole('button', { name: 'Both' }),
     ).toHaveAttribute('aria-pressed', 'true')
     await expect(other.locator('.timeViewport')).toBeVisible()
-    await expect(other.locator('.dayTasks.today .task')).toHaveCount(12)
+    await expect(other.locator('.dayTasks.today .task')).toHaveCount(11)
     await other.screenshot({ path: info.outputPath('both-desktop.png'), animations: 'disabled' })
   } finally {
     await other.close()
@@ -106,7 +108,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   await page.screenshot({ path: info.outputPath('schedule-384.png'), animations: 'disabled' })
   await go(page, 'Lists')
   await page.locator('.dayBadge button').first().click()
-  await expect(rows.locator('.task')).toHaveCount(12)
+  await expect(rows.locator('.task')).toHaveCount(11)
   await expect(pane('Both')).toHaveAttribute('aria-pressed', 'true')
   expect((await planner.state()).settings.calendarPane).toBe('Schedule')
 })
@@ -266,18 +268,24 @@ test('320px Week keeps Add clear of grip and pans when dragging to the edge', as
   expect(r.height).toBeGreaterThan(132)
   const before = await target.evaluate((el) => el.scrollTop)
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  // Auto-scroll begins after 180 ms at the edge. Control elapsed time so
+  // a slow round trip to the browser can't turn a crossing into a hold.
+  const now = Date.now()
+  await page.clock.install({ time: new Date(now - 10000) })
+  await page.clock.pauseAt(new Date(now))
   await page.mouse.down()
   try {
-    // Crossing the upper edge on the way to a slot must not shift that slot.
     await page.mouse.move(r.x + r.width - 60, r.y + 10)
-    await page.evaluate(
-      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-    )
+    await page.clock.runFor(160)
     expect(await target.evaluate((el) => el.scrollTop)).toBe(before)
     await page.mouse.move(r.x + r.width - 60, r.y + r.height - 10, { steps: 4 })
-    await expect.poll(() => target.evaluate((el) => el.scrollTop)).toBeGreaterThan(before)
+    await page.clock.runFor(160)
+    expect(await target.evaluate((el) => el.scrollTop)).toBe(before)
+    await page.clock.runFor(96)
+    expect(await target.evaluate((el) => el.scrollTop)).toBeGreaterThan(before)
     await page.keyboard.press('Escape')
   } finally {
+    await page.clock.resume()
     await page.mouse.up()
   }
   await expect(page.locator('.dragGhost')).toHaveCount(0)
@@ -701,4 +709,106 @@ test('a second Day list needs another date and preserves the first reminder and 
   expect(plans).toContainEqual(expect.objectContaining({ day: iso(date), start: null, alert: '08:30' }))
   expect(plans).toContainEqual(expect.objectContaining({ day: iso(date + 3), start: null }))
   expect(plans).toContainEqual(expect.objectContaining({ day: iso(date), start: 540 }))
+})
+
+test('short sessions stay legible on a phone and use the same ruler for dragging and folded hours', async ({
+  page,
+  planner,
+}, info) => {
+  await page.setViewportSize({ width: 384, height: 840 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const day = iso(today())
+  for (const [title, start, minutes] of [
+    ['Find headset', '09:15', 1],
+    ['Update registration sticker', '09:16', 1],
+    ['Water plants', '09:17', 5],
+    ['Clean bathroom', '09:22', 10],
+    ['Dishes', '09:32', 15],
+    ['Book oil change', '09:47', 1],
+    ['Laundry', '10:00', 5],
+  ] as const) {
+    const task_id = await create(planner, title)
+    await planner.op('schedule_session', { task_id, day, start, minutes })
+  }
+  await go(page, 'Calendar')
+  await button(page, 'Schedule').click()
+  const blocks = page.locator('.linkedBlock')
+  await expect(blocks).toHaveCount(7)
+  async function check() {
+    const boxes = await blocks.evaluateAll((els) =>
+      els.map((el) => {
+        const { top, bottom, height } = el.getBoundingClientRect()
+        const text = el.querySelector('.eventTitle')!.getBoundingClientRect()
+        return { top, bottom, height, fits: text.top >= top && text.bottom <= bottom }
+      }),
+    )
+    for (const [index, b] of boxes.entries()) {
+      expect(b.height).toBeGreaterThanOrEqual(43.9)
+      expect(b.fits).toBe(true)
+      if (index) expect(b.top - boxes[index - 1].bottom).toBeGreaterThanOrEqual(3.9)
+    }
+    expect(boxes[4].height).toBeGreaterThan(boxes[0].height)
+    const ten = await page.locator('.emptySlot[data-minute="600"]').boundingBox()
+    expect(boxes.at(-1)!.top).toBeCloseTo(ten!.y + 2, 0)
+  }
+  await check()
+  await page.screenshot({ path: info.outputPath('fit-day.png') })
+  // The 10:00–10:05 block consumes most of this half hour. Aim at
+  // 10:10 in the unstretched part, which still snaps down to 10:00.
+  const source = (await blocks.first().boundingBox())!
+  const last = (await blocks.last().boundingBox())!
+  await page.mouse.move(source.x + 70, source.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(last.x + 60, last.y + last.height + 8, { steps: 4 })
+  await expect(page.locator('.dragGhost')).toContainText('10 AM')
+  await page.mouse.move(last.x + 60, last.y + last.height + 20)
+  await expect(page.locator('.dragGhost')).toContainText('10:15 AM')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await button(page, 'Hide empty hours').click()
+  await expect(page.locator('.gapReveal').first()).toBeVisible()
+  await check()
+  await page.screenshot({ path: info.outputPath('fit-folded.png') })
+})
+
+test('Week shares one ruler across dates, keeps the clock aligned and shows folded labels after panning', async ({
+  page,
+  planner,
+}) => {
+  await page.setViewportSize({ width: 384, height: 800 })
+  const day = today()
+  const other = day === monday(day) + 6 ? day - 1 : day + 1
+  await page.clock.setFixedTime(new Date(iso(day) + 'T09:16:00Z'))
+  async function book(d: number, start: string, minutes: number) {
+    const task_id = await create(planner, 'Task ' + d + ' ' + start)
+    await planner.op('schedule_session', { task_id, day: iso(d), start, minutes })
+  }
+  await book(day, '09:15', 1)
+  await book(day, '09:16', 1)
+  await book(other, '09:16', 30)
+  await page.reload()
+  await go(page, 'Calendar')
+  await button(page, 'Schedule').click()
+  await button(page, 'Week').click()
+  const clock = page.locator('.nowLine')
+  await expect(page.locator('.hourLabels b')).toHaveText('9:16 AM')
+  const blocks = page.locator('.blockItem[data-minute="556"]')
+  async function aligned() {
+    const y = (await clock.boundingBox())!.y
+    for (const b of await blocks.all()) expect((await b.boundingBox())!.y).toBeCloseTo(y + 2, 0)
+    return y
+  }
+  await expect(blocks).toHaveCount(2)
+  const y = await aligned()
+  // A sync can add a short block above the viewport on another date.
+  await book(other, '07:00', 1)
+  await expect(page.locator('.blockItem')).toHaveCount(4)
+  expect(Math.abs((await aligned()) - y)).toBeLessThanOrEqual(1)
+  await button(page, 'Hide empty hours').click()
+  const viewport = page.locator('.timeViewport')
+  await viewport.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth
+  })
+  await expect(page.locator('.gapReveal span').first()).toBeInViewport({ ratio: 0.99 })
+  await aligned()
 })

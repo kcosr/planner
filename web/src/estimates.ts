@@ -1,7 +1,7 @@
 import type { Item } from './calendar.ts'
 import type { Build, Step } from './records.ts'
 
-export const estimateChoices = [1, 5, 15, 30, 45, 60]
+export const estimateChoices = [1, 5, 10, 15, 30, 60]
 
 export function validMinutes(value: number) {
   return Number.isInteger(value) && value >= 1 && value <= 1440

@@ -877,6 +877,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -896,6 +903,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -1649,6 +1681,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -1668,6 +1707,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -2905,6 +2969,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -2924,6 +2995,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -3677,6 +3773,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -3696,6 +3799,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -4933,6 +5061,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -4952,6 +5087,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -5705,6 +5865,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -5724,6 +5891,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -6279,7 +6471,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -6289,7 +6481,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -6304,6 +6496,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -6382,7 +6579,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -7291,6 +7488,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -7310,6 +7514,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -8063,6 +8292,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -8082,6 +8318,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -8637,7 +8898,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -8647,7 +8908,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -8662,6 +8923,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -8740,7 +9006,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -9649,6 +9915,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -9668,6 +9941,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -10015,7 +10313,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -10025,7 +10323,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -10040,6 +10338,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -10118,7 +10421,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -11027,6 +11330,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -11046,6 +11356,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -11799,6 +12134,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -11818,6 +12160,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -12373,7 +12740,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -12383,7 +12750,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -12398,6 +12765,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -12476,7 +12848,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -13385,6 +13757,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -13404,6 +13783,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -14157,6 +14561,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -14176,6 +14587,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -14731,7 +15167,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -14741,7 +15177,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -14756,6 +15192,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -14834,7 +15275,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -15743,6 +16184,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -15762,6 +16210,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -16515,6 +16988,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -16534,6 +17014,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -17089,7 +17594,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -17099,7 +17604,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -17114,6 +17619,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -17192,7 +17702,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -18101,6 +18611,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -18120,6 +18637,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -18873,6 +19415,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -18892,6 +19441,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -19447,7 +20021,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -19457,7 +20031,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -19472,6 +20046,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -19550,7 +20129,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -20459,6 +21038,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -20478,6 +21064,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -20631,7 +21242,7 @@
       }
     },
     {
-      "description": "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+      "description": "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use has_time_slot to see only the timed or untimed side of Day. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
       "input_schema": {
         "$defs": {
           "ChecklistState": {
@@ -20774,6 +21385,13 @@
               "null"
             ]
           },
+          "has_time_slot": {
+            "description": "Day agenda only. True returns timed sessions and appointments. False returns Day list tasks with no work session on the same date, even when a different date has one. Requires list_sessions to check for absent sessions. Omit for both. Defaults to today's agenda.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "item_id": {
             "description": "Filter by source task or event ID.",
             "format": "uuid",
@@ -20825,7 +21443,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -20835,7 +21453,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -20850,6 +21468,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -20928,7 +21551,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -20990,7 +21613,7 @@
             ]
           }
         },
-        "title": "Filter",
+        "title": "ViewQuery",
         "type": "object"
       },
       "kind": "read",
@@ -21837,6 +22460,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -21856,6 +22486,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -22203,7 +22858,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -22213,7 +22868,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -22228,6 +22883,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -22306,7 +22966,7 @@
                 "type": "null"
               }
             ],
-            "description": "Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date."
+            "description": "Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions."
           },
           "tags_all": {
             "default": [],
@@ -23215,6 +23875,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -23234,6 +23901,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -26577,7 +27269,7 @@
       }
     },
     {
-      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged and recurring.",
+      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged, recurring, has_time_slot and task estimate filters.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -26610,6 +27302,13 @@
             "description": "Show only starred items.",
             "type": "boolean"
           },
+          "has_time_slot": {
+            "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": [
@@ -26626,8 +27325,33 @@
             },
             "type": "array"
           },
+          "max_estimate_minutes": {
+            "description": "Inclusive maximum task estimate. Set both bounds equal for an exact match.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Inclusive minimum task estimate. Use 1 for any estimate. Excludes blank estimates.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate.",
+            "type": "boolean"
           },
           "no_upcoming": {
             "default": false,
@@ -27235,6 +27959,13 @@
             "description": "Show only starred items.",
             "type": "boolean"
           },
+          "has_time_slot": {
+            "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -27247,6 +27978,31 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "max_estimate_minutes": {
+            "description": "Inclusive maximum task estimate. Set both bounds equal for an exact match.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Inclusive minimum task estimate. Use 1 for any estimate. Excludes blank estimates.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate.",
+            "type": "boolean"
           },
           "no_upcoming": {
             "default": false,
@@ -43780,7 +44536,7 @@
       }
     },
     {
-      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including has_time_slot, min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. On Day, add has_time_slot at the top level to show only timed or untimed rows. Repeat filters on follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
       "input_schema": {
         "$defs": {
           "CalendarMode": {
@@ -43815,6 +44571,13 @@
                 "description": "Show only starred items.",
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "lists": {
                 "description": "Include only these lists by exact name or UUID. Omit for all lists. Requires list_lists.",
                 "items": {
@@ -43822,6 +44585,31 @@
                 },
                 "minItems": 1,
                 "type": "array"
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "default": false,
@@ -43926,6 +44714,13 @@
               }
             ],
             "description": "Custom rules for Lists, Day or Calendar. Supply at least one rule and omit view.\nOmitting both view and filter starts from Everything. Repeat the filter on follow-ups."
+          },
+          "has_time_slot": {
+            "description": "Day only, without section. True shows timed work sessions and appointments. False shows Day list tasks without a work session on that date. Omit for both. Combine with view or filter and repeat on follow-ups.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "list": {
             "description": "Source list name or UUID, optionally inside the view or filter. Requires list_lists.",
@@ -44328,5 +45123,5 @@
       }
     }
   ],
-  "version": 13
+  "version": 17
 }

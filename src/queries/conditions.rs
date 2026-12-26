@@ -15,12 +15,23 @@ impl ViewInfo {
             (self.focus, " starred only"),
             (self.overdue, " overdue"),
             (self.no_upcoming, " no upcoming plan"),
+            (self.has_time_slot == Some(true), " has time slot"),
+            (self.has_time_slot == Some(false), " no time slot"),
             (self.untagged, " untagged"),
             (self.recurring, " recurring"),
+            (self.estimate.missing, " no estimate"),
         ] {
             if active {
                 out.push_str(words);
             }
+        }
+        match (self.estimate.min, self.estimate.max) {
+            (Some(min), Some(max)) if min == max => out.push_str(&format!(" {min} min")),
+            (Some(min), Some(max)) => out.push_str(&format!(" {min}–{max} min")),
+            (Some(1), None) => out.push_str(" has estimate"),
+            (Some(min), None) => out.push_str(&format!(" {min} min or more")),
+            (None, Some(max)) => out.push_str(&format!(" {max} min or less")),
+            (None, None) => {}
         }
         match self.due_within_days {
             Some(0) => out.push_str(" due today"),
@@ -40,8 +51,8 @@ impl Catalog<'_> {
         i.done || self.history(i).is_some_and(|h| h.contains(day))
     }
 
-    // On Agenda a session stands in for the same date's hidden Day row.
-    // Its task check follows that routine, independently of session.finished.
+    // Day checks each timed session separately. A checked routine on the
+    // same date cannot hide another unfinished session.
     pub fn placement_done(
         &self,
         i: &Item,
@@ -49,12 +60,7 @@ impl Catalog<'_> {
         day: NaiveDate,
         layout: Option<Layout>,
     ) -> bool {
-        p.routine() && p.finished
-            || self.done_on(i, day)
-            || (layout == Some(Layout::Agenda)
-                && !i.event
-                && p.start.is_some()
-                && self.routine_checked(i.id, day))
+        self.done_on(i, day) || p.finished && (p.routine() || layout == Some(Layout::Agenda))
     }
 
     pub fn next_unsettled(&self, i: &Item, from: NaiveDate) -> Option<NaiveDate> {
@@ -83,12 +89,20 @@ impl Catalog<'_> {
     fn first_unsettled(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
         let mut from = p.day;
         loop {
-            let day = time::next_occurrence(p, from).filter(|day| *day <= self.today)?;
+            let day = time::next_occurrence(p, from)?;
             from = self.next_unsettled(i, day)?;
             if from == day {
                 return Some(day);
             }
         }
+    }
+
+    // A past slot still belongs to the task until the occurrence is settled.
+    pub fn unfinished_slot(&self, i: &Item) -> bool {
+        !i.done
+            && i.plans
+                .iter()
+                .any(|p| p.start.is_some() && !p.finished && self.first_unsettled(i, p).is_some())
     }
 
     pub fn first_missed(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
@@ -141,6 +155,7 @@ impl Catalog<'_> {
         // Deadlines to meet and plans to make belong to open tasks.
         let open_task = !i.event && !i.done;
         v.includes(i)
+            && view.estimate.matches(i)
             && (!view.has_deadline() || open_task && time::deadline_matches(view, i, self.today))
             && (!view.no_upcoming || open_task && self.no_upcoming(i))
             && (!view.untagged || i.tags.is_empty())
@@ -159,7 +174,11 @@ impl Catalog<'_> {
         if view.untagged || view.tag_ids().next().is_some() {
             self.ctx.require("list_tags")?
         }
-        if view.has_deadline() || view.no_upcoming || view.recurring && !events {
+        if view.has_deadline()
+            || view.no_upcoming
+            || view.estimate.active()
+            || view.recurring && !events
+        {
             self.ctx.require("list_tasks")?
         }
         if v.unscheduled || view.no_upcoming || view.recurring && !events {

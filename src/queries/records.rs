@@ -4,10 +4,7 @@ use crate::{
     time::{self, Alarm},
 };
 use serde_json::json;
-use std::{
-    cell::OnceCell,
-    collections::{HashMap, HashSet},
-};
+use std::{cell::OnceCell, collections::HashMap};
 use uuid::Uuid;
 use window::clock;
 
@@ -109,7 +106,6 @@ pub(super) struct Catalog<'a> {
     pub items: HashMap<Uuid, &'a Item>,
     // Index only requested tasks, once even for years of occurrences.
     history: HashMap<Uuid, OnceCell<time::Settled>>,
-    routine_checks: OnceCell<HashSet<(Uuid, NaiveDate)>>,
     views: Vec<ContextView>,
 }
 impl<'a> Catalog<'a> {
@@ -150,7 +146,6 @@ impl<'a> Catalog<'a> {
                 .filter(|i| !i.completions.is_empty())
                 .map(|i| (i.id, OnceCell::new()))
                 .collect(),
-            routine_checks: OnceCell::new(),
             views,
         }
     }
@@ -158,26 +153,6 @@ impl<'a> Catalog<'a> {
         self.history
             .get(&i.id)
             .map(|entry| entry.get_or_init(|| time::Settled::new(i)))
-    }
-    // Only detached occurrences carry a check. Index them once for all
-    // projected sessions in an Agenda range, even across many dates.
-    pub fn routine_checked(&self, item: Uuid, day: NaiveDate) -> bool {
-        self.ctx.can("get_day_list")
-            && self
-                .routine_checks
-                .get_or_init(|| {
-                    self.data
-                        .items
-                        .iter()
-                        .flat_map(|i| {
-                            i.plans
-                                .iter()
-                                .filter(|p| p.finished && p.routine())
-                                .map(|p| (i.id, p.day))
-                        })
-                        .collect()
-                })
-                .contains(&(item, day))
     }
     pub fn excluded(&self) -> Vec<Kind> {
         Kind::ALL
@@ -260,6 +235,8 @@ impl<'a> Catalog<'a> {
             no_upcoming: v.view.no_upcoming,
             untagged: v.view.untagged,
             recurring: v.view.recurring,
+            has_time_slot: v.view.has_time_slot,
+            estimate: v.view.estimate,
             default_layout: Layout::default_for(false),
             default_dated_layout: Layout::default_for(true),
             today: self.today,

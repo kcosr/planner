@@ -2,7 +2,7 @@ use super::*;
 
 async fn window(s: &Service, owner: &Device) -> Events {
     let mut events = Events {
-        res: response(s.read(owner, "sync/events?display=2"), 200).await,
+        res: response(s.read(owner, "sync/events?display=5"), 200).await,
         pending: String::new(),
     };
     events.next().await.unwrap().parse::<i64>().unwrap();
@@ -213,7 +213,7 @@ async fn custom_filter_sends_only_resolved_rules_and_never_retargets_a_pending_o
         "screen":"lists", "list":"Daily", "tag":calls["id"], "query":" Paperwork ", "status":"all",
         "filter":{
             "lists":["daily",travel["id"]], "tags_all":["#calls"], "tags_any":[weekend["id"]], "tags_none":["Errands"],
-            "focus":true, "overdue":true, "due_within_days":0, "no_upcoming":true, "recurring":true
+            "focus":true, "overdue":true, "due_within_days":0, "no_upcoming":true, "recurring":true, "no_estimate":true,"has_time_slot":false
         }
     }));
     let (id, target) = offer(&s, &desk, &mut events, show(&args)).await;
@@ -225,7 +225,8 @@ async fn custom_filter_sends_only_resolved_rules_and_never_retargets_a_pending_o
             "filter":{
                 "lists":[work["id"],travel["id"]], "exclude_lists":[],
                 "tags_all":[calls["id"]], "tags_any":[weekend["id"]], "tags_none":[errands["id"]],
-                "focus":true,"overdue":true,"due_within_days":0,"no_upcoming":true,"untagged":false,"recurring":true
+                "focus":true,"overdue":true,"due_within_days":0,"no_upcoming":true,"untagged":false,"recurring":true,
+                "min_estimate_minutes":null,"max_estimate_minutes":null,"no_estimate":true,"has_time_slot":false
             }
         })
     );
@@ -267,10 +268,10 @@ async fn only_compatible_windows_receive_filter_requests_and_grants_are_rechecke
             .bearer_auth(credential["token"].as_str().unwrap())
     };
     let work = ok(s.write(&desk, "ops/create_list", &op(json!({"name":"Work"})))).await;
-    let filter = json!({"screen":"day","date":"2032-01-01","filter":{"exclude_lists":["Work"]}});
-    // A version-one client would silently drop the requested filter.
+    let filter = json!({"screen":"day","date":"2032-01-01","has_time_slot":false,"filter":{"exclude_lists":["Work"],"max_estimate_minutes":10}});
+    // A version-four client would silently drop a time-slot rule in a custom filter.
     let mut old = Events {
-        res: response(s.read(&phone, "sync/events?display=1"), 200).await,
+        res: response(s.read(&phone, "sync/events?display=4"), 200).await,
         pending: String::new(),
     };
     old.next().await.unwrap().parse::<i64>().unwrap();
@@ -278,11 +279,13 @@ async fn only_compatible_windows_receive_filter_requests_and_grants_are_rechecke
     let mut events = window(&s, &desk).await;
     let args = op(filter);
     let (id, target) = offer(&s, &desk, &mut events, show(&args)).await;
+    assert_eq!(target["has_time_slot"], false);
     assert_eq!(
         target["filter"],
         json!({
             "lists":[], "exclude_lists":[work["id"]], "tags_all":[], "tags_any":[], "tags_none":[],
-            "focus":false, "overdue":false, "due_within_days":null, "no_upcoming":false, "untagged":false, "recurring":false
+            "focus":false, "overdue":false, "due_within_days":null, "no_upcoming":false, "untagged":false, "recurring":false,
+            "min_estimate_minutes":null, "max_estimate_minutes":10, "no_estimate":false, "has_time_slot":null
         })
     );
     grants(&s, &desk, &credential, &["show_on_device"]).await;
@@ -323,6 +326,18 @@ async fn filter_validation_checks_grants_before_any_lookup_and_rejects_conflicti
     )
     .await;
     grants(&s, &desk, &credential, &["show_on_device"]).await;
+    for args in [
+        json!({"screen":"calendar","has_time_slot":true}),
+        json!({"screen":"day","has_time_slot":true,"filter":{"has_time_slot":false}}),
+        json!({"screen":"lists","has_time_slot":false}),
+        json!({"screen":"day","section":"due","has_time_slot":false}),
+    ] {
+        error(show(args), 400, "invalid_input").await;
+    }
+    assert_eq!(
+        ok(show(json!({"screen":"day","has_time_slot":true}))).await["status"],
+        "unavailable"
+    );
     for filter in [
         json!({"lists":["unknown"]}),
         json!({"exclude_lists":["Daily"]}),
@@ -365,6 +380,12 @@ async fn filter_validation_checks_grants_before_any_lookup_and_rejects_conflicti
         json!({"all_lists":true}),
         json!({"focus":true,"lists":[]}),
         json!({"due_within_days":367}),
+        json!({"no_estimate":false}),
+        json!({"no_estimate":true,"min_estimate_minutes":1}),
+        json!({"no_estimate":true,"max_estimate_minutes":30}),
+        json!({"min_estimate_minutes":11,"max_estimate_minutes":10}),
+        json!({"min_estimate_minutes":0}),
+        json!({"max_estimate_minutes":1441}),
         json!({"lists":["Inbox"],"exclude_lists":["Daily"]}),
         json!({"exclude_lists":["Inbox","Daily"]}),
         json!({"lists":[daily["id"],"Daily"]}),

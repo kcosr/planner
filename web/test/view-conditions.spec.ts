@@ -299,3 +299,146 @@ test('a draft that drops a star or tag is warned before it leaves the view', asy
   await button(dialog, 'Add').click()
   await expect(titles(page)).toHaveText(['Plain', 'Sort mail'])
 })
+
+test('estimate conditions validate and switching to No estimate clears both saved bounds', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Call', estimate_minutes: 10 })
+  await planner.op('create_task', { list_id, title: 'Plan', estimate_minutes: 30 })
+  await planner.op('create_task', { list_id, title: 'Outline' })
+  await planner.op('create_event', { list_id, title: 'Meeting', day: date(0), start: '10:00' })
+  await button(page, 'Save a view').click()
+  const form = editor(page)
+  await form.getByLabel('View name').fill('Estimate check')
+  await button(form, 'Everything except').click()
+  const mode = form.getByRole('combobox', { name: 'Estimate', exact: true })
+  const count = form.getByRole('status')
+  await expect(count).toContainText('3 tasks · 1 event')
+  await mode.selectOption('Has estimate')
+  await expect(count).toContainText('2 tasks · 0 events')
+  await mode.selectOption('At least')
+  const minutes = form.getByLabel('Estimate in minutes', { exact: true })
+  await minutes.fill('30')
+  await expect(count).toContainText('1 task · 0 events')
+  await mode.selectOption('Between')
+  const min = form.getByLabel('Minimum estimate in minutes')
+  const max = form.getByLabel('Maximum estimate in minutes')
+  for (const value of ['', '0', '1.5', '1441']) {
+    await min.fill(value)
+    await expect(button(form, 'Save view')).toBeDisabled()
+    await expect(form.getByRole('alert')).toContainText('1 to 1,440')
+  }
+  await min.fill('30')
+  await max.fill('10')
+  await expect(form.getByRole('alert')).toContainText('smaller estimate first')
+  await expect(button(form, 'Save view')).toBeDisabled()
+  await mode.selectOption('Exactly')
+  await minutes.fill('10')
+  await button(form, 'Save view').click()
+  await agree(page, planner, 'Estimate check', ['Call'])
+  await button(page, 'Edit Estimate check view').click()
+  await expect(mode).toHaveValue('Exactly')
+  await expect(minutes).toHaveValue('10')
+  await mode.selectOption('No estimate')
+  await expect(count).toContainText('1 task · 0 events')
+  await button(form, 'Save view').click()
+  await agree(page, planner, 'Estimate check', ['Outline'])
+  expect((await planner.state()).views[0]).toMatchObject({
+    no_estimate: true,
+    min_estimate_minutes: null,
+    max_estimate_minutes: null,
+  })
+  await button(page, 'Undo last change').click()
+  await agree(page, planner, 'Estimate check', ['Call'])
+})
+
+test('switching estimate modes uses the matching bound and keeps the range', async ({ page, planner }) => {
+  await planner.op('create_view', {
+    name: 'Quick',
+    all_lists: true,
+    min_estimate_minutes: 5,
+    max_estimate_minutes: 10,
+  })
+  await planner.op('create_view', { name: 'Estimated', all_lists: true, min_estimate_minutes: 1 })
+  const form = editor(page)
+  const mode = form.getByRole('combobox', { name: 'Estimate', exact: true })
+  const minutes = form.getByLabel('Estimate in minutes', { exact: true })
+  await button(page, 'Edit Quick view').click()
+  await expect(mode).toHaveValue('Between')
+  await mode.selectOption('At most')
+  await expect(minutes).toHaveValue('10')
+  await minutes.fill('12')
+  await mode.selectOption('At least')
+  await expect(minutes).toHaveValue('5')
+  await mode.selectOption('Between')
+  await expect(form.getByLabel('Maximum estimate in minutes')).toHaveValue('12')
+  await button(form, 'Cancel').click()
+
+  await button(page, 'Edit Estimated view').click()
+  await expect(mode).toHaveValue('Has estimate')
+  await mode.selectOption('At most')
+  await expect(minutes).toHaveValue('15')
+  await button(form, 'Save view').click()
+  await expect
+    .poll(async () => (await planner.state()).views.find((view) => view.name === 'Estimated'))
+    .toMatchObject({
+      min_estimate_minutes: null,
+      max_estimate_minutes: 15,
+    })
+})
+
+test('a saved time slot rule counts missed work and switches to each date in Day and Calendar', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const add = async (title: string) => (await planner.op('create_task', { title, list_id })).id
+  const missed = await add('Missed call')
+  await planner.op('schedule_session', { task_id: missed, day: date(-1), start: '09:00' })
+  const later = await add('Booked tomorrow')
+  await planner.op('add_to_day_list', { task_id: later, day: date(0) })
+  await planner.op('schedule_session', { task_id: later, day: date(1), start: '08:00' })
+  const both = await add('Lunch prep')
+  await planner.op('add_to_day_list', { task_id: both, day: date(0) })
+  await planner.op('schedule_session', { task_id: both, day: date(0), start: '12:00' })
+  await planner.op('add_to_day_list', { task_id: await add('Missed errand'), day: date(-1) })
+  await button(page, 'Save a view').click()
+  const form = editor(page)
+  await form.getByLabel('View name').fill('Bookings')
+  await button(form, 'Everything except').click()
+  const mode = form.getByRole('combobox', { name: 'Time slot', exact: true })
+  await expect(mode).toHaveValue('any')
+  await mode.selectOption({ label: 'Has time slot' })
+  await expect(form.getByRole('status')).toContainText('3 tasks')
+  await button(form, 'Save view').click()
+  await agree(page, planner, 'Bookings', ['Missed call', 'Booked tomorrow', 'Lunch prep'])
+  await tab(page, 'Day').click()
+  await expect(mode).toHaveCount(0)
+  await expect(page.locator('.agendaRow .agendaTitle')).toHaveText(['Lunch prep'])
+  await expect(page.locator('.agendaTask')).toHaveCount(0)
+  await button(page, 'Missed (1)').click()
+  await expect(page.locator('.planningRow .listTitle')).toHaveText(['Missed call'])
+  await tab(page, 'Calendar').click()
+  await expect(page.locator('.blockItem').filter({ hasText: 'Lunch prep' })).toHaveCount(1)
+  await button(page, 'Edit Bookings view').click()
+  await expect(mode).toHaveValue('timed')
+  await mode.selectOption({ label: 'No time slot' })
+  await button(form, 'Save view').click()
+  await expect(page.locator('.blockItem')).toHaveCount(0)
+  await tab(page, 'Day').click()
+  await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Booked tomorrow'])
+  await expect(page.locator('.agendaRow')).toHaveCount(0)
+  await expect(page.locator('.planningRow .listTitle')).toHaveText(['Missed errand'])
+  await tab(page, 'Lists').click()
+  await agree(page, planner, 'Bookings', ['Missed errand'])
+  await page.reload()
+  await agree(page, planner, 'Bookings', ['Missed errand'])
+  await button(page, 'Edit Bookings view').click()
+  await expect(mode).toHaveValue('untimed')
+  await mode.selectOption({ label: 'Any' })
+  await button(form, 'Save view').click()
+  await agree(page, planner, 'Bookings', ['Missed call', 'Booked tomorrow', 'Lunch prep', 'Missed errand'])
+  expect((await planner.state()).views[0]).toMatchObject({ has_time_slot: null })
+})

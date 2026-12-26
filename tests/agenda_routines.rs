@@ -212,7 +212,7 @@ fn one_check_marks_one_untimed_row_without_closing_the_task() {
 }
 
 #[test]
-fn agenda_sessions_stand_in_for_checked_routines_only_with_day_access() {
+fn agenda_checks_each_session_independently_of_the_day_routine() {
     let (mut data, ctx) = fixture();
     data.items[0].plans.push(Plan {
         id: id(103),
@@ -237,8 +237,33 @@ fn agenda_sessions_stand_in_for_checked_routines_only_with_day_access() {
     let today = agenda(&ctx, json!({"layout":"agenda"}));
     assert_eq!(today.as_array().unwrap().len(), 1);
     assert_eq!(today[0]["kind"], "session");
-    assert_eq!(today[0]["done"], true);
+    assert_eq!(today[0]["done"], false);
     assert_eq!(today[0]["schedule"]["finished"], false);
+    assert_eq!(
+        agenda(&ctx, json!({"layout":"agenda","status":"open"})),
+        today
+    );
+    assert_eq!(
+        agenda(&ctx, json!({"layout":"agenda","status":"completed"})),
+        json!([])
+    );
+    assert_eq!(
+        read(&data, &ctx, "get_day_list", json!({}))["rows"][0]["done"],
+        true
+    );
+
+    commands::run(
+        "finish_session",
+        json!({"id":id(103),"expected_revision":1,"occurrence":date(14),"exception_id":id(105)}),
+        &mut data,
+        &ctx,
+    )
+    .unwrap();
+    changes::validate(&data).unwrap();
+    let agenda = |c: &Context, args| read(&data, c, "query_view", args)["rows"].clone();
+    let today = agenda(&ctx, json!({"layout":"agenda"}));
+    assert_eq!(today[0]["done"], true);
+    assert_eq!(today[0]["schedule"]["finished"], true);
     assert_eq!(
         agenda(
             &ctx,
@@ -250,14 +275,11 @@ fn agenda_sessions_stand_in_for_checked_routines_only_with_day_access() {
         agenda(&ctx, json!({"layout":"agenda","status":"open"})),
         json!([])
     );
-    assert_eq!(
-        agenda(&ctx, json!({"layout":"agenda","text":"open"})),
-        json!([])
-    );
     assert_eq!(agenda(&ctx, json!({"date":"tomorrow"}))[0]["done"], false);
     let sessions = json!({"date":"today","kinds":["session"]});
     let calendar = read(&data, &ctx, "get_calendar", sessions.clone());
     assert_eq!(calendar["rows"][0]["done"], false);
+    assert_eq!(calendar["rows"][0]["schedule"]["finished"], true);
     assert_eq!(
         read(&data, &ctx, "list_sessions", sessions.clone())["rows"],
         calendar["rows"]
@@ -270,37 +292,36 @@ fn agenda_sessions_stand_in_for_checked_routines_only_with_day_access() {
         ),
         ..ctx
     };
-    let unprivileged = agenda(&limited, sessions.clone());
-    assert_eq!(unprivileged[0]["done"], false);
-    assert_eq!(
-        agenda(
-            &limited,
-            json!({"date":"today","kinds":["session"],"status":"completed"})
-        ),
-        json!([])
-    );
-    assert_eq!(
-        agenda(
-            &limited,
-            json!({"date":"today","kinds":["session"],"text":"completed"})
-        ),
-        json!([])
-    );
-    assert_eq!(
-        agenda(
-            &limited,
-            json!({"date":"today","kinds":["session"],"status":"open"})
-        ),
-        unprivileged
-    );
-    limited
-        .grants
-        .as_mut()
-        .unwrap()
-        .insert("get_day_list".into());
     assert_eq!(agenda(&limited, sessions.clone())[0]["done"], true);
     limited.grants.as_mut().unwrap().remove("list_tasks");
     assert!(agenda(&limited, sessions)[0].get("done").is_none());
+}
+
+#[test]
+fn a_finished_session_does_not_reveal_the_same_dates_unchecked_day_entry_in_open() {
+    let (mut data, ctx) = fixture();
+    data.items[0].plans.push(Plan {
+        id: id(103),
+        day: date(14),
+        revision: 1,
+        start: Some(600),
+        minutes: 60,
+        finished: true,
+        ..Plan::default()
+    });
+    let agenda = |args| read(&data, &ctx, "query_view", args)["rows"].clone();
+    assert_eq!(
+        agenda(json!({"layout":"agenda","status":"open"})),
+        json!([])
+    );
+    assert_eq!(
+        agenda(json!({"layout":"agenda","status":"completed"}))[0]["kind"],
+        "session"
+    );
+    assert_eq!(
+        agenda(json!({"layout":"agenda","kinds":["day_entry"],"status":"open"}))[0]["kind"],
+        "day_entry"
+    );
 }
 
 #[test]

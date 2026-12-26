@@ -66,9 +66,9 @@ import { Access } from './access'
 import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
-import { DisplayRequests, displayPlace, type DisplayTarget } from './display'
+import { DisplayRequests, displayPlace, slotLabel, type DisplayTarget } from './display'
 import { Finder } from './finder'
-import { copyOf, createTasks, duplicateTask } from './bulk'
+import { copyOf, createTasks, duplicateTask, finishAgendaSession } from './bulk'
 import { BulkEntry } from './bulkEntry'
 import { QuickEstimates, type EstimateScope } from './quickEstimates'
 import { entryAttempt, type Sent, type SentEntry } from './attempt'
@@ -117,6 +117,7 @@ import {
   initialTags,
   matches,
   missedCondition,
+  unfinishedSlot,
   viewLists,
 } from './viewRules'
 import { useMatching } from './viewMatches'
@@ -132,6 +133,7 @@ import {
   dayEntry,
   alertTimes,
   plansFor,
+  calendarPlans,
   planOrder,
   normalizeDayOrder,
   occurrences,
@@ -547,13 +549,33 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const [seed, configure] = useState<View | null>(null)
   const builder = screen === 'view' ? seed : null
   const keptLists = useKeptLists()
-  const matching = useMatching(items, scope)
-  const tasks = useMemo(
-    () => (activeList ? matching.filter((i) => i.list === activeList) : matching),
-    [matching, activeList],
+  // Sidebar counts and Lists use the whole task. Day and Calendar need
+  // the original placements, including finished and missed occurrences.
+  const baseView = useMemo(
+    () => (scope.hasTimeSlot == null ? scope : { ...scope, hasTimeSlot: undefined }),
+    [scope],
   )
+  const inView = useMatching(items, baseView)
+  const matching = useMemo(
+    () => (scope.hasTimeSlot == null ? inView : inView.filter((i) => unfinishedSlot(i) === scope.hasTimeSlot)),
+    [inView, scope.hasTimeSlot],
+  )
+  const sourceItems = main === 'Lists' ? matching : inView
+  const tasks = useMemo(
+    () => (activeList ? sourceItems.filter((i) => i.list === activeList) : sourceItems),
+    [sourceItems, activeList],
+  )
+  const slotRule = scope.hasTimeSlot ?? (main === 'Day' ? dayFilter.hasTimeSlot : undefined)
+  const agendaFilter = { ...dayFilter, hasTimeSlot: slotRule }
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
-  const blocks = useMemo(() => plansFor(tasks, days[0]!, days.at(-1)!), [tasks, days[0], days.at(-1)])
+  const blocks = useMemo(
+    () =>
+      calendarPlans(tasks, days[0]!, days.at(-1)!, {
+        hasTimeSlot: scope.hasTimeSlot,
+        split: calendarPane === 'Both',
+      }),
+    [tasks, days[0], days.at(-1), scope.hasTimeSlot, calendarPane],
+  )
   const olderMissed = useMemo(() => missedBetween(tasks, -Infinity, today - 2), [tasks, today])
   const missed = useMemo(
     () => olderMissed.concat(missedBetween(tasks, today - 1, today)),
@@ -562,8 +584,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const planningDays = main === 'Calendar' ? days : main === 'Day' ? [agendaDay] : []
   const hideChecked = main === 'Day' && dayFilter.status === 'Open'
   const planning = useMemo(
-    () => new Map(planningDays.map((d) => [d, suggestions(tasks, missed, d, hideChecked)])),
-    [tasks, missed, planningDays[0], planningDays.length, today, hideChecked],
+    () => new Map(planningDays.map((d) => [d, suggestions(tasks, missed, d, hideChecked, slotRule)])),
+    [tasks, missed, planningDays[0], planningDays.length, today, hideChecked, slotRule],
   )
   const alarms = useAlarms()
   const alerts = alarms?.alarms ?? []
@@ -604,8 +626,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     scrollTo(t != null ? { d: day, t } : null)
     if (layout === '5 days' && day - monday(day) > 4) setMode('Week')
   }
+  function clearDaySlot() {
+    if (dayFilter.hasTimeSlot != null) setDayFilter({ ...dayFilter, hasTimeSlot: undefined })
+  }
   function chooseView(v: View) {
     close()
+    clearDaySlot()
     setChoice(v.id ?? v.name)
     setTag('')
     reveal(undefined)
@@ -618,11 +644,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function openCustom(fromDrawer: boolean) {
     // Prefer the owner's last hand-built filter over an agent's suggestion.
     const previous = activeId === 'Everything' && (lastCustom.current ?? lastRequest.current)
-    configure((previous && localFilter(previous, catalog)?.view) || scope)
+    configure(
+      main === 'Day' && dayFilter.hasTimeSlot != null && scope.hasTimeSlot == null
+        ? { ...scope, hasTimeSlot: dayFilter.hasTimeSlot }
+        : (previous && localFilter(previous, catalog)?.view) || scope,
+    )
     popup(fromDrawer ? 'sidebarFilter' : 'custom')
   }
   function applyCustom(v: View) {
     close()
+    clearDaySlot()
     if (keepSidebar) popup('sidebar')
     const rules = customLabel(v) ? customRules(v, catalog) : undefined
     lastCustom.current = rules
@@ -803,12 +834,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   // Lists, tags and the star are filled in from the view, but a draft can drop
   // them and a condition may never have been met. Say so before it is saved.
+  const viewDate = main === 'Day' ? agendaDay : main === 'Calendar' ? day : undefined
   function hiddenHere(i: Item) {
-    const reason = hiddenBecause(withCatalogTags(i), scope)
+    const reason = hiddenBecause(withCatalogTags(i), scope, viewDate)
     return reason && 'Will be hidden by ' + scope.name + ' because ' + reason + '.'
   }
-  function hiddenNote(i: Item) {
-    const reason = missedCondition(i, scope)
+  function hiddenNote(i: Item, date = viewDate) {
+    const reason = missedCondition(i, scope, date)
     return ' · Hidden by ' + scope.name + (reason ? ' because ' + reason : '')
   }
   // A rename changes the label, but repeating this draft still means the same tags.
@@ -996,9 +1028,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         done: false,
         ...(settling && { due: settling.due, completions: i.completions.slice(0, -1) }),
       }
+      const date = target && (jump || main === 'Calendar') ? target.day : viewDate
       const hidden =
-        !(i.event && !i.plans.length) && !matches(savedItem, scope) && !(finishing && matches(unfinished, scope))
-      if (hidden) message += hiddenNote(savedItem)
+        !(i.event && !i.plans.length) &&
+        !matches(savedItem, scope, date) &&
+        !(finishing && matches(unfinished, scope, date))
+      if (hidden) message += hiddenNote(savedItem, date)
       else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
       else if (follow) {
         if (jump && target) calendar(i, target)
@@ -1287,10 +1322,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (i.event && t === null) return
     if (p && p.start === null && t === null && p.day === d && reminder == null) {
       // Reordering applies on this date only, even on a daily series.
-      const entries = plansFor(tasks, d, d)
+      const entries = calendarRows(blocks, d)
         .map((x) => x.p)
-        .filter((x) => x.start === null && x.id !== p?.id)
-        .sort(planOrder)
+        .filter((x) => x.id !== p?.id)
       const dest = before ? entries.find((x) => x.id === before) : entries.at(-1)
       if (!dest) return
       const message = 'Day list order updated'
@@ -1504,11 +1538,19 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       { occurrence: p, alert, once: true },
     )
   }
+  function checkSession(i: Item, p: Plan) {
+    if (busy) return
+    // A closed task or settled deadline needs its original reopen action.
+    // Reopening a session alone leaves independent routine checks intact.
+    if (doneOn(i, p)) return complete(i, p)
+    if (p.finished) return finish(i, p)
+    const entry = dayEntry(i, p.day)
+    const message =
+      entry && isRoutine(entry) && !entry.finished ? 'Session and Day entry finished' : 'Session finished'
+    saveForm(library, message, { build: finishAgendaSession(i, p) }, null, () => notify(message))
+  }
   function shift(i: Item, p: Plan, delta: number) {
-    const siblings = plansFor(tasks, p.day, p.day)
-      .filter((x) => x.p.start === null)
-      .map((x) => x.p)
-      .sort(planOrder)
+    const siblings = calendarRows(blocks, p.day).map((x) => x.p)
     const index = siblings.findIndex((x) => x.id === p.id)
     if (index < 0 || !siblings[index + delta]) return
     const before = siblings[index + (delta < 0 ? -1 : 2)]?.id
@@ -1557,7 +1599,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     move,
     complete,
     add,
-    finish,
+    busy,
+    checkSession,
     more: (i: Item, p?: Plan, anchor?: HTMLElement) =>
       more(i, { placement: p, calendar: true, orderFrom: 'Calendar', ...(anchor && { anchor }) }),
     schedule,
@@ -1716,6 +1759,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     calendar,
     save,
     complete,
+    checkSession,
     history,
     skip,
     open,
@@ -1750,7 +1794,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           saved.list +
           ' · ' +
           captureDay +
-          (missedCondition(saved, scope) ? ' · Hidden by ' + scope.name : '')
+          (missedCondition(saved, scope, viewDate) ? ' · Hidden by ' + scope.name : '')
         const current = visit.current
         let confirmationVisit = current
         return storeSave(library, message(task), {
@@ -1867,7 +1911,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (placement?.start !== null || dayEntry(source, placement.day)?.id !== placement.id) return
       if (orderFrom === 'Day') {
         if (placement.day !== agendaDay) return
-        rows = agendaRows(tasks, agendaDay, dayFilter).group(source)
+        rows = agendaRows(tasks, agendaDay, agendaFilter).group(source)
       } else rows = calendarRows(blocks, placement.day).map(({ i }) => i)
     }
     if (rows.length < 2 || !rows.includes(source)) return
@@ -2241,7 +2285,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             list.name +
             ' · ' +
             captureDay +
-            (missedCondition(draft, scope) ? ' · Hidden by ' + scope.name : '')
+            (missedCondition(draft, scope, viewDate) ? ' · Hidden by ' + scope.name : '')
           const build = createTasks(titles, draft, addToTop, uid)
           const sent = attempt(titles, list.id, entryTags(draft), draft.focus, draft.plans[0]?.day, addToTop)
           saveDraft(message, { build }, sent, () => {
@@ -2261,7 +2305,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         save={(i, { title, schedule, allowLate, reviewedDay }, sent, conflict) => {
           const { id } = sent.attempt
           const copy = copyOf(i, { title, schedule })
-          const shown = matches(copy, scope)
+          const shown = matches(copy, scope, viewDate)
           const message =
             'Duplicated in ' + i.list + (schedule ? '' : ' · Unscheduled') + (shown ? '' : hiddenNote(copy))
           const build = duplicateTask(i, { id, title, schedule, reviewedDay, top: settings.addToTop })
@@ -2385,10 +2429,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       ? name(day, { weekday: mobile ? 'short' : 'long', month: mobile ? 'short' : 'long', day: 'numeric' })
       : name(day, { month: 'long', year: 'numeric' })
   const destinations = <Destinations selected={main} choose={(dest) => navigate(dest, true)} />
-  const filtered = activeId !== 'Everything' || !!activeList
+  const slots = main === 'Day' && scope.hasTimeSlot == null ? dayFilter.hasTimeSlot : undefined
+  const filtered = activeId !== 'Everything' || !!activeList || slots !== undefined
   // Keep a single toolbar row while choosing filters on a phone. Wrapping
   // badges would move the next sidebar target under the owner's finger.
   const drawerBadges = keepSidebar && mobile
+  function viewBadge(label: string, title: string, clear: () => void) {
+    return (
+      <button className="activeView" aria-label={title} title={title} onClick={clear}>
+        <Layers />
+        <span className="clip">{label}</span>
+        <X />
+      </button>
+    )
+  }
   const badges = filtered && (
     <div className="activeFilters">
       {resolved ? (
@@ -2407,19 +2461,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           </button>
         </div>
       ) : (
-        activeId !== 'Everything' && (
-          <button
-            className="activeView"
-            aria-label={'Clear saved view · ' + scope.name}
-            title={'Clear saved view · ' + scope.name}
-            onClick={() => chooseView(views[0]!)}
-          >
-            <Layers />
-            <span className="clip">{scope.name}</span>
-            <X />
-          </button>
-        )
+        activeId !== 'Everything' &&
+        viewBadge(scope.name, 'Clear saved view · ' + scope.name, () => chooseView(views[0]!))
       )}
+      {slots !== undefined &&
+        viewBadge(slotLabel(slots), 'Clear time filter · ' + slotLabel(slots), () => {
+          close()
+          setDayFilter({ ...dayFilter, hasTimeSlot: undefined })
+        })}
       {activeList && (
         <button
           className="activeList"
@@ -2533,7 +2582,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                   />
                 )}
               </Browser>
-              {main === 'Calendar' && (
+              {main === 'Calendar' && !scope.hasTimeSlot && (
                 <Backlog
                   key={activeId + ':' + selectedId}
                   tasks={tasks}
@@ -2572,8 +2621,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
               date={agendaDay}
               chooseDay={chooseDay}
               showSource={settings.showListNames && !activeList}
-              taskFilter={dayFilter}
-              setTaskFilter={setDayFilter}
+              taskFilter={agendaFilter}
+              setTaskFilter={({ status, query }) => setDayFilter({ ...dayFilter, status, query })}
               planning={shelf(agendaDay)}
             />
           ) : (

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { firstDate, lastDate, uid } from './calendar'
 import { shortcuts } from './catalogNames'
-import { openTasks, type Destination, type Organize, type TaskFilter } from './organizer'
+import { openTasks, type DayFilter, type Destination, type Organize, type TaskFilter } from './organizer'
 import type { RawFilter, Snapshot } from './records'
 
 export type Mode = 'Day' | '5 days' | 'Week'
@@ -11,7 +11,7 @@ export type Route = {
   tag: string
   viewId: string
   custom?: RawFilter
-  dayFilter: TaskFilter
+  dayFilter: DayFilter
   agendaDate: number | null
   calendarDate: number | null
   mode: Mode
@@ -23,7 +23,7 @@ const emptyList = (): ListState => ({ key: '', query: '', status: 'Open', top: 0
 // The shared browser profile only remembers identifiers and view choices.
 // Each history entry owns its own filter text, focused row and scroll offsets.
 type Saved = Omit<Route, 'dayFilter' | 'custom'> & { device: string; pinned: boolean }
-type WindowFilters = { list: ListState; dayFilter: TaskFilter }
+type WindowFilters = { list: ListState; dayFilter: DayFilter }
 type Scroll = Record<string, [number, number]>
 // An explicit display starts a new group of ordinary visits. Only crossing
 // that boundary restores the saved view as well as the list and filters.

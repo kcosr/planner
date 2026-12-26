@@ -111,20 +111,26 @@ export function variables(theme: Theme) {
 export type Mode = 'System' | 'Light' | 'Dark'
 export const modeFor = (mode: unknown): Mode => (mode === 'Light' || mode === 'Dark' ? mode : 'System')
 
+// The calendar uses this value for both layout and pointer hit testing,
+// including while a custom theme is being previewed.
+const hourListeners = new Set<() => void>()
+let hour = classic.layout['hour-height']
+export const calendarHour = () => hour
+export function observeCalendarHour(listener: () => void) {
+  hourListeners.add(listener)
+  return () => hourListeners.delete(listener)
+}
+
 export function renderTheme(theme: Theme, mode: Mode) {
   const style = document.documentElement.style
-  // Preserve the first visible time (including partially visible compressed slots).
-  const viewport =
-    style.getPropertyValue('--hour-height') === theme.layout['hour-height'] + 'px'
-      ? null
-      : document.querySelector<HTMLElement>('.timeViewport')
-  const grid = viewport?.querySelector<HTMLElement>('.timeGrid')
-  const position = viewport && grid?.offsetHeight ? viewport.scrollTop / grid.offsetHeight : null
   style.colorScheme = mode === 'System' ? 'light dark' : mode.toLowerCase()
   for (const [key, value] of Object.entries(variables(theme))) {
     if (style.getPropertyValue(key) !== value) style.setProperty(key, value)
   }
-  if (position !== null && viewport && grid) viewport.scrollTop = position * grid.offsetHeight
+  if (hour !== theme.layout['hour-height']) {
+    hour = theme.layout['hour-height']
+    for (const notify of hourListeners) notify()
+  }
 }
 
 // Pairing and startup have no authenticated settings yet.

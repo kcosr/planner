@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Protocol 6 keeps per-date Day order on the series and reorders without detaching.
-pub(crate) const SYNC_PROTOCOL: i64 = 6;
+// Protocol 8 carries time-slot conditions on saved views.
+pub(crate) const SYNC_PROTOCOL: i64 = 8;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -56,6 +56,61 @@ impl List {
     }
 }
 record!(Tag {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,});
+// A task's estimated effort is independent of the time booked for a session.
+// Use the same flat fields in read filters, display requests and saved views.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct EstimateFilter {
+    /// Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.
+    #[serde(rename = "min_estimate_minutes")]
+    #[schemars(range(min = 1, max = 1440))]
+    pub min: Option<i32>,
+    /// Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.
+    #[serde(rename = "max_estimate_minutes")]
+    #[schemars(range(min = 1, max = 1440))]
+    pub max: Option<i32>,
+    /// True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.
+    #[serde(default, rename = "no_estimate")]
+    pub missing: bool,
+}
+
+impl EstimateFilter {
+    pub fn active(self) -> bool {
+        self.missing || self.min.is_some() || self.max.is_some()
+    }
+
+    pub fn validate(self) -> Result<()> {
+        if self.missing && (self.min.is_some() || self.max.is_some()) {
+            return Err(Error::invalid(
+                "Omit the minute bounds when using no_estimate.",
+            ));
+        }
+        let (min, max) = (self.min.unwrap_or(1), self.max.unwrap_or(1440));
+        if min < 1 || max > 1440 || min > max {
+            return Err(Error::invalid(
+                "Use an estimate range from 1 to 1440 minutes, minimum first.",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn matches(self, item: &Item) -> bool {
+        if !self.active() {
+            return true;
+        }
+        if item.event {
+            return false;
+        }
+        match item.estimate_minutes {
+            None => self.missing,
+            Some(n) => {
+                !self.missing
+                    && self.min.is_none_or(|min| n >= min)
+                    && self.max.is_none_or(|max| n <= max)
+            }
+        }
+    }
+}
+
 record!(View {
     pub id:Uuid, pub revision:i64, pub name:String,
     // An empty inclusion set follows all current and future lists.
@@ -66,6 +121,8 @@ record!(View {
     #[serde(default)]pub overdue:bool, pub due_within_days:Option<u32>,
     #[serde(default)]pub no_upcoming:bool, #[serde(default)]pub untagged:bool,
     #[serde(default)]pub recurring:bool,
+    pub has_time_slot:Option<bool>,
+    #[serde(flatten)]pub estimate:EstimateFilter,
 });
 impl View {
     /// A view can look at most a year ahead, counting today as day 0.

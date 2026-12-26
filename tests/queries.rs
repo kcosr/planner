@@ -195,6 +195,22 @@ fn agenda_hides_only_same_task_and_date_entries_with_visible_sessions_before_pag
             .collect::<Vec<_>>()
     };
     assert_eq!(ids(&agenda), [52, 53, 50, 52].map(|n| json!(id(n))));
+    // A Day-only query must still check for a real session. An explicit
+    // Day plan ID cannot override a session on the same date.
+    let filtered = |args| ids(&read(&data, &c, "query_view", args));
+    assert_eq!(
+        filtered(
+            json!({"item_id":id(12), "from":"today","to":"2027-01-15", "has_time_slot":false})
+        ),
+        [json!(id(50))]
+    );
+    assert_eq!(
+        filtered(json!({"item_id":id(12), "has_time_slot":true})),
+        [json!(id(52)), json!(id(53))]
+    );
+    assert!(
+        filtered(json!({"plan_id":id(34),"kinds":["day_entry"],"has_time_slot":false})).is_empty()
+    );
     let page = read(
         &data,
         &c,
@@ -226,6 +242,161 @@ fn agenda_hides_only_same_task_and_date_entries_with_visible_sessions_before_pag
         ids(&read(&data, &c, "get_calendar", json!({"item_id": id(12)}))),
         [json!(id(34)), json!(id(52)), json!(id(53))]
     );
+}
+
+#[test]
+fn saved_slot_rules_use_unfinished_work_in_lists_and_the_original_date_on_the_calendar() {
+    let (mut data, c) = fixture();
+    let (yesterday, today, tomorrow) = ("2027-01-12", "2027-01-13", "2027-01-14");
+    data.views[0].has_time_slot = Some(true);
+    data.views[1].has_time_slot = Some(false);
+    data.views[1].tags_all.clear();
+    data.views[1].lists = data.views[0].lists.clone();
+    data.items = vec![
+        task(11, "Missed call", 1, vec![plan(31, yesterday, Some(900))]),
+        task(
+            12,
+            "Later",
+            1,
+            vec![plan(32, today, None), plan(33, tomorrow, Some(600))],
+        ),
+        task(
+            13,
+            "Done slot",
+            1,
+            vec![Plan {
+                finished: true,
+                ..plan(34, yesterday, Some(750))
+            }],
+        ),
+        task(
+            14,
+            "Both",
+            1,
+            vec![plan(35, today, None), plan(36, today, Some(800))],
+        ),
+        task(15, "Missed errand", 1, vec![plan(37, yesterday, None)]),
+    ];
+    let query = |args| read(&data, &c, "query_view", args);
+    assert_eq!(
+        titles(&query(json!({"view":"Work"}))),
+        ["Missed call", "Later", "Both"]
+    );
+    assert_eq!(
+        titles(&query(json!({"view":"Design"}))),
+        ["Done slot", "Missed errand"]
+    );
+    assert_eq!(
+        titles(&query(json!({"view":"Work","layout":"missed"}))),
+        ["Missed call"]
+    );
+    assert_eq!(
+        titles(&query(json!({"view":"Design","layout":"missed"}))),
+        ["Missed errand"]
+    );
+    assert_eq!(
+        titles(&query(
+            json!({"view":"Work","layout":"agenda","date":yesterday})
+        )),
+        ["Done slot", "Missed call"]
+    );
+    assert_eq!(
+        titles(&query(
+            json!({"view":"Design","layout":"agenda","date":today})
+        )),
+        ["Later"]
+    );
+    assert_eq!(
+        titles(&query(
+            json!({"view":"Work","layout":"calendar","from":today,"to":tomorrow})
+        )),
+        ["Both", "Later"]
+    );
+    assert_eq!(
+        titles(&read(
+            &data,
+            &c,
+            "get_calendar",
+            json!({"view":"Design","from":today,"to":tomorrow})
+        )),
+        ["Later"]
+    );
+    assert_eq!(
+        titles(&read(&data, &c, "get_day_list", json!({"view":"Work"}))),
+        ["Both"]
+    );
+    assert_eq!(
+        titles(&read(
+            &data,
+            &c,
+            "list_tasks",
+            json!({"view":"Work","placement":"no_upcoming"})
+        )),
+        ["Missed call"]
+    );
+    assert!(
+        run(
+            &data,
+            &c,
+            "query_view",
+            json!({"view":"Work","has_time_slot":false})
+        )
+        .is_err()
+    );
+    let no_sessions = restricted(
+        &c,
+        &["query_view", "list_lists", "list_tasks", "list_views"],
+    );
+    assert_eq!(
+        run(&data, &no_sessions, "query_view", json!({"view":"Design"}))
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+}
+
+#[test]
+fn time_slot_filters_require_only_the_sources_they_read() {
+    let (mut data, c) = fixture();
+    // The Day task has a reminder today, but its only session is tomorrow.
+    data.items[1].plans.push(plan(48, "2027-01-14", Some(600)));
+    let query = |ctx: &Context, args| run(&data, ctx, "query_view", args);
+    let day = restricted(&c, &["query_view", "get_day_list"]);
+    let no_time = json!({"has_time_slot":false});
+    assert_eq!(query(&day, no_time.clone()).unwrap_err().code, "forbidden");
+    let tasks = restricted(&c, &["query_view", "get_day_list", "list_sessions"]);
+    assert_eq!(titles(&query(&tasks, no_time).unwrap()), ["Send mockups"]);
+    let timed = json!({"layout":"agenda","has_time_slot":true});
+    assert_eq!(query(&tasks, timed.clone()).unwrap_err().code, "forbidden");
+    let calendar = restricted(&c, &["query_view", "list_events", "list_sessions"]);
+    assert_eq!(
+        titles(&query(&calendar, timed).unwrap()),
+        ["Launch review", "Launch brief", "Dentist"]
+    );
+    let sessions = restricted(&c, &["query_view", "list_sessions"]);
+    assert_eq!(
+        titles(&query(&sessions, json!({"has_time_slot":true,"kinds":["session"]})).unwrap()),
+        ["Launch brief"]
+    );
+    assert_eq!(
+        titles(
+            &query(
+                &c,
+                json!({"has_time_slot":true,"view":"Work","no_estimate":true})
+            )
+            .unwrap()
+        ),
+        ["Launch brief"]
+    );
+    for invalid in [
+        json!({"layout":"tasks","has_time_slot":false}),
+        json!({"layout":"calendar","has_time_slot":true}),
+        json!({"has_time_slot":true,"kinds":["day_entry"]}),
+        json!({"has_time_slot":false,"kinds":["session"]}),
+    ] {
+        assert_eq!(query(&c, invalid).unwrap_err().code, "invalid_input");
+    }
+    assert!(run(&data, &c, "list_tasks", json!({"has_time_slot":false})).is_err());
 }
 
 #[test]

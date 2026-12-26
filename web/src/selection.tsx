@@ -12,6 +12,7 @@ import {
 import { Check, CheckCheck, CheckCircle2, FolderInput, Hash, Sun, Undo2, X } from 'lucide-react'
 import { IconButton } from './app/ui'
 import { useAttempt } from './attempt'
+import { useLongPress } from './longPress'
 import { finishTasks, selectionStatus } from './bulk'
 import { iso, type Item } from './calendar'
 import { shareSelection, useFormDraft, useLibrary } from './store'
@@ -72,10 +73,6 @@ const rowId = (target: EventTarget) => {
   const row = (target as Element).closest<HTMLElement>('[data-task], [data-day-entry]')
   return row?.dataset.task ?? row?.dataset.dayEntry
 }
-// Hold long enough to tell a selection from a tap, and stop on any scroll.
-const hold = 450
-const slop = 10
-
 /** Pointer, touch and keyboard behavior shared by Lists and the Day list. */
 export function useSelectable(
   region: RefObject<HTMLElement | null>,
@@ -83,9 +80,7 @@ export function useSelectable(
   rows: Item[],
   singleKeys: boolean,
 ) {
-  const pressing = useRef<(() => void) | undefined>(undefined)
-  const held = useRef(false)
-  useEffect(() => () => pressing.current?.(), [])
+  const { start, held, pressing } = useLongPress()
   const find = (selector: string) => region.current?.querySelector<HTMLElement>(selector)
   const rowOf = (id: string) => `:is([data-task="${CSS.escape(id)}"], [data-day-entry="${CSS.escape(id)}"])`
   const focusTitle = (id?: string) =>
@@ -115,35 +110,10 @@ export function useSelectable(
   }
   return {
     onPointerDown(e: PointerEvent<HTMLElement>) {
-      pressing.current?.()
-      held.current = false
       const id = rowId(e.target)
       const control = (e.target as Element).closest('button, a, .reorder')
-      if (!id || selection.active || !e.isPrimary || e.pointerType === 'mouse') return
-      if (control && !control.matches('.listTitle')) return
-      const { clientX: x, clientY: y } = e
-      const listeners = new AbortController()
-      const { signal } = listeners
-      const stop = () => {
-        clearTimeout(timer)
-        listeners.abort()
-        pressing.current = undefined
-      }
-      const timer = window.setTimeout(() => {
-        stop()
-        held.current = true
-        selection.start(id)
-      }, hold)
-      window.addEventListener(
-        'pointermove',
-        (m) => {
-          if (Math.hypot(m.clientX - x, m.clientY - y) > slop) stop()
-        },
-        { signal },
-      )
-      for (const type of ['pointerup', 'pointercancel', 'scroll', 'blur'])
-        window.addEventListener(type, stop, { signal, capture: true })
-      pressing.current = stop
+      const enabled = !selection.active && (!control || control.matches('.listTitle'))
+      start(e, id && enabled ? () => selection.start(id) : undefined)
     },
     onContextMenu(e: MouseEvent<HTMLElement>) {
       // Android reports a long press as a context menu request too.

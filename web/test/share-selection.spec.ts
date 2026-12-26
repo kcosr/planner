@@ -122,6 +122,36 @@ test('Lists shares just the visible selected rows in display order, and only on 
   await expect.poll(() => reports).toBe(before + 3)
 })
 
+test('an estimate-only filter scopes both selection sharing and batch changes', async ({
+  page,
+  planner,
+  request,
+}) => {
+  const { first, second } = await seed(planner)
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Call home', estimate_minutes: 10 })
+  const read = await reader(page, request, planner)
+  await expect(rows(page)).toHaveCount(3)
+  await button(page, 'Custom filter…').click()
+  const form = page.getByRole('dialog', { name: 'Custom filter' })
+  await form.getByRole('combobox', { name: 'Estimate', exact: true }).selectOption('No estimate')
+  await form.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(rows(page)).toHaveText(['Pack bags', 'Water plants'])
+  await rows(page)
+    .first()
+    .click({ modifiers: ['Control'] })
+  await button(page, 'Select all').click()
+  await expect.poll(read).toMatchObject({
+    status: 'live',
+    hidden_count: 0,
+    tasks: [{ task_id: first.id }, { task_id: second.id }],
+  })
+  await button(page, 'Complete').click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks completed')
+  await button(page, 'Clear custom filter').click()
+  await expect(rows(page)).toHaveText(['Call home'])
+})
+
 test('leaving sends one complete Day snapshot even when blur precedes hiding; reopening withdraws it', async ({
   page,
   planner,
@@ -214,7 +244,7 @@ test('a quick departure can replace or clear a selection while the next stream i
   await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
   await Promise.all([watch(page, 'leave'), visibility(page, true)])
   const gate = hold()
-  const claim = '**/api/sync/events?display=2&selection=1'
+  const claim = '**/api/sync/events?display=5&selection=1'
   await page.route(claim, async (route) => {
     await gate.promise
     await route.abort()
@@ -269,7 +299,7 @@ test('a late replacement stream gets the departure snapshot before any backgroun
   await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
   await Promise.all([watch(page, 'leave'), visibility(page, true)])
   const gate = hold()
-  const claim = '**/api/sync/events?display=2&selection=1'
+  const claim = '**/api/sync/events?display=5&selection=1'
   await page.route(claim, async (route) => {
     await gate.promise
     await route.continue()
@@ -324,7 +354,7 @@ test('a failed withdrawal replaces the stream so the old departure cannot outliv
     route.request().postDataJSON().action === 'return' ? route.abort() : route.continue(),
   )
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2&selection=1')),
+    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=5&selection=1')),
     focus(page),
   ])
   await button(page, 'Stop selecting').click()
@@ -355,7 +385,7 @@ test('a transport failure while offline retries the focused stream without waiti
   }
   offline = false
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2&selection=1')),
+    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=5&selection=1')),
     page.clock.fastForward(3000),
   ])
   await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
@@ -376,7 +406,7 @@ test('a successful refresh replaces a lost stream immediately and clears an expi
   await page.clock.pauseAt(new Date(now))
   await page.evaluate(() => document.dispatchEvent(new Event('drop-stream')))
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2&selection=1')),
+    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=5&selection=1')),
     page.evaluate(() => window.dispatchEvent(new Event('online'))),
   ])
   await expect.poll(async () => (await read()).tasks[0]?.task_id).toBe(first.id)
@@ -390,7 +420,7 @@ test('a successful refresh replaces a lost stream immediately and clears an expi
   await expect(page.getByText(/Agents may see an earlier selection/)).toBeVisible()
   // The replacement stream must open while the retry timer is paused.
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2&selection=1')),
+    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=5&selection=1')),
     focus(page),
   ])
   await expect(page.getByText(/Agents may see an earlier selection/)).toHaveCount(0)
@@ -415,7 +445,7 @@ test('the most recently focused of two windows takes ownership of the same pairi
   // The older but still visible window may reconnect for display and sync,
   // without silently taking selection ownership away from the focused one.
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=2')),
+    page.waitForResponse((r) => r.url().endsWith('/api/sync/events?display=5')),
     page.evaluate(() => document.dispatchEvent(new Event('drop-stream'))),
   ])
   expect((await read()).tasks[0]?.task_id).toBe(second.id)
@@ -476,7 +506,7 @@ test('an expired withdrawal reconnects without warning about already-withdrawn r
       ? route.fulfill({ status: 409, json: { error: { code: 'selection_expired', message: 'Expired' } } })
       : route.continue(),
   )
-  const claim = '**/api/sync/events?display=2&selection=1'
+  const claim = '**/api/sync/events?display=5&selection=1'
   const gate = hold()
   await page.route(claim, async (route) => {
     await gate.promise
@@ -515,7 +545,7 @@ test('a failed second pull leaves the dropped stream retry scheduled', async ({ 
   await failed
   await expect(page.getByText('Reconnecting to Planner…')).toBeVisible()
   await Promise.all([
-    page.waitForRequest('**/api/sync/events?display=2&selection=1', { timeout: 2500 }),
+    page.waitForRequest('**/api/sync/events?display=5&selection=1', { timeout: 2500 }),
     page.clock.fastForward(3001),
   ])
   await expect.poll(async () => (await read()).status).toBe('empty')

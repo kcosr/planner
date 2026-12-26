@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  calendarPlans,
   fromISO,
   isMissed,
   item,
@@ -332,4 +333,68 @@ test('search and sort fold Latin-1 and mixed scripts consistently', () => {
   assert.equal(foldText('CRÈME · ÉTÉ 19'), 'crème · été 19')
   assert.equal(foldText('5µm STRAßE'), '5μm strasse')
   assert.equal(foldText('Iı Straße Σς e\u0301 𐐀'), 'iı strasse σσ é 𐐨')
+})
+
+test('estimate bounds use task effort across placements and keep completion independent', () => {
+  const blank = task('Unestimated', { plans: [on('2027-01-13', 600, 15)] })
+  const finished = task('Finished', { estimateMinutes: 10, done: true })
+  const scheduled = task('Scheduled', { estimateMinutes: 15, focus: true, plans: [on('2027-01-13', 720, 60)] })
+  const appointment = task('Meeting', { event: true, plans: [on('2027-01-13', 800, 10)] })
+  const items = [blank, finished, scheduled, appointment]
+  const range = everything({ minEstimateMinutes: 10, maxEstimateMinutes: 15 })
+  const missing = everything({ noEstimate: true })
+  assert.deepEqual(found(items, range), ['Finished', 'Scheduled'])
+  assert.deepEqual(found(items, { ...range, focus: true }), ['Scheduled'])
+  assert.deepEqual(found(items, everything({ minEstimateMinutes: 1 })), ['Finished', 'Scheduled'])
+  assert.deepEqual(found(items, everything({ maxEstimateMinutes: 10 })), ['Finished'])
+  assert.deepEqual(found(items, missing), ['Unestimated'])
+  assert.equal(hiddenBecause(blank, range), 'it has no estimate')
+  assert.equal(hiddenBecause(scheduled, missing), 'it has an estimate')
+  assert.equal(hiddenBecause(appointment, missing), 'it is an appointment')
+  assert.equal(viewSummary(range), 'All lists · 10–15 min')
+  assert.equal(viewSummary(missing), 'All lists · No estimate')
+  assert.equal(viewSummary(everything({ minEstimateMinutes: 1 })), 'All lists · Has estimate')
+  assert.equal(viewSummary(everything({ minEstimateMinutes: 15 })), 'All lists · 15 min or more')
+})
+
+test('slot views keep past bookings, follow completion and evaluate skipped dates independently', () => {
+  updateClock(zone, noon)
+  const start = fromISO('2027-01-11')
+  const skip = start + 1
+  const routine = task('Practice', {
+    plans: [
+      { ...plan(start), repeat: 'daily' },
+      { ...plan(start, 600), repeat: 'daily', skip: [skip], until: start + 2 },
+    ],
+  })
+  const past = on('2027-01-12', 720)
+  const missed = task('Call', { plans: [past] })
+  const finished = task('Finished', { plans: [{ ...past, finished: true }] })
+  const completed = task('Closed', { plans: [past], done: true })
+  const items = [missed, finished, completed, routine]
+  const timed = everything({ hasTimeSlot: true })
+  const untimed = everything({ hasTimeSlot: false })
+  assert.deepEqual(found(items, timed), ['Call', 'Practice'])
+  assert.deepEqual(found(items, untimed), ['Finished', 'Closed'])
+  assert.ok(matches(missed, { ...timed, noUpcoming: true }))
+  assert.ok(matches(finished, timed, skip))
+  assert.ok(matches(routine, untimed, skip))
+  assert.deepEqual(
+    calendarPlans([routine], start, start + 2, { hasTimeSlot: true, split: true }).map(({ p }) => p.day),
+    [start, start + 2],
+  )
+  assert.deepEqual(
+    calendarPlans([routine], start, start + 2, { hasTimeSlot: false, split: true }).map(({ p }) => p.day),
+    [skip],
+  )
+  assert.equal(calendarPlans([routine], start, start + 2, { split: false }).length, 5)
+  const split = calendarPlans([routine], start, start + 2, { split: true })
+  assert.deepEqual(
+    split.filter(({ p }) => p.start === null).map(({ p }) => p.day),
+    [skip],
+  )
+  assert.deepEqual(
+    split.filter(({ p }) => p.start !== null).map(({ p }) => p.day),
+    [start, start + 2],
+  )
 })

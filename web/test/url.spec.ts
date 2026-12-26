@@ -218,7 +218,7 @@ test('Calendar keeps drag and edit separate from links and leaves tiny blocks us
   await expect(page.locator('.dragGhost')).toHaveCount(0)
   await checkHit()
   await page.screenshot({ path: info.outputPath('calendar.png'), animations: 'disabled' })
-  await expect(small.locator('.itemLink')).toBeHidden()
+  await expect(small.locator('.itemLink')).toBeVisible()
   await small.locator('.blockItem').click()
   await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute('href', taskUrl)
   await page.keyboard.press('Escape')

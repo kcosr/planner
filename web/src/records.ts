@@ -31,8 +31,12 @@ export type RawFilter = {
   overdue: boolean
   due_within_days: number | null
   no_upcoming: boolean
+  has_time_slot: boolean | null
   untagged: boolean
   recurring: boolean
+  min_estimate_minutes: number | null
+  max_estimate_minutes: number | null
+  no_estimate: boolean
 }
 type RawPlan = Entity & {
   day: string
@@ -200,8 +204,12 @@ function readFilter(v: RawFilter, list: Lookup, tag: Lookup) {
     overdue: v.overdue,
     dueWithin: v.due_within_days ?? undefined,
     noUpcoming: v.no_upcoming,
+    hasTimeSlot: v.has_time_slot ?? undefined,
     untagged: v.untagged,
     recurring: v.recurring,
+    minEstimateMinutes: v.min_estimate_minutes ?? undefined,
+    maxEstimateMinutes: v.max_estimate_minutes ?? undefined,
+    noEstimate: v.no_estimate,
   }
 }
 function writeFilter(v: View, resolveList: Lookup, resolveTag: Lookup): RawFilter {
@@ -215,8 +223,12 @@ function writeFilter(v: View, resolveList: Lookup, resolveTag: Lookup): RawFilte
     overdue: !!v.overdue,
     due_within_days: v.dueWithin ?? null,
     no_upcoming: !!v.noUpcoming,
+    has_time_slot: v.hasTimeSlot ?? null,
     untagged: !!v.untagged,
     recurring: !!v.recurring,
+    min_estimate_minutes: v.minEstimateMinutes ?? null,
+    max_estimate_minutes: v.maxEstimateMinutes ?? null,
+    no_estimate: !!v.noEstimate,
   }
 }
 
@@ -674,8 +686,12 @@ export function commandsFor(
           overdue: v.overdue,
           due_within_days: v.due_within_days,
           no_upcoming: v.no_upcoming,
+          has_time_slot: v.has_time_slot,
           untagged: v.untagged,
           recurring: v.recurring,
+          min_estimate_minutes: v.min_estimate_minutes,
+          max_estimate_minutes: v.max_estimate_minutes,
+          no_estimate: v.no_estimate,
         }
         if (!before) add('create_view', { id, name: v.name, ...filter })
         else {

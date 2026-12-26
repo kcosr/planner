@@ -10,8 +10,15 @@ use std::collections::HashSet;
 use uuid::Uuid;
 use window::{hours, parse_day};
 
+#[derive(Clone, Copy)]
+enum SlotCheck {
+    Unfinished(bool),
+    OnDate(bool),
+}
+
 struct Query<'a> {
     f: Filter,
+    slot: Option<SlotCheck>,
     kinds: Vec<Kind>,
     range: Option<Range>,
     view: Option<&'a ContextView>,
@@ -29,7 +36,11 @@ struct Query<'a> {
 }
 
 impl<'a> Catalog<'a> {
-    fn prepare(&self, name: &str, mut f: Filter) -> Result<Query<'_>> {
+    fn prepare(&self, name: &str, query: ViewQuery) -> Result<Query<'_>> {
+        let ViewQuery {
+            filter: mut f,
+            has_time_slot,
+        } = query;
         let mut range = Range::of(
             f.date.as_deref(),
             f.from.as_deref(),
@@ -40,14 +51,16 @@ impl<'a> Catalog<'a> {
             return Err(Error::invalid("Use layout with query_view"));
         }
         let layout = match name {
-            "query_view" => Some(
-                f.layout
-                    .unwrap_or_else(|| Layout::default_for(range.is_some())),
-            ),
+            "query_view" => Some(f.layout.unwrap_or_else(|| {
+                Layout::default_for(range.is_some() || has_time_slot.is_some())
+            })),
             "get_calendar" => Some(Layout::Calendar),
             "get_day_list" => Some(Layout::DayList),
             _ => None,
         };
+        if has_time_slot.is_some() && layout != Some(Layout::Agenda) {
+            return Err(Error::invalid("Use has_time_slot with the Day agenda"));
+        }
         let rule = layout.map(|l| l.rule(self.ctx.can("list_lists"), self.ctx.can("list_tasks")));
         f.layout = layout;
         let open_first = rule
@@ -83,7 +96,7 @@ impl<'a> Catalog<'a> {
                 _ => Kind::ALL.to_vec(),
             }
         };
-        let kinds = if f.kinds.is_empty() {
+        let mut kinds = if f.kinds.is_empty() {
             if name == "search" {
                 allowed
                     .into_iter()
@@ -101,6 +114,47 @@ impl<'a> Catalog<'a> {
             }
             f.kinds.clone()
         };
+        let view = if let Some(needle) = f.view.as_deref() {
+            self.ctx.require("list_views")?;
+            Some(self.resolve_view(needle)?)
+        } else {
+            None
+        };
+        let saved = view.and_then(|v| v.view.has_time_slot);
+        if saved.is_some() && has_time_slot.is_some() && saved != has_time_slot {
+            return Err(Error::invalid("Time slot conflicts with the saved view"));
+        }
+        let has_time_slot = has_time_slot.or(saved);
+        if let Some(timed) = has_time_slot
+            && matches!(
+                layout,
+                Some(Layout::Agenda | Layout::Calendar | Layout::Missed)
+            )
+        {
+            kinds.retain(|k| (*k != Kind::DayEntry) == timed);
+            if kinds.is_empty() {
+                return Err(Error::invalid(
+                    "Requested kinds conflict with has_time_slot",
+                ));
+            }
+        }
+        if let Some(v) = view {
+            self.view_grants(v, &kinds)?;
+        }
+        // Missed is fully determined by the original plan kind above.
+        let slot = match (layout, has_time_slot) {
+            (_, None) | (Some(Layout::Missed), _) => None,
+            (Some(Layout::Agenda | Layout::Calendar | Layout::DayList), Some(timed)) => {
+                Some(SlotCheck::OnDate(timed))
+            }
+            (_, Some(timed)) => Some(SlotCheck::Unfinished(timed)),
+        };
+        if slot.is_some() && !kinds.iter().all(|k| *k == Kind::Event) {
+            self.ctx.require("list_sessions")?;
+            if matches!(slot, Some(SlotCheck::Unfinished(_))) {
+                self.ctx.require("list_tasks")?;
+            }
+        }
         for k in &kinds {
             self.ctx.require(k.grant())?
         }
@@ -127,8 +181,7 @@ impl<'a> Catalog<'a> {
         let task_filter = f.status.is_some()
             || f.missed.is_some()
             || f.checklist.is_some()
-            || f.min_estimate_minutes.is_some()
-            || f.max_estimate_minutes.is_some()
+            || f.estimate.active()
             || f.overdue.is_some()
             || f.has_due.is_some()
             || f.due_from.is_some()
@@ -200,14 +253,6 @@ impl<'a> Catalog<'a> {
         {
             self.ctx.require("list_tags")?
         }
-        let view = if let Some(needle) = f.view.as_deref() {
-            self.ctx.require("list_views")?;
-            let v = self.resolve_view(needle)?;
-            self.view_grants(v, &kinds)?;
-            Some(v)
-        } else {
-            None
-        };
         let list = f
             .list
             .as_deref()
@@ -238,15 +283,7 @@ impl<'a> Catalog<'a> {
                 "Cannot filter a due range with has_due false",
             ));
         }
-        let (min, max) = (
-            f.min_estimate_minutes.unwrap_or(1),
-            f.max_estimate_minutes.unwrap_or(1440),
-        );
-        if min < 1 || max > 1440 || min > max {
-            return Err(Error::invalid(
-                "Use an estimate range from 1 to 1440 minutes, minimum first.",
-            ));
-        }
+        f.estimate.validate()?;
         let interval = if f.start.is_some() || f.end.is_some() {
             Some(hours(
                 f.start.as_deref().unwrap_or("00:00"),
@@ -264,6 +301,7 @@ impl<'a> Catalog<'a> {
                 _ => Sort::Time,
             });
         Ok(Query {
+            slot,
             range,
             kinds,
             list,
@@ -294,6 +332,7 @@ impl<'a> Catalog<'a> {
         let f = &q.f;
         if q.list.is_some_and(|l| l != i.list)
             || q.view.is_some_and(|v| !self.in_view(v, i))
+            || matches!(q.slot, Some(SlotCheck::Unfinished(timed)) if self.unfinished_slot(i) != timed)
             || f.item_id.is_some_and(|id| id != i.id)
             || f.starred.is_some_and(|b| b != i.focus)
             || f.untagged.is_some_and(|b| b != i.tags.is_empty())
@@ -311,7 +350,9 @@ impl<'a> Catalog<'a> {
                 || match s {
                     Status::Open => i.done,
                     Status::Completed => {
-                        !i.done
+                        // Even a plain open task can have a finished agenda row.
+                        f.layout != Some(Layout::Agenda)
+                            && !i.done
                             && i.completions.is_empty()
                             && !(self.ctx.can("get_day_list")
                                 && i.plans.iter().any(|p| p.finished && p.routine()))
@@ -320,10 +361,7 @@ impl<'a> Catalog<'a> {
         }) || f.overdue.is_some_and(|b| i.event || b != self.overdue(i))
             || f.has_due.is_some_and(|b| i.event || b != i.due.is_some())
             || f.keep_on_list.is_some_and(|b| i.event || b != self.kept(i))
-            || f.min_estimate_minutes
-                .is_some_and(|min| i.estimate_minutes.is_none_or(|n| n < min))
-            || f.max_estimate_minutes
-                .is_some_and(|max| i.estimate_minutes.is_none_or(|n| n > max))
+            || !f.estimate.matches(i)
             || f.checklist.is_some_and(|state| {
                 let open = i.checklist.iter().any(|s| !s.done);
                 i.event
@@ -373,6 +411,17 @@ impl<'a> Catalog<'a> {
         is_trigger: bool,
     ) -> bool {
         let f = &q.f;
+        // A timed session supersedes the same date's untimed row, even if
+        // other filters exclude it. Missed instead uses the original plan kind.
+        if let Some(SlotCheck::OnDate(timed)) = q.slot
+            && p.start.is_none()
+            && timed
+                != i.plans
+                    .iter()
+                    .any(|s| s.start.is_some() && time::occurs(s, d))
+        {
+            return false;
+        }
         if f.plan_id.is_some_and(|id| id != p.id)
             || f.missed
                 .is_some_and(|b| i.event || b != self.missed(i, p, d))
@@ -382,7 +431,7 @@ impl<'a> Catalog<'a> {
             || f.recurring.is_some_and(|b| b != (p.repeat.is_some() || p.routine()))
             // A reminder always identifies an actual occurrence, even in
             // a mixed search without an explicit date range.
-            || !q.status(if is_trigger || q.expanded() || p.repeat.is_none() {
+            || f.layout != Some(Layout::Agenda) && !q.status(if is_trigger || q.expanded() || p.repeat.is_none() {
                 self.placement_done(i, p, d, f.layout)
             } else {
                 i.done
@@ -538,7 +587,7 @@ impl<'a> Catalog<'a> {
         q.text_matches(&fields.join(" "))
     }
 
-    pub fn query(&self, name: &str, f: Filter, w: &Window) -> Result<Page<Row>> {
+    pub fn query(&self, name: &str, f: ViewQuery, w: &Window) -> Result<Page<Row>> {
         let mut q = self.prepare(name, f)?;
         if q.f.layout == Some(Layout::Missed) && q.range.is_none() {
             // Today includes earlier unfinished work, however old it is.
@@ -681,6 +730,14 @@ impl<'a> Catalog<'a> {
                     if p.start.is_none() && scheduled.contains(&(i.id, *day)))
             });
         }
+        // Filter agenda rows after replacing Day entries. Otherwise finishing
+        // a session would put its untimed entry back under Open.
+        if q.f.layout == Some(Layout::Agenda) && q.f.status.is_some() {
+            hits.retain(|hit| {
+                matches!(hit, Hit::Plan(i, p, Some(day))
+                if q.status(self.placement_done(i, p, *day, q.f.layout)))
+            });
+        }
         hits.sort_by_cached_key(|hit| hit.order(self, &q));
         if q.f.descending && !q.ranked() {
             hits.reverse()
@@ -801,8 +858,7 @@ impl Query<'_> {
             || f.keep_on_list.is_some()
             || f.status.is_some()
             || f.checklist.is_some()
-            || f.min_estimate_minutes.is_some()
-            || f.max_estimate_minutes.is_some()
+            || f.estimate.active()
             || f.placement.is_some()
             || f.recurring.is_some()
             || f.has_due.is_some()

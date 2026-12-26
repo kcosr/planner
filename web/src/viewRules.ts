@@ -1,7 +1,18 @@
 // Saved view rules. Conditions that depend on today's date or the current plan
 // are evaluated on every read and never stored as results.
 // src/queries/conditions.rs applies the same rules for agents.
-import { clockZone, ended, moment, nextOpen, overdue, today, type Item, type Plan, type View } from './calendar.ts'
+import {
+  clockZone,
+  ended,
+  moment,
+  nextOpen,
+  occurrences,
+  overdue,
+  today,
+  type Item,
+  type Plan,
+  type View,
+} from './calendar.ts'
 import { nextDue, recurring } from './deadlines.ts'
 
 export const maxDueWithin = 366
@@ -24,6 +35,12 @@ export const openTasksOnly = (v: View) => hasDeadline(v) || !!v.noUpcoming
 const deadlineMatches = (i: Item, v: View) =>
   (!!v.overdue && overdue(i)) || (v.dueWithin != null && (nextDue(i, today) ?? Infinity) <= today + v.dueWithin)
 
+// Lists have no selected date. Include a missed session until the task,
+// session, or its occurrence has been completed.
+export function unfinishedSlot(i: Item) {
+  return !i.done && i.plans.some((p) => p.start !== null && !p.finished && !!nextOpen(i, p, p.day))
+}
+
 function includesList(view: View, list: string) {
   return view.lists.length ? view.lists.includes(list) : !view.excludeLists?.includes(list)
 }
@@ -34,18 +51,35 @@ export const excludesTag = (v: View, tag: string) => !!tag && (!!v.untagged || !
 
 /** Why an item falls outside the conditions of a view. A date must never be
  * invented to make it fit. */
-export function missedCondition(i: Item, v: View) {
+export function missedCondition(i: Item, v: View, date?: number) {
   if (openTasksOnly(v)) {
     if (i.event) return 'it is an appointment'
     if (i.done) return 'it is complete'
   }
   if (hasDeadline(v) && !deadlineMatches(i, v)) return 'it isn’t ' + deadlineLabel(v).toLowerCase()
+  if (v.hasTimeSlot != null) {
+    if (date == null) {
+      if (v.hasTimeSlot !== unfinishedSlot(i))
+        return v.hasTimeSlot ? 'it has no unfinished time slot' : 'it has an unfinished time slot'
+    } else if (v.hasTimeSlot !== i.plans.some((p) => p.start !== null && occurrences(p, date, date).length))
+      return v.hasTimeSlot ? 'it has no time slot on this date' : 'it has a time slot on this date'
+  }
   if (v.noUpcoming && i.plans.some((p) => ahead(i, p))) return 'it has a plan'
+  const { minEstimateMinutes: min, maxEstimateMinutes: max } = v
+  if (v.noEstimate || min != null || max != null) {
+    if (i.event) return 'it is an appointment'
+    const minutes = i.estimateMinutes
+    if (v.noEstimate) {
+      if (minutes != null) return 'it has an estimate'
+    } else if (minutes == null) return 'it has no estimate'
+    else if ((min != null && minutes < min) || (max != null && minutes > max))
+      return 'its estimate is ' + minutes + ' min'
+  }
   if (v.untagged && i.tags.length) return 'it has a tag'
   if (v.recurring && !recurring(i)) return 'it doesn’t repeat'
 }
 /** Why an item falls outside a view, from any of its rules. */
-export function hiddenBecause(i: Item, v: View) {
+export function hiddenBecause(i: Item, v: View, date?: number) {
   if (!includesList(v, i.list)) return 'it’s in ' + i.list
   if (v.focus && !i.focus) return 'it isn’t starred'
   const missing = v.tagsAll?.find((tag) => !i.tags.includes(tag))
@@ -54,9 +88,9 @@ export function hiddenBecause(i: Item, v: View) {
     return 'it doesn’t have ' + v.tagsAny.map((tag) => '#' + tag).join(' or ')
   const excluded = v.tagsNone?.find((tag) => i.tags.includes(tag))
   if (excluded) return 'it has #' + excluded
-  return missedCondition(i, v)
+  return missedCondition(i, v, date)
 }
-export const matches = (i: Item, v: View) => !hiddenBecause(i, v)
+export const matches = (i: Item, v: View, date?: number) => !hiddenBecause(i, v, date)
 
 /** The part of the clock that can change what this view matches. */
 export const viewClock = (v: View) =>
@@ -68,6 +102,13 @@ export function dueLabel(days: number) {
 function deadlineLabel(v: View) {
   const due = v.dueWithin == null ? '' : dueLabel(v.dueWithin)
   return v.overdue ? 'Overdue' + (due && ' or ' + due.toLowerCase()) : due
+}
+function estimateCondition({ minEstimateMinutes: min, maxEstimateMinutes: max, noEstimate }: View) {
+  if (noEstimate) return 'No estimate'
+  if (min != null && max != null) return (min === max ? min : min + '–' + max) + ' min'
+  if (max != null) return max + ' min or less'
+  if (min != null) return min === 1 ? 'Has estimate' : min + ' min or more'
+  return ''
 }
 export function viewSummary(v: View) {
   const tags = (names: string[], join: string) => names.map((tag) => '#' + tag).join(join)
@@ -83,6 +124,8 @@ export function viewSummary(v: View) {
     v.untagged && 'Untagged',
     deadlineLabel(v),
     v.noUpcoming && 'No upcoming plan',
+    v.hasTimeSlot != null && (v.hasTimeSlot ? 'Has time slot' : 'No time slot'),
+    estimateCondition(v),
     v.recurring && 'Recurring',
     v.focus && 'Starred only',
   ]
@@ -111,6 +154,8 @@ export function customLabel(v: View) {
     v.untagged && 'Untagged',
     deadlineLabel(v),
     v.noUpcoming && 'No upcoming plan',
+    v.hasTimeSlot != null && (v.hasTimeSlot ? 'Has time slot' : 'No time slot'),
+    estimateCondition(v),
     v.recurring && 'Recurring',
     v.focus && 'Starred only',
   ].filter(Boolean)

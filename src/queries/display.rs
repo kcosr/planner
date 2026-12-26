@@ -1,7 +1,7 @@
 //! Resolve a display request just like a query. Send stable IDs to the
 //! destination so a rename can't redirect a pending offer to another record.
 use super::*;
-use crate::model::View;
+use crate::model::{EstimateFilter, View};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -38,6 +38,8 @@ pub(crate) struct Show {
     status: Option<RowStatus>,
     /// Day or Calendar date in Planner's zone. YYYY-MM-DD, yesterday, today (default) or tomorrow.
     date: Option<String>,
+    /// Day only, without section. True shows timed work sessions and appointments. False shows Day list tasks without a work session on that date. Omit for both. Combine with view or filter and repeat on follow-ups.
+    has_time_slot: Option<bool>,
     /// Calendar layout. Omit to keep this device's layout.
     mode: Option<CalendarMode>,
     /// Expand a Day planning section. Overdue and Missed are available today.
@@ -81,6 +83,10 @@ struct CustomFilter {
     /// Show items with a repeating Day entry, session, appointment or deadline.
     #[serde(default)]
     recurring: bool,
+    /// True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.
+    has_time_slot: Option<bool>,
+    #[serde(flatten)]
+    estimate: EstimateFilter,
 }
 
 impl CustomFilter {
@@ -123,6 +129,8 @@ impl CustomFilter {
             no_upcoming: self.no_upcoming,
             untagged: self.untagged,
             recurring: self.recurring,
+            has_time_slot: self.has_time_slot,
+            estimate: self.estimate,
             ..View::default()
         };
         if view == View::default() {
@@ -162,6 +170,11 @@ pub(crate) struct Target {
 
 impl Target {
     fn compatible(&self, view: &View) -> bool {
+        if let Some(timed) = self.page["has_time_slot"].as_bool()
+            && view.has_time_slot.is_some_and(|rule| rule != timed)
+        {
+            return false;
+        }
         self.list.is_none_or(|id| {
             (view.lists.is_empty() || view.lists.contains(&id)) && !view.exclude_lists.contains(&id)
         }) && self
@@ -207,6 +220,8 @@ impl Target {
                 "tags_all":v.tags_all, "tags_any":v.tags_any, "tags_none":v.tags_none,
                 "focus":v.focus, "overdue":v.overdue, "due_within_days":v.due_within_days,
                 "no_upcoming":v.no_upcoming, "untagged":v.untagged, "recurring":v.recurring,
+                "min_estimate_minutes":v.estimate.min, "max_estimate_minutes":v.estimate.max,
+                "no_estimate":v.estimate.missing, "has_time_slot":v.has_time_slot,
             });
         }
         target
@@ -222,6 +237,11 @@ impl Show {
         }
         if self.view.is_some() && self.filter.is_some() {
             return Err(Error::invalid("Choose either view or filter."));
+        }
+        if self.has_time_slot.is_some() && (screen != Day || self.section.is_some()) {
+            return Err(Error::invalid(
+                "Use has_time_slot on Day without a planning section.",
+            ));
         }
         let task_screen = matches!(screen, Task | Checklist);
         if task_screen != self.task_id.is_some()
@@ -276,6 +296,9 @@ impl Show {
         if let Some(status) = self.status {
             target.page["status"] = json!(status);
         }
+        if let Some(timed) = self.has_time_slot {
+            target.page["has_time_slot"] = json!(timed);
+        }
         if let Some(section) = self.section {
             target.page["section"] = json!(section);
         }
@@ -304,7 +327,7 @@ impl Show {
             let rules = filter.resolve(&catalog)?;
             if !target.compatible(&rules) {
                 return Err(Error::invalid(
-                    "The chosen filter excludes this list or tag",
+                    "The chosen filter excludes this list, tag or time-slot selection",
                 ));
             }
             target.filter = Some(rules);
@@ -313,7 +336,9 @@ impl Show {
             let v = catalog.resolve_view(name)?;
             let view = &v.view;
             if !target.compatible(view) {
-                return Err(Error::invalid("The chosen view excludes this list or tag"));
+                return Err(Error::invalid(
+                    "The chosen view excludes this list, tag or time-slot selection",
+                ));
             }
             match v.source {
                 ViewSource::Saved => target.view = Some(view.id),

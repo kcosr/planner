@@ -7,7 +7,7 @@ function data(after: number | null, seq: number): Pull {
   return {
     after,
     seq,
-    protocol: 6,
+    protocol: 8,
     device_id: 'abc',
     epoch: 'one',
     format: 7,
@@ -41,6 +41,10 @@ function initial() {
       no_upcoming: false,
       untagged: false,
       recurring: false,
+      min_estimate_minutes: null,
+      max_estimate_minutes: null,
+      no_estimate: false,
+      has_time_slot: null,
     },
   ]
   full.items = ['a', 'b'].map((list, order) => ({

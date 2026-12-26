@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 13)
+assert.equal(catalog.version, 17)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
@@ -217,6 +217,13 @@ async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
     'Launch review',
     'Launch brief',
   ])
+  assert.deepEqual(titles(await compare(reader, 'query_view', { ...agenda, has_time_slot: false })), [
+    'Send mockups',
+  ])
+  assert.deepEqual(titles(await compare(reader, 'query_view', { ...agenda, has_time_slot: true })), [
+    'Launch review',
+    'Launch brief',
+  ])
   const results = await compare(reader, 'search', launch)
   assert.deepEqual(ids(results), [brief.id, ...sessions.map((s) => s.id)])
   assert.ok(results.rows.every((row) => row.item_id === brief.id))
@@ -293,9 +300,19 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design, event }
     await planner.call('show_on_device', custom(filter), 'forbidden')
   }
   // A filter using no catalog records needs only display access.
+  for (const has_time_slot of [true, false]) {
+    const slots = { ...day, operation_id: randomUUID(), has_time_slot }
+    assert.equal((await compare(planner, 'show_on_device', slots)).status, 'unavailable')
+    assert.equal((await compare(planner, 'show_on_device', custom({ has_time_slot }))).status, 'unavailable')
+  }
   const conditions = custom({ focus: true, recurring: true, overdue: true, due_within_days: 0, no_upcoming: true })
   assert.equal((await compare(planner, 'show_on_device', conditions)).status, 'unavailable')
 
+  assert.equal((await compare(planner, 'show_on_device', custom({ no_estimate: true }))).status, 'unavailable')
+  assert.equal(
+    (await compare(planner, 'show_on_device', custom({ max_estimate_minutes: 10 }))).status,
+    'unavailable',
+  )
   await planner.grants('custom', [...display, 'list_lists', 'list_tags'])
   const filteredDay = custom({ lists: [atlas.id, 'Operations'], tags_none: ['design'] })
   for (const args of [
@@ -323,6 +340,8 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design, event }
     custom({ tags_all: ['design'], tags_none: [design.id] }),
     custom({ untagged: true, tags_any: ['design'] }),
     custom({ due_within_days: 367 }),
+    custom({ min_estimate_minutes: 30, max_estimate_minutes: 10 }),
+    custom({ max_estimate_minutes: 10, no_estimate: true }),
   ]) {
     await planner.call('show_on_device', args, 'invalid_input')
   }
@@ -374,6 +393,9 @@ async function checkEstimates(planner, reader) {
   const estimates = async (filters = {}) =>
     (await compare(reader, 'list_tasks', { list, ...filters })).rows.map((row) => row.estimate_minutes)
   assert.deepEqual(await estimates(), [45, 1, 1440, undefined])
+  assert.deepEqual(await estimates({ no_estimate: true }), [undefined])
+  assert.deepEqual(await estimates({ no_estimate: false }), await estimates())
+  assert.deepEqual(await estimates({ min_estimate_minutes: 1 }), [45, 1, 1440])
   assert.deepEqual(await estimates({ max_estimate_minutes: 45 }), [45, 1])
   assert.deepEqual(await estimates({ min_estimate_minutes: 45 }), [45, 1440])
   assert.deepEqual(await estimates({ min_estimate_minutes: 45, max_estimate_minutes: 45 }), [45])
@@ -410,6 +432,7 @@ async function checkEstimates(planner, reader) {
   })
   assert.equal((await detail()).estimate_minutes, undefined)
   assert.deepEqual(await estimates(), [undefined, 1, 1440, undefined])
+  assert.deepEqual(await estimates({ no_estimate: true }), [undefined, undefined])
 }
 
 async function checkBrowser({ call }, { brief }) {

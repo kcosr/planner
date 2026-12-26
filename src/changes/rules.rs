@@ -191,6 +191,7 @@ pub(crate) fn validate_view(v: &View, lists: &HashSet<Uuid>, tags: &HashSet<Uuid
             "Choose 0 to 366 days for upcoming deadlines.",
         ));
     }
+    v.estimate.validate()?;
     check_refs(v.list_ids(), lists)?;
     check_refs(v.tag_ids(), tags)
         .map_err(|_| Error::invalid("Choose existing tags and use each in only one group."))

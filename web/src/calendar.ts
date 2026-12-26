@@ -69,8 +69,12 @@ export type View = {
   overdue?: boolean
   dueWithin?: number
   noUpcoming?: boolean
+  hasTimeSlot?: boolean
   untagged?: boolean
   recurring?: boolean
+  minEstimateMinutes?: number
+  maxEstimateMinutes?: number
+  noEstimate?: boolean
 }
 // crypto.randomUUID requires a secure context. The LAN app also runs on HTTP.
 export function uid() {
@@ -261,6 +265,22 @@ export function occurrences(p: Plan, from: number, to: number): Plan[] {
 }
 export function plansFor(items: Item[], from: number, to: number) {
   return items.flatMap((i) => i.plans.flatMap((p) => occurrences(p, from, to).map((p) => ({ i, p }))))
+}
+/** In Both, show booked work on the grid once per session. The standalone
+ * Day list still includes the original entry. Match on the occurrence date
+ * even when a series skips a day or a slot has already finished. */
+export function calendarPlans(
+  items: Item[],
+  from: number,
+  to: number,
+  { hasTimeSlot, split }: { hasTimeSlot?: boolean; split: boolean },
+) {
+  const blocks = plansFor(items, from, to)
+  if (!split && hasTimeSlot == null) return blocks
+  const slots = blocks.filter(({ p }) => p.start !== null)
+  if (hasTimeSlot) return slots
+  const booked = new Set(slots.map(({ i, p }) => i.id + ':' + p.day))
+  return blocks.filter(({ i, p }) => (p.start !== null ? hasTimeSlot == null : !booked.has(i.id + ':' + p.day)))
 }
 /** Keep the selected date on a series projection. Its storage ID is seriesKey(p). */
 export function dayEntry(i: Pick<Item, 'plans'>, day: number): Plan | undefined {

@@ -330,7 +330,7 @@ export function Finder({
             (i.event ? 'appointment meeting' : p.start === null ? 'day list' : 'time block session') +
             (isMissed(i, p) ? ' missed' : ''),
           icon: i.event ? <Users /> : p.start === null ? <Sun /> : <Clock3 />,
-          action: () => (matches(i, o.active) ? o.calendar(i, p) : o.open(i, p)),
+          action: () => (matches(i, o.active, p.day) ? o.calendar(i, p) : o.open(i, p)),
         })),
       ...(alarms?.alarms ?? []).flatMap((a) => {
         const i = byId.get(a.item_id)

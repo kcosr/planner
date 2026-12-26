@@ -62,7 +62,9 @@ planner serve --database /data/planner-restored.sqlite
 
 Before upgrading, back up with the running version, check the backup and stop the old server. Replace the executable and start the new service. Only one version should serve the database. The backup command preserves the source schema, even if run with a newer binary. Use the pairing command from the running release. Pairing refuses a different schema so it cannot start an upgrade.
 
-The server and Android app now use sync protocol 6. After the server upgrade, reload open browser tabs and install the matching [Android APK](android.md#pair-your-phone). Keep the pre-upgrade backup. Older servers cannot read a routine once it stores a position for an individual date.
+Display requests and selection sharing require display version 5. Earlier clients could silently ignore time-slot conditions on saved and custom views. There is no database migration.
+
+The server and Android app use sync protocol 8 for time-slot conditions in saved views. After the server upgrade, reload open browser tabs and install the matching [Android APK](android.md#pair-your-phone). Keep the pre-upgrade backup. Older servers cannot read the new view fields or accept the updated sync protocol.
 
 The backup is a consistent SQLite snapshot taken with `VACUUM INTO`, even while the service is running. Use fresh destination filenames. Restore from a Planner backup into a new file, never directly over a running server. Stop the old instance before switching the service to the new path. Restore checks the database, migrates it, changes the database epoch, invalidates previously issued codes and revokes existing device and agent credentials. It preserves tasks, placements, history and shared preferences. Pair devices again and issue fresh credentials only for agents you still need.
 

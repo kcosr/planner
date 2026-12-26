@@ -270,7 +270,8 @@ test('a dated entry is done for its date and can be reopened without losing the 
   expect((await only(planner)).completions).toHaveLength(2)
   await page.keyboard.press('Escape')
   await go(page, 'Calendar')
-  await expect(page.locator('.task.finished').first()).toBeVisible()
+  await expect(page.locator('.dayTasks.today')).toBeVisible()
+  await expect(page.locator('.dayItems .taskName')).toHaveCount(0)
 })
 
 test('missed fixed dates are skipped only on request and stay out of the history', async ({ page, planner }) => {

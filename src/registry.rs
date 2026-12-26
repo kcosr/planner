@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const CATALOG_VERSION: u32 = 13;
+pub const CATALOG_VERSION: u32 = 17;
 
 mod context;
 pub use context::{Context, forbidden, input, output};
@@ -178,7 +178,7 @@ pub fn tools() -> &'static [Tool] {
         all.extend(crate::commands::tools());
         all.push(Tool::new::<crate::queries::display::Show, crate::display::Reply>(
             "show_on_device",
-            "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
+            "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including has_time_slot, min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. On Day, add has_time_slot at the top level to show only timed or untimed rows. Repeat filters on follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
             "display",
         ));
         all.push(Tool::new::<crate::selection::Request, crate::selection::Reply>(

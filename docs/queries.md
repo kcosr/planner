@@ -4,7 +4,7 @@ Use `planner tools` to inspect an agent’s current permissions and `planner sch
 
 ## Find tasks by estimated effort
 
-`get_task` and `list_tasks` include `estimate_minutes` when set. Filter tasks with `min_estimate_minutes` or `max_estimate_minutes`, or both. Bounds are inclusive and require `list_tasks`. Either bound excludes tasks without an estimate. To find an open task that might fit a short break, try `planner call list_tasks '{"status":"open","max_estimate_minutes":15}'`. [Estimates](commands.md#estimate-task-effort) and scheduled block lengths are independent.
+`get_task` and `list_tasks` include `estimate_minutes` when set. Filter tasks with `min_estimate_minutes` or `max_estimate_minutes`, or both. Bounds are inclusive and require `list_tasks`. Either bound excludes tasks without an estimate. Use `"min_estimate_minutes":1` for all estimated tasks. Set both bounds to the same number for an exact match. Use `"no_estimate":true` with no bounds to find tasks with a missing or cleared estimate. A false value for `no_estimate` adds no restriction. Omit all three fields to leave estimates unrestricted. Each estimate condition excludes appointments and applies to the parent task of any session. To find an open task that might fit a short break, try `planner call list_tasks '{"status":"open","max_estimate_minutes":15}'`. [Estimates](commands.md#estimate-task-effort) and scheduled block lengths are independent.
 
 ## Start with a question
 
@@ -58,9 +58,22 @@ Supply a built-in or saved view name or ID in `view`. Everything includes all li
 
 To match **Day → All** for tomorrow, call `query_view` with `{"layout":"agenda","date":"tomorrow"}` and the same optional view filter. For **Open** or **Done**, keep all event rows and the task placements whose `done` value is `false` or `true`, respectively. Reading the parent task’s status requires `list_tasks`. Passing `status` directly returns only task rows and placements, excluding appointments. The UI’s status and text selections stay in that window.
 
-When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. With `get_day_list`, the agenda also reflects a checked Day routine on that date in the matching session’s `done` value and status filter. The session’s own `schedule.finished` is independent. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
+When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. In the agenda, a session counts as done if it is finished, the task is complete or a deadline completion settled that date. Checking the routine alone leaves the session open. The status filter applies after matching sessions replace the Day entry. Other layouts keep task completion separate from the session’s `schedule.finished` flag. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
 
-Omitting `layout` selects tasks. Supplying dates changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
+Omitting `layout` selects tasks. Supplying dates or `has_time_slot` changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
+
+## Filter Day by time slot
+
+Use `has_time_slot` on `query_view` with the agenda layout. The date defaults to today. With a range, Planner checks each date separately.
+
+```sh
+planner call query_view '{"layout":"agenda","date":"today","has_time_slot":true}'
+planner call query_view '{"layout":"agenda","date":"tomorrow","has_time_slot":false,"max_estimate_minutes":10}'
+```
+
+- `true` returns timed work sessions and appointments, ordered by start. Use `"kinds":["session"]` for just the work sessions. Each returned kind requires its collection grant.
+- `false` returns Day list tasks with no work session on that date, in Day order. It needs both `get_day_list` and `list_sessions`. A reminder, an estimate or time booked on another date leaves a task in this group.
+- Omit the field to see both groups. A task without any placement on that date stays out of the agenda. To show the result on a device, use the same top-level field with [`show_on_device`](commands.md#show-on-my-device) and `screen` set to `day`.
 
 ## Find tasks to plan
 
@@ -110,17 +123,22 @@ Use `text` for case-insensitive, Unicode-normalized word matching. All words mus
 
 ### Conditions in saved views
 
-`get_view` returns the conditions of a saved view as `untagged`, `overdue`, `due_within_days`, `no_upcoming` and `recurring`. Planner evaluates them again for every request in its own time zone, so a view changes its matches at midnight without an edit.
+`get_view` returns the conditions of a saved view including its estimate and time-slot rules. Planner evaluates them again for every request in its own time zone, so a view changes its matches at midnight without an edit.
 
 | Condition | Matches |
 | --- | --- |
 | `due_within_days` | Open tasks with a deadline from today through that many days later. `0` means today and `7` reaches the same weekday next week. A repeating deadline matches on any date in the range. |
 | `overdue` | Open tasks past their deadline. Together with `due_within_days`, a task matching either one is included. |
+| `has_time_slot` | `true` for timed, `false` for untimed, omitted for either. Lists check for unfinished sessions on any date, including past ones. Agenda and Calendar check each date. Day list checks whether an untimed entry also has a session that day. Missed checks the original plan. |
 | `no_upcoming` | Open tasks with no plan left: nothing scheduled, or only past and finished plans. An untimed entry for today and a session in progress still count as upcoming. |
+| `min_estimate_minutes`, `max_estimate_minutes` | Tasks with estimated effort inside the specified bounds, inclusive. |
+| `no_estimate` | When true, only tasks with no estimate. Leave both bounds unset. |
 | `untagged` | Tasks and appointments with no labels. |
 | `recurring` | Repeating schedules and tasks with a repeating deadline. |
 
-All other conditions narrow the view. Saved views that use `overdue` or `due_within_days` need `list_tasks`. A `recurring` view needs `list_tasks`, `get_day_list` and `list_sessions` unless the query reads only appointments. Testing recurrence on completion rows without placement filters needs those three grants too. The two deadline conditions and `no_upcoming` leave out appointments. A view with `no_upcoming` needs `list_tasks` and both placement grants, `get_day_list` and `list_sessions`. A restricted agent then cannot mistake a hidden plan for an unplanned task, or learn that a task is complete. The same grants apply to the `upcoming` and `no_upcoming` placement filters. The equivalent query filters are `due_from` and `due_to`, `overdue`, `"placement":"no_upcoming"`, `untagged` and `recurring`. Add `"status":"open"` to leave out completed tasks as a view does.
+A task can have a missed time slot and no upcoming plan. A saved view combining those two conditions finds unfinished bookings that may need rescheduling. Checking time slots on tasks requires `list_sessions` and undated queries also need `list_tasks`. In the Missed layout the original placement kind determines the match.
+
+All other conditions narrow the view. Saved views that use estimate filters, `overdue` or `due_within_days` need `list_tasks`. A `recurring` view needs `list_tasks`, `get_day_list` and `list_sessions` unless the query reads only appointments. Testing recurrence on completion rows without placement filters needs those three grants too. The two deadline conditions and `no_upcoming` leave out appointments. A view with `no_upcoming` needs `list_tasks` and both placement grants, `get_day_list` and `list_sessions`. A restricted agent then cannot mistake a hidden plan for an unplanned task, or learn that a task is complete. The same grants apply to the `upcoming` and `no_upcoming` placement filters. The equivalent query filters are `due_from` and `due_to`, `overdue`, `"placement":"no_upcoming"`, `untagged` and `recurring`. Add `"status":"open"` to leave out completed tasks as a view does.
 
 ### Match the Unscheduled sidebar
 

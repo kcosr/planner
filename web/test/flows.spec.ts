@@ -39,7 +39,7 @@ test('list identities survive scheduling, removing from Today and unscheduling, 
   await dialog(page).getByLabel('Start time').fill('11:30')
   await button(page, 'Add to Calendar').click()
   await expect(page.locator('.blockItem')).toContainText('Draft FAQ')
-  await expect(page.locator('.dayItems .task')).toContainText('Draft FAQ')
+  await expect(page.locator('.dayItems .task')).toHaveCount(0)
   await page.getByRole('navigation').getByRole('button', { name: 'Day' }).click()
   await expect(page.locator('.activeList')).toHaveText('Atlas')
   await expect(page.locator('.agendaRow .sourceLink')).toHaveCount(0)

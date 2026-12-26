@@ -20,6 +20,7 @@ export type DisplayTarget = {
   query?: string
   status?: 'open' | 'completed' | 'all'
   date?: string
+  has_time_slot?: boolean
   mode?: 'day' | 'week'
   task_id?: string
   section?: Section['kind']
@@ -37,6 +38,8 @@ export function displayPlace(
   const viewId = target.view_id ?? 'Everything'
   const scope = target.filter ? customView(target.filter, catalog) : views.find((v) => (v.id ?? v.name) === viewId)
   if (!scope) return
+  if (scope.hasTimeSlot != null && target.has_time_slot != null && scope.hasTimeSlot !== target.has_time_slot)
+    return
   const listFilter = target.list_id ?? 'All tasks'
   if (target.list_id && target.list_id !== 'Unscheduled') {
     const list = catalog.lists.find((l) => l.id === listFilter)
@@ -48,7 +51,14 @@ export function displayPlace(
     query: target.query ?? '',
     status: target.status === 'completed' ? 'Done' : target.status === 'all' ? 'All' : 'Open',
   }
-  const route = { ...current, viewId, custom: target.filter, listFilter, tag }
+  const route: Route = {
+    ...current,
+    viewId,
+    custom: target.filter,
+    listFilter,
+    tag,
+    dayFilter: { ...current.dayFilter, hasTimeSlot: undefined },
+  }
   if (target.screen === 'lists') route.main = 'Lists'
   else {
     const day = target.date ? fromISO(target.date) : today
@@ -56,7 +66,7 @@ export function displayPlace(
     const date = day === today ? null : day
     if (target.screen === 'day') {
       route.main = 'Day'
-      route.dayFilter = filter
+      route.dayFilter = { ...filter, hasTimeSlot: scope.hasTimeSlot == null ? target.has_time_slot : undefined }
       route.agendaDate = date
     } else if (target.screen === 'calendar') {
       route.main = 'Calendar'
@@ -71,6 +81,7 @@ export function displayPlace(
 
 type Request = { id: string; expires: number }
 type Offer = { request: Request; target: DisplayTarget; opening?: boolean; hint?: string }
+export const slotLabel = (timed: boolean) => (timed ? 'Scheduled' : 'No time')
 const screens = { lists: 'Lists', day: 'Day', calendar: 'Calendar', task: 'Task details', checklist: 'Checklist' }
 
 function report(id: string, action: 'opened' | 'dismiss' | 'unavailable') {
@@ -206,6 +217,7 @@ export function DisplayRequests({
       >
         <span>
           Agent request · {screens[offer.target.screen]}
+          {offer.target.has_time_slot !== undefined && ' · ' + slotLabel(offer.target.has_time_slot)}
           {offer.target.filter && <small>{preview ? customLabel(preview) : 'Custom filter'}</small>}
           {offer.hint && <small>{offer.hint}</small>}
         </span>
