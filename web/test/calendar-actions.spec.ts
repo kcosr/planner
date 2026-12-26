@@ -196,7 +196,7 @@ test('a tiny appointment can be deferred from its header, then deleted with conf
   await planner.op('create_event', { list_id, title: 'Check in', day: day(), start: '10:00', minutes: 15 })
   await calendar(page)
   const block = page.locator('.blockItem')
-  await expect(page.locator('.linkedBlock .calendarMore')).toBeHidden()
+  await expect(page.locator('.linkedBlock .calendarMore')).toBeVisible()
   for (const delta of [7, 14]) {
     await block.click()
     await button(dialog(page), 'Actions for Check in').click()

@@ -727,6 +727,7 @@
   width: var(--block-grip, 18px);
 }
 .timeViewport {
+  container-type: inline-size;
   overflow: auto;
   overflow-anchor: none;
   position: relative;
@@ -737,7 +738,6 @@
   isolation: isolate;
 }
 .timeGrid {
-  height: calc(24 * var(--hour));
   position: relative;
 }
 .hourLabels {
@@ -761,15 +761,16 @@
   font-size: 11px;
   border-radius: 3px;
 }
-.column {
-  display: flex;
-  flex-direction: column;
+.hourLabels .minor {
+  font-size: min(11px, var(--time-size));
+  font-variant-numeric: tabular-nums;
 }
 .column.weekend:not(.today) {
   background: color-mix(in srgb, var(--shade), transparent 40%);
 }
 .emptySlot {
-  height: calc(var(--hour) / 2);
+  position: absolute;
+  left: 0;
   width: 100%;
   min-height: 0;
   flex: none;
@@ -781,7 +782,7 @@
   gap: 4px;
   color: transparent;
 }
-.emptySlot:nth-child(2n) {
+.emptySlot.half {
   border-top: 1px dashed var(--muted-line);
 }
 .emptySlot svg.lucide {
@@ -886,13 +887,26 @@
   justify-content: center;
   font-size: 11.5px;
 }
+.blockDuration {
+  display: none;
+}
+@container linkedBlock (min-width: 210px) {
+  .blockDuration {
+    display: inline;
+    flex: none;
+    margin-left: auto;
+    font-size: var(--time-size);
+    font-weight: var(--time-weight);
+    font-variant-numeric: tabular-nums;
+  }
+}
 .nowLine {
   position: absolute;
   left: 0;
   right: 0;
   height: 1.5px;
   background: var(--now);
-  z-index: 2;
+  z-index: 0;
   pointer-events: none;
 }
 .nowLine:before {
@@ -1400,7 +1414,7 @@ dialog > .dayReview {
     font-size: 13.5px;
     padding-inline: 9px 26px;
   }
-  .blockItem.full.short {
+  .blockItem.full.short:not(.tiny) {
     padding-top: 5px;
   }
   .blockItem.full .eventSource {
@@ -1642,6 +1656,10 @@ dialog > .dayReview {
   }
 }
 @container linkedBlock (min-width: 90px) and (28px <= height < 64px) {
+  .timeGrid .calendarMore {
+    top: 50%;
+    transform: translateY(-50%);
+  }
   .timeGrid .linkedBlock .blockItem .handleGrip {
     right: 33px;
     top: 50%;

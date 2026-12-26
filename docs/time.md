@@ -80,6 +80,8 @@ If you add something the active view would hide, Planner says why before you sav
 
 ### Calendar actions and scheduling fields
 
+Calendar automatically gives short sessions and appointments enough height to read and tap. The time ruler expands alongside them. On a single day, check the start labels on the left and the minute counts on short blocks. Week columns share the same scale. **Hide empty hours** still folds gaps. Dragging uses the times on the ruler, and your booked durations stay the same.
+
 Tap a time block to edit it. Use **⋯** to act on it directly, or right-click the block. With the keyboard, focus the block and press **Shift+F10**. If the block is too small for the button, open it and use **⋯** in the editor header before changing any fields.
 
 - **Unschedule** removes that session and its reminders. **Delete task** asks before deleting the whole task, including all its sessions and Day entries. **Delete appointment** affects only the selected appointment. When removing repeating times, select the occurrence, this and future occurrences, or the entire series.

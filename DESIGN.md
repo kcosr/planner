@@ -309,6 +309,7 @@ Calendar has two independent display settings on each device.
 | Problem | Calendar control | What must remain possible |
 | --- | --- | --- |
 | A long Day list crowds the schedule | **Day list** and **Schedule** each use the full available space. **Both** grows the list to fit its contents up to half the available height, then scrolls the list independently. | Keep dates and Day/Week controls visible. Reorder by grip in Day list or Both. Drag tasks into time slots in Both. Holding near the grid edge scrolls time. |
+| Back-to-back short sessions are hard to read | Automatically expand the occupied minutes to fit each block, with at least 44 pixels for the title and tap target. Keep ordinary hours at the chosen theme height. | Use the same scale for every date, the time ruler, current time, drag previews and drops. Keep the saved times unchanged with empty hours either shown or hidden. |
 | Long gaps crowd the calendar | **Hide empty hours** compresses gaps of at least an hour across the displayed days, keeps week columns aligned and protects the current time. | Tap a gap to reveal it. Dragging temporarily opens the grid before calculating the drop time. Afterward, compress remaining gaps again. Collapsing the Day list never changes this setting. |
 
 Dragging a Day list entry into a slot **moves** that placement. **Schedule → Add to Calendar** adds an independent block and preserves the Day list entry. Both leave the original task in its list. New devices start with **Both**. Following a link to a hidden placement can reveal both panes for this visit.

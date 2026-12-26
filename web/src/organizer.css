@@ -1286,11 +1286,9 @@ dialog .finder {
   width: 15px;
   height: 15px;
 }
-.freeSpace {
-  height: calc(var(--hour) / 2);
-  flex: none;
-}
 button.gapReveal {
+  justify-content: flex-start;
+  padding-inline: 0;
   height: calc(var(--hour) / 2 - 4px);
   position: absolute;
   border-radius: 4px;
@@ -1302,6 +1300,16 @@ button.gapReveal {
   min-height: 0;
   margin: 2px 0;
   font-size: 12px;
+}
+/* The button spans the week. Keep its label centered in the visible dates. */
+.gapReveal span {
+  position: sticky;
+  left: calc(var(--gutter) + 3px);
+  width: calc(100cqi - var(--gutter) - 6px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
 }
 .gapReveal svg.lucide {
   width: 14px;
