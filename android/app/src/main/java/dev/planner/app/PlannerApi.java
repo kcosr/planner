@@ -251,7 +251,7 @@ final class PlannerApi {
         }
 
         void listen(URI origin, Identity device, LongConsumer signal, BiConsumer<String, String> hints) throws IOException {
-            String path = "/api/sync/events" + (hints == null ? "" : "?display=4&selection=1");
+            String path = "/api/sync/events" + (hints == null ? "" : "?display=5&selection=1");
             var call = HttpRoute.connect(origin, path);
             stream = call;
             try {

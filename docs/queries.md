@@ -123,17 +123,20 @@ Use `text` for case-insensitive, Unicode-normalized word matching. All words mus
 
 ### Conditions in saved views
 
-`get_view` returns the conditions of a saved view including its estimate rules. Planner evaluates them again for every request in its own time zone, so a view changes its matches at midnight without an edit.
+`get_view` returns the conditions of a saved view including its estimate and time-slot rules. Planner evaluates them again for every request in its own time zone, so a view changes its matches at midnight without an edit.
 
 | Condition | Matches |
 | --- | --- |
 | `due_within_days` | Open tasks with a deadline from today through that many days later. `0` means today and `7` reaches the same weekday next week. A repeating deadline matches on any date in the range. |
 | `overdue` | Open tasks past their deadline. Together with `due_within_days`, a task matching either one is included. |
+| `has_time_slot` | `true` for timed, `false` for untimed, omitted for either. Lists check for unfinished sessions on any date, including past ones. Agenda and Calendar check each date. Day list checks whether an untimed entry also has a session that day. Missed checks the original plan. |
 | `no_upcoming` | Open tasks with no plan left: nothing scheduled, or only past and finished plans. An untimed entry for today and a session in progress still count as upcoming. |
 | `min_estimate_minutes`, `max_estimate_minutes` | Tasks with estimated effort inside the specified bounds, inclusive. |
 | `no_estimate` | When true, only tasks with no estimate. Leave both bounds unset. |
 | `untagged` | Tasks and appointments with no labels. |
 | `recurring` | Repeating schedules and tasks with a repeating deadline. |
+
+A task can have a missed time slot and no upcoming plan. A saved view combining those two conditions finds unfinished bookings that may need rescheduling. Checking time slots on tasks requires `list_sessions` and undated queries also need `list_tasks`. In the Missed layout the original placement kind determines the match.
 
 All other conditions narrow the view. Saved views that use estimate filters, `overdue` or `due_within_days` need `list_tasks`. A `recurring` view needs `list_tasks`, `get_day_list` and `list_sessions` unless the query reads only appointments. Testing recurrence on completion rows without placement filters needs those three grants too. The two deadline conditions and `no_upcoming` leave out appointments. A view with `no_upcoming` needs `list_tasks` and both placement grants, `get_day_list` and `list_sessions`. A restricted agent then cannot mistake a hidden plan for an unplanned task, or learn that a task is complete. The same grants apply to the `upcoming` and `no_upcoming` placement filters. The equivalent query filters are `due_from` and `due_to`, `overdue`, `"placement":"no_upcoming"`, `untagged` and `recurring`. Add `"status":"open"` to leave out completed tasks as a view does.
 

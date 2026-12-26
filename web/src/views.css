@@ -85,23 +85,23 @@
   min-height: 30px;
   padding: 3px 6px;
 }
-.conditionGrid .estimateRule {
+.conditionGrid :is(.estimateRule, .slotRule) {
   grid-column: 1 / -1;
   gap: 6px 10px;
   margin-bottom: 4px;
   font-size: 13px;
 }
-.estimateRule small {
+:is(.estimateRule, .slotRule) small {
   flex-basis: 100%;
 }
-.estimateRule label {
+:is(.estimateRule, .slotRule) label {
   flex-direction: row;
   font-weight: 500;
 }
-.estimateRule .row {
+:is(.estimateRule, .slotRule) .row {
   gap: 6px;
 }
-.estimateRule select {
+:is(.estimateRule, .slotRule) select {
   padding: 5px 6px;
   font-size: 13px;
 }

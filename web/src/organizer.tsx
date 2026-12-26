@@ -1449,7 +1449,7 @@ export function DayAgenda({
               })}
             />
           </div>
-          {!selecting && taskFilter.hasTimeSlot === undefined && planning}
+          {!selecting && planning}
           <div className="dayLayout">
             {!timedOnly && (
               <div {...entries} {...selectable}>

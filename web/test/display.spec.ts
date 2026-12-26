@@ -11,7 +11,7 @@ const offer = (page: Page) => page.getByRole('region', { name: 'Show on my devic
 const quickEntry = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
 
 async function stream(page: Page, visible = true) {
-  const path = visible ? '/api/sync/events?display=4&selection=1' : '/api/sync/events'
+  const path = visible ? '/api/sync/events?display=5&selection=1' : '/api/sync/events'
   const response = await page.waitForResponse((r) => r.url().endsWith(path))
   expect(response.ok()).toBeTruthy()
 }
@@ -864,3 +864,21 @@ phoneTest(
     expect(phone.snapshot.views).toHaveLength(0)
   },
 )
+
+test('a view slot rule and a temporary custom rule use the right dates and preserve Missed', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { list_id, title: 'Callback' })
+  await planner.op('schedule_session', { task_id, day: '2020-02-02', start: '09:00' })
+  await planner.op('create_task', { list_id, title: 'No plan' })
+  await planner.op('create_view', { name: 'Bookings', all_lists: true, has_time_slot: true })
+  await agent.show({ screen: 'lists', filter: { has_time_slot: false } })
+  await expect(page.locator('.entries .listTitle')).toHaveText(['No plan'])
+  await agent.show({ screen: 'day', view: 'Bookings', section: 'missed' })
+  await expect(page.locator('.planningSection.missed .listTitle')).toHaveText(['Callback'])
+  await agent.show({ screen: 'calendar', mode: 'day', date: '2020-02-02', filter: { has_time_slot: true } })
+  await expect(page.locator('.blockItem')).toContainText('Callback')
+})

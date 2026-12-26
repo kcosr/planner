@@ -101,7 +101,7 @@ export class Phone {
   // test calls pull(), so the request can outrun replication.
   async watchDisplay() {
     this.displayStream = new AbortController()
-    const response = await fetch(this.planner.origin + '/api/sync/events?display=4', {
+    const response = await fetch(this.planner.origin + '/api/sync/events?display=5', {
       signal: this.displayStream.signal,
       headers: { Authorization: 'Bearer ' + this.token },
     })

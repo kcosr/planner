@@ -260,6 +260,7 @@ impl<'a> Catalog<'a> {
             no_upcoming: v.view.no_upcoming,
             untagged: v.view.untagged,
             recurring: v.view.recurring,
+            has_time_slot: v.view.has_time_slot,
             estimate: v.view.estimate,
             default_layout: Layout::default_for(false),
             default_dated_layout: Layout::default_for(true),

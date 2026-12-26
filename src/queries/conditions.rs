@@ -15,6 +15,8 @@ impl ViewInfo {
             (self.focus, " starred only"),
             (self.overdue, " overdue"),
             (self.no_upcoming, " no upcoming plan"),
+            (self.has_time_slot == Some(true), " has time slot"),
+            (self.has_time_slot == Some(false), " no time slot"),
             (self.untagged, " untagged"),
             (self.recurring, " recurring"),
             (self.estimate.missing, " no estimate"),
@@ -92,12 +94,20 @@ impl Catalog<'_> {
     fn first_unsettled(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {
         let mut from = p.day;
         loop {
-            let day = time::next_occurrence(p, from).filter(|day| *day <= self.today)?;
+            let day = time::next_occurrence(p, from)?;
             from = self.next_unsettled(i, day)?;
             if from == day {
                 return Some(day);
             }
         }
+    }
+
+    // A past slot still belongs to the task until the occurrence is settled.
+    pub fn unfinished_slot(&self, i: &Item) -> bool {
+        !i.done
+            && i.plans
+                .iter()
+                .any(|p| p.start.is_some() && !p.finished && self.first_unsettled(i, p).is_some())
     }
 
     pub fn first_missed(&self, i: &Item, p: &Plan) -> Option<NaiveDate> {

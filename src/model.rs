@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Protocol 7 carries task estimate conditions on saved views.
-pub(crate) const SYNC_PROTOCOL: i64 = 7;
+// Protocol 8 carries time-slot conditions on saved views.
+pub(crate) const SYNC_PROTOCOL: i64 = 8;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -121,6 +121,7 @@ record!(View {
     #[serde(default)]pub overdue:bool, pub due_within_days:Option<u32>,
     #[serde(default)]pub no_upcoming:bool, #[serde(default)]pub untagged:bool,
     #[serde(default)]pub recurring:bool,
+    pub has_time_slot:Option<bool>,
     #[serde(flatten)]pub estimate:EstimateFilter,
 });
 impl View {

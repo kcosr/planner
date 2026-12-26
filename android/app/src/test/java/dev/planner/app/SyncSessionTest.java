@@ -16,7 +16,7 @@ public final class SyncSessionTest {
     private static final PlannerApi.Identity PHONE =
             new PlannerApi.Identity("e13fe66d-9e40-47b3-b5d2-c63f3ac5233a", "test_device");
     private static final String EPOCH = "a9535923-bc9a-43fa-a7ef-e4591d9ec39f";
-    private static final int PROTOCOL = 7;
+    private static final int PROTOCOL = 8;
     private static final String PULL = "/api/sync/pull";
     private static final String PUSH = "/api/sync/push";
     private static final String SETTLE = "/api/sync/settle";

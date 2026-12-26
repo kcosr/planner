@@ -10,9 +10,15 @@ use std::collections::HashSet;
 use uuid::Uuid;
 use window::{hours, parse_day};
 
+#[derive(Clone, Copy)]
+enum SlotCheck {
+    Unfinished(bool),
+    OnDate(bool),
+}
+
 struct Query<'a> {
     f: Filter,
-    without_session: bool,
+    slot: Option<SlotCheck>,
     kinds: Vec<Kind>,
     range: Option<Range>,
     view: Option<&'a ContextView>,
@@ -108,16 +114,45 @@ impl<'a> Catalog<'a> {
             }
             f.kinds.clone()
         };
-        if let Some(timed) = has_time_slot {
+        let view = if let Some(needle) = f.view.as_deref() {
+            self.ctx.require("list_views")?;
+            Some(self.resolve_view(needle)?)
+        } else {
+            None
+        };
+        let saved = view.and_then(|v| v.view.has_time_slot);
+        if saved.is_some() && has_time_slot.is_some() && saved != has_time_slot {
+            return Err(Error::invalid("Time slot conflicts with the saved view"));
+        }
+        let has_time_slot = has_time_slot.or(saved);
+        if let Some(timed) = has_time_slot
+            && matches!(
+                layout,
+                Some(Layout::Agenda | Layout::Calendar | Layout::Missed)
+            )
+        {
             kinds.retain(|k| (*k != Kind::DayEntry) == timed);
             if kinds.is_empty() {
                 return Err(Error::invalid(
                     "Requested kinds conflict with has_time_slot",
                 ));
             }
-            if !timed {
-                // Absence of a session is protected even when returning only Day entries.
-                self.ctx.require("list_sessions")?;
+        }
+        if let Some(v) = view {
+            self.view_grants(v, &kinds)?;
+        }
+        // Missed is fully determined by the original plan kind above.
+        let slot = match (layout, has_time_slot) {
+            (_, None) | (Some(Layout::Missed), _) => None,
+            (Some(Layout::Agenda | Layout::Calendar | Layout::DayList), Some(timed)) => {
+                Some(SlotCheck::OnDate(timed))
+            }
+            (_, Some(timed)) => Some(SlotCheck::Unfinished(timed)),
+        };
+        if slot.is_some() && !kinds.iter().all(|k| *k == Kind::Event) {
+            self.ctx.require("list_sessions")?;
+            if matches!(slot, Some(SlotCheck::Unfinished(_))) {
+                self.ctx.require("list_tasks")?;
             }
         }
         for k in &kinds {
@@ -218,14 +253,6 @@ impl<'a> Catalog<'a> {
         {
             self.ctx.require("list_tags")?
         }
-        let view = if let Some(needle) = f.view.as_deref() {
-            self.ctx.require("list_views")?;
-            let v = self.resolve_view(needle)?;
-            self.view_grants(v, &kinds)?;
-            Some(v)
-        } else {
-            None
-        };
         let list = f
             .list
             .as_deref()
@@ -274,7 +301,7 @@ impl<'a> Catalog<'a> {
                 _ => Sort::Time,
             });
         Ok(Query {
-            without_session: has_time_slot == Some(false),
+            slot,
             range,
             kinds,
             list,
@@ -305,6 +332,7 @@ impl<'a> Catalog<'a> {
         let f = &q.f;
         if q.list.is_some_and(|l| l != i.list)
             || q.view.is_some_and(|v| !self.in_view(v, i))
+            || matches!(q.slot, Some(SlotCheck::Unfinished(timed)) if self.unfinished_slot(i) != timed)
             || f.item_id.is_some_and(|id| id != i.id)
             || f.starred.is_some_and(|b| b != i.focus)
             || f.untagged.is_some_and(|b| b != i.tags.is_empty())
@@ -381,11 +409,14 @@ impl<'a> Catalog<'a> {
         is_trigger: bool,
     ) -> bool {
         let f = &q.f;
-        // Test the actual date, independent of text, status, plan_id and paging.
-        if q.without_session
-            && i.plans
-                .iter()
-                .any(|s| s.start.is_some() && time::occurs(s, d))
+        // A timed session supersedes the same date's untimed row, even if
+        // other filters exclude it. Missed instead uses the original plan kind.
+        if let Some(SlotCheck::OnDate(timed)) = q.slot
+            && p.start.is_none()
+            && timed
+                != i.plans
+                    .iter()
+                    .any(|s| s.start.is_some() && time::occurs(s, d))
         {
             return false;
         }

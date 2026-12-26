@@ -35,6 +35,7 @@ function data(): Snapshot {
         min_estimate_minutes: null,
         max_estimate_minutes: null,
         no_estimate: false,
+        has_time_slot: null,
       },
     ],
     items: ['first', 'second', 'last'].map((id, k) => ({

@@ -5,7 +5,7 @@ import { validEstimate } from './estimates'
 import { ListDot } from './listMarker'
 import { maxDueWithin, openTasksOnly } from './viewRules'
 
-type Conditions = Pick<View, 'overdue' | 'dueWithin' | 'noUpcoming' | 'untagged' | 'recurring'>
+type Conditions = Pick<View, 'overdue' | 'dueWithin' | 'noUpcoming' | 'hasTimeSlot' | 'untagged' | 'recurring'>
 type Toggle = Exclude<keyof Conditions, 'dueWithin'>
 const defaultDays = '7'
 const estimateOptions = [
@@ -67,6 +67,7 @@ export function useConditions(current: View | null) {
   const [active, setActive] = useState<Conditions>({
     overdue: !!current?.overdue,
     noUpcoming: !!current?.noUpcoming,
+    hasTimeSlot: current?.hasTimeSlot,
     untagged: !!current?.untagged,
     recurring: !!current?.recurring,
   })
@@ -78,9 +79,9 @@ export function useConditions(current: View | null) {
   const rule = estimateRule(estimate)
   const invalid = invalidDays || rule.invalidLower || rule.invalidUpper || rule.reversed
   const value = { ...active, dueWithin: soon && !invalidDays ? count : undefined, ...rule.value }
-  const set = (key: Toggle, on: boolean) => setActive({ ...active, [key]: on })
+  const set = (key: Toggle, on: boolean | undefined) => setActive({ ...active, [key]: on })
   function reset() {
-    setActive({})
+    setActive({ hasTimeSlot: undefined })
     setSoon(false)
     setDays(defaultDays)
     setEstimate(estimateDraft(null))
@@ -166,6 +167,24 @@ export function ViewConditions({
             <small className="danger" role="alert">
               {reversed ? 'Enter the smaller estimate first.' : 'Enter 1 to 1,440 whole minutes.'}
             </small>
+          )}
+        </div>
+        <div className="row wrap slotRule">
+          <label className="row">
+            Time slot
+            <select
+              value={value.hasTimeSlot == null ? 'any' : value.hasTimeSlot ? 'timed' : 'untimed'}
+              onChange={(e) =>
+                set('hasTimeSlot', e.target.value === 'any' ? undefined : e.target.value === 'timed')
+              }
+            >
+              <option value="any">Any</option>
+              <option value="timed">Has time slot</option>
+              <option value="untimed">No time slot</option>
+            </select>
+          </label>
+          {value.hasTimeSlot != null && (
+            <small>Lists count unfinished slots, including missed ones. Day and Calendar check each date.</small>
           )}
         </div>
         <div className="row dueWithin">

@@ -83,6 +83,8 @@ struct CustomFilter {
     /// Show items with a repeating Day entry, session, appointment or deadline.
     #[serde(default)]
     recurring: bool,
+    /// True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.
+    has_time_slot: Option<bool>,
     #[serde(flatten)]
     estimate: EstimateFilter,
 }
@@ -127,6 +129,7 @@ impl CustomFilter {
             no_upcoming: self.no_upcoming,
             untagged: self.untagged,
             recurring: self.recurring,
+            has_time_slot: self.has_time_slot,
             estimate: self.estimate,
             ..View::default()
         };
@@ -167,6 +170,11 @@ pub(crate) struct Target {
 
 impl Target {
     fn compatible(&self, view: &View) -> bool {
+        if let Some(timed) = self.page["has_time_slot"].as_bool()
+            && view.has_time_slot.is_some_and(|rule| rule != timed)
+        {
+            return false;
+        }
         self.list.is_none_or(|id| {
             (view.lists.is_empty() || view.lists.contains(&id)) && !view.exclude_lists.contains(&id)
         }) && self
@@ -213,7 +221,7 @@ impl Target {
                 "focus":v.focus, "overdue":v.overdue, "due_within_days":v.due_within_days,
                 "no_upcoming":v.no_upcoming, "untagged":v.untagged, "recurring":v.recurring,
                 "min_estimate_minutes":v.estimate.min, "max_estimate_minutes":v.estimate.max,
-                "no_estimate":v.estimate.missing,
+                "no_estimate":v.estimate.missing, "has_time_slot":v.has_time_slot,
             });
         }
         target
@@ -319,7 +327,7 @@ impl Show {
             let rules = filter.resolve(&catalog)?;
             if !target.compatible(&rules) {
                 return Err(Error::invalid(
-                    "The chosen filter excludes this list or tag",
+                    "The chosen filter excludes this list, tag or time-slot selection",
                 ));
             }
             target.filter = Some(rules);
@@ -328,7 +336,9 @@ impl Show {
             let v = catalog.resolve_view(name)?;
             let view = &v.view;
             if !target.compatible(view) {
-                return Err(Error::invalid("The chosen view excludes this list or tag"));
+                return Err(Error::invalid(
+                    "The chosen view excludes this list, tag or time-slot selection",
+                ));
             }
             match v.source {
                 ViewSource::Saved => target.view = Some(view.id),

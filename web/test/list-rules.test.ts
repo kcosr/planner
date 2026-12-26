@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  calendarPlans,
   fromISO,
   isMissed,
   item,
@@ -354,4 +355,37 @@ test('estimate bounds use task effort across placements and keep completion inde
   assert.equal(viewSummary(missing), 'All lists · No estimate')
   assert.equal(viewSummary(everything({ minEstimateMinutes: 1 })), 'All lists · Has estimate')
   assert.equal(viewSummary(everything({ minEstimateMinutes: 15 })), 'All lists · 15 min or more')
+})
+
+test('slot views keep past bookings, follow completion and evaluate skipped dates independently', () => {
+  updateClock(zone, noon)
+  const start = fromISO('2027-01-11')
+  const skip = start + 1
+  const routine = task('Practice', {
+    plans: [
+      { ...plan(start), repeat: 'daily' },
+      { ...plan(start, 600), repeat: 'daily', skip: [skip], until: start + 2 },
+    ],
+  })
+  const past = on('2027-01-12', 720)
+  const missed = task('Call', { plans: [past] })
+  const finished = task('Finished', { plans: [{ ...past, finished: true }] })
+  const completed = task('Closed', { plans: [past], done: true })
+  const items = [missed, finished, completed, routine]
+  const timed = everything({ hasTimeSlot: true })
+  const untimed = everything({ hasTimeSlot: false })
+  assert.deepEqual(found(items, timed), ['Call', 'Practice'])
+  assert.deepEqual(found(items, untimed), ['Finished', 'Closed'])
+  assert.ok(matches(missed, { ...timed, noUpcoming: true }))
+  assert.ok(matches(finished, timed, skip))
+  assert.ok(matches(routine, untimed, skip))
+  assert.deepEqual(
+    calendarPlans([routine], start, start + 2, true).map(({ p }) => p.day),
+    [start, start + 2],
+  )
+  assert.deepEqual(
+    calendarPlans([routine], start, start + 2, false).map(({ p }) => p.day),
+    [skip],
+  )
+  assert.equal(calendarPlans([routine], start, start + 2).length, 5)
 })

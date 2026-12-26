@@ -13,11 +13,19 @@ export function dueLabel(day: number) {
 
 // Keep the source occurrence as well as the task. Pulling a missed task onto
 // today's list moves only its newest missed plan. A deadline alone has no source.
-export function suggestions(tasks: Item[], missed: { i: Item; p: Plan }[], day: number, hideChecked = false) {
+export function suggestions(
+  tasks: Item[],
+  missed: { i: Item; p: Plan }[],
+  day: number,
+  hideChecked = false,
+  hasTimeSlot?: boolean,
+) {
   const late: Group[] = []
   const byTask = new Map<string, Group>()
   if (day === today) {
     for (const { i, p } of missed) {
+      // Match the original missed booking, never today's empty schedule.
+      if (hasTimeSlot != null && (p.start !== null) !== hasTimeSlot) continue
       const previous = byTask.get(i.id)
       if (previous?.p) previous.older.push(previous.p)
       byTask.set(i.id, { i, p, older: previous?.older ?? [] })
@@ -25,7 +33,7 @@ export function suggestions(tasks: Item[], missed: { i: Item; p: Plan }[], day: 
   }
   const due: Group[] = []
   for (const i of tasks) {
-    if (i.done || i.event || i.due === null) continue
+    if (hasTimeSlot || i.done || i.event || i.due === null) continue
     const pastDue = day === today && overdue(i)
     if (!pastDue && nextDue(i, day) !== day) continue
     // Open hides a checked routine, but its deadline can still be owed.

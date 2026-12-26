@@ -361,6 +361,7 @@ fn delta(a: &Data, b: &Data) -> Fields {
                 v.no_upcoming,
                 v.untagged,
                 v.recurring,
+                v.has_time_slot,
                 v.estimate
             ])
         )

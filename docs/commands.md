@@ -34,7 +34,7 @@ Use a pairing name or UUID. Omit `device` if only one paired device has Planner 
 
 Use `get_task` with a unique exact title or search with `list_tasks` to find the task UUID. If the task has no steps, `checklist` opens the editor at **Checklist**. Either destination counts as `opened`. To show a list named “Packing”, use `"screen":"lists","list":"Packing"`.
 
-On Day, set the top-level `has_time_slot` field to `true` for timed sessions and appointments or `false` for Day list tasks without a session on the selected date. Omit it to show both. It works with `list` and either `view` or `filter`. A filtered agenda leaves out planning suggestions, so omit `section`. Clear the **Scheduled** or **No time** badge to restore both sections. This choice belongs to the current Day visit. It creates no saved view. To read those rows, use [the agenda query](queries.md#filter-day-by-time-slot).
+On Day, set the top-level `has_time_slot` field to `true` for timed sessions and appointments or `false` for Day list tasks without a session on the selected date. Omit it to show both. It works with `list` and either `view` or `filter`. Omit `section` with this top-level option. To open Missed with a time-slot condition, use the custom filter below. Clear the **Scheduled** or **No time** badge to restore both sections. This choice belongs to the current Day visit. It creates no saved view. To read those rows, use [the agenda query](queries.md#filter-day-by-time-slot).
 
 For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) or `tomorrow` in Planner’s zone.
 
@@ -42,6 +42,7 @@ For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) 
 
 - Use exact names or UUIDs. Only `view` needs `list_views`. List references need `list_lists`. Tag references and `untagged: true` need `list_tags`. A top-level `list` or `tag` may narrow the results if the rules allow it. Use `Unscheduled` on Lists without a source list.
 - Supply at least one active rule in `filter`. Use a nonempty `lists` array for fixed sources. Omit it for all current and future lists, optionally hiding some with `exclude_lists`. Leave at least one list available. Omit `all_lists`, which belongs to [saved view commands](#manage-lists-and-saved-views).
+- Set `filter.has_time_slot` to `true` for timed work or `false` for untimed work on Lists, Day or Calendar. This custom filter can be saved as a view. On Lists, unfinished past bookings still count. Day and Calendar check each date, and Missed checks the original booking. For example, use `{"screen":"day","section":"missed","filter":{"has_time_slot":true}}` to show missed sessions.
 - Filter by [estimated effort](queries.md#find-tasks-by-estimated-effort) with `min_estimate_minutes`, `max_estimate_minutes` or both. Equal bounds give an exact match. Use `no_estimate: true` without bounds to find tasks that need estimates.
 - Use `tags_all`, `tags_any` and `tags_none` for required, alternative and excluded tags. Use each tag once. `untagged: true` rules out `tags_all` and `tags_any`. Use `focus: true` for starred items. The other [conditions](queries.md#conditions-in-saved-views) are `overdue`, `due_within_days` (0–366), `no_upcoming` and `recurring`.
 
@@ -235,6 +236,8 @@ Use UUID arrays for `tags_all` (every tag required), `tags_any` (one or more req
 
 To save **Quick wins**, call `planner call create_view '{"name":"Quick wins","all_lists":true,"max_estimate_minutes":10}'`. Saved views accept the same [estimate conditions](queries.md#find-tasks-by-estimated-effort) as custom filters.
 
+Save **Booked** with `planner call create_view '{"name":"Booked","all_lists":true,"has_time_slot":true}'`. Use `false` for **No time slot**. Omit the condition for **Any**.
+
 Add conditions with `"untagged": true`, `"overdue": true`, `"due_within_days": 7`, `"no_upcoming": true` or `"recurring": true`. Planner evaluates them on every read in its own time zone. `overdue` and `due_within_days` together match either kind of deadline. Everything else narrows the view. `due_within_days` accepts 0 through 366. `untagged` cannot be combined with `tags_all` or `tags_any`. See [what each condition matches](queries.md#conditions-in-saved-views).
 
 For example, to create **Client work** from two lists, call `create_view` with arguments like these.
@@ -292,6 +295,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 16 adds `has_time_slot` to saved views and custom display filters. Update the server, reload browser tabs and install the matching APK for sync protocol 8 and display version 5.
 - Catalog version 15 adds `has_time_slot` to `query_view` and `show_on_device`. Reload browser tabs and update the APK after the server upgrade to use display requests and selection sharing.
 - Catalog version 14 adds estimate conditions to `show_on_device` and saved views. Reads also accept `no_estimate`. Update the server first, reload browser tabs and install the matching APK.
 - Catalog version 13 adds `checklist` to [`show_on_device`](#show-on-my-device). If only this screen is `unavailable`, reload the browser tab or install the matching APK.

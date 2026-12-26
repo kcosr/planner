@@ -286,6 +286,8 @@ pub(super) struct ViewInfo {
     pub untagged: bool,
     /// Matches items with a repeating placement or deadline.
     pub recurring: bool,
+    /// True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.
+    pub has_time_slot: Option<bool>,
     #[serde(flatten)]
     pub estimate: EstimateFilter,
     pub unscheduled: bool,

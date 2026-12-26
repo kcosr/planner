@@ -113,6 +113,8 @@ struct ViewFilter {
     /// Match items with a repeating Day entry, work session, appointment or deadline.
     #[serde(default)]
     recurring: bool,
+    /// True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.
+    has_time_slot: Option<bool>,
     /// Inclusive minimum task estimate. Use 1 for any estimate. Excludes blank estimates.
     #[schemars(range(min = 1, max = 1440))]
     min_estimate_minutes: Option<i32>,
@@ -333,6 +335,7 @@ impl ViewFilter {
             no_upcoming: self.no_upcoming,
             untagged: self.untagged,
             recurring: self.recurring,
+            has_time_slot: self.has_time_slot,
             estimate: EstimateFilter {
                 min: self.min_estimate_minutes,
                 max: self.max_estimate_minutes,

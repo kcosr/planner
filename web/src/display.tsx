@@ -38,6 +38,8 @@ export function displayPlace(
   const viewId = target.view_id ?? 'Everything'
   const scope = target.filter ? customView(target.filter, catalog) : views.find((v) => (v.id ?? v.name) === viewId)
   if (!scope) return
+  if (scope.hasTimeSlot != null && target.has_time_slot != null && scope.hasTimeSlot !== target.has_time_slot)
+    return
   const listFilter = target.list_id ?? 'All tasks'
   if (target.list_id && target.list_id !== 'Unscheduled') {
     const list = catalog.lists.find((l) => l.id === listFilter)
@@ -49,7 +51,14 @@ export function displayPlace(
     query: target.query ?? '',
     status: target.status === 'completed' ? 'Done' : target.status === 'all' ? 'All' : 'Open',
   }
-  const route = { ...current, viewId, custom: target.filter, listFilter, tag }
+  const route: Route = {
+    ...current,
+    viewId,
+    custom: target.filter,
+    listFilter,
+    tag,
+    dayFilter: { ...current.dayFilter, hasTimeSlot: undefined },
+  }
   if (target.screen === 'lists') route.main = 'Lists'
   else {
     const day = target.date ? fromISO(target.date) : today
@@ -57,7 +66,7 @@ export function displayPlace(
     const date = day === today ? null : day
     if (target.screen === 'day') {
       route.main = 'Day'
-      route.dayFilter = { ...filter, hasTimeSlot: target.has_time_slot }
+      route.dayFilter = { ...filter, hasTimeSlot: scope.hasTimeSlot == null ? target.has_time_slot : undefined }
       route.agendaDate = date
     } else if (target.screen === 'calendar') {
       route.main = 'Calendar'

@@ -232,6 +232,30 @@ fn view_conditions_conflict_as_one_filter_and_stay_reviewable() {
 }
 
 #[test]
+fn a_time_slot_rule_is_part_of_the_whole_filter_during_offline_merge() {
+    let mut start = feed(None, 40, json!([]));
+    start["views"] = json!([{"id":OTHER,"revision":40,"name":"Work","lists":[],"exclude_lists":[],
+        "tags_all":[],"tags_any":[],"tags_none":[],"focus":false}]);
+    let mut s = Value::Null;
+    call(&mut s, "pull", start.clone()).unwrap();
+    edit(
+        &mut s,
+        "update_view",
+        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"has_time_slot":false}),
+    );
+    let mut delta = feed(Some(40), 41, json!([]));
+    delta["views"] = start["views"].clone();
+    delta["views"][0]["revision"] = json!(41);
+    delta["views"][0]["has_time_slot"] = json!(true);
+    call(&mut s, "pull", delta).unwrap();
+    let status = get(&mut s, "status");
+    let conflict = &status["conflicts"][0];
+    assert_eq!(conflict["fields"], json!([format!("{OTHER}/filter")]));
+    assert_eq!(conflict["phone"]["views"][0]["has_time_slot"], false);
+    assert_eq!(conflict["server"]["views"][0]["has_time_slot"], true);
+}
+
+#[test]
 fn changing_only_an_estimate_condition_is_a_filter_edit() {
     let view = json!({"id":OTHER,"revision":40,"name":"Quick","lists":[],"exclude_lists":[],
         "tags_all":[],"tags_any":[],"tags_none":[],"focus":false});

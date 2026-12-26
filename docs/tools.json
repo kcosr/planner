@@ -877,6 +877,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -1673,6 +1680,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -2955,6 +2969,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -3751,6 +3772,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -5033,6 +5061,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -5829,6 +5864,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -7446,6 +7488,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -8242,6 +8291,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -9859,6 +9915,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -11267,6 +11330,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -12063,6 +12133,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -13680,6 +13757,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -14476,6 +14560,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -16093,6 +16184,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -16889,6 +16987,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -18506,6 +18611,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -19302,6 +19414,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -20919,6 +21038,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -22334,6 +22460,13 @@
               "focus": {
                 "type": "boolean"
               },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
                 "items": {
@@ -23741,6 +23874,13 @@
               },
               "focus": {
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "layouts": {
                 "description": "get_view includes the full rules. Use agenda with a date for the Day tab. The default is today.",
@@ -27129,7 +27269,7 @@
       }
     },
     {
-      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged, recurring and task estimate filters.",
+      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged, recurring, has_time_slot and task estimate filters.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -27161,6 +27301,13 @@
             "default": false,
             "description": "Show only starred items.",
             "type": "boolean"
+          },
+          "has_time_slot": {
+            "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -27811,6 +27958,13 @@
             "default": false,
             "description": "Show only starred items.",
             "type": "boolean"
+          },
+          "has_time_slot": {
+            "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -44382,7 +44536,7 @@
       }
     },
     {
-      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. On Day, add has_time_slot at the top level to show only timed or untimed rows. Repeat filters on follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including has_time_slot, min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. On Day, add has_time_slot at the top level to show only timed or untimed rows. Repeat filters on follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
       "input_schema": {
         "$defs": {
           "CalendarMode": {
@@ -44416,6 +44570,13 @@
                 "default": false,
                 "description": "Show only starred items.",
                 "type": "boolean"
+              },
+              "has_time_slot": {
+                "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "lists": {
                 "description": "Include only these lists by exact name or UUID. Omit for all lists. Requires list_lists.",
@@ -44962,5 +45123,5 @@
       }
     }
   ],
-  "version": 15
+  "version": 16
 }

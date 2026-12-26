@@ -53,7 +53,7 @@ public final class DisplayTest {
         assertEquals(List.of(FIRST, SECOND), hints);
         assertEquals(1, requests.size());
         var request = requests.get(0);
-        assertEquals("/api/sync/events?display=4&selection=1", request.path());
+        assertEquals("/api/sync/events?display=5&selection=1", request.path());
         assertEquals("GET", request.method());
         assertEquals("Bearer " + PHONE.token(), request.headers().get("Authorization"));
         assertEquals("text/event-stream", request.headers().get("Accept"));
@@ -73,7 +73,7 @@ public final class DisplayTest {
         assertEquals(List.of(11L, 11L), sequences);
         assertEquals(List.of(FIRST), hints);
         assertEquals("/api/sync/events", requests.get(0).path());
-        assertEquals("/api/sync/events?display=4&selection=1", requests.get(1).path());
+        assertEquals("/api/sync/events?display=5&selection=1", requests.get(1).path());
     }
 
     @Test public void selectionHintsRequireCompleteFramesAndNeverReplaceDisplayRequests() throws Exception {
