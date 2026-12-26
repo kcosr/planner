@@ -157,6 +157,57 @@ test.describe('Touch task order', () => {
     await expect(page.locator('.entries .listTitle')).toHaveText(names)
   })
 
+  for (const pane of ['Day list', 'Schedule']) {
+    test(`Calendar keeps the selected date when swiping the ${pane}`, async ({ page, planner }) => {
+      const today = Math.floor(Date.now() / 86400000)
+      const list = pane === 'Day list'
+      if (list) {
+        const list_id = (await planner.state()).lists[0].id
+        const day = new Date(today * 86400000).toISOString().slice(0, 10)
+        for (let n = 1; n <= 12; n++) {
+          const { id: task_id } = await planner.op('create_task', { list_id, title: 'Task ' + n })
+          await planner.op('add_to_day_list', { task_id, day })
+        }
+      }
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).tap()
+      const selected = page.locator('.weekStrip .selected')
+      await expect(selected).toHaveAttribute('data-day', String(today))
+      const viewport = page.locator(list ? '.dayItems' : '.timeViewport')
+      if (list) await expect(viewport.locator('.task')).toHaveCount(12)
+      const touch = await finger(page)
+      const { x, y } = await center(viewport)
+      // Start away from the grip. Neither a sideways swipe nor a slight
+      // diagonal should change the date or open the task or time slot.
+      const offset = list ? 70 : -70
+      await touch('touchStart', { x: x + offset, y })
+      await touch('touchMove', { x: x - offset, y: list ? y : y - 20 })
+      await touch('touchEnd')
+      await expect(selected).toHaveAttribute('data-day', String(today))
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      const scroll = () => viewport.evaluate((el) => el.scrollTop)
+      const before = await scroll()
+      await touch('touchStart', { x, y: y + 50 })
+      await touch('touchMove', { x: x + 25, y: y - 50 })
+      await touch('touchEnd')
+      await expect.poll(scroll).toBeGreaterThan(before)
+      await expect(selected).toHaveAttribute('data-day', String(today))
+    })
+  }
+
+  test('Calendar Week still scrolls sideways across columns', async ({ page, planner: _planner }) => {
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).tap()
+    await page.getByRole('group', { name: 'Calendar range' }).getByRole('button', { name: 'Week' }).tap()
+    const viewport = page.locator('.manyDays .timeViewport')
+    await viewport.evaluate((el) => (el.scrollLeft = 0))
+    const touch = await finger(page)
+    const { x, y } = await center(viewport)
+    await touch('touchStart', { x: x + 80, y })
+    await touch('touchMove', { x: x - 80, y })
+    await touch('touchEnd')
+    await expect.poll(() => viewport.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  })
+
   test('Calendar drag orders a single date, leaving tomorrow and the home list alone', async ({
     page,
     planner,
@@ -192,10 +243,9 @@ test.describe('Touch task order', () => {
     await display.getByRole('button', { name: 'Both' }).tap()
     await expect(page.locator('.timeViewport')).toBeVisible()
     await expect(titles).toHaveText(reordered)
-    const { x, y } = await center(page.locator('.timeViewport'))
-    await touch('touchStart', { x: x + 80, y })
-    await touch('touchMove', { x: x - 80, y })
-    await touch('touchEnd')
+    const tomorrow = page.locator(`.weekStrip [data-day="${Date.parse(next) / 86400000}"]`)
+    if (!(await tomorrow.count())) await page.getByRole('button', { name: 'Next week' }).tap()
+    await tomorrow.tap()
     await expect(titles).toHaveText(names)
     await nav('Day')
     await expect(page.locator('.agendaTask .listTitle')).toHaveText(reordered)

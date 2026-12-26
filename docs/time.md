@@ -89,6 +89,8 @@ Open **Customize → Scheduling fields** to choose which controls appear when ed
 
 In **Calendar**, choose **Day list** for just the tasks, **Schedule** for just the time grid, or **Both** to drag from one to the other. This works in Day and Week. In Both, the list grows as needed up to half the space below the controls. Scroll a longer list independently of the hours. On narrow screens, the double-chevron button controls **Hide empty hours**. Planner remembers the two choices separately on each device.
 
+On phones in **Calendar → Day**, tap a date at the top to switch days. Use the arrows to change weeks or tap **Today** to return to the current date. Scrolling either pane keeps the selected date.
+
 The **Calendar** link inside Day opens that date. On Android, the bottom Calendar tab returns to the date you last viewed there. Both routes keep the current list and active filter. The status and text filters stay in Day. Opening a placement from Lists or Day can temporarily show Both so you can see the destination. Your saved choice still applies when you return to Calendar.
 
 - A Day list entry reserves no time. A task can appear on multiple dates, once per date, alongside any number of timed work sessions. A meeting or appointment uses its own scheduled times.

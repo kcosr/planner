@@ -931,8 +931,7 @@
   background: var(--session-bg);
   border-color: var(--session-line);
 }
-/* In Day view horizontal swipes change dates. Keep native vertical scrolling
-   without starting a horizontal fling that consumes the next tap. */
+/* Single-day panes scroll vertically. Week columns also scroll sideways. */
 .oneDay .timeViewport,
 .oneDay .dayItems {
   touch-action: pan-y pinch-zoom;
