@@ -1564,8 +1564,39 @@ dialog > .dayReview {
   width: 100%;
   height: 100%;
 }
-.linkedBlock .itemLink {
+.linkedBlock .itemLink,
+.timeGrid .sessionCheck {
   display: none;
+}
+/* Leave enough title to tap on overlapping Week blocks. */
+@container linkedBlock (min-width: 120px) and (min-height: 32px) {
+  .timeGrid .linkedBlock .sessionCheck {
+    display: grid;
+    position: absolute;
+    place-items: center;
+    left: 3px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 34px;
+    height: min(44px, 100cqh);
+    min-height: 0;
+    padding: 0;
+    color: var(--session);
+  }
+  .timeGrid .sessionCheck svg.lucide {
+    width: 18px;
+    height: 18px;
+  }
+  .timeGrid .missed ~ .sessionCheck {
+    color: var(--missed);
+  }
+  .timeGrid .linkedBlock .blockItem.session {
+    padding-left: 36px;
+  }
+  .timeGrid .session .eventTitle > svg:first-child {
+    display: none;
+  }
 }
 @container linkedBlock (min-width: 132px) and (min-height: 30px) {
   .linkedBlock:has(.itemLink) .blockItem {
@@ -1579,7 +1610,7 @@ dialog > .dayReview {
     z-index: 2;
     color: var(--event);
   }
-  .linkedBlock .short + .itemLink {
+  .linkedBlock .short ~ .itemLink {
     top: 0;
   }
   .linkedBlock .session ~ .itemLink {
@@ -1587,6 +1618,17 @@ dialog > .dayReview {
   }
   .linkedBlock .missed ~ .itemLink {
     color: var(--missed);
+  }
+}
+
+@container linkedBlock (min-width: 132px) and (min-height: 32px) {
+  .linkedBlock .session ~ .itemLink {
+    left: 37px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .timeGrid .linkedBlock:has(.itemLink) .blockItem.session {
+    padding-left: 64px;
   }
 }
 
@@ -1636,20 +1678,24 @@ dialog > .dayReview {
     min-width: 32px;
   }
 }
-/* Short and narrow blocks retain their full edit/drag surface. Their menu
-   is also in the editor header and available by context click or keyboard. */
-@container linkedBlock (min-width: 90px) and (min-height: 28px) {
-  .timeGrid .calendarMore {
-    display: inline-grid;
-    place-items: center;
-    width: min(32px, 100cqh - 2px);
-    height: min(32px, 100cqh - 2px);
-  }
-  .timeGrid .linkedBlock .blockItem .handleGrip {
-    right: 33px;
-  }
-  .timeGrid .linkedBlock .blockItem {
-    padding-right: calc(36px + var(--block-grip, 18px));
+/* Phones use a long press or the menu in the editor. */
+.timeGrid .linkedBlock .blockItem {
+  padding-right: calc(4px + var(--block-grip, 18px));
+}
+@media (min-width: 761px) and (pointer: fine) {
+  @container linkedBlock (min-width: 90px) and (min-height: 28px) {
+    .timeGrid .calendarMore {
+      display: inline-grid;
+      place-items: center;
+      width: min(32px, 100cqh - 2px);
+      height: min(32px, 100cqh - 2px);
+    }
+    .timeGrid .linkedBlock .blockItem .handleGrip {
+      right: 33px;
+    }
+    .timeGrid .linkedBlock .blockItem {
+      padding-right: calc(36px + var(--block-grip, 18px));
+    }
   }
 }
 @container linkedBlock (min-width: 90px) and (min-height: 28px) and ((height < 64px) or (width < 150px)) {

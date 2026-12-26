@@ -569,8 +569,12 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const agendaFilter = { ...dayFilter, hasTimeSlot: slotRule }
   const days = layout === 'Day' ? [day] : sequence(layout === 'Week' ? 7 : 5, monday(day))
   const blocks = useMemo(
-    () => calendarPlans(tasks, days[0]!, days.at(-1)!, scope.hasTimeSlot),
-    [tasks, days[0], days.at(-1), scope.hasTimeSlot],
+    () =>
+      calendarPlans(tasks, days[0]!, days.at(-1)!, {
+        hasTimeSlot: scope.hasTimeSlot,
+        split: calendarPane === 'Both',
+      }),
+    [tasks, days[0], days.at(-1), scope.hasTimeSlot, calendarPane],
   )
   const olderMissed = useMemo(() => missedBetween(tasks, -Infinity, today - 2), [tasks, today])
   const missed = useMemo(
@@ -1534,6 +1538,17 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       { occurrence: p, alert, once: true },
     )
   }
+  function checkSession(i: Item, p: Plan) {
+    if (busy) return
+    // A closed task or settled deadline needs its original reopen action.
+    // Reopening a session alone leaves independent routine checks intact.
+    if (doneOn(i, p)) return complete(i, p)
+    if (p.finished) return finish(i, p)
+    const entry = dayEntry(i, p.day)
+    const message =
+      entry && isRoutine(entry) && !entry.finished ? 'Session and Day entry finished' : 'Session finished'
+    saveForm(library, message, { build: finishAgendaSession(i, p) }, null, () => notify(message))
+  }
   function shift(i: Item, p: Plan, delta: number) {
     const siblings = calendarRows(blocks, p.day).map((x) => x.p)
     const index = siblings.findIndex((x) => x.id === p.id)
@@ -1584,7 +1599,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     move,
     complete,
     add,
-    finish,
+    busy,
+    checkSession,
     more: (i: Item, p?: Plan, anchor?: HTMLElement) =>
       more(i, { placement: p, calendar: true, orderFrom: 'Calendar', ...(anchor && { anchor }) }),
     schedule,
@@ -1743,16 +1759,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     calendar,
     save,
     complete,
-    checkSession(i, p) {
-      // A closed task or settled deadline needs its original reopen action.
-      // Reopening a session alone leaves independent routine checks intact.
-      if (doneOn(i, p)) return complete(i, p)
-      if (p.finished) return finish(i, p)
-      const entry = dayEntry(i, p.day)
-      const message =
-        entry && isRoutine(entry) && !entry.finished ? 'Session and Day entry finished' : 'Session finished'
-      saveForm(library, message, { build: finishAgendaSession(i, p) }, null, () => notify(message))
-    },
+    checkSession,
     history,
     skip,
     open,

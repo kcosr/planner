@@ -494,6 +494,8 @@ test('Existing task hides entries added elsewhere and still allows scheduling a 
   await picker.selectOption(id)
   await button(page.getByRole('dialog'), 'Add').click()
   await expect(page.locator('.blockItem')).toHaveText(/Message Mom/)
+  await expect(page.locator('.dayItems .task')).toHaveCount(0)
+  await button(page, 'Day list').click()
   await expect(page.locator('.dayItems .task')).toHaveCount(1)
 })
 

@@ -1,9 +1,11 @@
 import { calendarScale } from './calendarScale'
 import { calendarHour, observeCalendarHour } from './themes/tokens'
 import { useRows } from './rows'
+import { useLongPress } from './longPress'
 import './schedulePlanning.css'
 import { progress } from './checklist'
 import { ItemLink } from './itemLink'
+import { CheckTask, rowDone } from './taskCheck'
 import { flushSync } from 'react-dom'
 import {
   useId,
@@ -125,7 +127,8 @@ type Interact = {
   pickList: (i: Item) => void
   today: (i: Item) => void
   edit: (i: Item, p?: Plan) => void
-  finish: (i: Item, p: Plan) => void
+  busy: boolean
+  checkSession: (i: Item, p: Plan) => void
   complete: (i: Item, p?: Plan) => void
   move: (i: Item, p: Plan | undefined, day: number, start: number | null, before?: string) => void
   add: (d: number, t: number | null) => void
@@ -640,6 +643,7 @@ function TimeBlock({
   actions: Interact
   full: boolean
 }) {
+  const press = useLongPress()
   const missed = isMissed(i, p)
   const due = calendarDue(i, p)
   const dueId = useId()
@@ -647,7 +651,7 @@ function TimeBlock({
   const timed = i.plans.filter((x) => x.start !== null).sort((a, b) => a.day - b.day || a.start! - b.start!)
   const summary = p.minutes < 60,
     small = p.minutes < 40
-  const ended = doneOn(i, p) || p.finished
+  const ended = rowDone(i, p)
   const scale = full ? 'full' : ''
   const bounds = {
     top: position(start) + 2,
@@ -677,9 +681,20 @@ function TimeBlock({
         missed ? 'missed' : '',
         ended ? 'finished' : '',
       ].join(' ')}
-      onContextMenu={calendarContext(actions, i, p)}
-      onPointerDown={(e) => drag(e, i, p, actions)}
-      onClick={() => actions.edit(i, p)}
+      onContextMenu={(e) => {
+        // Android may also send a native menu event for this same hold.
+        if (press.held.current || press.pressing.current) e.preventDefault()
+        else calendarContext(actions, i, p)(e)
+      }}
+      onPointerDown={(e) => {
+        const anchor = e.currentTarget
+        const grip = (e.target as Element).closest('.handleGrip')
+        press.start(e, grip ? undefined : () => actions.more(i, p, anchor))
+        drag(e, i, p, actions)
+      }}
+      onClick={(e) => {
+        if (!press.held.current || !e.detail) actions.edit(i, p)
+      }}
     >
       <span className="eventTitle">
         {ended ? <Check /> : missed ? <AlarmClock /> : i.event ? <Users /> : <Timer />}
@@ -734,6 +749,7 @@ function TimeBlock({
           {due}
         </span>
       )}
+      {!i.event && <CheckTask block i={i} p={p} busy={actions.busy} check={() => actions.checkSession(i, p)} />}
       <ItemLink item={i} />
       <IconButton
         className="icon calendarMore"
@@ -760,7 +776,9 @@ function slotButton(target: Element) {
 function markSlot(button: HTMLButtonElement, active: boolean) {
   button.tabIndex = active ? 0 : -1
   if (button.dataset.block) {
-    for (const control of button.parentElement!.querySelectorAll<HTMLElement>('.itemLink, .calendarMore'))
+    for (const control of button.parentElement!.querySelectorAll<HTMLElement>(
+      '.itemLink, .calendarMore, .sessionCheck',
+    ))
       control.tabIndex = button.tabIndex
   }
 }
@@ -1126,7 +1144,7 @@ export function Schedule({
           onKeyDown={(e) => {
             const target = e.target as HTMLElement
             const navigating = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)
-            if (!navigating && target.closest('.itemLink, .calendarMore')) return
+            if (!navigating && target.closest('.itemLink, .calendarMore, .sessionCheck')) return
             const b = slotButton(target)
             if (!b || e.ctrlKey || e.metaKey) return
             const time = Number(b.dataset.minute),
@@ -1157,7 +1175,7 @@ export function Schedule({
             if (e.key === ' ' && b.dataset.block) {
               e.preventDefault()
               const x = activeBlocks.find((x) => x.p.id === b.dataset.block)
-              if (x && !x.i.event && !e.repeat) actions.finish(x.i, x.p)
+              if (x && !x.i.event && !e.repeat) actions.checkSession(x.i, x.p)
               return
             }
             if (!navigating) return

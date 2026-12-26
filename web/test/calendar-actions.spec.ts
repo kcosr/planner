@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { iso } from '../src/calendar'
+import { iso, fromISO, monday } from '../src/calendar'
 import { test, expect, chooseView, type Planner } from './fixture'
 
 const day = (offset = 0) => iso(Math.floor(Date.now() / 86400000) + offset)
@@ -64,8 +64,71 @@ test('Calendar keyboard and right-click actions distinguish this session from it
   expect((await planner.state()).items).toHaveLength(0)
   await button(page, 'Undo last change').click()
   await expect(page.locator('.blockItem')).toHaveCount(2)
+  await expect(page.locator('.dayItems .task')).toHaveCount(0)
+  await button(page, 'Day list').click()
   await page.locator('.dayItems .calendarMore').click()
   await expect(menu(page, 'Delete task')).toBeVisible()
+})
+
+test('Both restores the open Day entry only when its last slot leaves that date', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { list_id, title: 'Treadmill' })
+  await planner.op('add_to_day_list', { task_id, day: day(), repeat: 'daily' })
+  for (const start of ['10:00', '14:00'])
+    await planner.op('schedule_session', { task_id, day: day(), start, minutes: 30 })
+  await calendar(page)
+  const rows = page.locator('.dayItems .taskName .clip')
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await expect(rows).toHaveCount(0)
+  await expect(page.locator('.planTools .count')).toHaveText('0 open')
+  await button(page, 'Next').click()
+  await expect(rows).toHaveText(['Treadmill'])
+  await button(page, 'Previous').click()
+  await button(page, 'Actions for Treadmill · 10 AM').click()
+  await menu(page, 'Unschedule').click()
+  await expect(page.locator('.blockItem')).toHaveCount(1)
+  await expect(rows).toHaveCount(0)
+  await button(page, 'Actions for Treadmill · 2 PM').click()
+  await menu(page, 'Unschedule').click()
+  await expect(rows).toHaveText(['Treadmill'])
+  await expect(page.locator('.planTools .count')).toHaveText('1 open')
+  await button(page, 'Undo last change').click()
+  await expect(rows).toHaveCount(0)
+  await expect(page.locator('.blockItem')).toHaveCount(1)
+})
+
+test('Calendar Space and the check button share one routine and session change', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', {
+    list_id,
+    title: 'Daily review',
+    url: 'https://example.com/review',
+  })
+  await planner.op('add_to_day_list', { task_id, day: day(-1), repeat: 'daily' })
+  await planner.op('schedule_session', { task_id, day: day(), start: '09:00', minutes: 30 })
+  await calendar(page)
+  const block = page.locator('.blockItem')
+  const check = button(page, 'Finish session · Daily review · 9 AM')
+  const link = page.locator('.linkedBlock .itemLink')
+  await block.focus()
+  await page.keyboard.press('Tab')
+  await expect(check).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(link).toBeFocused()
+  const right = (await check.boundingBox())!
+  const icon = (await link.boundingBox())!
+  expect(right.x + right.width).toBeLessThanOrEqual(icon.x)
+  expect(icon.x + icon.width).toBeLessThanOrEqual((await block.locator('.eventTitle').boundingBox())!.x)
+  await block.press('Space')
+  await expect(block).toHaveClass(/finished/)
+  const state = async () => (await planner.state()).items[0].plans.filter((p) => p.finished).length
+  await expect.poll(state).toBe(2)
+  await button(page, 'Reopen session · Daily review · 9 AM').press('Space')
+  await expect(check).toBeVisible()
+  await expect.poll(state).toBe(1)
+  await check.press('Enter')
+  await expect.poll(state).toBe(2)
+  await expect(dialog(page)).toHaveCount(0)
 })
 
 test('Calendar edits show compact summaries and keep field choices, draft values and recurrence scope', async ({
@@ -116,9 +179,66 @@ test('Calendar edits show compact summaries and keep field choices, draft values
   expect((await planner.state()).items[0].plans[0]).toMatchObject({ repeat: 'weekly', alert: '30', skip: [day()] })
 })
 
+async function hold(page: Page, target: Locator) {
+  await target.scrollIntoViewIfNeeded()
+  const rect = (await target.boundingBox())!
+  const touch = await page.context().newCDPSession(page)
+  try {
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }],
+    })
+    await page.waitForTimeout(700)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await touch.detach()
+  }
+}
+
 test.describe('Phone Calendar', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 720 }, colorScheme: 'dark' })
-  test('short and tall time slots keep the grip and menu aligned', async ({ page, planner }, info) => {
+  test('a circle finishes the missed block and its routine with one Undo and leaves the next slot open', async ({
+    page,
+    planner,
+  }, info) => {
+    const list_id = (await planner.state()).lists[0].id
+    const { id: task_id } = await planner.op('create_task', { list_id, title: 'Breakfast' })
+    await planner.op('add_to_day_list', { task_id, day: day(-2), repeat: 'daily' })
+    await planner.op('schedule_session', { task_id, day: day(-2), start: '11:00', minutes: 30, repeat: 'daily' })
+    await planner.op('schedule_session', { task_id, day: day(-1), start: '13:00', minutes: 10 })
+    await calendar(page)
+    if (monday(fromISO(day())) === fromISO(day())) await button(page, 'Previous week').tap()
+    await page.locator('.weekStrip [data-day="' + fromISO(day(-1)) + '"]').tap()
+    const check = button(page, 'Finish session · Breakfast · 11 AM')
+    const other = button(page, 'Finish session · Breakfast · 1 PM')
+    const first = page.locator('.blockItem[data-minute="660"]')
+    await expect(first).toHaveClass(/missed/)
+    await expect(page.locator('.dayItems .task')).toHaveCount(0)
+    await check.tap()
+    await expect(first).toHaveClass(/finished/)
+    await expect(first).not.toHaveClass(/missed/)
+    await expect(first.locator('.eventTitle .clip')).toHaveCSS('text-decoration-line', 'line-through')
+    await expect(other).toBeVisible()
+    await expect(dialog(page)).toHaveCount(0)
+    const saved = (await planner.state()).items[0]
+    expect(saved.done).toBe(false)
+    expect(saved.plans.filter((p) => p.finished).map((p) => p.day)).toEqual([day(-1), day(-1)])
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('checked.png') })
+    await button(page, 'Undo last change').tap()
+    await expect(check).toBeVisible()
+    await expect(first).toHaveClass(/missed/)
+    expect((await planner.state()).items[0].plans.every((p) => !p.finished)).toBe(true)
+    await check.tap()
+    await expect(first).toHaveClass(/finished/)
+    await button(page.getByRole('navigation', { name: 'Main' }), 'Day').tap()
+    await button(page, 'Previous day').tap()
+    await expect(other).toBeVisible()
+    await button(page, 'Done').tap()
+    await expect(button(page, 'Reopen session · Breakfast · 11 AM')).toBeVisible()
+    await expect(page.locator('.agendaRow.over')).toHaveCount(0)
+  })
+
+  test('short and tall time slots keep checks, durations and grips aligned', async ({ page, planner }, info) => {
     await page.setViewportSize({ width: 384, height: 840 })
     const list_id = (await planner.state()).lists[0].id
     for (const [title, start, minutes] of [
@@ -137,20 +257,26 @@ test.describe('Phone Calendar', () => {
     await expect(cards).toHaveCount(5)
     for (const mode of ['Hide empty hours', 'Show all hours']) {
       await button(page, mode).tap()
+      await expect(page.locator('.linkedBlock .calendarMore:visible')).toHaveCount(0)
       const boxes = await cards.evaluateAll((blocks) =>
         blocks.map((block) => {
           const rect = block.getBoundingClientRect()
           const center = rect.top + rect.height / 2
           const grip = block.querySelector('.handleGrip')!.getBoundingClientRect()
-          const menu = block.querySelector('.calendarMore')!.getBoundingClientRect()
+          const check = block.querySelector('.sessionCheck')!.getBoundingClientRect()
+          const title = block.querySelector('.eventTitle .clip')!.getBoundingClientRect()
           const duration = block.querySelector('.blockDuration')?.getBoundingClientRect()
           return {
             height: rect.height,
             gripX: grip.x,
             gripY: grip.y + grip.height / 2 - center,
-            menuX: menu.x,
-            menuY: menu.y + menu.height / 2 - center,
-            separate: grip.right <= menu.left && menu.right <= rect.right,
+            checkX: check.x,
+            checkY: check.y + check.height / 2 - center,
+            separate:
+              check.width >= 32 &&
+              check.right <= title.left &&
+              title.right <= grip.left &&
+              grip.right <= rect.right,
             duration: duration?.right,
             durationY: duration && duration.top + duration.height / 2 - center,
           }
@@ -160,9 +286,9 @@ test.describe('Phone Calendar', () => {
       expect(boxes.at(-1)!.height).toBeGreaterThan(64)
       for (const box of boxes) {
         expect(box.gripX).toBe(boxes[0].gripX)
-        expect(box.menuX).toBe(boxes[0].menuX)
+        expect(box.checkX).toBe(boxes[0].checkX)
         expect(box.gripY).toBeCloseTo(0, 0)
-        expect(box.menuY).toBeCloseTo(0, 0)
+        expect(box.checkY).toBeCloseTo(0, 0)
         expect(box.separate).toBe(true)
         if (box.duration !== undefined) {
           expect(box.duration).toBe(boxes[0].duration)
@@ -173,8 +299,37 @@ test.describe('Phone Calendar', () => {
     }
     await cards.first().scrollIntoViewIfNeeded()
     await page.screenshot({ animations: 'disabled', path: info.outputPath('aligned.png') })
-    await button(page, 'Actions for Breakfast · 9:45 AM').tap()
+    await hold(page, cards.nth(2).locator('.blockItem'))
     await expect(menu(page, 'Edit session')).toBeVisible()
+  })
+
+  test('scrolling from a time slot cancels the hold without editing or completing it', async ({
+    page,
+    planner,
+  }) => {
+    await sample(planner)
+    await calendar(page)
+    const block = page.locator('.blockItem')
+    await expect(block).toBeInViewport()
+    const rect = (await block.boundingBox())!
+    const x = rect.x + rect.width / 2
+    const y = rect.y + rect.height / 2
+    const viewport = page.locator('.timeViewport')
+    const top = await viewport.evaluate((el) => el.scrollTop)
+    const touch = await page.context().newCDPSession(page)
+    try {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 60 }] })
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 100 }] })
+      await page.waitForTimeout(600)
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    } finally {
+      await touch.detach()
+    }
+    await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(top)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(block).not.toHaveClass(/finished/)
   })
 
   test('touch actions stay separate from drag and phone pins survive a restart', async ({
@@ -184,9 +339,9 @@ test.describe('Phone Calendar', () => {
     await sample(planner)
     await calendar(page)
     const block = page.locator('.blockItem')
-    const actions = button(page, 'Actions for Send report · 10 AM')
-    await expect(actions).toBeVisible()
-    for (const target of [actions, block.locator('.handleGrip')]) {
+    const check = button(page, 'Finish session · Send report · 10 AM')
+    await expect(button(page, 'Actions for Send report · 10 AM')).toHaveCount(0)
+    for (const target of [check, block.locator('.handleGrip')]) {
       await expect(target).toBeInViewport()
       expect(
         await target.evaluate((el) => {
@@ -198,13 +353,15 @@ test.describe('Phone Calendar', () => {
     await block.locator('.handleGrip').dispatchEvent('contextmenu')
     await expect(page.getByRole('menu')).toHaveCount(0)
     await page.screenshot({ animations: 'disabled', path: info.outputPath('grid.png') })
-    await actions.tap()
+    await hold(page, block)
+    await expect(menu(page, 'Unschedule')).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: info.outputPath('menu.png') })
     await menu(page, 'Unschedule').tap()
     await expect(dialog(page)).toHaveAccessibleName('Unschedule session?')
     await button(dialog(page), 'Cancel').tap()
     await menu(page, 'Edit session').tap()
     const editor = page.getByRole('dialog', { name: 'Work session' })
+    await expect(button(editor, 'Actions for Send report')).toBeVisible()
     await page.screenshot({ animations: 'disabled', path: info.outputPath('phone-editor.png') })
     await button(editor, 'Customize').tap()
     await button(dialog(page), 'This phone only').tap()
@@ -231,8 +388,9 @@ test.describe('Phone Calendar', () => {
     const list_id = (await planner.state()).lists[0].id
     await planner.op('create_event', { list_id, title: 'Dentist', day: day(-7), start: '09:00', repeat: 'weekly' })
     await calendar(page)
-    const actions = button(page, 'Actions for Dentist · 9 AM')
-    await actions.tap()
+    await expect(page.locator('.sessionCheck')).toHaveCount(0)
+    await expect(button(page, 'Actions for Dentist · 9 AM')).toHaveCount(0)
+    await hold(page, page.locator('.blockItem'))
     await expect(page.getByRole('menuitem')).toHaveText([
       'Edit appointment',
       'Next week',
@@ -303,9 +461,10 @@ test('narrow mouse layouts keep the Day list menu and short session title clear 
   page,
   planner,
 }) => {
-  await page.setViewportSize({ width: 540, height: 800 })
-  const { task_id } = await sample(planner)
-  await planner.op('add_to_day_list', { task_id, day: day() })
+  await page.setViewportSize({ width: 800, height: 800 })
+  const { list_id, task_id } = await sample(planner)
+  const { id } = await planner.op('create_task', { list_id, title: 'Unscheduled' })
+  await planner.op('add_to_day_list', { task_id: id, day: day() })
   await planner.op('schedule_session', { task_id, day: day(), start: '12:00', minutes: 30 })
   await calendar(page)
   const row = page.locator('.dayItems .task')

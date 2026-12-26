@@ -125,7 +125,7 @@ function checkPlacement(p: Plan, done: boolean, newId: () => string): Step {
   }
 }
 
-// One Day checkbox, one guarded batch. A routine and a repeating session
+// One session checkbox, one guarded batch. A routine and a repeating session
 // each need their own exception for the selected date.
 export function finishAgendaSession(i: Item, session: Plan): Build {
   return (state, index) => {

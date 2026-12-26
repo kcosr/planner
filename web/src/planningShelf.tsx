@@ -15,7 +15,8 @@ import { IconButton } from './app/ui'
 import { ChecklistLink } from './checklistField'
 import { dateLabel, name, range, today, type Entry, type Item, type Plan } from './calendar'
 import { LinkedTitle } from './itemLink'
-import { CheckTask, Estimate, RowTitle, Source, TaskTags, type Organize } from './organizer'
+import { CheckTask } from './taskCheck'
+import { Estimate, RowTitle, Source, TaskTags, type Organize } from './organizer'
 import { dueLabel, type Group, type Section } from './planning'
 import { usePreferences } from './preferences'
 import { DueDate } from './recurrence'
@@ -248,7 +249,7 @@ function PlanningRow({
             <GripVertical />
           </span>
         )}
-        <CheckTask o={o} i={i} check={complete} />
+        <CheckTask busy={o.group.busy} i={i} check={complete} />
       </div>
       <div className="agendaSummary">
         <LinkedTitle item={i}>

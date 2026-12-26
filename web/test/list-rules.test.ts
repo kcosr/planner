@@ -380,12 +380,21 @@ test('slot views keep past bookings, follow completion and evaluate skipped date
   assert.ok(matches(finished, timed, skip))
   assert.ok(matches(routine, untimed, skip))
   assert.deepEqual(
-    calendarPlans([routine], start, start + 2, true).map(({ p }) => p.day),
+    calendarPlans([routine], start, start + 2, { hasTimeSlot: true, split: true }).map(({ p }) => p.day),
     [start, start + 2],
   )
   assert.deepEqual(
-    calendarPlans([routine], start, start + 2, false).map(({ p }) => p.day),
+    calendarPlans([routine], start, start + 2, { hasTimeSlot: false, split: true }).map(({ p }) => p.day),
     [skip],
   )
-  assert.equal(calendarPlans([routine], start, start + 2).length, 5)
+  assert.equal(calendarPlans([routine], start, start + 2, { split: false }).length, 5)
+  const split = calendarPlans([routine], start, start + 2, { split: true })
+  assert.deepEqual(
+    split.filter(({ p }) => p.start === null).map(({ p }) => p.day),
+    [skip],
+  )
+  assert.deepEqual(
+    split.filter(({ p }) => p.start !== null).map(({ p }) => p.day),
+    [start, start + 2],
+  )
 })

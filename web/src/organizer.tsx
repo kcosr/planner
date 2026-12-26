@@ -1,6 +1,7 @@
 import { ChecklistLink } from './checklistField'
 import { ItemLink, LinkedTitle } from './itemLink'
 import { useRows } from './rows'
+import { CheckTask, preventRepeatedEnter, rowDone } from './taskCheck'
 import { useFormDraft, useLibrary, useStore, type FormDraft } from './store'
 import { nameIssue, nameKey, shortcuts } from './catalogNames'
 import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -10,11 +11,9 @@ import {
   ArrowUp,
   Bell,
   CalendarDays,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Circle,
   Clock3,
   Ellipsis,
   GripVertical,
@@ -447,41 +446,6 @@ export function Browser({
     </div>
   )
 }
-// Completing a row can leave focus on its circle or move it to the next
-// title. A held key should activate neither a second time.
-function preventRepeatedEnter(e: React.KeyboardEvent) {
-  if (e.repeat && e.key === 'Enter') e.preventDefault()
-}
-
-// Each timed row has its own check even when it shares a Day routine.
-function rowDone(i: Item, p?: Plan) {
-  return doneOn(i, p) || !!p?.finished
-}
-
-export function CheckTask({ o, i, p, check }: { o: Organize; i: Item; p?: Plan; check?: () => void }) {
-  const done = rowDone(i, p)
-  const action = done ? 'Reopen' : 'Complete'
-  const timed = p?.start != null
-  const sessionAction = doneOn(i, p) ? 'Reopen task' : done ? 'Reopen session' : 'Finish session'
-  return (
-    <IconButton
-      label={timed ? sessionAction + ' · ' + i.title + ' · ' + time(p.start!) : action + ' ' + i.title}
-      className="icon doTask"
-      aria-disabled={o.group.busy}
-      style={o.group.busy ? { opacity: 0.55, cursor: 'wait' } : undefined}
-      onKeyDown={preventRepeatedEnter}
-      onClick={() => {
-        if (!o.group.busy) {
-          if (check) check()
-          else if (timed) o.checkSession(i, p)
-          else o.complete(i, p)
-        }
-      }}
-    >
-      {done ? <CheckCircle2 /> : <Circle />}
-    </IconButton>
-  )
-}
 export function RowTitle({
   o,
   i,
@@ -678,7 +642,11 @@ function ListItem({ i, o, rows, sort, kept }: { i: Item; o: Organize; rows: Item
         >
           <GripVertical />
         </span>
-        {selected === undefined ? <CheckTask o={o} i={i} /> : <SelectMark checked={selected} />}
+        {selected === undefined ? (
+          <CheckTask i={i} busy={o.group.busy} check={() => o.complete(i)} />
+        ) : (
+          <SelectMark checked={selected} />
+        )}
       </div>
       <div className="taskBody">
         <div className="taskSummary">
@@ -1495,7 +1463,7 @@ export function DayAgenda({
                         {selecting ? (
                           <SelectMark checked={o.selection.ids.has(i.id)} />
                         ) : (
-                          <CheckTask o={o} i={i} p={p} />
+                          <CheckTask i={i} p={p} busy={o.group.busy} check={() => o.complete(i, p)} />
                         )}
                       </div>
                       <div className="agendaSummary">
@@ -1581,7 +1549,9 @@ export function DayAgenda({
                     }
                   >
                     <div className="row sessionHeading">
-                      {!i.event && <CheckTask o={o} i={i} p={p} />}
+                      {!i.event && (
+                        <CheckTask i={i} p={p} busy={o.group.busy} check={() => o.checkSession(i, p)} />
+                      )}
                       <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
                       <ItemLink item={i} />
                       {!i.event && <MoreActions o={o} i={i} placement={p} />}

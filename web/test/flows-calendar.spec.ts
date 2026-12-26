@@ -37,7 +37,8 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   const pane = (name: string) => display.getByRole('button', { name, exact: true })
   const fraction = () => list.evaluate((el) => el.getBoundingClientRect().height / el.parentElement!.clientHeight)
   await expect(pane('Both')).toHaveAttribute('aria-pressed', 'true')
-  await expect(rows.locator('.task')).toHaveCount(1)
+  await expect(grid.locator('.blockItem')).toContainText('Dishes')
+  await expect(rows.locator('.task')).toHaveCount(0)
   expect(await fraction()).toBeLessThan(0.2)
   for (const name of [
     'Breakfast',
@@ -54,7 +55,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   ]) {
     await create(planner, name, date)
   }
-  await expect(rows.locator('.task')).toHaveCount(12)
+  await expect(rows.locator('.task')).toHaveCount(11)
   expect(await fraction()).toBeCloseTo(0.5, 2)
   const scroll = await grid.evaluate((el) => el.scrollTop)
   await page.screenshot({ path: info.outputPath('both-384.png'), animations: 'disabled' })
@@ -63,6 +64,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   expect(await grid.evaluate((el) => el.scrollTop)).toBe(scroll)
   await pane('Day list').click()
   await expect(grid).toBeHidden()
+  await expect(rows.locator('.task')).toHaveCount(12)
   await expect(button(page, 'Hide empty hours')).toBeHidden()
   await expect(button(page, 'Week')).toBeVisible()
   expect(await fraction()).toBeCloseTo(1, 2)
@@ -87,7 +89,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
       other.getByRole('group', { name: 'Calendar display' }).getByRole('button', { name: 'Both' }),
     ).toHaveAttribute('aria-pressed', 'true')
     await expect(other.locator('.timeViewport')).toBeVisible()
-    await expect(other.locator('.dayTasks.today .task')).toHaveCount(12)
+    await expect(other.locator('.dayTasks.today .task')).toHaveCount(11)
     await other.screenshot({ path: info.outputPath('both-desktop.png'), animations: 'disabled' })
   } finally {
     await other.close()
@@ -106,7 +108,7 @@ test('Calendar fits short lists, caps long lists at half, and remembers the chos
   await page.screenshot({ path: info.outputPath('schedule-384.png'), animations: 'disabled' })
   await go(page, 'Lists')
   await page.locator('.dayBadge button').first().click()
-  await expect(rows.locator('.task')).toHaveCount(12)
+  await expect(rows.locator('.task')).toHaveCount(11)
   await expect(pane('Both')).toHaveAttribute('aria-pressed', 'true')
   expect((await planner.state()).settings.calendarPane).toBe('Schedule')
 })
