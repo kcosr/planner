@@ -32,9 +32,9 @@ test('a task keeps its custom effort through edits and duplication until explici
     'None',
     '1 min',
     '5 min',
+    '10 min',
     '15 min',
     '30 min',
-    '45 min',
     '60 min',
     'Custom…',
   ])
@@ -200,7 +200,9 @@ test('Calendar slots and Day conversion fit estimated work before midnight witho
   await expect(duration(page)).toHaveValue('30')
   await duration(page).selectOption('15')
   await button(page, 'Task').click()
-  await estimate(page).selectOption('45')
+  await estimate(page).selectOption('10')
+  await expect(duration(page)).toHaveValue('10')
+  await customEstimate(page, 45)
   await expect(duration(page)).toHaveValue('45')
   await button(page, 'Existing task').click()
   await editor(page).getByRole('combobox', { name: 'Existing task' }).selectOption(id)
