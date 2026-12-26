@@ -667,10 +667,6 @@
   margin-left: auto;
   white-space: nowrap;
 }
-.finished .checkTask {
-  color: var(--session);
-}
-.finished .taskName,
 .finished .eventTitle .clip {
   text-decoration: line-through;
   color: var(--completed);
@@ -1007,7 +1003,7 @@
 .blockItem.full .eventSource {
   position: absolute;
   top: 10px;
-  right: 36px;
+  right: calc(36px + var(--block-grip, 18px));
 }
 .blockItem.full .eventTitle .ring {
   margin-left: 4px;
@@ -1410,9 +1406,11 @@ dialog > .dayReview {
     height: 16px;
   }
   .blockItem.full {
-    padding-top: 9px;
     font-size: 13.5px;
     padding-inline: 9px 26px;
+  }
+  .blockItem.full:not(.short) {
+    padding-top: 9px;
   }
   .blockItem.full.short:not(.tiny) {
     padding-top: 5px;
@@ -1616,7 +1614,8 @@ dialog > .dayReview {
   display: none;
   position: absolute;
   z-index: 2;
-  top: 1px;
+  top: 50%;
+  transform: translateY(-50%);
   right: 1px;
   color: var(--event);
 }
@@ -1646,29 +1645,14 @@ dialog > .dayReview {
     width: min(32px, 100cqh - 2px);
     height: min(32px, 100cqh - 2px);
   }
-  .timeGrid .linkedBlock .blockItem {
-    padding-right: 35px;
-  }
-  .timeGrid .linkedBlock .blockItem .handleGrip {
-    top: auto;
-    bottom: 0;
-    transform: none;
-  }
-}
-@container linkedBlock (min-width: 90px) and (28px <= height < 64px) {
-  .timeGrid .calendarMore {
-    top: 50%;
-    transform: translateY(-50%);
-  }
   .timeGrid .linkedBlock .blockItem .handleGrip {
     right: 33px;
-    top: 50%;
-    bottom: auto;
-    transform: translateY(-50%);
   }
   .timeGrid .linkedBlock .blockItem {
     padding-right: calc(36px + var(--block-grip, 18px));
   }
+}
+@container linkedBlock (min-width: 90px) and (min-height: 28px) and ((height < 64px) or (width < 150px)) {
   .timeGrid .linkedBlock .eventTitle svg {
     display: none;
   }

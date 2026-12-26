@@ -118,6 +118,65 @@ test('Calendar edits show compact summaries and keep field choices, draft values
 
 test.describe('Phone Calendar', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 360, height: 720 }, colorScheme: 'dark' })
+  test('short and tall time slots keep the grip and menu aligned', async ({ page, planner }, info) => {
+    await page.setViewportSize({ width: 384, height: 840 })
+    const list_id = (await planner.state()).lists[0].id
+    for (const [title, start, minutes] of [
+      ['Replace cat water', '09:34', 1],
+      ['Empty litter boxes', '09:35', 10],
+      ['Breakfast', '09:45', 30],
+      ['Dishes', '10:15', 20],
+      ['Review notes', '10:35', 90],
+    ] as const) {
+      const { id: task_id } = await planner.op('create_task', { list_id, title })
+      await planner.op('schedule_session', { task_id, day: day(), start, minutes })
+    }
+    await calendar(page)
+    await button(page, 'Schedule').tap()
+    const cards = page.locator('.linkedBlock')
+    await expect(cards).toHaveCount(5)
+    for (const mode of ['Hide empty hours', 'Show all hours']) {
+      await button(page, mode).tap()
+      const boxes = await cards.evaluateAll((blocks) =>
+        blocks.map((block) => {
+          const rect = block.getBoundingClientRect()
+          const center = rect.top + rect.height / 2
+          const grip = block.querySelector('.handleGrip')!.getBoundingClientRect()
+          const menu = block.querySelector('.calendarMore')!.getBoundingClientRect()
+          const duration = block.querySelector('.blockDuration')?.getBoundingClientRect()
+          return {
+            height: rect.height,
+            gripX: grip.x,
+            gripY: grip.y + grip.height / 2 - center,
+            menuX: menu.x,
+            menuY: menu.y + menu.height / 2 - center,
+            separate: grip.right <= menu.left && menu.right <= rect.right,
+            duration: duration?.right,
+            durationY: duration && duration.top + duration.height / 2 - center,
+          }
+        }),
+      )
+      expect(boxes[0].height).toBeLessThan(64)
+      expect(boxes.at(-1)!.height).toBeGreaterThan(64)
+      for (const box of boxes) {
+        expect(box.gripX).toBe(boxes[0].gripX)
+        expect(box.menuX).toBe(boxes[0].menuX)
+        expect(box.gripY).toBeCloseTo(0, 0)
+        expect(box.menuY).toBeCloseTo(0, 0)
+        expect(box.separate).toBe(true)
+        if (box.duration !== undefined) {
+          expect(box.duration).toBe(boxes[0].duration)
+          expect(box.durationY).toBeCloseTo(0, 0)
+          expect(box.duration).toBeLessThan(box.gripX)
+        }
+      }
+    }
+    await cards.first().scrollIntoViewIfNeeded()
+    await page.screenshot({ animations: 'disabled', path: info.outputPath('aligned.png') })
+    await button(page, 'Actions for Breakfast · 9:45 AM').tap()
+    await expect(menu(page, 'Edit session')).toBeVisible()
+  })
+
   test('touch actions stay separate from drag and phone pins survive a restart', async ({
     page,
     planner,
@@ -252,14 +311,16 @@ test('narrow mouse layouts keep the Day list menu and short session title clear 
   const row = page.locator('.dayItems .task')
   const block = page.locator('.blockItem.short')
   for (const [parent, selector] of [
-    [row, '.calendarMore'],
-    [block, '.eventTitle'],
+    [row, '.taskName'],
+    [block.locator('..'), '.eventTitle'],
   ] as const) {
     const target = parent.locator(selector)
     await expect(target).toBeVisible()
     const bounds = (await target.boundingBox())!
     const grip = (await parent.locator('.handleGrip').boundingBox())!
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(grip.x)
+    const more = (await parent.locator('.calendarMore').boundingBox())!
+    expect(grip.x + grip.width).toBeLessThanOrEqual(more.x)
   }
   await block.click()
   await button(dialog(page), 'Actions for Send report').click()

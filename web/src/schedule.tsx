@@ -21,7 +21,6 @@ import {
   AlarmClock,
   Bell,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -134,7 +133,9 @@ type Interact = {
 type Block = { i: Item; p: Plan }
 
 export function calendarRows(blocks: Block[], day: number) {
-  return blocks.filter(({ p }) => p.day === day && p.start === null).sort((a, b) => planOrder(a.p, b.p))
+  return blocks
+    .filter(({ i, p }) => p.day === day && p.start === null && !doneOn(i, p))
+    .sort((a, b) => planOrder(a.p, b.p))
 }
 
 function calendarContext(actions: Interact, i: Item, p?: Plan) {
@@ -387,6 +388,34 @@ function drag(
   window.addEventListener('blur', cancel)
 }
 
+// Both Calendar lists lose the current row on completion. Keep the keyboard
+// at that position unless focus has already moved somewhere else.
+function useTaskRows(items: Item[], actions: Interact, fallback: (list: HTMLElement) => HTMLElement | null) {
+  const rows = useRows('.task', '.taskName')
+  const pending = useRef<{ id: string; index: number } | null>(null)
+  function removing(action: Interact['complete']) {
+    return (item: Item, placement?: Plan) => {
+      if (rows.ref.current?.contains(document.activeElement)) {
+        pending.current = { id: item.id, index: items.indexOf(item) }
+      }
+      action(item, placement)
+    }
+  }
+  useLayoutEffect(() => {
+    const list = rows.ref.current
+    const target = pending.current
+    if (!list || !target) return
+    const focused = document.activeElement
+    if (list.contains(focused) && focused?.closest<HTMLElement>('.task')?.dataset.owner === target.id) return
+    pending.current = null
+    if (focused !== document.body || items.some((i) => i.id === target.id)) return
+    const remaining = list.querySelectorAll<HTMLButtonElement>('.taskName')
+    const next = remaining[Math.min(target.index, remaining.length - 1)] ?? fallback(list)
+    next?.focus()
+  })
+  return { rows, commands: { ...actions, complete: removing(actions.complete), today: removing(actions.today) } }
+}
+
 const batchSize = 10
 export function Backlog({
   tasks,
@@ -405,25 +434,9 @@ export function Backlog({
   const unplanned = useMemo(() => tasks.filter((i) => !i.event && !i.done && !i.plans.length), [tasks])
   const items = useMemo(() => unplanned.filter((i) => !isKept(i, keptLists)), [unplanned, keptLists])
   const [limit, setLimit] = useState(batchSize)
-  const rows = useRows('.task', '.taskName')
   const heading = useRef<HTMLButtonElement>(null)
   const previous = useRef<number | null>(null)
-  const recover = useRef<number | null>(null)
-  function removing(action: (item: Item) => void) {
-    return (item: Item) => {
-      if (rows.ref.current?.contains(document.activeElement)) recover.current = items.indexOf(item)
-      action(item)
-    }
-  }
-  const commands = { ...actions, complete: removing(actions.complete), today: removing(actions.today) }
-  useLayoutEffect(() => {
-    const index = recover.current
-    recover.current = null
-    if (index === null || document.activeElement !== document.body) return
-    const remaining = rows.ref.current!.querySelectorAll<HTMLButtonElement>('.taskName')
-    const next = remaining[Math.min(index, remaining.length - 1)] ?? heading.current
-    next?.focus()
-  }, [items, rows.ref])
+  const { rows, commands } = useTaskRows(items, actions, () => heading.current)
   useLayoutEffect(() => {
     const list = rows.ref.current!
     const pane = list.parentElement!
@@ -491,13 +504,12 @@ function calendarDue(i: Item, p?: Plan) {
 
 function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Interact; full?: boolean }) {
   const late = overdue(i)
-  const done = doneOn(i, p)
   const due = calendarDue(i, p)
   const routine = p && isRoutine(p)
   const { settings } = usePreferences()
   return (
     <div
-      className={'task ' + (done ? 'finished ' : '') + (late ? 'late ' : '') + (full ? 'full' : '')}
+      className={'task ' + (late ? 'late ' : '') + (full ? 'full' : '')}
       onContextMenu={calendarContext(actions, i, p)}
       data-before={p?.id}
       data-owner={i.id}
@@ -506,13 +518,13 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
     >
       <button
         className="checkTask"
-        aria-label={(done ? 'Reopen ' : 'Complete ') + i.title}
+        aria-label={'Complete ' + i.title}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && e.repeat) e.preventDefault()
         }}
         onClick={() => actions.complete(i, p)}
       >
-        {done ? <CheckCircle2 /> : <Circle />}
+        <Circle />
       </button>
       <ItemLink item={i} />
       <button
@@ -561,6 +573,9 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
         {full && i.checklist.length > 0 && <span className="stepCount">{progress(i.checklist)}</span>}
         {full && !due && <Origin list={i.list} />}
       </button>
+      <span className="handleGrip" title="Drag to a date or time">
+        <GripVertical />
+      </span>
       {p && (
         <IconButton
           className="icon calendarMore"
@@ -571,9 +586,6 @@ function Task({ i, p, actions, full = false }: { i: Item; p?: Plan; actions: Int
           <Ellipsis />
         </IconButton>
       )}
-      <span className="handleGrip" title="Drag to a date or time">
-        <GripVertical />
-      </span>
     </div>
   )
 }
@@ -753,11 +765,32 @@ function markSlot(button: HTMLButtonElement, active: boolean) {
   }
 }
 
-function DayItems({ day, children }: { day: number; children: React.ReactNode }) {
-  const rows = useRows('.task', '.taskName')
+function DayItems({
+  day,
+  entries,
+  full,
+  actions,
+}: {
+  day: number
+  entries: Block[]
+  full: boolean
+  actions: Interact
+}) {
+  const { rows, commands } = useTaskRows(
+    entries.map(({ i }) => i),
+    actions,
+    (list) => list.parentElement!.querySelector<HTMLButtonElement>('button'),
+  )
   return (
     <div {...rows} className="dayItems" data-remember-scroll={'day-' + day}>
-      {children}
+      {entries.map(({ i, p }) => (
+        <Task key={p.id} i={i} p={p} full={full} actions={commands} />
+      ))}
+      {full && entries.length === 0 && (
+        <button className="muted" onClick={() => actions.add(day, null)}>
+          <Plus /> Add a task
+        </button>
+      )}
     </div>
   )
 }
@@ -943,11 +976,7 @@ export function Schedule({
             </button>
           ))}
         </div>
-        {showList && (
-          <span className="count">
-            {days.reduce((n, d) => n + daily(d).filter(({ i, p }) => !doneOn(i, p)).length, 0)} open
-          </span>
-        )}
+        {showList && <span className="count">{days.reduce((n, d) => n + daily(d).length, 0)} open</span>}
         {full && showList && (
           <IconButton label="Add Day list task" onClick={() => actions.add(active, null)}>
             <Plus />
@@ -1067,16 +1096,7 @@ export function Schedule({
                   data-drop="list"
                   className={'dayTasks ' + (d === today ? 'today' : '')}
                 >
-                  <DayItems day={d}>
-                    {daily(d).map(({ i, p }) => (
-                      <Task key={p.id} i={i} p={p} full={full} actions={actions} />
-                    ))}
-                    {full && daily(d).length === 0 && (
-                      <button className="muted" onClick={() => actions.add(d, null)}>
-                        <Plus /> Add a task
-                      </button>
-                    )}
-                  </DayItems>
+                  <DayItems day={d} entries={daily(d)} full={full} actions={actions} />
                   {!full && (
                     <button
                       className="addDaily"

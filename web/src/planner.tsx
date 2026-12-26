@@ -1318,10 +1318,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (i.event && t === null) return
     if (p && p.start === null && t === null && p.day === d && reminder == null) {
       // Reordering applies on this date only, even on a daily series.
-      const entries = plansFor(tasks, d, d)
+      const entries = calendarRows(blocks, d)
         .map((x) => x.p)
-        .filter((x) => x.start === null && x.id !== p?.id)
-        .sort(planOrder)
+        .filter((x) => x.id !== p?.id)
       const dest = before ? entries.find((x) => x.id === before) : entries.at(-1)
       if (!dest) return
       const message = 'Day list order updated'
@@ -1536,10 +1535,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     )
   }
   function shift(i: Item, p: Plan, delta: number) {
-    const siblings = plansFor(tasks, p.day, p.day)
-      .filter((x) => x.p.start === null)
-      .map((x) => x.p)
-      .sort(planOrder)
+    const siblings = calendarRows(blocks, p.day).map((x) => x.p)
     const index = siblings.findIndex((x) => x.id === p.id)
     if (index < 0 || !siblings[index + delta]) return
     const before = siblings[index + (delta < 0 ? -1 : 2)]?.id
