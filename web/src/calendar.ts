@@ -71,6 +71,9 @@ export type View = {
   noUpcoming?: boolean
   untagged?: boolean
   recurring?: boolean
+  minEstimateMinutes?: number
+  maxEstimateMinutes?: number
+  noEstimate?: boolean
 }
 // crypto.randomUUID requires a secure context. The LAN app also runs on HTTP.
 export function uid() {

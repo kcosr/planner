@@ -1,6 +1,6 @@
 use super::*;
 use crate::changes::{RESERVED_NAMES, name_key};
-use crate::model::{List, Tag, View};
+use crate::model::{EstimateFilter, List, Tag, View};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize, JsonSchema)]
@@ -113,6 +113,15 @@ struct ViewFilter {
     /// Match items with a repeating Day entry, work session, appointment or deadline.
     #[serde(default)]
     recurring: bool,
+    /// Inclusive minimum task estimate. Use 1 for any estimate. Excludes blank estimates.
+    #[schemars(range(min = 1, max = 1440))]
+    min_estimate_minutes: Option<i32>,
+    /// Inclusive maximum task estimate. Set both bounds equal for an exact match.
+    #[schemars(range(min = 1, max = 1440))]
+    max_estimate_minutes: Option<i32>,
+    /// Only tasks with a blank estimate. Omit both minute bounds when true.
+    #[serde(default)]
+    no_estimate: bool,
 }
 
 fn check_name<'a>(
@@ -324,6 +333,11 @@ impl ViewFilter {
             no_upcoming: self.no_upcoming,
             untagged: self.untagged,
             recurring: self.recurring,
+            estimate: EstimateFilter {
+                min: self.min_estimate_minutes,
+                max: self.max_estimate_minutes,
+                missing: self.no_estimate,
+            },
         };
         crate::changes::validate_view(
             &view,

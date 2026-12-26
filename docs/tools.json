@@ -841,6 +841,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -896,6 +897,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -1613,6 +1639,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -1668,6 +1695,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -2869,6 +2921,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -2924,6 +2977,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -3641,6 +3719,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -3696,6 +3775,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -4897,6 +5001,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -4952,6 +5057,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -5669,6 +5799,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -5724,6 +5855,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -6162,6 +6318,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -6279,7 +6436,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -6289,7 +6446,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -6304,6 +6461,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -7255,6 +7417,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -7310,6 +7473,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -8027,6 +8215,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -8082,6 +8271,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -8520,6 +8734,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -8637,7 +8852,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -8647,7 +8862,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -8662,6 +8877,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -9613,6 +9833,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -9668,6 +9889,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -9898,6 +10144,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -10015,7 +10262,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -10025,7 +10272,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -10040,6 +10287,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -10991,6 +11243,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -11046,6 +11299,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -11763,6 +12041,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -11818,6 +12097,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -12256,6 +12560,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -12373,7 +12678,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -12383,7 +12688,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -12398,6 +12703,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -13349,6 +13659,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -13404,6 +13715,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -14121,6 +14457,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -14176,6 +14513,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -14614,6 +14976,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -14731,7 +15094,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -14741,7 +15104,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -14756,6 +15119,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -15707,6 +16075,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -15762,6 +16131,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -16479,6 +16873,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -16534,6 +16929,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -16972,6 +17392,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -17089,7 +17510,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -17099,7 +17520,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -17114,6 +17535,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -18065,6 +18491,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -18120,6 +18547,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -18837,6 +19289,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -18892,6 +19345,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -19330,6 +19808,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -19447,7 +19926,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -19457,7 +19936,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -19472,6 +19951,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -20423,6 +20907,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -20478,6 +20963,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -20708,6 +21218,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -20825,7 +21336,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -20835,7 +21346,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -20850,6 +21361,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -21801,6 +22317,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -21856,6 +22373,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -22086,6 +22628,7 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
+        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -22203,7 +22746,7 @@
             ]
           },
           "max_estimate_minutes": {
-            "description": "Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -22213,7 +22756,7 @@
             ]
           },
           "min_estimate_minutes": {
-            "description": "Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.",
+            "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
             "format": "int32",
             "maximum": 1440,
             "minimum": 1,
@@ -22228,6 +22771,11 @@
               "boolean",
               "null"
             ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "type": "boolean"
           },
           "overdue": {
             "description": "Whether a task is incomplete with a deadline before today's local date.",
@@ -23179,6 +23727,7 @@
             "type": "object"
           },
           "ViewInfo": {
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -23234,6 +23783,31 @@
                   "array",
                   "null"
                 ]
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "description": "Matches tasks without an unfinished plan today or later.",
@@ -26577,7 +27151,7 @@
       }
     },
     {
-      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged and recurring.",
+      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged, recurring and task estimate filters.",
       "input_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -26626,8 +27200,33 @@
             },
             "type": "array"
           },
+          "max_estimate_minutes": {
+            "description": "Inclusive maximum task estimate. Set both bounds equal for an exact match.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Inclusive minimum task estimate. Use 1 for any estimate. Excludes blank estimates.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true.",
+            "type": "boolean"
           },
           "no_upcoming": {
             "default": false,
@@ -27247,6 +27846,31 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "max_estimate_minutes": {
+            "description": "Inclusive maximum task estimate. Set both bounds equal for an exact match.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "min_estimate_minutes": {
+            "description": "Inclusive minimum task estimate. Use 1 for any estimate. Excludes blank estimates.",
+            "format": "int32",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "no_estimate": {
+            "default": false,
+            "description": "Only tasks with a blank estimate. Omit both minute bounds when true.",
+            "type": "boolean"
           },
           "no_upcoming": {
             "default": false,
@@ -43780,7 +44404,7 @@
       }
     },
     {
-      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
       "input_schema": {
         "$defs": {
           "CalendarMode": {
@@ -43792,6 +44416,7 @@
           },
           "CustomFilter": {
             "additionalProperties": false,
+            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "due_within_days": {
                 "description": "Show open tasks due from today through this many days ahead, including recurring deadlines. Zero means today.",
@@ -43822,6 +44447,31 @@
                 },
                 "minItems": 1,
                 "type": "array"
+              },
+              "max_estimate_minutes": {
+                "description": "Inclusive maximum task estimate in minutes. Set both bounds equal for an exact match. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "min_estimate_minutes": {
+                "description": "Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.",
+                "format": "int32",
+                "maximum": 1440,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "no_estimate": {
+                "default": false,
+                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "type": "boolean"
               },
               "no_upcoming": {
                 "default": false,
@@ -44328,5 +44978,5 @@
       }
     }
   ],
-  "version": 13
+  "version": 14
 }

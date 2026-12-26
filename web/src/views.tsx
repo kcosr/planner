@@ -109,6 +109,7 @@ export function ViewEditor({
     search,
     conditions.days,
     conditions.soon,
+    JSON.stringify(conditions.estimate),
     JSON.stringify(conditions.value),
   )
   const view = {

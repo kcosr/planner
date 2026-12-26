@@ -1,6 +1,6 @@
 import { compareIds, equivalent, library, type Library, type Snapshot } from './records.ts'
 
-export const syncProtocol = 6
+export const syncProtocol = 7
 export type Versioned = Snapshot & { format: number; alarm_seq: number }
 export type Pull = Versioned & {
   protocol: typeof syncProtocol

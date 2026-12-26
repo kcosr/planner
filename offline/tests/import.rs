@@ -713,6 +713,10 @@ fn recovery_reviews_keep_and_condition_edits_but_not_a_learned_capture_time() {
     let same = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
     assert_eq!(same["differing"], json!([]));
     phone.lists[0].keep_on_list = true;
+    phone.views[0].estimate.missing = true;
+    let estimated = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
+    assert_eq!(estimated["differing"][1]["changes"], json!(["filters"]));
+    phone.views[0].estimate.missing = false;
     phone.views[0].no_upcoming = true;
     let summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
     assert_eq!(summary["differing"][0]["changes"], json!(["keep_on_list"]));

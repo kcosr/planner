@@ -243,6 +243,7 @@ fn same_filters(a: &View, b: &View) -> bool {
             v.no_upcoming,
             v.untagged,
             v.recurring,
+            v.estimate,
         )
     };
     conditions(a) == conditions(b)

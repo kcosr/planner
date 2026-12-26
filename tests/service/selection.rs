@@ -20,7 +20,7 @@ fn read(s: &Service, credential: &Value, args: Value) -> RequestBuilder {
 
 async fn window(s: &Service, owner: &Device) -> Events {
     Events {
-        res: response(s.read(owner, "sync/events?display=2&selection=1"), 200).await,
+        res: response(s.read(owner, "sync/events?display=3&selection=1"), 200).await,
         pending: String::new(),
     }
 }

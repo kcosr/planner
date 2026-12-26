@@ -67,6 +67,7 @@ Reloading this window restores only the active filter. A new browser window or a
 
 Custom filters and saved views use the same conditions. Planner checks them continuously as dates pass. Dates follow the Planner time zone and roll over at its midnight.
 
+- **Estimate** starts at **Any**. Choose **No estimate** to find tasks that need a time, then use **Edit estimates** in Lists or Day. Once you save, only tasks still missing an estimate remain. Choose **Has estimate** to see tasks with a time. For a specific number of minutes use **At most**, **At least**, **Exactly** or **Between**. Both ends of a range count. Each session uses its task’s estimate. Appointments appear only with **Any**.
 - **Due within** matches deadlines from today through the chosen number of days. Enter 0 for today only. 7 reaches the same weekday next week. A deadline on a fixed repeat also matches by its next date after today. One that repeats after completion has only its current date.
 - **Overdue** matches open tasks past their deadline. With **Due within** also selected, either deadline matches.
 - **No upcoming plan** matches tasks with nothing planned from now on. That includes tasks whose plans are all past or finished. An untimed entry for today and a session in progress count as upcoming, unless completing a repeating task already settled that date. A session runs for its full number of minutes even when the clocks change.

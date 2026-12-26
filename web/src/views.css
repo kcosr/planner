@@ -85,6 +85,29 @@
   min-height: 30px;
   padding: 3px 6px;
 }
+.conditionGrid .estimateRule {
+  grid-column: 1 / -1;
+  gap: 6px 10px;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+.estimateRule small {
+  flex-basis: 100%;
+}
+.estimateRule label {
+  flex-direction: row;
+  font-weight: 500;
+}
+.estimateRule .row {
+  gap: 6px;
+}
+.estimateRule select {
+  padding: 5px 6px;
+  font-size: 13px;
+}
+.estimateRule input[type='number'] {
+  width: 68px;
+}
 .viewConditions > small {
   display: block;
   margin-top: 4px;
@@ -149,7 +172,7 @@ dialog > .customFilterForm {
     bottom: 0;
     z-index: 1;
   }
-  .customFilterForm :is(button, input, summary) {
+  .customFilterForm :is(button, input, select, summary, .estimateRule) {
     scroll-margin-block: 74px 130px;
   }
 }

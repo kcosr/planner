@@ -127,8 +127,7 @@ impl<'a> Catalog<'a> {
         let task_filter = f.status.is_some()
             || f.missed.is_some()
             || f.checklist.is_some()
-            || f.min_estimate_minutes.is_some()
-            || f.max_estimate_minutes.is_some()
+            || f.estimate.active()
             || f.overdue.is_some()
             || f.has_due.is_some()
             || f.due_from.is_some()
@@ -238,15 +237,7 @@ impl<'a> Catalog<'a> {
                 "Cannot filter a due range with has_due false",
             ));
         }
-        let (min, max) = (
-            f.min_estimate_minutes.unwrap_or(1),
-            f.max_estimate_minutes.unwrap_or(1440),
-        );
-        if min < 1 || max > 1440 || min > max {
-            return Err(Error::invalid(
-                "Use an estimate range from 1 to 1440 minutes, minimum first.",
-            ));
-        }
+        f.estimate.validate()?;
         let interval = if f.start.is_some() || f.end.is_some() {
             Some(hours(
                 f.start.as_deref().unwrap_or("00:00"),
@@ -320,10 +311,7 @@ impl<'a> Catalog<'a> {
         }) || f.overdue.is_some_and(|b| i.event || b != self.overdue(i))
             || f.has_due.is_some_and(|b| i.event || b != i.due.is_some())
             || f.keep_on_list.is_some_and(|b| i.event || b != self.kept(i))
-            || f.min_estimate_minutes
-                .is_some_and(|min| i.estimate_minutes.is_none_or(|n| n < min))
-            || f.max_estimate_minutes
-                .is_some_and(|max| i.estimate_minutes.is_none_or(|n| n > max))
+            || !f.estimate.matches(i)
             || f.checklist.is_some_and(|state| {
                 let open = i.checklist.iter().any(|s| !s.done);
                 i.event
@@ -801,8 +789,7 @@ impl Query<'_> {
             || f.keep_on_list.is_some()
             || f.status.is_some()
             || f.checklist.is_some()
-            || f.min_estimate_minutes.is_some()
-            || f.max_estimate_minutes.is_some()
+            || f.estimate.active()
             || f.placement.is_some()
             || f.recurring.is_some()
             || f.has_due.is_some()

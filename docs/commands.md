@@ -13,6 +13,8 @@ planner call show_on_device '{"device":"Pixel","screen":"day","filter":{"exclude
 planner call show_on_device '{"screen":"day","date":"today","filter":{"lists":["Daily","Holiday Travel"],"tags_none":["errands"]}}'
 planner call show_on_device '{"device":"Desktop","screen":"calendar","date":"tomorrow","mode":"week","list":"Daily"}'
 planner call show_on_device '{"screen":"day","section":"overdue"}'
+planner call show_on_device '{"screen":"day","filter":{"max_estimate_minutes":10}}'
+planner call show_on_device '{"screen":"lists","filter":{"no_estimate":true}}'
 planner call show_on_device '{"screen":"lists","view":"Work","tag":"Ops","status":"all"}'
 planner call show_on_device '{"screen":"task","task_id":"956418f5-bd1d-4ca2-b262-bbe539e87dbb"}'
 planner call show_on_device '{"device":"Pixel","screen":"checklist","task_id":"956418f5-bd1d-4ca2-b262-bbe539e87dbb"}'
@@ -36,6 +38,7 @@ For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) 
 
 - Use exact names or UUIDs. Only `view` needs `list_views`. List references need `list_lists`. Tag references and `untagged: true` need `list_tags`. A top-level `list` or `tag` may narrow the results if the rules allow it. Use `Unscheduled` on Lists without a source list.
 - Supply at least one active rule in `filter`. Use a nonempty `lists` array for fixed sources. Omit it for all current and future lists, optionally hiding some with `exclude_lists`. Leave at least one list available. Omit `all_lists`, which belongs to [saved view commands](#manage-lists-and-saved-views).
+- Filter by [estimated effort](queries.md#find-tasks-by-estimated-effort) with `min_estimate_minutes`, `max_estimate_minutes` or both. Equal bounds give an exact match. Use `no_estimate: true` without bounds to find tasks that need estimates.
 - Use `tags_all`, `tags_any` and `tags_none` for required, alternative and excluded tags. Use each tag once. `untagged: true` rules out `tags_all` and `tags_any`. Use `focus: true` for starred items. The other [conditions](queries.md#conditions-in-saved-views) are `overdue`, `due_within_days` (0–366), `no_upcoming` and `recurring`.
 
 Only `opened` confirms a visit. `sent` means a reply hasn't arrived yet. `offered` lets the owner finish an edit and choose **Open** or **Dismiss**. A request can also be `dismissed` or `unavailable`. Offers expire in one minute. Retrying the identical call returns its latest status while the server remembers the operation. This temporary cache covers up to 512 requests for ten minutes and clears on server restart. Do not retry old navigation requests automatically.
@@ -226,6 +229,8 @@ Catalog version 4 adds `set_list_color` as a separate write permission. Use `"co
 
 Use UUID arrays for `tags_all` (every tag required), `tags_any` (one or more required) and `tags_none` (any match disqualifies). Each tag may appear once across the groups. Empty groups impose no condition. All three groups, the list selection and the optional `focus: true` (starred only) must pass. For a single required tag use `tags_all` with one ID. Planner migrates existing views automatically on startup, retaining their original lists and required tag.
 
+To save **Quick wins**, call `planner call create_view '{"name":"Quick wins","all_lists":true,"max_estimate_minutes":10}'`. Saved views accept the same [estimate conditions](queries.md#find-tasks-by-estimated-effort) as custom filters.
+
 Add conditions with `"untagged": true`, `"overdue": true`, `"due_within_days": 7`, `"no_upcoming": true` or `"recurring": true`. Planner evaluates them on every read in its own time zone. `overdue` and `due_within_days` together match either kind of deadline. Everything else narrows the view. `due_within_days` accepts 0 through 366. `untagged` cannot be combined with `tags_all` or `tags_any`. See [what each condition matches](queries.md#conditions-in-saved-views).
 
 For example, to create **Client work** from two lists, call `create_view` with arguments like these.
@@ -283,6 +288,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 14 adds estimate conditions to `show_on_device` and saved views. Reads also accept `no_estimate`. Update the server first, reload browser tabs and install the matching APK.
 - Catalog version 13 adds `checklist` to [`show_on_device`](#show-on-my-device). If only this screen is `unavailable`, reload the browser tab or install the matching APK.
 - Catalog version 12 adds [`get_selection`](#read-selected-tasks) and [`move_day_entries`](#move-selected-day-entries). Reload older browser tabs and install the matching APK to share selections and manage the new Custom permission.
 - Catalog version 11 removes `exception_id` from `reorder_day_entry`. [Reordering a routine](#repeat-an-untimed-day-entry) now keeps the date in its series.

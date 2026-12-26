@@ -17,10 +17,19 @@ impl ViewInfo {
             (self.no_upcoming, " no upcoming plan"),
             (self.untagged, " untagged"),
             (self.recurring, " recurring"),
+            (self.estimate.missing, " no estimate"),
         ] {
             if active {
                 out.push_str(words);
             }
+        }
+        match (self.estimate.min, self.estimate.max) {
+            (Some(min), Some(max)) if min == max => out.push_str(&format!(" {min} min")),
+            (Some(min), Some(max)) => out.push_str(&format!(" {min}–{max} min")),
+            (Some(1), None) => out.push_str(" has estimate"),
+            (Some(min), None) => out.push_str(&format!(" {min} min or more")),
+            (None, Some(max)) => out.push_str(&format!(" {max} min or less")),
+            (None, None) => {}
         }
         match self.due_within_days {
             Some(0) => out.push_str(" due today"),
@@ -141,6 +150,7 @@ impl Catalog<'_> {
         // Deadlines to meet and plans to make belong to open tasks.
         let open_task = !i.event && !i.done;
         v.includes(i)
+            && view.estimate.matches(i)
             && (!view.has_deadline() || open_task && time::deadline_matches(view, i, self.today))
             && (!view.no_upcoming || open_task && self.no_upcoming(i))
             && (!view.untagged || i.tags.is_empty())
@@ -159,7 +169,11 @@ impl Catalog<'_> {
         if view.untagged || view.tag_ids().next().is_some() {
             self.ctx.require("list_tags")?
         }
-        if view.has_deadline() || view.no_upcoming || view.recurring && !events {
+        if view.has_deadline()
+            || view.no_upcoming
+            || view.estimate.active()
+            || view.recurring && !events
+        {
             self.ctx.require("list_tasks")?
         }
         if v.unscheduled || view.no_upcoming || view.recurring && !events {

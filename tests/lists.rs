@@ -195,6 +195,104 @@ fn estimates_copy_and_filter_with_task_read_access() {
 }
 
 #[test]
+fn estimate_conditions_match_the_parent_task_in_queries_and_saved_views() {
+    let mut meeting = task(10, "Meeting");
+    meeting.event = true;
+    meeting.plans.push(plan(20, "2027-01-13", Some(540)));
+    let mut empty = task(11, "Blank");
+    empty.plans.push(plan(21, "2027-01-13", Some(600)));
+    let mut short = task(12, "Short");
+    short.estimate_minutes = Some(10);
+    short.plans.push(plan(22, "2027-01-13", Some(720)));
+    let mut long = task(13, "Long");
+    long.estimate_minutes = Some(30);
+    let (mut data, ctx) = fixture(vec![meeting, empty, short, long]);
+    let missing = json!({"no_estimate":true});
+    assert_eq!(tasks(&data, &ctx, missing.clone()), ["Blank"]);
+    let calendar = |data: &Data, filter: Value| {
+        let mut args = json!({"layout":"calendar", "date":"today"});
+        args.as_object_mut()
+            .unwrap()
+            .extend(filter.as_object().unwrap().clone());
+        titles(read(data, &ctx, "query_view", args).unwrap())
+    };
+    assert_eq!(calendar(&data, missing.clone()), ["Blank"]);
+    assert_eq!(
+        calendar(&data, json!({"max_estimate_minutes":10})),
+        ["Short"]
+    );
+    assert_eq!(
+        read(
+            &data,
+            &allow(&ctx, &["list_sessions"]),
+            "list_sessions",
+            missing
+        )
+        .unwrap_err()
+        .code,
+        "forbidden"
+    );
+    for bad in [
+        json!({"max_estimate_minutes":30,"no_estimate":true}),
+        json!({"no_estimate":true,"min_estimate_minutes":1}),
+    ] {
+        assert_eq!(
+            read(&data, &ctx, "list_tasks", bad).unwrap_err().code,
+            "invalid_input"
+        );
+    }
+
+    write(
+        &mut data,
+        &ctx,
+        "create_view",
+        json!({
+            "id":id(40), "name":"Work", "all_lists":true,
+            "min_estimate_minutes":10, "max_estimate_minutes":30
+        }),
+    )
+    .unwrap();
+    let saved = json!({"view":"Work"});
+    assert_eq!(tasks(&data, &ctx, saved.clone()), ["Short", "Long"]);
+    assert_eq!(calendar(&data, saved.clone()), ["Short"]);
+    let info = read(&data, &ctx, "get_view", json!({"id":"Work"})).unwrap();
+    assert_eq!(info["view"]["min_estimate_minutes"], 10);
+    assert_eq!(info["view"]["max_estimate_minutes"], 30);
+    let revision = data.views[0].revision;
+    write(
+        &mut data,
+        &ctx,
+        "update_view",
+        json!({
+            "id":id(40),"expected_revision":revision,"all_lists":true,"no_estimate":true
+        }),
+    )
+    .unwrap();
+    assert_eq!(calendar(&data, saved.clone()), ["Blank"]);
+    assert_eq!(
+        titles(
+            read(
+                &data,
+                &ctx,
+                "search",
+                json!({"kinds":["view"],"text":"no estimate"})
+            )
+            .unwrap()
+        ),
+        ["Work"]
+    );
+    let revision = data.items[2].revision;
+    write(
+        &mut data,
+        &ctx,
+        "update_task",
+        json!({"id":id(12),"expected_revision":revision,"estimate_minutes":null}),
+    )
+    .unwrap();
+    assert_eq!(tasks(&data, &ctx, saved), ["Blank", "Short"]);
+}
+
+#[test]
 fn keeping_a_task_or_list_only_changes_the_calendar_backlog_query() {
     let mut other = task(12, "Someday idea");
     other.list = id(2);
@@ -900,6 +998,15 @@ fn agents_save_replace_and_read_conditions_with_matching_grants() {
     for (bad, code) in [
         (json!({"untagged":true,"tags_any":[id(5)]}), "invalid_input"),
         (json!({"due_within_days":367}), "invalid_input"),
+        (
+            json!({"no_estimate":true,"min_estimate_minutes":1}),
+            "invalid_input",
+        ),
+        (
+            json!({"min_estimate_minutes":30,"max_estimate_minutes":10}),
+            "invalid_input",
+        ),
+        (json!({"max_estimate_minutes":0}), "invalid_input"),
         (json!({"due_within_days":-1}), "invalid_input"),
         (json!({"due_within_days":"seven"}), "invalid_input"),
         (json!({"stale":true}), "invalid_input"),
@@ -954,6 +1061,8 @@ fn agents_save_replace_and_read_conditions_with_matching_grants() {
             json!({"recurring":true}),
             vec!["list_tasks", "get_day_list", "list_sessions"],
         ),
+        (json!({"no_estimate":true}), vec!["list_tasks"]),
+        (json!({"max_estimate_minutes":15}), vec!["list_tasks"]),
         (json!({"overdue":true}), vec!["list_tasks"]),
     ] {
         let mut args =

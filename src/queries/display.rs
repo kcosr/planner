@@ -1,7 +1,7 @@
 //! Resolve a display request just like a query. Send stable IDs to the
 //! destination so a rename can't redirect a pending offer to another record.
 use super::*;
-use crate::model::View;
+use crate::model::{EstimateFilter, View};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -81,6 +81,8 @@ struct CustomFilter {
     /// Show items with a repeating Day entry, session, appointment or deadline.
     #[serde(default)]
     recurring: bool,
+    #[serde(flatten)]
+    estimate: EstimateFilter,
 }
 
 impl CustomFilter {
@@ -123,6 +125,7 @@ impl CustomFilter {
             no_upcoming: self.no_upcoming,
             untagged: self.untagged,
             recurring: self.recurring,
+            estimate: self.estimate,
             ..View::default()
         };
         if view == View::default() {
@@ -207,6 +210,8 @@ impl Target {
                 "tags_all":v.tags_all, "tags_any":v.tags_any, "tags_none":v.tags_none,
                 "focus":v.focus, "overdue":v.overdue, "due_within_days":v.due_within_days,
                 "no_upcoming":v.no_upcoming, "untagged":v.untagged, "recurring":v.recurring,
+                "min_estimate_minutes":v.estimate.min, "max_estimate_minutes":v.estimate.max,
+                "no_estimate":v.estimate.missing,
             });
         }
         target

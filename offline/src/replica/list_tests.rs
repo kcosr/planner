@@ -231,6 +231,31 @@ fn view_conditions_conflict_as_one_filter_and_stay_reviewable() {
     assert_eq!(args["expected_revision"], 41);
 }
 
+#[test]
+fn changing_only_an_estimate_condition_is_a_filter_edit() {
+    let view = json!({"id":OTHER,"revision":40,"name":"Quick","lists":[],"exclude_lists":[],
+        "tags_all":[],"tags_any":[],"tags_none":[],"focus":false});
+    let mut start = feed(None, 40, json!([]));
+    start["views"] = json!([view]);
+    let mut s = Value::Null;
+    call(&mut s, "pull", start).unwrap();
+    edit(
+        &mut s,
+        "update_view",
+        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"no_estimate":true}),
+    );
+    let mut delta = feed(Some(40), 41, json!([]));
+    delta["views"] = json!([view]);
+    delta["views"][0]["revision"] = json!(41);
+    delta["views"][0]["max_estimate_minutes"] = json!(10);
+    call(&mut s, "pull", delta).unwrap();
+    let status = get(&mut s, "status");
+    let conflict = &status["conflicts"][0];
+    assert_eq!(conflict["fields"], json!([format!("{OTHER}/filter")]));
+    assert_eq!(conflict["phone"]["views"][0]["no_estimate"], true);
+    assert_eq!(conflict["server"]["views"][0]["max_estimate_minutes"], 10);
+}
+
 /// A saved plan as the previous version wrote it, before creation times.
 fn previous(s: &mut Value) {
     s["version"] = json!(1);

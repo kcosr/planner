@@ -33,6 +33,9 @@ export type RawFilter = {
   no_upcoming: boolean
   untagged: boolean
   recurring: boolean
+  min_estimate_minutes: number | null
+  max_estimate_minutes: number | null
+  no_estimate: boolean
 }
 type RawPlan = Entity & {
   day: string
@@ -202,6 +205,9 @@ function readFilter(v: RawFilter, list: Lookup, tag: Lookup) {
     noUpcoming: v.no_upcoming,
     untagged: v.untagged,
     recurring: v.recurring,
+    minEstimateMinutes: v.min_estimate_minutes ?? undefined,
+    maxEstimateMinutes: v.max_estimate_minutes ?? undefined,
+    noEstimate: v.no_estimate,
   }
 }
 function writeFilter(v: View, resolveList: Lookup, resolveTag: Lookup): RawFilter {
@@ -217,6 +223,9 @@ function writeFilter(v: View, resolveList: Lookup, resolveTag: Lookup): RawFilte
     no_upcoming: !!v.noUpcoming,
     untagged: !!v.untagged,
     recurring: !!v.recurring,
+    min_estimate_minutes: v.minEstimateMinutes ?? null,
+    max_estimate_minutes: v.maxEstimateMinutes ?? null,
+    no_estimate: !!v.noEstimate,
   }
 }
 
@@ -676,6 +685,9 @@ export function commandsFor(
           no_upcoming: v.no_upcoming,
           untagged: v.untagged,
           recurring: v.recurring,
+          min_estimate_minutes: v.min_estimate_minutes,
+          max_estimate_minutes: v.max_estimate_minutes,
+          no_estimate: v.no_estimate,
         }
         if (!before) add('create_view', { id, name: v.name, ...filter })
         else {

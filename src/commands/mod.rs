@@ -311,7 +311,7 @@ commands! {
     write catalog::attach_tag(catalog::Label) => "Add a tag to one task or event. Does not change list membership.";
     write catalog::detach_tag(catalog::Label) => "Remove a tag from one task or event without deleting either record.";
     delete catalog::delete_tag(Edit) => "Remove a tag and detach it from all items. Update any saved view that filters by it first.";
-    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged and recurring.";
+    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged, recurring and task estimate filters.";
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
     write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions, focus and conditions clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";

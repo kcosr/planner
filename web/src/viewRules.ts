@@ -41,6 +41,16 @@ export function missedCondition(i: Item, v: View) {
   }
   if (hasDeadline(v) && !deadlineMatches(i, v)) return 'it isn’t ' + deadlineLabel(v).toLowerCase()
   if (v.noUpcoming && i.plans.some((p) => ahead(i, p))) return 'it has a plan'
+  const { minEstimateMinutes: min, maxEstimateMinutes: max } = v
+  if (v.noEstimate || min != null || max != null) {
+    if (i.event) return 'it is an appointment'
+    const minutes = i.estimateMinutes
+    if (v.noEstimate) {
+      if (minutes != null) return 'it has an estimate'
+    } else if (minutes == null) return 'it has no estimate'
+    else if ((min != null && minutes < min) || (max != null && minutes > max))
+      return 'its estimate is ' + minutes + ' min'
+  }
   if (v.untagged && i.tags.length) return 'it has a tag'
   if (v.recurring && !recurring(i)) return 'it doesn’t repeat'
 }
@@ -69,6 +79,13 @@ function deadlineLabel(v: View) {
   const due = v.dueWithin == null ? '' : dueLabel(v.dueWithin)
   return v.overdue ? 'Overdue' + (due && ' or ' + due.toLowerCase()) : due
 }
+function estimateCondition({ minEstimateMinutes: min, maxEstimateMinutes: max, noEstimate }: View) {
+  if (noEstimate) return 'No estimate'
+  if (min != null && max != null) return (min === max ? min : min + '–' + max) + ' min'
+  if (max != null) return max + ' min or less'
+  if (min != null) return min === 1 ? 'Has estimate' : min + ' min or more'
+  return ''
+}
 export function viewSummary(v: View) {
   const tags = (names: string[], join: string) => names.map((tag) => '#' + tag).join(join)
   return [
@@ -83,6 +100,7 @@ export function viewSummary(v: View) {
     v.untagged && 'Untagged',
     deadlineLabel(v),
     v.noUpcoming && 'No upcoming plan',
+    estimateCondition(v),
     v.recurring && 'Recurring',
     v.focus && 'Starred only',
   ]
@@ -111,6 +129,7 @@ export function customLabel(v: View) {
     v.untagged && 'Untagged',
     deadlineLabel(v),
     v.noUpcoming && 'No upcoming plan',
+    estimateCondition(v),
     v.recurring && 'Recurring',
     v.focus && 'Starred only',
   ].filter(Boolean)

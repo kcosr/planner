@@ -360,7 +360,8 @@ fn delta(a: &Data, b: &Data) -> Fields {
                 v.due_within_days,
                 v.no_upcoming,
                 v.untagged,
-                v.recurring
+                v.recurring,
+                v.estimate
             ])
         )
     ]));

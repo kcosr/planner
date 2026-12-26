@@ -1,5 +1,6 @@
 //! Public JSON contracts. Collection rows keep stable source IDs, with occurrence
 //! IDs on schedules so callers can edit a series or one selected date.
+use crate::model::EstimateFilter;
 use crate::time::{Completion, DueRepeat};
 use chrono::{DateTime, NaiveDate, Utc};
 use schemars::JsonSchema;
@@ -158,12 +159,8 @@ pub(super) struct Filter {
     pub status: Option<Status>,
     /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
     pub checklist: Option<ChecklistState>,
-    /// Minimum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.
-    #[schemars(range(min = 1, max = 1440))]
-    pub min_estimate_minutes: Option<i32>,
-    /// Maximum task estimate in minutes, inclusive. Excludes tasks without estimates. Requires list_tasks.
-    #[schemars(range(min = 1, max = 1440))]
-    pub max_estimate_minutes: Option<i32>,
+    #[serde(flatten)]
+    pub estimate: EstimateFilter,
     /// Only tasks or sessions with a matching timed session on the selected dates.
     pub session_status: Option<SessionStatus>,
     /// Whether a task is incomplete with a deadline before today's local date.
@@ -278,6 +275,8 @@ pub(super) struct ViewInfo {
     pub untagged: bool,
     /// Matches items with a repeating placement or deadline.
     pub recurring: bool,
+    #[serde(flatten)]
+    pub estimate: EstimateFilter,
     pub unscheduled: bool,
     pub default_layout: Layout,
     pub default_dated_layout: Layout,

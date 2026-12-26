@@ -92,7 +92,8 @@ public final class OfflineLiveTest {
         void command(String name, JSONObject args) throws Exception {
             var step = new JSONObject().put("name", name).put("arguments", args);
             var batch = new JSONObject().put("steps", new JSONArray().put(step));
-            if (args.has("expected_revision")) {
+            // Batch guards refer to items. A view checks its own revision in update_view.
+            if (name.equals("update_task")) {
                 var guard = new JSONObject().put("id", args.getString("id"))
                         .put("revision", args.getLong("expected_revision"));
                 batch.put("guard", new JSONArray().put(guard));
@@ -284,7 +285,6 @@ public final class OfflineLiveTest {
 
     @Test(timeout = 60_000) public void offlineEstimateCanBeClearedOnAnotherDevice() throws Exception {
         phone.pull();
-        assertEquals(6, phone.status.getInt("protocol"));
         var tablet = pairTablet();
         var id = UUID.randomUUID().toString();
         phone.command("create_task", new JSONObject().put("id", id)
@@ -300,6 +300,28 @@ public final class OfflineLiveTest {
         tablet.syncOne();
         phone.pull();
         assertFalse(phone.item().has("estimate_minutes"));
+    }
+
+    @Test(timeout = 60_000) public void estimateFilterSyncsAndCanBeReplacedWithBlankOnly() throws Exception {
+        phone.pull();
+        assertEquals(7, phone.status.getInt("protocol"));
+        var tablet = pairTablet();
+        var id = UUID.randomUUID().toString();
+        phone.command("create_view", new JSONObject().put("id", id).put("name", "Effort")
+                .put("all_lists", true).put("min_estimate_minutes", 5).put("max_estimate_minutes", 15));
+        phone.syncOne();
+        tablet.pull();
+        var range = only(tablet.snapshot(), "views");
+        assertEquals(5, range.getInt("min_estimate_minutes"));
+        assertEquals(15, range.getInt("max_estimate_minutes"));
+        tablet.command("update_view", new JSONObject().put("id", id)
+                .put("expected_revision", range.getLong("revision")).put("all_lists", true).put("no_estimate", true));
+        tablet.syncOne();
+        phone.pull();
+        var missing = only(phone.snapshot(), "views");
+        assertTrue(missing.getBoolean("no_estimate"));
+        assertTrue(missing.isNull("min_estimate_minutes"));
+        assertTrue(missing.isNull("max_estimate_minutes"));
     }
 
     @Test(timeout = 60_000) public void sameNamedListAndViewSurviveVersionSkewAndRebase() throws Exception {
