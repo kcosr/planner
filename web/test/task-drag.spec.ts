@@ -157,19 +157,25 @@ test.describe('Touch task order', () => {
     await expect(page.locator('.entries .listTitle')).toHaveText(names)
   })
 
+  const sunday = '2027-01-17'
+  async function openCalendar(page: Page) {
+    await page.clock.setFixedTime(new Date(sunday + 'T12:00:00Z'))
+    await page.reload()
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).tap()
+  }
+
   for (const pane of ['Day list', 'Schedule']) {
     test(`Calendar keeps the selected date when swiping the ${pane}`, async ({ page, planner }) => {
-      const today = Math.floor(Date.now() / 86400000)
+      const today = Date.parse(sunday) / 86400000
       const list = pane === 'Day list'
       if (list) {
         const list_id = (await planner.state()).lists[0].id
-        const day = new Date(today * 86400000).toISOString().slice(0, 10)
         for (let n = 1; n <= 12; n++) {
           const { id: task_id } = await planner.op('create_task', { list_id, title: 'Task ' + n })
-          await planner.op('add_to_day_list', { task_id, day })
+          await planner.op('add_to_day_list', { task_id, day: sunday })
         }
       }
-      await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).tap()
+      await openCalendar(page)
       const selected = page.locator('.weekStrip .selected')
       await expect(selected).toHaveAttribute('data-day', String(today))
       const viewport = page.locator(list ? '.dayItems' : '.timeViewport')
@@ -196,7 +202,7 @@ test.describe('Touch task order', () => {
   }
 
   test('Calendar Week still scrolls sideways across columns', async ({ page, planner: _planner }) => {
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Calendar' }).tap()
+    await openCalendar(page)
     await page.getByRole('group', { name: 'Calendar range' }).getByRole('button', { name: 'Week' }).tap()
     const viewport = page.locator('.manyDays .timeViewport')
     await viewport.evaluate((el) => (el.scrollLeft = 0))
@@ -213,17 +219,16 @@ test.describe('Touch task order', () => {
     planner,
   }, info) => {
     const names = ['Dishes', 'Breakfast', 'Replace cat water']
-    const day = new Date().toISOString().slice(0, 10)
-    const next = new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10)
+    const monday = '2027-01-18'
     await seed(planner, names)
     const { items } = await planner.state()
     for (const title of names) {
       const task_id = items.find((item) => item.title === title)!.id
-      for (const date of [day, next]) await planner.op('add_to_day_list', { task_id, day: date })
+      for (const day of [sunday, monday]) await planner.op('add_to_day_list', { task_id, day })
     }
     const nav = (name: string) =>
       page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name }).tap()
-    await nav('Calendar')
+    await openCalendar(page)
     const titles = page.locator('.dayItems .taskName .clip')
     const grips = page.locator('.dayItems .handleGrip')
     await expect(titles).toHaveText(names)
@@ -243,10 +248,11 @@ test.describe('Touch task order', () => {
     await display.getByRole('button', { name: 'Both' }).tap()
     await expect(page.locator('.timeViewport')).toBeVisible()
     await expect(titles).toHaveText(reordered)
-    const tomorrow = page.locator(`.weekStrip [data-day="${Date.parse(next) / 86400000}"]`)
-    if (!(await tomorrow.count())) await page.getByRole('button', { name: 'Next week' }).tap()
-    await tomorrow.tap()
+    await page.getByRole('button', { name: 'Next week', exact: true }).tap()
+    await page.locator(`.weekStrip [data-day="${Date.parse(monday) / 86400000}"]`).tap()
     await expect(titles).toHaveText(names)
+    await page.getByRole('button', { name: 'Jump to today' }).tap()
+    await expect(titles).toHaveText(reordered)
     await nav('Day')
     await expect(page.locator('.agendaTask .listTitle')).toHaveText(reordered)
     await nav('Lists')
