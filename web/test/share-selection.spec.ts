@@ -122,6 +122,36 @@ test('Lists shares just the visible selected rows in display order, and only on 
   await expect.poll(() => reports).toBe(before + 3)
 })
 
+test('an estimate-only filter scopes both selection sharing and batch changes', async ({
+  page,
+  planner,
+  request,
+}) => {
+  const { first, second } = await seed(planner)
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Call home', estimate_minutes: 10 })
+  const read = await reader(page, request, planner)
+  await expect(rows(page)).toHaveCount(3)
+  await button(page, 'Custom filter…').click()
+  const form = page.getByRole('dialog', { name: 'Custom filter' })
+  await form.getByRole('combobox', { name: 'Estimate', exact: true }).selectOption('No estimate')
+  await form.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(rows(page)).toHaveText(['Pack bags', 'Water plants'])
+  await rows(page)
+    .first()
+    .click({ modifiers: ['Control'] })
+  await button(page, 'Select all').click()
+  await expect.poll(read).toMatchObject({
+    status: 'live',
+    hidden_count: 0,
+    tasks: [{ task_id: first.id }, { task_id: second.id }],
+  })
+  await button(page, 'Complete').click()
+  await expect(page.locator('.toast')).toHaveText('2 tasks completed')
+  await button(page, 'Clear custom filter').click()
+  await expect(rows(page)).toHaveText(['Call home'])
+})
+
 test('leaving sends one complete Day snapshot even when blur precedes hiding; reopening withdraws it', async ({
   page,
   planner,

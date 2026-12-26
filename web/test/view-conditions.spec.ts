@@ -353,3 +353,38 @@ test('estimate conditions validate and switching to No estimate clears both save
   await button(page, 'Undo last change').click()
   await agree(page, planner, 'Estimate check', ['Call'])
 })
+
+test('switching estimate modes uses the matching bound and keeps the range', async ({ page, planner }) => {
+  await planner.op('create_view', {
+    name: 'Quick',
+    all_lists: true,
+    min_estimate_minutes: 5,
+    max_estimate_minutes: 10,
+  })
+  await planner.op('create_view', { name: 'Estimated', all_lists: true, min_estimate_minutes: 1 })
+  const form = editor(page)
+  const mode = form.getByRole('combobox', { name: 'Estimate', exact: true })
+  const minutes = form.getByLabel('Estimate in minutes', { exact: true })
+  await button(page, 'Edit Quick view').click()
+  await expect(mode).toHaveValue('Between')
+  await mode.selectOption('At most')
+  await expect(minutes).toHaveValue('10')
+  await minutes.fill('12')
+  await mode.selectOption('At least')
+  await expect(minutes).toHaveValue('5')
+  await mode.selectOption('Between')
+  await expect(form.getByLabel('Maximum estimate in minutes')).toHaveValue('12')
+  await button(form, 'Cancel').click()
+
+  await button(page, 'Edit Estimated view').click()
+  await expect(mode).toHaveValue('Has estimate')
+  await mode.selectOption('At most')
+  await expect(minutes).toHaveValue('15')
+  await button(form, 'Save view').click()
+  await expect
+    .poll(async () => (await planner.state()).views.find((view) => view.name === 'Estimated'))
+    .toMatchObject({
+      min_estimate_minutes: null,
+      max_estimate_minutes: 15,
+    })
+})

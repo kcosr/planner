@@ -56,8 +56,8 @@ impl List {
     }
 }
 record!(Tag {pub id:Uuid,#[serde(default)]pub revision:i64,pub name:String,});
-/// A task's estimated effort is independent of the time booked for a session.
-/// Use the same flat fields in read filters, display requests and saved views.
+// A task's estimated effort is independent of the time booked for a session.
+// Use the same flat fields in read filters, display requests and saved views.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct EstimateFilter {
     /// Inclusive minimum task estimate in minutes. Use 1 for any estimate. Excludes blank estimates. Filtering reads requires list_tasks.
@@ -68,7 +68,7 @@ pub struct EstimateFilter {
     #[serde(rename = "max_estimate_minutes")]
     #[schemars(range(min = 1, max = 1440))]
     pub max: Option<i32>,
-    /// Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.
+    /// True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.
     #[serde(default, rename = "no_estimate")]
     pub missing: bool,
 }

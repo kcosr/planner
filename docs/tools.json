@@ -841,7 +841,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -920,7 +919,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -1639,7 +1638,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -1718,7 +1716,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -2921,7 +2919,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -3000,7 +2997,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -3719,7 +3716,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -3798,7 +3794,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -5001,7 +4997,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -5080,7 +5075,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -5799,7 +5794,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -5878,7 +5872,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -6318,7 +6312,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -6464,7 +6457,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -7417,7 +7410,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -7496,7 +7488,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -8215,7 +8207,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -8294,7 +8285,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -8734,7 +8725,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -8880,7 +8870,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -9833,7 +9823,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -9912,7 +9901,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -10144,7 +10133,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -10290,7 +10278,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -11243,7 +11231,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -11322,7 +11309,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -12041,7 +12028,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -12120,7 +12106,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -12560,7 +12546,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -12706,7 +12691,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -13659,7 +13644,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -13738,7 +13722,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -14457,7 +14441,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -14536,7 +14519,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -14976,7 +14959,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -15122,7 +15104,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -16075,7 +16057,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -16154,7 +16135,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -16873,7 +16854,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -16952,7 +16932,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -17392,7 +17372,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -17538,7 +17517,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -18491,7 +18470,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -18570,7 +18548,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -19289,7 +19267,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -19368,7 +19345,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -19808,7 +19785,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -19954,7 +19930,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -20907,7 +20883,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -20986,7 +20961,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -21218,7 +21193,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -21364,7 +21338,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -22317,7 +22291,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -22396,7 +22369,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -22628,7 +22601,6 @@
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
         "properties": {
           "checklist": {
             "anyOf": [
@@ -22774,7 +22746,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
             "type": "boolean"
           },
           "overdue": {
@@ -23727,7 +23699,6 @@
             "type": "object"
           },
           "ViewInfo": {
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "all_lists": {
                 "description": "True includes lists created later. Null if the grant omits list metadata.",
@@ -23806,7 +23777,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {
@@ -27225,7 +27196,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate.",
             "type": "boolean"
           },
           "no_upcoming": {
@@ -27869,7 +27840,7 @@
           },
           "no_estimate": {
             "default": false,
-            "description": "Only tasks with a blank estimate. Omit both minute bounds when true.",
+            "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate.",
             "type": "boolean"
           },
           "no_upcoming": {
@@ -44416,7 +44387,6 @@
           },
           "CustomFilter": {
             "additionalProperties": false,
-            "description": "A task's estimated effort is independent of the time booked for a session.\nUse the same flat fields in read filters, display requests and saved views.",
             "properties": {
               "due_within_days": {
                 "description": "Show open tasks due from today through this many days ahead, including recurring deadlines. Zero means today.",
@@ -44470,7 +44440,7 @@
               },
               "no_estimate": {
                 "default": false,
-                "description": "Only tasks with a blank estimate. Omit both minute bounds when true. Excludes appointments. Filtering reads requires list_tasks.",
+                "description": "True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate. Excludes appointments. Filtering reads requires list_tasks.",
                 "type": "boolean"
               },
               "no_upcoming": {

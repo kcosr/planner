@@ -382,6 +382,8 @@ async function checkEstimates(planner, reader) {
     (await compare(reader, 'list_tasks', { list, ...filters })).rows.map((row) => row.estimate_minutes)
   assert.deepEqual(await estimates(), [45, 1, 1440, undefined])
   assert.deepEqual(await estimates({ no_estimate: true }), [undefined])
+  assert.deepEqual(await estimates({ no_estimate: false }), await estimates())
+  assert.deepEqual(await estimates({ min_estimate_minutes: 1 }), [45, 1, 1440])
   assert.deepEqual(await estimates({ max_estimate_minutes: 45 }), [45, 1])
   assert.deepEqual(await estimates({ min_estimate_minutes: 45 }), [45, 1440])
   assert.deepEqual(await estimates({ min_estimate_minutes: 45, max_estimate_minutes: 45 }), [45])

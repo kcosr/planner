@@ -119,7 +119,7 @@ struct ViewFilter {
     /// Inclusive maximum task estimate. Set both bounds equal for an exact match.
     #[schemars(range(min = 1, max = 1440))]
     max_estimate_minutes: Option<i32>,
-    /// Only tasks with a blank estimate. Omit both minute bounds when true.
+    /// True matches only tasks with a blank estimate. Omit both minute bounds when true. False adds no restriction. Use min_estimate_minutes: 1 for any estimate.
     #[serde(default)]
     no_estimate: bool,
 }

@@ -256,6 +256,56 @@ fn changing_only_an_estimate_condition_is_a_filter_edit() {
     assert_eq!(conflict["server"]["views"][0]["max_estimate_minutes"], 10);
 }
 
+#[test]
+fn a_protocol_six_view_edit_cannot_clear_a_newer_estimate_rule() {
+    // Saved by a protocol 6 phone after adding the Focus condition to Quick.
+    for sent in [false, true] {
+        let mut s: Value =
+            serde_json::from_str(include_str!("tests/state-view-protocol6.json")).unwrap();
+        if sent {
+            let bytes = s["flight"]["bytes"].clone();
+            assert_eq!(get(&mut s, "attempt"), bytes);
+            let old = attempt(&mut s);
+            assert_eq!(old["protocol"], 6);
+            call(
+                &mut s,
+                "receipt",
+                json!({"operation_id":old["operation_id"],"error":Error::new("wrong_format","Update")}),
+            )
+            .unwrap();
+            let retry = attempt(&mut s.clone());
+            assert_ne!(retry["operation_id"], old["operation_id"]);
+            assert_eq!(retry["protocol"], SYNC_PROTOCOL);
+        } else {
+            // The same persisted edit before the first send.
+            s["flight"] = Value::Null;
+            s["undo"]["operation_id"] = Value::Null;
+        }
+        let mut delta = feed(Some(40), 41, json!([]));
+        delta["views"] = s["base"]["views"].clone();
+        delta["views"][0]["revision"] = json!(41);
+        delta["views"][0]["max_estimate_minutes"] = json!(10);
+        call(&mut s, "pull", delta).unwrap();
+        let status = get(&mut s, "status");
+        let conflict = &status["conflicts"][0];
+        assert_eq!(conflict["fields"], json!([format!("{OTHER}/filter")]));
+        assert_eq!(conflict["phone"]["views"][0]["focus"], true);
+        assert_eq!(conflict["server"]["views"][0]["max_estimate_minutes"], 10);
+        assert!(get(&mut s, "attempt").is_null());
+        call(
+            &mut s,
+            "resolve",
+            json!({"id":conflict["id"],"review_seq":status["generation"],"choice":"server"}),
+        )
+        .unwrap();
+        assert_eq!(
+            get(&mut s, "snapshot")["views"][0]["max_estimate_minutes"],
+            10
+        );
+        assert_eq!(get(&mut s, "status")["pending"], 0);
+    }
+}
+
 /// A saved plan as the previous version wrote it, before creation times.
 fn previous(s: &mut Value) {
     s["version"] = json!(1);

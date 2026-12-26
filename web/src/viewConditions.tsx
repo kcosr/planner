@@ -30,32 +30,34 @@ function estimateMode(view: View | null): EstimateMode {
 }
 
 function estimateDraft(view: View | null) {
+  const mode = estimateMode(view)
+  // Has estimate uses the minimum valid value on the wire. It isn't a chosen duration.
+  const min = mode === 'Has estimate' ? undefined : view?.minEstimateMinutes
   return {
-    mode: estimateMode(view),
-    minutes: String(view?.minEstimateMinutes ?? view?.maxEstimateMinutes ?? 15),
-    upper: String(view?.maxEstimateMinutes ?? 30),
+    mode,
+    lower: String(min ?? 5),
+    upper: String(view?.maxEstimateMinutes ?? 15),
   }
 }
 
-function estimateRule({ mode, minutes, upper }: ReturnType<typeof estimateDraft>) {
+function estimateRule({ mode, lower, upper }: ReturnType<typeof estimateDraft>) {
   const between = mode === 'Between'
-  const timed = between || mode === 'Exactly' || mode === 'At least' || mode === 'At most'
-  const invalidMinutes = timed && (!minutes || !validEstimate(minutes))
-  const invalidUpper = between && (!upper || !validEstimate(upper))
-  const reversed = between && !invalidMinutes && !invalidUpper && Number(minutes) > Number(upper)
-  // Explicitly clear inactive bounds when editing an existing filter.
-  const min = mode === 'Has estimate' ? 1 : timed && mode !== 'At most' ? Number(minutes) : undefined
-  const max = mode === 'At most' || mode === 'Exactly' ? Number(minutes) : undefined
+  const useLower = between || mode === 'Exactly' || mode === 'At least'
+  const useUpper = between || mode === 'At most'
+  const invalidLower = useLower && (!lower || !validEstimate(lower))
+  const invalidUpper = useUpper && (!upper || !validEstimate(upper))
+  const reversed = between && !invalidLower && !invalidUpper && Number(lower) > Number(upper)
+  // Preserve both inputs while switching modes, but only apply active bounds.
   return {
-    timed,
+    timed: useLower || useUpper,
     between,
-    invalidMinutes,
+    invalidLower,
     invalidUpper,
     reversed,
     value: {
       noEstimate: mode === 'No estimate',
-      minEstimateMinutes: min,
-      maxEstimateMinutes: between ? Number(upper) : max,
+      minEstimateMinutes: mode === 'Has estimate' ? 1 : useLower ? Number(lower) : undefined,
+      maxEstimateMinutes: mode === 'Exactly' ? Number(lower) : useUpper ? Number(upper) : undefined,
     },
   }
 }
@@ -74,7 +76,7 @@ export function useConditions(current: View | null) {
   const invalidDays = soon && !(count <= maxDueWithin)
   const [estimate, setEstimate] = useState(() => estimateDraft(current))
   const rule = estimateRule(estimate)
-  const invalid = invalidDays || rule.invalidMinutes || rule.invalidUpper || rule.reversed
+  const invalid = invalidDays || rule.invalidLower || rule.invalidUpper || rule.reversed
   const value = { ...active, dueWithin: soon && !invalidDays ? count : undefined, ...rule.value }
   const set = (key: Toggle, on: boolean) => setActive({ ...active, [key]: on })
   function reset() {
@@ -98,14 +100,14 @@ export function ViewConditions({
   setStarred: (on: boolean) => void
 }) {
   const { value, invalidDays, soon, setSoon, days, setDays, set, estimate, setEstimate, rule } = conditions
-  const { timed, between, invalidMinutes, invalidUpper, reversed } = rule
+  const { timed, between, invalidLower, invalidUpper, reversed } = rule
   // A newly revealed range can otherwise land behind the sticky Apply bar.
   const estimateRow = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const row = estimateRow.current
     if (timed && row?.contains(document.activeElement)) row.scrollIntoView({ block: 'nearest' })
   }, [timed, between])
-  function minuteField(field: 'minutes' | 'upper', label: string) {
+  function minuteField(field: 'lower' | 'upper', label: string) {
     return (
       <input
         type="number"
@@ -114,7 +116,7 @@ export function ViewConditions({
         max={1440}
         required
         aria-label={label}
-        aria-invalid={reversed || (field === 'minutes' ? invalidMinutes : invalidUpper)}
+        aria-invalid={reversed || (field === 'lower' ? invalidLower : invalidUpper)}
         value={estimate[field]}
         onChange={(e) => setEstimate({ ...estimate, [field]: e.target.value })}
       />
@@ -152,12 +154,15 @@ export function ViewConditions({
           </label>
           {timed && (
             <div className="row">
-              {minuteField('minutes', between ? 'Minimum estimate in minutes' : 'Estimate in minutes')}
+              {minuteField(
+                estimate.mode === 'At most' ? 'upper' : 'lower',
+                between ? 'Minimum estimate in minutes' : 'Estimate in minutes',
+              )}
               {between && <>to {minuteField('upper', 'Maximum estimate in minutes')}</>}
               min
             </div>
           )}
-          {(invalidMinutes || invalidUpper || reversed) && (
+          {(invalidLower || invalidUpper || reversed) && (
             <small className="danger" role="alert">
               {reversed ? 'Enter the smaller estimate first.' : 'Enter 1 to 1,440 whole minutes.'}
             </small>
