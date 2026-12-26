@@ -114,6 +114,29 @@ export function finishedAs(i: Item, done: boolean, day?: number, id?: string): I
   const next = finished(i, id)
   return next === i ? undefined : next
 }
+function checkPlacement(p: Plan, done: boolean, newId: () => string): Step {
+  return {
+    name: (done ? 'finish_' : 'reopen_') + (p.start === null ? 'day_entry' : 'session'),
+    arguments: {
+      id: seriesKey(p),
+      expected_revision: p.revision,
+      ...(p.repeat && { occurrence: iso(p.day), exception_id: newId() }),
+    },
+  }
+}
+
+// One Day checkbox, one guarded batch. A routine and a repeating session
+// each need their own exception for the selected date.
+export function finishAgendaSession(i: Item, session: Plan): Build {
+  return (state, index) => {
+    const rows = current(state, [i], index)
+    const entry = dayEntry(i, session.day)
+    const steps = [checkPlacement(session, true, uid)]
+    if (entry && isRoutine(entry) && !entry.finished) steps.push(checkPlacement(entry, true, uid))
+    return batch(rows, steps)
+  }
+}
+
 export function finishTasks(tasks: Item[], done: boolean, day?: number, newId = uid): Build {
   return (state, index) => {
     const rows = current(state, tasks, index)
@@ -124,16 +147,7 @@ export function finishTasks(tasks: Item[], done: boolean, day?: number, newId = 
         const { entry } = selectionStatus(i, day)
         if (entry) {
           if (entry.finished === done) return []
-          return [
-            {
-              name: done ? 'finish_day_entry' : 'reopen_day_entry',
-              arguments: {
-                id: seriesKey(entry),
-                expected_revision: entry.revision,
-                ...(entry.repeat && { occurrence: iso(entry.day), exception_id: newId() }),
-              },
-            },
-          ]
+          return [checkPlacement(entry, done, newId)]
         }
         const next = finishedAs(i, done, day, newId())
         if (!next) return []

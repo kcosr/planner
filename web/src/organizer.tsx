@@ -118,6 +118,7 @@ export type Organize = {
   open: (i: Item, p?: Plan, options?: { showPlan?: boolean; field?: Field }) => void
   checklist: (i: Item) => void
   complete: (i: Item, p?: Plan) => void
+  checkSession: (i: Item, p: Plan) => void
   history: (i: Item) => void
   skip: (i: Item) => void
   capture: {
@@ -452,12 +453,19 @@ function preventRepeatedEnter(e: React.KeyboardEvent) {
   if (e.repeat && e.key === 'Enter') e.preventDefault()
 }
 
+// Each timed row has its own check even when it shares a Day routine.
+function rowDone(i: Item, p?: Plan) {
+  return doneOn(i, p) || !!p?.finished
+}
+
 export function CheckTask({ o, i, p, check }: { o: Organize; i: Item; p?: Plan; check?: () => void }) {
-  const done = doneOn(i, p)
+  const done = rowDone(i, p)
   const action = done ? 'Reopen' : 'Complete'
+  const timed = p?.start != null
+  const sessionAction = doneOn(i, p) ? 'Reopen task' : done ? 'Reopen session' : 'Finish session'
   return (
     <IconButton
-      label={p?.start != null ? action + ' task · ' + i.title + ' · ' + time(p.start) : action + ' ' + i.title}
+      label={timed ? sessionAction + ' · ' + i.title + ' · ' + time(p.start!) : action + ' ' + i.title}
       className="icon doTask"
       aria-disabled={o.group.busy}
       style={o.group.busy ? { opacity: 0.55, cursor: 'wait' } : undefined}
@@ -465,6 +473,7 @@ export function CheckTask({ o, i, p, check }: { o: Organize; i: Item; p?: Plan; 
       onClick={() => {
         if (!o.group.busy) {
           if (check) check()
+          else if (timed) o.checkSession(i, p)
           else o.complete(i, p)
         }
       }}
@@ -917,7 +926,7 @@ function taskPredicate({ status, query }: TaskFilter) {
   const text = nameKey(query)
   // On a dated list, a repeating task is done once its date is settled.
   return (i: Item, p?: Plan) =>
-    (i.event || status === 'All' || (status === 'Done') === doneOn(i, p)) && (!text || matchesTaskText(i, text))
+    (i.event || status === 'All' || (status === 'Done') === rowDone(i, p)) && (!text || matchesTaskText(i, text))
 }
 
 function TaskFilters({
@@ -1345,16 +1354,9 @@ export function agendaRows(items: Item[], date: number, taskFilter: DayFilter) {
   for (const { i, p } of timed) if (!firstSession.has(i.id)) firstSession.set(i.id, p)
   const untimed = all.filter((x) => x.p.start === null)
   const dayEntries = new Map(untimed.map(({ i, p }) => [i.id, p]))
-  // A session takes the place of the Day row, including its checkoff.
-  // Finishing the timed block is still a separate session action.
-  function checkTarget(i: Item, p: Plan) {
-    const entry = dayEntries.get(i.id)
-    return entry && isRoutine(entry) ? entry : p
-  }
   // Decide membership before narrowing the agenda. Hiding the timed side
   // must not bring back the Day entry of a task with a session today.
-  const blocks =
-    taskFilter.hasTimeSlot === false ? [] : timed.filter(({ i, p }) => matchesTask(i, checkTarget(i, p)))
+  const blocks = taskFilter.hasTimeSlot === false ? [] : timed.filter(({ i, p }) => matchesTask(i, p))
   const standalone = taskFilter.hasTimeSlot ? [] : untimed.filter(({ i }) => !firstSession.has(i.id))
   const doneCount = standalone.filter(({ i, p }) => doneOn(i, p)).length
   const daily = standalone
@@ -1365,7 +1367,7 @@ export function agendaRows(items: Item[], date: number, taskFilter: DayFilter) {
   const active = rows.filter((i) => !isDone(i))
   const completed = rows.filter(isDone)
   const group = (i: Item) => (isDone(i) ? completed : active)
-  return { blocks, firstSession, checkTarget, dayEntries, standalone, doneCount, daily, rows, group }
+  return { blocks, firstSession, dayEntries, standalone, doneCount, daily, rows, group }
 }
 
 export function DayAgenda({
@@ -1390,7 +1392,7 @@ export function DayAgenda({
   const {
     settings: { singleKeys, showTags, showEstimates },
   } = usePreferences()
-  const { blocks, firstSession, checkTarget, dayEntries, standalone, doneCount, daily, rows, group } = agendaRows(
+  const { blocks, firstSession, dayEntries, standalone, doneCount, daily, rows, group } = agendaRows(
     o.items,
     date,
     taskFilter,
@@ -1419,7 +1421,7 @@ export function DayAgenda({
     if (e.repeat || (o.group.busy && (key === ' ' || key === 't'))) return
     if (i.event) o.open(i, p)
     else if (key === ' ') {
-      if (p.start !== null) return o.finish(i, p)
+      if (p.start !== null) return o.checkSession(i, p)
       if (taskFilter.status !== 'All') completing(rows.indexOf(i))
       o.complete(i, p)
     } else if (key === 's' && p.start === null && !i.done) o.schedule(i, p)
@@ -1575,11 +1577,11 @@ export function DayAgenda({
                     className={
                       'agendaRow ' +
                       (isMissed(i, p) ? 'over' : i.event ? 'appt' : 'work') +
-                      (doneOn(i, checkTarget(i, p)) ? ' checked' : '')
+                      (rowDone(i, p) ? ' checked' : '')
                     }
                   >
                     <div className="row sessionHeading">
-                      {!i.event && <CheckTask o={o} i={i} p={checkTarget(i, p)} />}
+                      {!i.event && <CheckTask o={o} i={i} p={p} />}
                       <RowTitle o={o} i={i} placement={p} onKeyDown={keyFor(i, p)} />
                       <ItemLink item={i} />
                       {!i.event && <MoreActions o={o} i={i} placement={p} />}

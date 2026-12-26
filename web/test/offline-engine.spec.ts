@@ -624,3 +624,28 @@ test('a notification left open for hours still opens its choices and finishes wo
   expect(phone.alarms[0].at).toBe(rang + 86400000)
   expect(phone.network).toEqual([])
 })
+
+test('one offline Day check saves both the session and routine in the same pending edit', async ({
+  phone,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { title: 'Water', list_id })
+  const day = '2030-02-01'
+  await planner.op('add_to_day_list', { task_id, day, repeat: 'daily' })
+  await planner.op('schedule_session', { task_id, day, start: '07:00', minutes: 5 })
+  const p = phone.page
+  await phone.open(true)
+  await p.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
+  await button(p, 'Finish session · Water · 7 AM').click()
+  await expect(p.locator('.agendaRow')).toHaveCount(0)
+  expect(phone.status.pending).toBe(1)
+  expect(phone.snapshot.items[0].done).toBe(false)
+  expect(phone.snapshot.items[0].plans.filter((p) => p.finished)).toHaveLength(2)
+  await p.reload()
+  await button(p, 'Done').click()
+  await expect(p.locator('.agendaRow.checked')).toContainText('Finished')
+  await button(p, 'Undo last change').click()
+  await expect(p.locator('.agendaRow.checked')).toHaveCount(0)
+  expect(phone.snapshot.items[0].plans.filter((p) => p.finished)).toHaveLength(0)
+})

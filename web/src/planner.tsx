@@ -68,7 +68,7 @@ import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
 import { DisplayRequests, displayPlace, slotLabel, type DisplayTarget } from './display'
 import { Finder } from './finder'
-import { copyOf, createTasks, duplicateTask } from './bulk'
+import { copyOf, createTasks, duplicateTask, finishAgendaSession } from './bulk'
 import { BulkEntry } from './bulkEntry'
 import { QuickEstimates, type EstimateScope } from './quickEstimates'
 import { entryAttempt, type Sent, type SentEntry } from './attempt'
@@ -1747,6 +1747,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     calendar,
     save,
     complete,
+    checkSession(i, p) {
+      // A closed task or settled deadline needs its original reopen action.
+      // Reopening a session alone leaves independent routine checks intact.
+      if (doneOn(i, p)) return complete(i, p)
+      if (p.finished) return finish(i, p)
+      const entry = dayEntry(i, p.day)
+      const message =
+        entry && isRoutine(entry) && !entry.finished ? 'Session and Day entry finished' : 'Session finished'
+      saveForm(library, message, { build: finishAgendaSession(i, p) }, null, () => notify(message))
+    },
     history,
     skip,
     open,

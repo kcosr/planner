@@ -571,3 +571,60 @@ test('shifting weekly work warns about a later clash for each scope before savin
   expect(task.plans).toHaveLength(3)
   expect(task.plans.find((p) => p.repeat)).toMatchObject({ skip: [iso(day)] })
 })
+
+test('a Day session checkbox finishes only its time and today’s routine, together in one Undo', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id: task_id } = await planner.op('create_task', { title: 'Replace cat water', list_id })
+  const day = iso(today() - 1)
+  await planner.op('add_to_day_list', { task_id, day: iso(today() - 2), repeat: 'daily' })
+  await planner.op('schedule_session', {
+    task_id,
+    day: iso(today() - 2),
+    start: '09:34',
+    minutes: 1,
+    repeat: 'daily',
+  })
+  await planner.op('schedule_session', { task_id, day, start: '13:00', minutes: 15 })
+  const state = async () => (await planner.state()).items.find((i) => i.id === task_id)!
+  await page.setViewportSize({ width: 384, height: 800 })
+  await openDay(page)
+  await button(page, 'Previous day').click()
+  const check = button(page, 'Finish session · Replace cat water · 9:34 AM')
+  const other = button(page, 'Finish session · Replace cat water · 1 PM')
+  await check.click()
+  await expect(check).toHaveCount(0)
+  await expect(other).toBeVisible()
+  const saved = await state()
+  expect(saved.done).toBe(false)
+  expect(saved.plans.filter((p) => p.finished)).toHaveLength(2)
+  expect(saved.plans.filter((p) => p.repeat).map((p) => p.skip)).toEqual([[day], [day]])
+  expect(saved.plans.filter((p) => p.finished).every((p) => p.day === day)).toBe(true)
+  const query = async (status: string) =>
+    (await planner.op('query_view', { layout: 'agenda', date: day, status })).rows
+  expect(await query('completed')).toMatchObject([
+    { done: true, schedule: { finished: true, missed: false, start: '09:34' } },
+  ])
+  expect(await query('open')).toMatchObject([
+    { done: false, schedule: { finished: false, missed: true, start: '13:00' } },
+  ])
+  await button(page, 'Undo last change').click()
+  await expect(check).toBeVisible()
+  expect((await state()).plans.filter((p) => p.finished)).toHaveLength(0)
+  await check.click()
+  await expect(check).toHaveCount(0)
+  await button(page, 'Done').click()
+  await button(page, 'Reopen session · Replace cat water · 9:34 AM').click()
+  await button(page, 'Open').click()
+  await expect(check).toBeVisible()
+  expect((await state()).plans.filter((p) => p.finished)).toMatchObject([{ start: null, day }])
+  // A previously checked routine must not obscure or toggle either session.
+  await check.click()
+  await expect(check).toHaveCount(0)
+  await expect(other).toBeVisible()
+  expect((await state()).plans.filter((p) => p.finished)).toHaveLength(2)
+  await button(page, 'Next day').click()
+  await expect(check).toBeVisible()
+})

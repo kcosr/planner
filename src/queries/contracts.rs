@@ -166,7 +166,7 @@ pub(super) struct Filter {
     pub starred: Option<bool>,
     /// Whether a task is kept on its list, individually or through the whole list. Calendar's Unscheduled section shows open tasks with placement none and keep_on_list false.
     pub keep_on_list: Option<bool>,
-    /// Task completion, independently of timed sessions. A dated Day row also counts as completed if the routine was checked or a deadline completion settled that date.
+    /// Task completion, including dates settled by a deadline completion. A checked routine completes its own Day entry. In the agenda layout, each finished session also counts as completed independently of other sessions.
     pub status: Option<Status>,
     /// Progress of the task's checklist, independent of its completion. None means no steps, any at least one. Incomplete has an unchecked step. Complete has steps, all checked.
     pub checklist: Option<ChecklistState>,

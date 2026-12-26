@@ -295,6 +295,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 17 aligns agenda completion with the Day checkboxes. A finished session counts as done independently of sibling sessions and the untimed routine. Session and Day entry commands remain separate.
 - Catalog version 16 adds `has_time_slot` to saved views and custom display filters. Update the server, reload browser tabs and install the matching APK for sync protocol 8 and display version 5.
 - Catalog version 15 adds `has_time_slot` to `query_view` and `show_on_device`. Reload browser tabs and update the APK after the server upgrade to use display requests and selection sharing.
 - Catalog version 14 adds estimate conditions to `show_on_device` and saved views. Reads also accept `no_estimate`. Update the server first, reload browser tabs and install the matching APK.

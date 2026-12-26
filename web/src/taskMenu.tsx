@@ -257,7 +257,7 @@ export function TaskActions({
             {placement.finished ? 'Reopen this session' : 'Finish this session'}
           </button>
         )}
-        {entry && isRoutine(entry) && !i.done && (
+        {!i.done && (placement?.start != null || (entry && isRoutine(entry))) && (
           <button role="menuitem" onClick={() => o.complete(i)}>
             <Check /> Complete task
           </button>

@@ -350,7 +350,9 @@ impl<'a> Catalog<'a> {
                 || match s {
                     Status::Open => i.done,
                     Status::Completed => {
-                        !i.done
+                        // Even a plain open task can have a finished agenda row.
+                        f.layout != Some(Layout::Agenda)
+                            && !i.done
                             && i.completions.is_empty()
                             && !(self.ctx.can("get_day_list")
                                 && i.plans.iter().any(|p| p.finished && p.routine()))
@@ -429,7 +431,7 @@ impl<'a> Catalog<'a> {
             || f.recurring.is_some_and(|b| b != (p.repeat.is_some() || p.routine()))
             // A reminder always identifies an actual occurrence, even in
             // a mixed search without an explicit date range.
-            || !q.status(if is_trigger || q.expanded() || p.repeat.is_none() {
+            || f.layout != Some(Layout::Agenda) && !q.status(if is_trigger || q.expanded() || p.repeat.is_none() {
                 self.placement_done(i, p, d, f.layout)
             } else {
                 i.done
@@ -726,6 +728,14 @@ impl<'a> Catalog<'a> {
             hits.retain(|hit| {
                 !matches!(hit, Hit::Plan(i, p, Some(day))
                     if p.start.is_none() && scheduled.contains(&(i.id, *day)))
+            });
+        }
+        // Filter agenda rows after replacing Day entries. Otherwise finishing
+        // a session would put its untimed entry back under Open.
+        if q.f.layout == Some(Layout::Agenda) && q.f.status.is_some() {
+            hits.retain(|hit| {
+                matches!(hit, Hit::Plan(i, p, Some(day))
+                if q.status(self.placement_done(i, p, *day, q.f.layout)))
             });
         }
         hits.sort_by_cached_key(|hit| hit.order(self, &q));

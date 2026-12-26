@@ -2,7 +2,7 @@
 
 [Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 26 December 2026.** Planner exposes 86 tools in catalog version 16 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 26 December 2026.** Planner exposes 86 tools in catalog version 17 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -34,6 +34,7 @@
 - The [saved view commands](../docs/commands.md#manage-lists-and-saved-views) choose fixed list IDs or all current and future lists with optional exclusions. Persist `tags_all`, `tags_any`, `tags_none`, `untagged`, `focus` and the date conditions `overdue`, `due_within_days`, `no_upcoming` and `recurring` in the definition. Query filters further narrow the matches. Reading the label groups and filtering by them uses the same list and tag grants as direct queries.
 - Support the same estimate conditions on reads, saved views and `show_on_device` filters. Use inclusive `min_estimate_minutes` and `max_estimate_minutes` for estimated tasks. Use `no_estimate: true` alone for a missing or cleared estimate. Match the task across all its placements. Exclude appointments. Reading matches requires `list_tasks`.
 - Distinguish open, completed, starred, overdue and missed work. Query tasks with no placements, untimed entries, timed sessions or both. A deadline alone leaves a task unscheduled. Allow independent filters for a task’s completion and each session’s status.
+- In the agenda, match each session's check to its own finished state or completion of the task or date. Keep sibling sessions independent of the routine check. To reproduce a Day session check, batch `finish_session` and `finish_day_entry` for the same date when a routine is still open. Address each repeated occurrence separately.
 - Filter tasks by checklist progress with `none`, `any`, `incomplete` or `complete`, independently of the task’s own status. Search every step’s text and return its task.
 - Distinguish due dates, placement dates, event or session intervals, and reminder times. Support missing due dates, upcoming occurrences and recurring items. Resolve relative dates in Planner’s calendar time zone and return the resolved range and zone. Use the same date boundaries as the UI.
 - Return a task’s one-time schedules, repeat rules and exceptions without expanding an endless series. Calendar queries expand occurrences in the requested range with stable identifiers for the source task or event, series and occurrence as applicable.
