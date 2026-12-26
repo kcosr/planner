@@ -821,7 +821,6 @@ export function Schedule({
   blocks,
   actions,
   select,
-  moveDay,
   anchor,
   mobile,
   planning,
@@ -833,7 +832,6 @@ export function Schedule({
   blocks: Block[]
   actions: Interact
   select: (d: number) => void
-  moveDay: (n: number) => void
   anchor: { d: number; t: number } | null
   mobile: boolean
   planning: { count: (day: number) => number; panel: (day: number) => ReactNode }
@@ -841,7 +839,6 @@ export function Schedule({
   const viewport = useRef<HTMLDivElement>(null)
   const top = useRef<HTMLDivElement>(null)
   const surface = useRef<HTMLDivElement>(null)
-  const swipe = useRef<{ x: number; y: number } | null>(null)
   const full = days.length === 1
   const counts = full ? [] : days.map(planning.count)
   const headers = counts.some(Boolean)
@@ -872,16 +869,11 @@ export function Schedule({
   const expandAt = useRef<number | null>(null)
   const tight = compact && (!dragging || listOnly)
   useLayoutEffect(() => {
-    // Planner handles grip drags and horizontal date swipes. If Chromium
-    // also flings, the next tap can be consumed stopping that fling.
+    // A native fling during a grip drag can consume the next tap in Chromium.
     const el = surface.current!
     function move(e: TouchEvent) {
-      if (!e.cancelable || e.touches.length !== 1) return
-      if ((e.target as Element).closest('.handleGrip')) return e.preventDefault()
-      const s = swipe.current
-      if (!s) return
-      const t = e.touches[0]!
-      if (Math.abs(t.clientX - s.x) > Math.abs(t.clientY - s.y)) e.preventDefault()
+      if (e.cancelable && e.touches.length === 1 && (e.target as Element).closest('.handleGrip'))
+        e.preventDefault()
     }
     el.addEventListener('touchmove', move, { passive: false })
     return () => el.removeEventListener('touchmove', move)
@@ -1019,20 +1011,6 @@ export function Schedule({
         ref={surface}
         data-pane={pane}
         className={'schedule ' + (full ? 'oneDay' : 'manyDays') + (days.length === 7 ? ' seven' : '')}
-        onTouchStart={(e) => {
-          const t = e.touches[0]!
-          swipe.current =
-            full && e.touches.length === 1 && !(e.target as HTMLElement).closest('.handleGrip')
-              ? { x: t.clientX, y: t.clientY }
-              : null
-        }}
-        onTouchEnd={(e) => {
-          const t = e.changedTouches[0]!,
-            s = swipe.current
-          swipe.current = null
-          if (s && Math.abs(s.x - t.clientX) > 65 && Math.abs(s.y - t.clientY) < 42)
-            moveDay(s.x > t.clientX ? 1 : -1)
-        }}
       >
         {panelDay !== null && (
           <div

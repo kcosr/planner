@@ -2708,7 +2708,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
                   show(d)
                   switchMode('Day')
                 }}
-                moveDay={movePage}
                 days={days}
                 anchor={anchor}
               />
