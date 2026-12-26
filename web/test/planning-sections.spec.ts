@@ -130,17 +130,21 @@ test('Only the selected date’s deadlines appear away from Today, including cal
   })
 })
 
-test('a time block showing the repeating Day entry checks only that date', async ({ page, planner }) => {
+test('checking a time block finishes it and checks only that date of the Day routine', async ({
+  page,
+  planner,
+}) => {
   const task_id = await create(planner, 'Give medicine')
   await planner.op('add_to_day_list', { task_id, day: day(), repeat: 'daily' })
   await planner.op('schedule_session', { task_id, day: day(), start: '08:00' })
   await dayTab(page)
   await expect(page.locator('.agendaTask')).toHaveCount(0)
-  await button(page.locator('.agendaRow'), 'Complete Give medicine').click()
+  await button(page.locator('.agendaRow'), 'Finish session · Give medicine · 8 AM').click()
   await expect(page.locator('.agendaRow')).toHaveCount(0)
   const saved = (await planner.state()).items.find((i) => i.id === task_id)!
   expect(saved.done).toBe(false)
   expect(saved.plans.find((p) => p.start === null && p.finished)).toMatchObject({ day: day(), routine: true })
+  expect(saved.plans.find((p) => p.start === 480)).toMatchObject({ day: day(), finished: true })
   await button(page, 'Next day').click()
   await expect(button(page, 'Complete Give medicine')).toBeVisible()
 })
