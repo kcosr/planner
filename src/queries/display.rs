@@ -38,6 +38,8 @@ pub(crate) struct Show {
     status: Option<RowStatus>,
     /// Day or Calendar date in Planner's zone. YYYY-MM-DD, yesterday, today (default) or tomorrow.
     date: Option<String>,
+    /// Day only, without section. True shows timed work sessions and appointments. False shows Day list tasks without a work session on that date. Omit for both. Combine with view or filter and repeat on follow-ups.
+    has_time_slot: Option<bool>,
     /// Calendar layout. Omit to keep this device's layout.
     mode: Option<CalendarMode>,
     /// Expand a Day planning section. Overdue and Missed are available today.
@@ -228,6 +230,11 @@ impl Show {
         if self.view.is_some() && self.filter.is_some() {
             return Err(Error::invalid("Choose either view or filter."));
         }
+        if self.has_time_slot.is_some() && (screen != Day || self.section.is_some()) {
+            return Err(Error::invalid(
+                "Use has_time_slot on Day without a planning section.",
+            ));
+        }
         let task_screen = matches!(screen, Task | Checklist);
         if task_screen != self.task_id.is_some()
             || task_screen && (self.view.is_some() || self.filter.is_some() || self.list.is_some())
@@ -280,6 +287,9 @@ impl Show {
         }
         if let Some(status) = self.status {
             target.page["status"] = json!(status);
+        }
+        if let Some(timed) = self.has_time_slot {
+            target.page["has_time_slot"] = json!(timed);
         }
         if let Some(section) = self.section {
             target.page["section"] = json!(section);

@@ -365,8 +365,8 @@ public class PlannerDeviceTest {
                 authorization.set(request.headers().get("Authorization"));
                 return plan.baseline;
             }
-            if (request.path().equals("/api/sync/events") || request.path().equals("/api/sync/events?display=3&selection=1")) {
-                if (request.path().endsWith("?display=3&selection=1")) displayAuthorization.set(request.headers().get("Authorization"));
+            if (request.path().equals("/api/sync/events") || request.path().equals("/api/sync/events?display=4&selection=1")) {
+                if (request.path().endsWith("?display=4&selection=1")) displayAuthorization.set(request.headers().get("Authorization"));
                 return new TestServer.Reply(200, "Content-Type: text/event-stream", "data: 1\n\n");
             }
             requestedUI.set(true);

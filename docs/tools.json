@@ -21116,7 +21116,7 @@
       }
     },
     {
-      "description": "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+      "description": "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use has_time_slot to see only the timed or untimed side of Day. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
       "input_schema": {
         "$defs": {
           "ChecklistState": {
@@ -21254,6 +21254,13 @@
           },
           "has_due": {
             "description": "Restrict to tasks with or without a due date.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "has_time_slot": {
+            "description": "Day agenda only. True returns timed sessions and appointments. False returns Day list tasks with no work session on the same date, even when a different date has one. Requires list_sessions to check for absent sessions. Omit for both. Defaults to today's agenda.",
             "type": [
               "boolean",
               "null"
@@ -21480,7 +21487,7 @@
             ]
           }
         },
-        "title": "Filter",
+        "title": "ViewQuery",
         "type": "object"
       },
       "kind": "read",
@@ -44375,7 +44382,7 @@
       }
     },
     {
-      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. Repeat the filter for follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. On Day, add has_time_slot at the top level to show only timed or untimed rows. Repeat filters on follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
       "input_schema": {
         "$defs": {
           "CalendarMode": {
@@ -44546,6 +44553,13 @@
               }
             ],
             "description": "Custom rules for Lists, Day or Calendar. Supply at least one rule and omit view.\nOmitting both view and filter starts from Everything. Repeat the filter on follow-ups."
+          },
+          "has_time_slot": {
+            "description": "Day only, without section. True shows timed work sessions and appointments. False shows Day list tasks without a work session on that date. Omit for both. Combine with view or filter and repeat on follow-ups.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "list": {
             "description": "Source list name or UUID, optionally inside the view or filter. Requires list_lists.",
@@ -44948,5 +44962,5 @@
       }
     }
   ],
-  "version": 14
+  "version": 15
 }

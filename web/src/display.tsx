@@ -20,6 +20,7 @@ export type DisplayTarget = {
   query?: string
   status?: 'open' | 'completed' | 'all'
   date?: string
+  has_time_slot?: boolean
   mode?: 'day' | 'week'
   task_id?: string
   section?: Section['kind']
@@ -56,7 +57,7 @@ export function displayPlace(
     const date = day === today ? null : day
     if (target.screen === 'day') {
       route.main = 'Day'
-      route.dayFilter = filter
+      route.dayFilter = { ...filter, hasTimeSlot: target.has_time_slot }
       route.agendaDate = date
     } else if (target.screen === 'calendar') {
       route.main = 'Calendar'
@@ -71,6 +72,7 @@ export function displayPlace(
 
 type Request = { id: string; expires: number }
 type Offer = { request: Request; target: DisplayTarget; opening?: boolean; hint?: string }
+export const slotLabel = (timed: boolean) => (timed ? 'Scheduled' : 'No time')
 const screens = { lists: 'Lists', day: 'Day', calendar: 'Calendar', task: 'Task details', checklist: 'Checklist' }
 
 function report(id: string, action: 'opened' | 'dismiss' | 'unavailable') {
@@ -206,6 +208,7 @@ export function DisplayRequests({
       >
         <span>
           Agent request · {screens[offer.target.screen]}
+          {offer.target.has_time_slot !== undefined && ' · ' + slotLabel(offer.target.has_time_slot)}
           {offer.target.filter && <small>{preview ? customLabel(preview) : 'Custom filter'}</small>}
           {offer.hint && <small>{offer.hint}</small>}
         </span>

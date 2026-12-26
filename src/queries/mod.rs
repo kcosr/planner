@@ -92,9 +92,9 @@ pub fn tools() -> Vec<Tool> {
             "get_calendar",
             "Read the untimed Day list, work sessions and appointments by date or range (default today). Requires the collection grants for the requested kinds.",
         ),
-        Tool::read::<Filter, Page<Row>>(
+        Tool::read::<ViewQuery, Page<Row>>(
             "query_view",
-            "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
+            "Run a built-in or saved view with extra filters. Use list for a home list, or combine list and view to intersect them. Use agenda with a date for the Day tab (default today). Each matching session hides the same task's untimed entry on that date. Use has_time_slot to see only the timed or untimed side of Day. Use day_list for all untimed entries, overdue for late deadlines or missed for unfinished plans. Requires the corresponding collection grants.",
         ),
         Tool::read::<Filter, Page<Row>>(
             "search",
@@ -149,8 +149,18 @@ pub fn run(name: &str, args: Value, data: &Data, ctx: &Context) -> Result<Value>
         }
         "list_tasks" | "list_completions" | "get_calendar" | "get_day_list" | "list_sessions"
         | "list_events" | "list_reminders" | "query_view" | "search" => {
-            let (cat, w, f) = collection!(Filter);
-            output(&cat.query(name, f, &w)?)
+            let query = if name == "query_view" {
+                input::<ViewQuery>(args.clone())?
+            } else {
+                ViewQuery {
+                    filter: input(args.clone())?,
+                    has_time_slot: None,
+                }
+            };
+            let f = &query.filter;
+            let window = Window::parse(name, args, ctx, f.limit, f.cursor.as_deref())?;
+            let cat = Catalog::new(data, ctx, window.now);
+            output(&cat.query(name, query, &window)?)
         }
         _ => Err(Error::new("not_found", "Unknown read operation")),
     }

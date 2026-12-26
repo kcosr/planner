@@ -122,6 +122,17 @@ pub(super) struct Browse {
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
+// The flattened Filter already denies unknown fields, including those
+// passed through to its own flattened estimate conditions.
+#[schemars(deny_unknown_fields)]
+pub(super) struct ViewQuery {
+    /// Day agenda only. True returns timed sessions and appointments. False returns Day list tasks with no work session on the same date, even when a different date has one. Requires list_sessions to check for absent sessions. Omit for both. Defaults to today's agenda.
+    pub has_time_slot: Option<bool>,
+    #[serde(flatten)]
+    pub filter: Filter,
+}
+
+#[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Filter {
     /// Saved or built-in view by UUID or exact name. Use list to filter by home list.

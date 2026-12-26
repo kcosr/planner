@@ -12,6 +12,7 @@ use window::{hours, parse_day};
 
 struct Query<'a> {
     f: Filter,
+    without_session: bool,
     kinds: Vec<Kind>,
     range: Option<Range>,
     view: Option<&'a ContextView>,
@@ -29,7 +30,11 @@ struct Query<'a> {
 }
 
 impl<'a> Catalog<'a> {
-    fn prepare(&self, name: &str, mut f: Filter) -> Result<Query<'_>> {
+    fn prepare(&self, name: &str, query: ViewQuery) -> Result<Query<'_>> {
+        let ViewQuery {
+            filter: mut f,
+            has_time_slot,
+        } = query;
         let mut range = Range::of(
             f.date.as_deref(),
             f.from.as_deref(),
@@ -40,14 +45,16 @@ impl<'a> Catalog<'a> {
             return Err(Error::invalid("Use layout with query_view"));
         }
         let layout = match name {
-            "query_view" => Some(
-                f.layout
-                    .unwrap_or_else(|| Layout::default_for(range.is_some())),
-            ),
+            "query_view" => Some(f.layout.unwrap_or_else(|| {
+                Layout::default_for(range.is_some() || has_time_slot.is_some())
+            })),
             "get_calendar" => Some(Layout::Calendar),
             "get_day_list" => Some(Layout::DayList),
             _ => None,
         };
+        if has_time_slot.is_some() && layout != Some(Layout::Agenda) {
+            return Err(Error::invalid("Use has_time_slot with the Day agenda"));
+        }
         let rule = layout.map(|l| l.rule(self.ctx.can("list_lists"), self.ctx.can("list_tasks")));
         f.layout = layout;
         let open_first = rule
@@ -83,7 +90,7 @@ impl<'a> Catalog<'a> {
                 _ => Kind::ALL.to_vec(),
             }
         };
-        let kinds = if f.kinds.is_empty() {
+        let mut kinds = if f.kinds.is_empty() {
             if name == "search" {
                 allowed
                     .into_iter()
@@ -101,6 +108,18 @@ impl<'a> Catalog<'a> {
             }
             f.kinds.clone()
         };
+        if let Some(timed) = has_time_slot {
+            kinds.retain(|k| (*k != Kind::DayEntry) == timed);
+            if kinds.is_empty() {
+                return Err(Error::invalid(
+                    "Requested kinds conflict with has_time_slot",
+                ));
+            }
+            if !timed {
+                // Absence of a session is protected even when returning only Day entries.
+                self.ctx.require("list_sessions")?;
+            }
+        }
         for k in &kinds {
             self.ctx.require(k.grant())?
         }
@@ -255,6 +274,7 @@ impl<'a> Catalog<'a> {
                 _ => Sort::Time,
             });
         Ok(Query {
+            without_session: has_time_slot == Some(false),
             range,
             kinds,
             list,
@@ -361,6 +381,14 @@ impl<'a> Catalog<'a> {
         is_trigger: bool,
     ) -> bool {
         let f = &q.f;
+        // Test the actual date, independent of text, status, plan_id and paging.
+        if q.without_session
+            && i.plans
+                .iter()
+                .any(|s| s.start.is_some() && time::occurs(s, d))
+        {
+            return false;
+        }
         if f.plan_id.is_some_and(|id| id != p.id)
             || f.missed
                 .is_some_and(|b| i.event || b != self.missed(i, p, d))
@@ -526,7 +554,7 @@ impl<'a> Catalog<'a> {
         q.text_matches(&fields.join(" "))
     }
 
-    pub fn query(&self, name: &str, f: Filter, w: &Window) -> Result<Page<Row>> {
+    pub fn query(&self, name: &str, f: ViewQuery, w: &Window) -> Result<Page<Row>> {
         let mut q = self.prepare(name, f)?;
         if q.f.layout == Some(Layout::Missed) && q.range.is_none() {
             // Today includes earlier unfinished work, however old it is.

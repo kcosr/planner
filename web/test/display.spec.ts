@@ -11,7 +11,7 @@ const offer = (page: Page) => page.getByRole('region', { name: 'Show on my devic
 const quickEntry = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
 
 async function stream(page: Page, visible = true) {
-  const path = visible ? '/api/sync/events?display=3&selection=1' : '/api/sync/events'
+  const path = visible ? '/api/sync/events?display=4&selection=1' : '/api/sync/events'
   const response = await page.waitForResponse((r) => r.url().endsWith(path))
   expect(response.ok()).toBeTruthy()
 }
@@ -767,3 +767,100 @@ test('Calendar shows sessions by task estimate, independently of booked time', a
   await button(page, 'Clear custom filter').click()
   await expect(blocks).toHaveCount(4)
 })
+
+test('a temporary Day time filter follows the date and keeps scheduled tasks out of the untimed side', async ({
+  agent,
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const date = '2032-05-03'
+  const task = async (title: string, estimate_minutes: number) => {
+    const { id: task_id } = await planner.op('create_task', { title, list_id, estimate_minutes })
+    await planner.op('add_to_day_list', { task_id, day: date })
+    return task_id
+  }
+  const first = await task('Book tickets', 5)
+  const second = await task('Send schedule', 10)
+  await task('Write draft', 20)
+  await planner.op('schedule_session', { task_id: first, day: '2032-05-04', start: '09:00' })
+  for (const start of ['10:00', '14:00'])
+    await planner.op('schedule_session', { task_id: second, day: date, start })
+  await planner.op('create_event', { list_id, title: 'Check-in', day: date, start: '12:00' })
+  await planner.op('create_task', { list_id, title: 'Due only', due: date })
+  const initial = await planner.state()
+  const day = { screen: 'day', date }
+  const untimed = page.locator('.agendaTask .listTitle')
+  const timed = page.locator('.agendaRow .agendaTitle')
+  await agent.show({ ...day, has_time_slot: false, filter: { max_estimate_minutes: 10 } })
+  await expect(untimed).toHaveText(['Book tickets'])
+  await expect(timed).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'On the calendar' })).toHaveCount(0)
+  await expect(page.locator('.planningSection')).toHaveCount(0)
+  await expect(button(page, 'Clear time filter · No time')).toBeVisible()
+  await agent.show({ ...day, has_time_slot: true })
+  await expect(untimed).toHaveCount(0)
+  await expect(quickEntry(page)).toHaveCount(0)
+  await expect(timed).toHaveText(['Send schedule', 'Check-in', 'Send schedule'])
+  await expect(page.locator('.planningSection')).toHaveCount(0)
+  await filter(page).fill('Book tickets')
+  await expect(timed).toHaveCount(0)
+  await expect(page.getByText('No matching sessions or appointments.')).toBeVisible()
+  await filter(page).clear()
+  await button(page, 'Edit estimates').click()
+  const editor = page.getByRole('region', { name: 'Edit estimates' })
+  await expect(editor.getByRole('textbox')).toHaveCount(1)
+  await expect(editor).not.toContainText('Book tickets')
+  await button(editor, 'Cancel').click()
+  await page.goBack()
+  await expect(untimed).toHaveText(['Book tickets'])
+  await expect(timed).toHaveCount(0)
+  await button(page, 'Clear time filter · No time').click()
+  await expect(timed).toHaveText(['Send schedule', 'Send schedule'])
+  await expect(untimed).toHaveText(['Book tickets'])
+  await expect(button(page, 'Clear custom filter')).toBeVisible()
+  await agent.show({ ...day, has_time_slot: true })
+  await agent.show(day)
+  await expect(untimed).toHaveText(['Book tickets', 'Write draft'])
+  await expect(timed).toHaveCount(3)
+  await expect(page.locator('.activeFilters')).toHaveCount(0)
+  expect(await planner.state()).toEqual(initial)
+})
+
+phoneTest(
+  'a time-slot display request on the phone composes with other filters and follows new sessions',
+  async ({ page, phone, planner, request }, info) => {
+    const agent = await register(page, planner, request)
+    const { id: list_id } = await planner.op('create_list', { name: 'Work' })
+    const { id: task_id } = await planner.op('create_task', { list_id, title: 'Mail form', estimate_minutes: 5 })
+    const day = '2032-05-03'
+    await planner.op('add_to_day_list', { task_id, day })
+    const screen = phone.page
+    await screen.setViewportSize({ width: 360, height: 780 })
+    await phone.open(true)
+    const deliver = await phone.watchDisplay()
+    const reply = agent.send({
+      device: 'Phone',
+      screen: 'day',
+      date: day,
+      has_time_slot: false,
+      list: 'Work',
+      filter: { max_estimate_minutes: 10 },
+    })
+    await deliver()
+    const clear = button(screen, 'Clear time filter · No time')
+    await expect(screen.locator('.agendaTask .listTitle')).toHaveText('Mail form')
+    await expect(clear).toBeInViewport()
+    expect(['sent', 'opened']).toContain((await reply).status)
+    await screen.screenshot({ path: info.outputPath('slots.png'), animations: 'disabled' })
+    await planner.op('schedule_session', { task_id, day, start: '10:15' })
+    await phone.pull()
+    await expect(screen.locator('.agendaTask,.agendaRow')).toHaveCount(0)
+    await expect(screen.getByText('No matching Day tasks without a time slot.')).toBeVisible()
+    await clear.click()
+    await expect(screen.locator('.agendaRow .agendaTitle')).toHaveText('Mail form')
+    await expect(button(screen, 'Clear list filter · Work')).toBeVisible()
+    await expect(button(screen, 'Clear custom filter')).toBeVisible()
+    expect(phone.snapshot.views).toHaveLength(0)
+  },
+)

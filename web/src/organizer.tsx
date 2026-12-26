@@ -94,6 +94,7 @@ export const listMatch = (i: Item, list: string) =>
 export const tabs: Destination[] = ['Lists', 'Day', 'Calendar']
 const statuses = ['Open', 'Done', 'All'] as const
 export type TaskFilter = { status: (typeof statuses)[number]; query: string }
+export type DayFilter = TaskFilter & { hasTimeSlot?: boolean }
 export const openTasks: TaskFilter = { status: 'Open', query: '' }
 export type Organize = {
   // The sort belongs to this visit to a list. Manual order stays in the plan.
@@ -1329,7 +1330,7 @@ function DayDetails({ i, entry, date }: { i: Item; entry?: Plan; date: number })
   )
 }
 
-export function agendaRows(items: Item[], date: number, taskFilter: TaskFilter) {
+export function agendaRows(items: Item[], date: number, taskFilter: DayFilter) {
   const all = plansFor(items, date, date)
   const matchesTask = taskPredicate(taskFilter)
   // A skipped clock time can resolve after a later wall time. Use the same
@@ -1350,8 +1351,11 @@ export function agendaRows(items: Item[], date: number, taskFilter: TaskFilter) 
     const entry = dayEntries.get(i.id)
     return entry && isRoutine(entry) ? entry : p
   }
-  const blocks = timed.filter(({ i, p }) => matchesTask(i, checkTarget(i, p)))
-  const standalone = untimed.filter(({ i }) => !firstSession.has(i.id))
+  // Decide membership before narrowing the agenda. Hiding the timed side
+  // must not bring back the Day entry of a task with a session today.
+  const blocks =
+    taskFilter.hasTimeSlot === false ? [] : timed.filter(({ i, p }) => matchesTask(i, checkTarget(i, p)))
+  const standalone = taskFilter.hasTimeSlot ? [] : untimed.filter(({ i }) => !firstSession.has(i.id))
   const doneCount = standalone.filter(({ i, p }) => doneOn(i, p)).length
   const daily = standalone
     .filter(({ i, p }) => matchesTask(i, p))
@@ -1377,8 +1381,8 @@ export function DayAgenda({
   date: number
   chooseDay: (date: number) => void
   showSource: boolean
-  taskFilter: TaskFilter
-  setTaskFilter: (next: TaskFilter) => void
+  taskFilter: DayFilter
+  setTaskFilter: (next: DayFilter) => void
   planning: ReactNode
 }) {
   const entries = useRows('.agendaTask', '.listTitle')
@@ -1393,6 +1397,8 @@ export function DayAgenda({
   )
   const completing = useTaskFocus(entries.ref, rows, o.selection.active)
   const drag = useTaskDrag(o.items, JSON.stringify([date, taskFilter.status, taskFilter.query]))
+  const timedOnly = taskFilter.hasTimeSlot === true
+  const filters = <TaskFilters value={taskFilter} change={setTaskFilter} />
   const noTasks = !daily.length && !blocks.some(({ i }) => !i.event)
   const label = date === today ? 'Today' : name(date)
   const keyFor = (i: Item, p: Plan) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -1443,105 +1449,112 @@ export function DayAgenda({
               })}
             />
           </div>
-          {!selecting && planning}
+          {!selecting && taskFilter.hasTimeSlot === undefined && planning}
           <div className="dayLayout">
-            <div {...entries} {...selectable}>
-              <header className="row groupTitle">
-                <ListTodo />
-                <h2>Day list</h2>
-                <span className="count grow">
-                  {standalone.length - doneCount} open{doneCount > 0 && ' · ' + doneCount + ' done'}
-                </span>
-              </header>
-              <QuickEntry key={o.capture.key} capture={o.capture} />
-              <TaskFilters value={taskFilter} change={setTaskFilter} />
-              <div
-                data-day={date}
-                data-drop="list"
-                className={'dayEntries' + (selecting ? ' selecting' : '')}
-                onPointerDown={(e) => !o.group.busy && drag(e, rows, o.order)}
-                onClickCapture={(e) => {
-                  const button = (e.target as Element).closest('.doTask, .rowTools button')
-                  const id = button?.closest<HTMLElement>('[data-day-entry]')?.dataset.dayEntry
-                  if (id) completing(rows.findIndex((i) => i.id === id))
-                }}
-              >
-                {daily.map(({ i, p }) => (
-                  <div
-                    key={p.id}
-                    data-owner={i.id}
-                    data-placement={p.id}
-                    data-before={p.id}
-                    data-day-entry={i.id}
-                    data-source={i.list}
-                    data-selected={selecting ? o.selection.ids.has(i.id) : undefined}
-                    className={'agendaTask ' + (doneOn(i, p) ? 'checked' : '')}
-                  >
-                    <div className="taskInfo">
-                      {group(i).length > 1 && (
-                        <span className="reorder" title="Drag to reorder this Day list">
-                          <GripVertical />
-                        </span>
-                      )}
-                      {selecting ? (
-                        <SelectMark checked={o.selection.ids.has(i.id)} />
-                      ) : (
-                        <CheckTask o={o} i={i} p={p} />
-                      )}
-                    </div>
-                    <div className="agendaSummary">
-                      <LinkedTitle item={o.selection.active ? { ...i, url: '' } : i}>
-                        <RowTitle
-                          o={o}
-                          i={i}
-                          placement={p}
-                          onKeyDown={keyFor(i, p)}
-                          selected={selecting ? o.selection.ids.has(i.id) : undefined}
+            {!timedOnly && (
+              <div {...entries} {...selectable}>
+                <header className="row groupTitle">
+                  <ListTodo />
+                  <h2>Day list</h2>
+                  <span className="count grow">
+                    {standalone.length - doneCount} open{doneCount > 0 && ' · ' + doneCount + ' done'}
+                  </span>
+                </header>
+                <QuickEntry key={o.capture.key} capture={o.capture} />
+                {filters}
+                <div
+                  data-day={date}
+                  data-drop="list"
+                  className={'dayEntries' + (selecting ? ' selecting' : '')}
+                  onPointerDown={(e) => !o.group.busy && drag(e, rows, o.order)}
+                  onClickCapture={(e) => {
+                    const button = (e.target as Element).closest('.doTask, .rowTools button')
+                    const id = button?.closest<HTMLElement>('[data-day-entry]')?.dataset.dayEntry
+                    if (id) completing(rows.findIndex((i) => i.id === id))
+                  }}
+                >
+                  {daily.map(({ i, p }) => (
+                    <div
+                      key={p.id}
+                      data-owner={i.id}
+                      data-placement={p.id}
+                      data-before={p.id}
+                      data-day-entry={i.id}
+                      data-source={i.list}
+                      data-selected={selecting ? o.selection.ids.has(i.id) : undefined}
+                      className={'agendaTask ' + (doneOn(i, p) ? 'checked' : '')}
+                    >
+                      <div className="taskInfo">
+                        {group(i).length > 1 && (
+                          <span className="reorder" title="Drag to reorder this Day list">
+                            <GripVertical />
+                          </span>
+                        )}
+                        {selecting ? (
+                          <SelectMark checked={o.selection.ids.has(i.id)} />
+                        ) : (
+                          <CheckTask o={o} i={i} p={p} />
+                        )}
+                      </div>
+                      <div className="agendaSummary">
+                        <LinkedTitle item={o.selection.active ? { ...i, url: '' } : i}>
+                          <RowTitle
+                            o={o}
+                            i={i}
+                            placement={p}
+                            onKeyDown={keyFor(i, p)}
+                            selected={selecting ? o.selection.ids.has(i.id) : undefined}
+                          />
+                        </LinkedTitle>
+                        {(showSource ||
+                          (showTags && i.tags.length > 0) ||
+                          (showEstimates && i.estimateMinutes !== undefined) ||
+                          isRoutine(p) ||
+                          p.alert ||
+                          i.due !== null ||
+                          i.checklist.length > 0) && (
+                          <div className="itemMeta" inert={o.selection.active}>
+                            <ChecklistLink i={i} open={() => o.checklist(i)} />
+                            {showSource && <Source o={o} i={i} />}
+                            {showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
+                            {showEstimates && <Estimate i={i} />}
+                            <DayDetails date={date} i={i} entry={p} />
+                          </div>
+                        )}
+                      </div>
+                      <div className="rowTools" inert={o.selection.active}>
+                        <RowAction
+                          busy={o.removalDisabled(p)}
+                          action={'Remove from ' + label}
+                          task={i}
+                          icon={<X />}
+                          onClick={() => o.removeFromRow(i, p)}
                         />
-                      </LinkedTitle>
-                      {(showSource ||
-                        (showTags && i.tags.length > 0) ||
-                        (showEstimates && i.estimateMinutes !== undefined) ||
-                        isRoutine(p) ||
-                        p.alert ||
-                        i.due !== null ||
-                        i.checklist.length > 0) && (
-                        <div className="itemMeta" inert={o.selection.active}>
-                          <ChecklistLink i={i} open={() => o.checklist(i)} />
-                          {showSource && <Source o={o} i={i} />}
-                          {showTags && i.tags.length > 0 && <TaskTags o={o} i={i} />}
-                          {showEstimates && <Estimate i={i} />}
-                          <DayDetails date={date} i={i} entry={p} />
-                        </div>
-                      )}
+                        <MoreActions o={o} i={i} placement={p} />
+                      </div>
                     </div>
-                    <div className="rowTools" inert={o.selection.active}>
-                      <RowAction
-                        busy={o.removalDisabled(p)}
-                        action={'Remove from ' + label}
-                        task={i}
-                        icon={<X />}
-                        onClick={() => o.removeFromRow(i, p)}
-                      />
-                      <MoreActions o={o} i={i} placement={p} />
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+                {!standalone.length && blocks.some(({ i }) => dayEntries.has(i.id)) && (
+                  <p className="muted quietState">All Day list tasks are on the calendar.</p>
+                )}
+                {noTasks && taskFilter.hasTimeSlot === false ? (
+                  <p className="muted quietState">No matching Day tasks without a time slot.</p>
+                ) : (
+                  noTasks &&
+                  (taskFilter.query.trim() || taskFilter.status === 'Done' || doneCount > 0) && (
+                    <p className="muted quietState">
+                      {taskFilter.query.trim()
+                        ? 'No matching tasks'
+                        : taskFilter.status === 'Done'
+                          ? 'No completed tasks'
+                          : 'No open tasks'}
+                    </p>
+                  )
+                )}
               </div>
-              {!standalone.length && blocks.some(({ i }) => dayEntries.has(i.id)) && (
-                <p className="muted quietState">All Day list tasks are on the calendar.</p>
-              )}
-              {noTasks && (taskFilter.query.trim() || taskFilter.status === 'Done' || doneCount > 0) && (
-                <p className="muted quietState">
-                  {taskFilter.query.trim()
-                    ? 'No matching tasks'
-                    : taskFilter.status === 'Done'
-                      ? 'No completed tasks'
-                      : 'No open tasks'}
-                </p>
-              )}
-            </div>
-            {blocks.length > 0 && (
+            )}
+            {(timedOnly || blocks.length > 0) && (
               <div {...agenda}>
                 <header className="row groupTitle">
                   <Clock3 />
@@ -1551,6 +1564,8 @@ export function DayAgenda({
                     <ArrowRight />
                   </button>
                 </header>
+                {timedOnly && filters}
+                {!blocks.length && <p className="muted quietState">No matching sessions or appointments.</p>}
                 {blocks.map(({ i, p }) => (
                   <div
                     key={p.id}

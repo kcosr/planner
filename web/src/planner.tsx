@@ -66,7 +66,7 @@ import { Access } from './access'
 import { SyncButton } from './SyncButton'
 import { KeyboardGuide, PlanningPreferences } from './preferences'
 import { initialNavigation, listName, useNavigation, type Mode } from './navigation'
-import { DisplayRequests, displayPlace, type DisplayTarget } from './display'
+import { DisplayRequests, displayPlace, slotLabel, type DisplayTarget } from './display'
 import { Finder } from './finder'
 import { copyOf, createTasks, duplicateTask } from './bulk'
 import { BulkEntry } from './bulkEntry'
@@ -2385,10 +2385,20 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       ? name(day, { weekday: mobile ? 'short' : 'long', month: mobile ? 'short' : 'long', day: 'numeric' })
       : name(day, { month: 'long', year: 'numeric' })
   const destinations = <Destinations selected={main} choose={(dest) => navigate(dest, true)} />
-  const filtered = activeId !== 'Everything' || !!activeList
+  const slots = main === 'Day' ? dayFilter.hasTimeSlot : undefined
+  const filtered = activeId !== 'Everything' || !!activeList || slots !== undefined
   // Keep a single toolbar row while choosing filters on a phone. Wrapping
   // badges would move the next sidebar target under the owner's finger.
   const drawerBadges = keepSidebar && mobile
+  function viewBadge(label: string, title: string, clear: () => void) {
+    return (
+      <button className="activeView" aria-label={title} title={title} onClick={clear}>
+        <Layers />
+        <span className="clip">{label}</span>
+        <X />
+      </button>
+    )
+  }
   const badges = filtered && (
     <div className="activeFilters">
       {resolved ? (
@@ -2407,19 +2417,14 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           </button>
         </div>
       ) : (
-        activeId !== 'Everything' && (
-          <button
-            className="activeView"
-            aria-label={'Clear saved view · ' + scope.name}
-            title={'Clear saved view · ' + scope.name}
-            onClick={() => chooseView(views[0]!)}
-          >
-            <Layers />
-            <span className="clip">{scope.name}</span>
-            <X />
-          </button>
-        )
+        activeId !== 'Everything' &&
+        viewBadge(scope.name, 'Clear saved view · ' + scope.name, () => chooseView(views[0]!))
       )}
+      {slots !== undefined &&
+        viewBadge(slotLabel(slots), 'Clear time filter · ' + slotLabel(slots), () => {
+          close()
+          setDayFilter({ ...dayFilter, hasTimeSlot: undefined })
+        })}
       {activeList && (
         <button
           className="activeList"

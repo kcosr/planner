@@ -13,6 +13,8 @@ planner call show_on_device '{"device":"Pixel","screen":"day","filter":{"exclude
 planner call show_on_device '{"screen":"day","date":"today","filter":{"lists":["Daily","Holiday Travel"],"tags_none":["errands"]}}'
 planner call show_on_device '{"device":"Desktop","screen":"calendar","date":"tomorrow","mode":"week","list":"Daily"}'
 planner call show_on_device '{"screen":"day","section":"overdue"}'
+planner call show_on_device '{"screen":"day","has_time_slot":true}'
+planner call show_on_device '{"screen":"day","date":"tomorrow","has_time_slot":false,"filter":{"max_estimate_minutes":10}}'
 planner call show_on_device '{"screen":"day","filter":{"max_estimate_minutes":10}}'
 planner call show_on_device '{"screen":"lists","filter":{"no_estimate":true}}'
 planner call show_on_device '{"screen":"lists","view":"Work","tag":"Ops","status":"all"}'
@@ -31,6 +33,8 @@ Use a pairing name or UUID. Omit `device` if only one paired device has Planner 
 | `checklist` | Open the steps inside one task. Supply only `task_id` for the destination. Requires `get_task`. |
 
 Use `get_task` with a unique exact title or search with `list_tasks` to find the task UUID. If the task has no steps, `checklist` opens the editor at **Checklist**. Either destination counts as `opened`. To show a list named “Packing”, use `"screen":"lists","list":"Packing"`.
+
+On Day, set the top-level `has_time_slot` field to `true` for timed sessions and appointments or `false` for Day list tasks without a session on the selected date. Omit it to show both. It works with `list` and either `view` or `filter`. A filtered agenda leaves out planning suggestions, so omit `section`. Clear the **Scheduled** or **No time** badge to restore both sections. This choice belongs to the current Day visit. It creates no saved view. To read those rows, use [the agenda query](queries.md#filter-day-by-time-slot).
 
 For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) or `tomorrow` in Planner’s zone.
 
@@ -288,6 +292,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 15 adds `has_time_slot` to `query_view` and `show_on_device`. Reload browser tabs and update the APK after the server upgrade to use display requests and selection sharing.
 - Catalog version 14 adds estimate conditions to `show_on_device` and saved views. Reads also accept `no_estimate`. Update the server first, reload browser tabs and install the matching APK.
 - Catalog version 13 adds `checklist` to [`show_on_device`](#show-on-my-device). If only this screen is `unavailable`, reload the browser tab or install the matching APK.
 - Catalog version 12 adds [`get_selection`](#read-selected-tasks) and [`move_day_entries`](#move-selected-day-entries). Reload older browser tabs and install the matching APK to share selections and manage the new Custom permission.

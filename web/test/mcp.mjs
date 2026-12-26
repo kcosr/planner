@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 14)
+assert.equal(catalog.version, 15)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
@@ -217,6 +217,13 @@ async function checkQueries(reader, { brief, event, work, atlas, sessions }) {
     'Launch review',
     'Launch brief',
   ])
+  assert.deepEqual(titles(await compare(reader, 'query_view', { ...agenda, has_time_slot: false })), [
+    'Send mockups',
+  ])
+  assert.deepEqual(titles(await compare(reader, 'query_view', { ...agenda, has_time_slot: true })), [
+    'Launch review',
+    'Launch brief',
+  ])
   const results = await compare(reader, 'search', launch)
   assert.deepEqual(ids(results), [brief.id, ...sessions.map((s) => s.id)])
   assert.ok(results.rows.every((row) => row.item_id === brief.id))
@@ -293,6 +300,10 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design, event }
     await planner.call('show_on_device', custom(filter), 'forbidden')
   }
   // A filter using no catalog records needs only display access.
+  for (const has_time_slot of [true, false]) {
+    const slots = { ...day, operation_id: randomUUID(), has_time_slot }
+    assert.equal((await compare(planner, 'show_on_device', slots)).status, 'unavailable')
+  }
   const conditions = custom({ focus: true, recurring: true, overdue: true, due_within_days: 0, no_upcoming: true })
   assert.equal((await compare(planner, 'show_on_device', conditions)).status, 'unavailable')
 

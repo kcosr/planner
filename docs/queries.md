@@ -60,7 +60,20 @@ To match **Day → All** for tomorrow, call `query_view` with `{"layout":"agenda
 
 When the agenda includes a work session, it omits the same task’s untimed row for that date. Each matching session still appears. With `get_day_list`, the agenda also reflects a checked Day routine on that date in the matching session’s `done` value and status filter. The session’s own `schedule.finished` is independent. A session outside the query cannot hide a row. Use `get_day_list` for the complete stored order or `get_calendar` for both kinds of placement.
 
-Omitting `layout` selects tasks. Supplying dates changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
+Omitting `layout` selects tasks. Supplying dates or `has_time_slot` changes that default to agenda. `get_calendar` uses the calendar layout. `find_free_time` considers all timed commitments across every context. It returns the first fit in each free interval, from 09:00 to 17:00 by default. Today it starts no earlier than the next quarter hour. Untimed entries leave time available.
+
+## Filter Day by time slot
+
+Use `has_time_slot` on `query_view` with the agenda layout. The date defaults to today. With a range, Planner checks each date separately.
+
+```sh
+planner call query_view '{"layout":"agenda","date":"today","has_time_slot":true}'
+planner call query_view '{"layout":"agenda","date":"tomorrow","has_time_slot":false,"max_estimate_minutes":10}'
+```
+
+- `true` returns timed work sessions and appointments, ordered by start. Use `"kinds":["session"]` for just the work sessions. Each returned kind requires its collection grant.
+- `false` returns Day list tasks with no work session on that date, in Day order. It needs both `get_day_list` and `list_sessions`. A reminder, an estimate or time booked on another date leaves a task in this group.
+- Omit the field to see both groups. A task without any placement on that date stays out of the agenda. To show the result on a device, use the same top-level field with [`show_on_device`](commands.md#show-on-my-device) and `screen` set to `day`.
 
 ## Find tasks to plan
 

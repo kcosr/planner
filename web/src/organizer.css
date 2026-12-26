@@ -148,11 +148,11 @@
     gap: 4px;
     padding-inline: 6px;
   }
-  /* Move both badges together when toolbar actions crowd the labels. */
-  .topbar:has(.activeView + .activeList) {
+  /* Move filter badges together when toolbar actions crowd the labels. */
+  .topbar:has(.activeView + :is(.activeList, .activeView)) {
     flex-wrap: wrap;
   }
-  .topbar .activeFilters:has(.activeView + .activeList) {
+  .topbar .activeFilters:has(.activeView + :is(.activeList, .activeView)) {
     order: 1;
     flex-basis: 100%;
     padding: 4px 4px 0;
