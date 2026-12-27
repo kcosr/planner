@@ -175,6 +175,22 @@ test('a terminal stream error checks authority, reconnects once with backoff and
   await expect(page.locator('.listTitle')).toHaveText('After reconnect')
 })
 
+test('a capitalization-only tag rename keeps an open draft savable', async ({ page, planner }) => {
+  const tag = await planner.op('create_tag', { name: 'work' })
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Report', tags: [tag.id] })
+  await page.locator('.listTitle').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Title', { exact: true }).fill('Edited')
+  await planner.op('rename_tag', { id: tag.id, expected_revision: tag.revision, name: 'Work' })
+  await expect(page.locator('.entries .tagLink')).toHaveText('#Work')
+  await button(page, 'Save').click()
+  await expect(dialog).toHaveCount(0)
+  const state = await planner.state()
+  expect(state.tags).toMatchObject([{ id: tag.id, name: 'Work' }])
+  expect(state.items[0]).toMatchObject({ title: 'Edited', tags: [tag.id] })
+})
+
 test('saving a task after a remote tag rename never recreates the old tag', async ({ page, planner }) => {
   const label = await planner.op('create_tag', { name: 'followup' })
   const list_id = (await planner.state()).lists[0].id
@@ -188,10 +204,12 @@ test('saving a task after a remote tag rename never recreates the old tag', asyn
   await response
   await expect(page.locator('.entries')).toContainText('Important')
   const save = dialog.getByRole('button', { name: 'Save', exact: true })
-  await expect(dialog.getByRole('alert')).toContainText('A selected tag changed')
+  await expect(dialog.getByRole('alert')).toContainText('Remove #followup')
   await expect(save).toBeDisabled()
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Edited')
-  await dialog.getByLabel('Tags', { exact: true }).fill('Important')
+  await button(page, 'Remove #followup').click()
+  await button(page, 'Add tag').click()
+  await dialog.getByRole('button', { name: '#Important', exact: true }).click()
   await save.click()
   await expect(dialog).toHaveCount(0)
   const state = await planner.state()

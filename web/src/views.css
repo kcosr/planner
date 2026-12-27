@@ -19,7 +19,7 @@
   padding: 2px;
 }
 .viewChoices button,
-.viewGroup .addRule {
+:is(.viewGroup, .itemTags) .addRule {
   gap: 5px;
   font-size: 13px;
   padding: 6px 9px;
@@ -29,7 +29,7 @@
   overflow-wrap: anywhere;
 }
 .viewChoices button svg.lucide,
-.viewGroup .addRule svg.lucide {
+:is(.viewGroup, .itemTags) .addRule svg.lucide {
   width: 14px;
   height: 14px;
 }
@@ -50,7 +50,7 @@
   display: inline;
   margin-left: 4px;
 }
-.viewGroup .addRule {
+:is(.viewGroup, .itemTags) .addRule {
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -60,6 +60,26 @@
 }
 .viewGroup .tagPicker {
   padding: var(--spacing) 2px;
+}
+.itemTags {
+  scroll-margin-block: 64px 80px;
+}
+.itemTags .newTag {
+  color: var(--accent);
+}
+.itemTags .viewChoices button {
+  scroll-margin-block: 2px;
+  min-height: 40px;
+  white-space: normal;
+}
+.itemTags [aria-pressed='false'] svg {
+  color: var(--sub);
+}
+.itemTags .ruleTag {
+  border-color: transparent;
+}
+.itemTags .viewChoices svg {
+  flex-shrink: 0;
 }
 .conditionGrid {
   display: grid;

@@ -40,6 +40,7 @@ Expand **Overdue**, **Due today** or **Missed** to review suggested work. You ca
 - **Sort.** Tap the arrows beside **Filter tasks** to sort by due date, title, star or creation date. Tap the sort name to reverse it or **×** to return to [manual order](time.md#sort-lists-temporarily).
 - **Manage steps.** Choose **⋯ → Add checklist**. Press **Enter** for another step or paste a list. Drag the grip or tap it for move choices. Tap a count such as **2/5** to check off steps directly. Checking every step leaves the task open.
 - **Estimate effort.** Tap the timer in Lists or Day. Enter minutes or use a preset. **Clear** removes the estimate and advances to the next task. **Save** applies the edits together. One Undo reverses them. Changing an estimate leaves booked times alone.
+- **Tag a task or appointment.** Open the item and choose **More options → Tags → Add tag**. Tap existing tags or type a name and choose **Create**. Press Enter to add several names separated by commas. Use **×** to remove a tag from this item. Save the item to keep your changes.
 - **Act on a group.** Hold a task on a phone, choose **⋯ → Select tasks** or press **X**. Select the other rows, then plan, move, tag or complete them together. [Work with a selection](time.md#add-or-change-several-tasks)
 - **Make a copy.** Choose **⋯ → Duplicate task**. The copy starts open, with unchecked steps. Choose **Include schedule details** to keep its deadline and upcoming plans. [What a copy keeps](time.md#duplicate-a-task)
 
