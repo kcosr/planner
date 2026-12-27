@@ -16,6 +16,7 @@ fi
 node --version
 npm --version
 rustc --version
+node --test scripts/release.test.mjs
 scripts/build "--$profile"
 target_dir=$(cargo metadata --format-version=1 --locked --no-deps | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")
 export PLANNER_BINARY="$target_dir/$profile/planner"
@@ -29,6 +30,7 @@ export PLANNER_BRIDGE="$offline_target/debug/examples/bridge"
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked "${flags[@]}"
 npm run format:check --prefix web
+web/node_modules/.bin/prettier --config web/.prettierrc.json --check scripts/release*.mjs
 npm test --prefix web
 node web/test/docs.mjs
 npm run test:browser --prefix web -- --workers=2

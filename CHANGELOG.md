@@ -1,0 +1,27 @@
+# Changelog
+
+Changes since the first Planner builds are grouped here. See the [release guide](docs/release.md) for how versions are assigned.
+
+## [Unreleased]
+
+### Upgrade notes
+
+- [Back up the plan and update the server](docs/server.md) before reloading browser tabs or installing the matching [Android app](docs/android.md). Saved time-slot filters require sync protocol 8. Device display and selection sharing require display version 5. Older servers cannot read the new saved views. Keep the backup. [#14](https://github.com/kcosr/planner/pull/14)
+
+### Added
+
+- Organize tasks in Lists, plan a day and book work sessions alongside appointments. Use reminders, recurring deadlines, checklists and bulk actions. Review missed work and plan it again. [#1](https://github.com/kcosr/planner/pull/1) [#2](https://github.com/kcosr/planner/pull/2)
+- Work offline on Android and switch between Home and Tailscale without pairing twice. [#4](https://github.com/kcosr/planner/pull/4) [#7](https://github.com/kcosr/planner/pull/7)
+- Ask an authorized agent to open a view or checklist on a device, share a selection or move Day entries together. [#3](https://github.com/kcosr/planner/pull/3) [#9](https://github.com/kcosr/planner/pull/9) [#11](https://github.com/kcosr/planner/pull/11)
+- Enter estimates for several tasks in Lists or Day and save them with one Undo. Filter by estimate, missing estimate or time slot in saved views, temporary filters and agent queries. [#6](https://github.com/kcosr/planner/pull/6) [#12](https://github.com/kcosr/planner/pull/12) [#14](https://github.com/kcosr/planner/pull/14)
+
+### Changed
+
+- Keep the sidebar open across selections on a device and move tasks to the top or bottom from their menu. [#10](https://github.com/kcosr/planner/pull/10) [#11](https://github.com/kcosr/planner/pull/11)
+- Calendar expands short time slots for readability. Both shows booked tasks once. Checking a session also finishes its same-day routine and leaves other sessions open. [#14](https://github.com/kcosr/planner/pull/14)
+- Track the server, web client, offline library and Android app under one product version.
+
+### Fixed
+
+- Scrolling a single day keeps the selected date. Switching screens through an agent keeps the active tab highlighted. [#5](https://github.com/kcosr/planner/pull/5) [#13](https://github.com/kcosr/planner/pull/13)
+- Reordering a recurring Day entry preserves the series. [#8](https://github.com/kcosr/planner/pull/8)

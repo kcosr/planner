@@ -1,6 +1,6 @@
 {
   "name": "planner-web",
-  "version": "0.1.0",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "packageManager": "npm@11.16.0",
@@ -11,7 +11,7 @@
     "dev": "vite build --watch",
     "check:workbench": "node src/workbench/verify-vendor.mjs",
     "build": "npm run check:workbench && npm run typecheck && vite build",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "node ../scripts/release.mjs check && tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts",
     "test:browser": "playwright test",
     "format": "prettier --write src test *.ts *.json index.html",

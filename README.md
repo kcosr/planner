@@ -68,6 +68,10 @@ target/release/planner schema
 
 [Android app](docs/android.md) · [Themes](docs/appearance.md) · [Tool schemas](docs/tools.json) · [Search and queries](docs/queries.md) · [Write operations](docs/commands.md) · [Time and reminders](docs/time.md) · [Product requirements](DESIGN.md)
 
+## Versions and releases
+
+See the [changelog](CHANGELOG.md) for changes and upgrade notes. The [release guide](docs/release.md) covers version checks, release PRs, tagging and builds.
+
 ## Verify changes
 
 Run `npm ci --prefix web` and `(cd web && npx playwright install chromium)` to set up the browser tests. Use `scripts/verify` for the embedded app, Rust tests, Chromium, MCP client and documentation checks. Use `scripts/verify --release` to test optimized binaries and include the [Android build and live service tests](docs/android.md#build-and-verify). The latter requires JDK 21, Android SDK 36, NDK 29 and the Rust Android targets listed in the guide. Use `PLANNER_GRADLE_OFFLINE=1` when Gradle dependencies are cached. Instrumentation runs separately on a disposable emulator.
