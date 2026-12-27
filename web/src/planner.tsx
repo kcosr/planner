@@ -15,7 +15,7 @@ import {
   type Destination,
 } from './organizer'
 import { ChecklistDialog } from './checklistField'
-import { nameKey, shortcuts } from './catalogNames'
+import { nameKey, shortcuts, tagKey } from './catalogNames'
 import type { DuplicateActions } from './duplicateLink'
 import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
 import { useAndroidShare } from './androidShare'
@@ -230,7 +230,7 @@ function destinationChanged(i: Item, before: Catalog, after: Catalog) {
   const selected = tags(before)
   const current = tags(after)
   return i.tags.some((name) => {
-    const key = nameKey(name.trim().replace(/^#/, ''))
+    const key = tagKey(name)
     return selected.get(key) !== current.get(key)
   })
 }
@@ -980,11 +980,21 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     // Renames can leave the item revision unchanged. Block a stale name
     // still in this request, but allow the owner to correct it in the form.
     const opened = edit?.item ?? menu?.i
+    const currentTags = new Set(existing?.tags.map(tagKey))
+    const chosenTags = new Set(i.tags.map(tagKey))
+    function staleTag(name: string) {
+      const key = tagKey(name)
+      if (currentTags.has(key) || !chosenTags.has(key)) return false
+      // After a rename another tag can take the original name. Only accept
+      // it when the owner explicitly picked that replacement in this draft.
+      const draft = editor.current
+      const selected = draft?.item?.id === i.id && draft.tagIds?.get(key)
+      return !selected || !selectedCatalog.tags.some((t) => t.id === selected && tagKey(t.name) === key)
+    }
     const renamed =
       existing &&
       opened?.id === i.id &&
-      ((opened.list !== existing.list && i.list === opened.list) ||
-        opened.tags.some((tag) => !existing.tags.includes(tag) && i.tags.includes(tag)))
+      ((opened.list !== existing.list && i.list === opened.list) || opened.tags.some(staleTag))
     if (renamed || i.revision !== existing?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
     let next = library

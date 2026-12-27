@@ -209,7 +209,7 @@ test('unpinning URL elsewhere keeps an incomplete address visible and editable',
     await control(other, 'Unpin URL').click()
     // Wait for a subsequent layout update to reach the editing window.
     await control(other, 'Pin Tags').click()
-    await expect(dialog(page).getByLabel('Tags', { exact: true })).toBeVisible()
+    await expect(control(page, 'Add tag')).toBeVisible()
     await expect(url).toHaveValue('https://')
     await expect(url).toBeFocused()
     await expect(dialog(page).getByText(/Enter a web address/)).toBeVisible()

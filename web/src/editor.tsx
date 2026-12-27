@@ -36,7 +36,8 @@ import { ItemLink, LinkedTitle } from './itemLink'
 import { joinNote, trimUrl, webLink } from './links'
 import { useFormDraft, useLibrary, type FormDraft } from './store'
 import { estimateChoices, validMinutes } from './estimates'
-import { nameKey } from './catalogNames'
+import { tagKey } from './catalogNames'
+import { ItemTags } from './itemTags'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
 import type { SaveOptions } from './records'
 import { useKeptLists } from './keepOnList'
@@ -300,7 +301,10 @@ function resumeChanges(sent: Item, draft: Item, saved: Item) {
   return { ...saved, ...later }
 }
 
-const tagKey = (tag: string) => nameKey(tag.trim().replace(/^#/, ''))
+// Tag order is incidental. Toggling a tag twice must still match a pending Add.
+function draftValue(item: Item) {
+  return JSON.stringify({ ...item, tags: [...item.tags].sort() })
+}
 
 // Keep a proposed session within the chosen day, including late grid slots.
 function estimatedSlot(start: number, minutes: number) {
@@ -309,6 +313,7 @@ function estimatedSlot(start: number, minutes: number) {
 
 export type EditorDraft = FormDraft & {
   item?: Item
+  tagIds?: ReadonlyMap<string, string | undefined>
   resume?: (sent: Item, saved: Item) => boolean
 }
 type Props = {
@@ -412,6 +417,12 @@ export function Details({
   const bind = (values: string[], previous?: Map<string, string | undefined>) =>
     new Map(values.map(tagKey).map((key) => [key, previous?.has(key) ? previous.get(key) : labels.get(key)?.id]))
   const [tagIds, bindTags] = useState(() => bind(draft.tags))
+  const [tagSearch, searchTags] = useState<string | null>(null)
+  const tagOpener = useRef<HTMLButtonElement>(null)
+  function closeTags() {
+    searchTags(null)
+    tagOpener.current?.focus()
+  }
   const keptLists = useKeptLists()
   const [draftPlan, pick] = useState(selected)
   const [anotherDay, chooseDay] = useState<string | null>(null)
@@ -459,8 +470,8 @@ export function Details({
       ? String(i.estimateMinutes)
       : undefined)
   const invalidEstimate = !existingMode && !i.event && custom !== undefined && !validMinutes(+custom)
-  const draftKey = JSON.stringify(draft)
-  const edited = invalidEstimate || history.changed || JSON.stringify(initial) !== draftKey
+  const draftKey = draftValue(draft)
+  const edited = invalidEstimate || history.changed || draftValue(initial) !== draftKey
   // Shortcuts such as Unschedule can save from the editor or a nested dialog.
   // Capture the same draft for every path that can close this editor.
   // Undoing a typing change before pressing Add again is still the same
@@ -470,7 +481,8 @@ export function Details({
     invalidEstimate,
     JSON.stringify(correction),
     listId,
-    JSON.stringify([...tagIds]),
+    JSON.stringify([...tagIds.keys()].sort().map((key) => [key, tagIds.get(key)])),
+    tagSearch?.trim() || '',
     existingMode,
     JSON.stringify(selection),
     fresh && settings.addToTop,
@@ -484,6 +496,7 @@ export function Details({
     ...guard,
     current: () => guard.current() && duplicateLinks.canClose(),
     item: history.item,
+    tagIds,
     resume(sent, saved) {
       // Replay only edits made after the submission. In particular a shortcut
       // can move the plan without ever changing the original editor draft.
@@ -529,11 +542,13 @@ export function Details({
   const dayTaken = !daily && p && !!dayEntry(schedule, p.day)
   const extraDay = anotherDay ? inputDay(anotherDay) : undefined
   const taken = extraDay !== undefined && !!dayEntry(schedule, extraDay)
-  const typed = new Map(i.tags.map((tag) => [tagKey(tag), tag.trim().replace(/^#/, '').toLowerCase()]))
-  const tagKeys = [...typed.keys()].filter(Boolean)
-  const tags = tagKeys.map((key) => labels.get(key)?.name ?? typed.get(key)!)
-  const staleTag =
-    !existingMode && tagKeys.some((key) => tagIds.get(key) && tagIds.get(key) !== labels.get(key)?.id)
+  const tagKeys = i.tags.map(tagKey)
+  const staleTag = existingMode
+    ? undefined
+    : i.tags.find((_, index) => {
+        const key = tagKeys[index]
+        return tagIds.get(key) && tagIds.get(key) !== labels.get(key)?.id
+      })
   const needsTag =
     !existingMode &&
     chooseTags &&
@@ -584,10 +599,7 @@ export function Details({
     guard.unconfirmed ||
     !!duplicateLinks.warning ||
     (touched &&
-      (suggestTime === undefined ||
-        invalidEstimate ||
-        history.changed ||
-        JSON.stringify(proposal) !== JSON.stringify(draft)))
+      (suggestTime === undefined || invalidEstimate || history.changed || draftValue(proposal) !== draftKey))
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -684,10 +696,10 @@ export function Details({
   useLayoutEffect(() => {
     if (expanded) return
     const missing = (['list', 'tags'] as const).filter(
-      (field) => !extra.includes(field) && (field === 'list' ? needsList : staleTag),
+      (field) => !extra.includes(field) && (field === 'list' ? needsList : staleTag || tagSearch !== null),
     )
     if (missing.length) reveal([...extra, ...missing])
-  }, [needsList, staleTag, expanded, extra])
+  }, [needsList, staleTag, tagSearch, expanded, extra])
   const link = webLink(i.url)
   const invalidUrl = !!i.url && !link
   // A shared layout can unpin this input mid-edit. Keep it open through
@@ -706,7 +718,7 @@ export function Details({
   useLayoutEffect(() => {
     if (invalidDeadline && !expanded && !extra.includes('deadline')) reveal([...extra, 'deadline'])
   }, [invalidDeadline, expanded, extra])
-  const hiddenNotice = hasTarget && !needsTag && !needsList && hiddenHere?.({ ...i, tags })
+  const hiddenNotice = hasTarget && !needsTag && !needsList && hiddenHere?.(i)
   const canSave =
     hasTarget &&
     !!i.title.trim() &&
@@ -715,6 +727,7 @@ export function Details({
     !emptyStep &&
     !invalidDeadline &&
     !invalidEstimate &&
+    !tagSearch?.trim() &&
     !staleTag &&
     !needsTag &&
     !needsList
@@ -723,9 +736,7 @@ export function Details({
     if (!canSubmit) return
     if (guard.retryUnchanged()) return
     let value =
-      quick || existingMode
-        ? i
-        : { ...i, title: i.title.trim(), tags, checklist: tidy(i.checklist, item.checklist) }
+      quick || existingMode ? i : { ...i, title: i.title.trim(), checklist: tidy(i.checklist, item.checklist) }
     let target = p
     if (fresh) {
       // IDs in the form are placeholders. Each distinct Add needs its own
@@ -1280,17 +1291,15 @@ export function Details({
         </div>
       ),
       tags: (
-        <label>
-          Tags
-          <input
-            aria-label="Tags"
-            placeholder="design, launch"
-            value={i.tags.join(',')}
-            onChange={(e) => patch({ tags: e.target.value.split(',') })}
-          />
-          <small>Separate with commas. Stays in {i.list}.</small>
-          {staleTag && <small role="alert">A selected tag changed elsewhere. Remove it and enter it again.</small>}
-        </label>
+        <ItemTags
+          tags={i.tags}
+          labels={labels}
+          search={tagSearch}
+          find={searchTags}
+          opener={tagOpener}
+          change={(tags) => patch({ tags })}
+          stale={staleTag}
+        />
       ),
       notes: <Note value={i.notes ?? ''} change={(notes) => patch({ notes })} editing={shared} />,
       checklist: (
@@ -1359,6 +1368,7 @@ export function Details({
       <Dialog
         title={title}
         close={dismiss}
+        onBack={tagSearch !== null ? closeTags : dismiss}
         headerAction={
           sessionActions &&
           compact &&
@@ -1396,7 +1406,14 @@ export function Details({
                 Task
               </button>
               {freshPlacement && (
-                <button type="button" aria-pressed={existingMode} onClick={() => choose(true)}>
+                <button
+                  type="button"
+                  aria-pressed={existingMode}
+                  onClick={() => {
+                    searchTags(null)
+                    choose(true)
+                  }}
+                >
                   Existing task
                 </button>
               )}
@@ -1536,7 +1553,14 @@ export function Details({
                 )}
                 {(!existingMode || hidden.length > 0) && (
                   <div className="row fieldLinks">
-                    <button type="button" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() => {
+                        if (expanded && hidden.includes('tags')) searchTags(null)
+                        expand(!expanded)
+                      }}
+                    >
                       {expanded ? <ChevronUp /> : <ChevronDown />}
                       {expanded ? 'Fewer options' : 'More options'}
                     </button>

@@ -1,4 +1,4 @@
-import { nameKey } from './catalogNames.ts'
+import { tagKey, tagName } from './catalogNames.ts'
 import { compareIds, type Batch, type Build, type RawItem, type Snapshot, type Step } from './records.ts'
 import {
   at,
@@ -60,8 +60,6 @@ export function moveTasks(tasks: Item[], list_id: string): Build {
   }
 }
 
-export const tagName = (text: string) => text.trim().replace(/^#/, '').trim()
-export const tagKey = (text: string) => nameKey(tagName(text))
 export type NewTag = { id: string; name: string }
 /** Tags are chosen by ID. Only one typed here as new is ever created. */
 export function tagTasks(

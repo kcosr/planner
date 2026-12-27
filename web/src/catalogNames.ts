@@ -30,6 +30,8 @@ export function foldText(text: string) {
     .normalize()
 }
 export const nameKey = (name: string) => foldText(name.trim())
+export const tagName = (text: string) => text.trim().replace(/^#/, '').trim()
+export const tagKey = (text: string) => nameKey(tagName(text))
 const reserved = new Set([...shortcuts, ...builtInViews.map((v) => v.name)].map(nameKey))
 
 export function nameIssue(

@@ -2,17 +2,9 @@ import { useId, useState, type ReactNode } from 'react'
 import { Plus } from 'lucide-react'
 import { Dialog } from './app/ui'
 import { useAttempt, type Sent } from './attempt'
-import {
-  finishedAs,
-  finishTasks,
-  moveTasks,
-  selectionStatus,
-  tagKey,
-  tagName,
-  tagTasks,
-  type NewTag,
-} from './bulk'
+import { finishedAs, finishTasks, moveTasks, selectionStatus, tagTasks, type NewTag } from './bulk'
 import { datedLabel, dateLabel, dayEntry, iso, readClock, today, uid, type Entry, type Item } from './calendar'
+import { tagKey, tagName } from './catalogNames'
 import { recorded } from './deadlines'
 import { usePreferences } from './preferences'
 import type { SaveOptions } from './records'
