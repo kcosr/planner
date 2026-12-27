@@ -4,6 +4,8 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Upgrade notes
 
 - [Back up the plan and update the server](docs/server.md) before reloading browser tabs or installing the matching [Android app](docs/android.md). Saved time-slot filters require sync protocol 8. Device display and selection sharing require display version 5. Older servers cannot read the new saved views. Keep the backup. [#14](https://github.com/kcosr/planner/pull/14)
