@@ -6,6 +6,7 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 
 ### Added
 
+- Star or unstar tasks while editing estimates in Lists and Day. Focus changes save immediately and survive discarding the minutes.
 - Pick existing tags or enter new ones while editing a task or appointment. Select several at once and save them with the item. New tags keep the capitalization you type. [#18](https://github.com/kcosr/planner/pull/18)
 
 ## [0.4.0] - 2026-12-27

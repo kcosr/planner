@@ -23,6 +23,7 @@ export type Alarm = {
 }
 type Schedule = { alarm_seq: number; enabled: boolean; through: number; alarms: Alarm[] }
 type Fault = { message: string; retry?: () => void; preference?: { key: string; previous: unknown } }
+type FocusEdit = { id: string; starred: boolean }
 type State = {
   status: 'loading' | 'ready' | 'unpaired' | 'error'
   library: Library
@@ -32,6 +33,8 @@ type State = {
   alarmFault?: Fault
   selectionWarning: boolean
   busy: boolean
+  focusEdits: readonly FocusEdit[]
+  focusNotice: string
   offline: boolean
   updated: boolean
   canUndo: boolean
@@ -47,6 +50,8 @@ const initial: State = {
   selectionWarning: false,
   alarmFault: undefined,
   busy: false,
+  focusEdits: [],
+  focusNotice: '',
   offline: false,
   updated: false,
   canUndo: false,
@@ -528,10 +533,18 @@ async function write(action: Action, data: Record<string, unknown>): Promise<Rec
 async function change(
   action: Action,
   body: Record<string, unknown>,
-  { allowLate, conflict, attempt }: Pick<SaveOptions, 'allowLate' | 'conflict' | 'attempt'> = {},
+  {
+    allowLate,
+    conflict,
+    attempt,
+    focusEdit,
+  }: Pick<SaveOptions, 'allowLate' | 'conflict' | 'attempt'> & { focusEdit?: FocusEdit } = {},
   retry: () => void = () => void change(action, body),
 ): Promise<Receipt | Exclude<SaveOutcome, 'saved'> | 'ignored'> {
-  if (state.updated || state.busy || state.status !== 'ready') return 'ignored'
+  // Hold busy across the whole queue. Quick Add and checklist saves start
+  // as soon as the store is idle, even if the estimates editor has closed.
+  const ownsQueue = focusEdit !== undefined && focusEdit === state.focusEdits[0]
+  if (state.updated || (state.busy && !ownsQueue) || state.status !== 'ready') return 'ignored'
   const current = epoch
   emit({ busy: true, fault: undefined })
   try {
@@ -595,9 +608,68 @@ async function change(
     else fail(e, final ? undefined : retry)
     return final ? 'rejected' : 'unknown'
   } finally {
-    if (current === epoch) emit({ busy: false })
+    if (current === epoch && !ownsQueue) emit({ busy: false })
   }
 }
+// A star is a live task action. Keep rapid taps in order even after the
+// estimates editor closes, without ever including the draft minutes.
+export function toggleEstimateFocus(id: string) {
+  const task = feed.byId.get(id)
+  const queue = state.focusEdits
+  if (!task || task.event || state.status !== 'ready' || state.updated || (state.busy && !queue.length)) return
+  const starred = !(queue.findLast((edit) => edit.id === id)?.starred ?? task.focus)
+  emit({ busy: true, focusEdits: [...queue, { id, starred }], focusNotice: '' })
+  if (!queue.length) void writeFocus()
+}
+
+async function writeFocus(retryBody?: Record<string, unknown>) {
+  const current = epoch
+  const focusEdit = state.focusEdits[0]
+  const { id, starred } = focusEdit
+  // A preceding star may have advanced this same task's revision.
+  const task = feed.byId.get(id)
+  if (!task && !retryBody) {
+    emit({
+      busy: false,
+      focusEdits: [],
+      fault: { message: 'A task was deleted. Check your remaining Focus changes.' },
+    })
+    return
+  }
+  const body = retryBody ?? {
+    operation_id: uid(),
+    guard: [],
+    steps: [{ name: 'set_starred', arguments: { id, expected_revision: task!.revision, starred } }],
+  }
+  // A lost reply must replay the same request before continuing later taps.
+  let remaining = state.focusEdits
+  const result = await change('batch', body, { focusEdit }, () => {
+    if (current !== epoch || state.busy || state.focusEdits.length) return
+    emit({ busy: true, focusEdits: remaining, focusNotice: '' })
+    void writeFocus(body)
+  })
+  if (current !== epoch) return
+  remaining = state.focusEdits
+  if (typeof result !== 'object') {
+    const fault = state.fault ?? { message: 'Could not save the Focus change. Try again.' }
+    emit({
+      busy: false,
+      focusEdits: [],
+      fault:
+        remaining.length > 1
+          ? { ...fault, message: 'Some Focus changes could not be saved. ' + fault.message }
+          : fault,
+    })
+    return
+  }
+  const latest = feed.byId.get(id)
+  const confirmed = latest && feed.raw.seq >= result.seq ? latest.focus : starred
+  const focusNotice = latest ? latest.title + (confirmed ? ' added to Focus' : ' removed from Focus') : ''
+  const next = remaining.slice(1)
+  emit({ busy: next.length > 0, focusEdits: next, focusNotice })
+  if (next.length) void writeFocus()
+}
+
 export function useLibrary() {
   const { library, busy, canUndo } = useStore()
   const { raw: base, byId } = feed

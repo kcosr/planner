@@ -2743,8 +2743,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           {estimates && (
             <QuickEstimates
               scope={estimates}
-              items={items}
-              busy={busy}
               back={estimateBack}
               close={() => setEstimates(undefined)}
               save={saveDraft}

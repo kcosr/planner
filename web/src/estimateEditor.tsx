@@ -16,6 +16,9 @@ type Props = {
   changed: number
   values: ReadonlyMap<string, string>
   change: (id: string, value: string) => void
+  starred: (id: string) => boolean | undefined
+  toggleStar: (id: string) => void
+  starring: boolean
   save: () => void
   cancel: () => void
   busy: boolean
@@ -48,17 +51,20 @@ const EstimateRow = memo(function EstimateRow({
   selected,
   last,
   text,
+  focus,
+  toggleStar,
   locked,
   select,
   change,
   problem,
   resolve,
 }: Entry &
-  Pick<Props, 'change' | 'showSource'> & {
+  Pick<Props, 'change' | 'showSource' | 'toggleStar'> & {
     repeat: boolean
     selected: boolean
     last: boolean
     text: string
+    focus?: boolean
     locked: boolean
     select: (id: string) => void
     problem?: string
@@ -79,7 +85,7 @@ const EstimateRow = memo(function EstimateRow({
       {i.event && <Users />}
       <div className="grow" onClick={i.event || locked || repeat ? undefined : choose}>
         <div className="estimateName">
-          {i.focus && <Star fill="currentColor" />}
+          {i.event && focus && <Star fill="currentColor" />}
           {i.done ? <s>{i.title}</s> : i.title}
         </div>
         <div className="estimateMeta row wrap">
@@ -98,6 +104,24 @@ const EstimateRow = memo(function EstimateRow({
           </small>
         )}
       </div>
+      {!i.event && (
+        <IconButton
+          className="icon estimateStar"
+          label={'Focus · ' + i.title}
+          title={
+            (focus ? 'Remove from Focus' : 'Add to Focus') +
+            ' · Saves immediately' +
+            (repeat ? '' : ' · Alt+Enter')
+          }
+          aria-pressed={!!focus}
+          aria-keyshortcuts={repeat ? undefined : 'Alt+Enter'}
+          tabIndex={-1}
+          disabled={locked || focus === undefined}
+          onClick={() => toggleStar(id)}
+        >
+          <Star fill={focus ? 'currentColor' : 'none'} />
+        </IconButton>
+      )}
       {i.event ? (
         <small>Appointment</small>
       ) : repeat ? (
@@ -152,6 +176,9 @@ export function EstimateEditor({
   changed,
   values,
   change,
+  starred,
+  toggleStar,
+  starring,
   save,
   cancel,
   busy,
@@ -178,8 +205,9 @@ export function EstimateEditor({
   const minutes = validEstimate(activeText) ? Number(activeText) : undefined
   const last = tasks.at(-1)!.id
   const end = active === last
+  // A star write occupies the store, but typing and presets can continue.
   const locked = busy || retry
-  const canSave = !busy && (retry || (changed > 0 && !invalid.length))
+  const canSave = !busy && !starring && (retry || (changed > 0 && !invalid.length))
   const editor = useRef<HTMLElement>(null)
   const pane = useRef<HTMLDivElement>(null)
   const touch = useRef(false)
@@ -247,6 +275,11 @@ export function EstimateEditor({
       tabIndex={-1}
       onPointerDownCapture={(e) => {
         touch.current = e.pointerType !== 'mouse'
+        if (e.target instanceof Element && e.target.closest('.estimateStar')) {
+          // Keep the active input, its selection and the phone keyboard as they are.
+          e.preventDefault()
+          return
+        }
         // Android can keep the text selection menu floating over the
         // next row after a selected input loses focus.
         const input = field(active)
@@ -258,6 +291,9 @@ export function EstimateEditor({
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault()
           if (canSave) save()
+        } else if (e.target instanceof HTMLInputElement && e.altKey && e.key === 'Enter') {
+          e.preventDefault()
+          if (!e.repeat && !locked) toggleStar(active)
         } else if (e.target instanceof HTMLInputElement && ['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
           e.preventDefault()
           step(e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey) ? -1 : 1, true)
@@ -276,6 +312,7 @@ export function EstimateEditor({
             className="primary"
             aria-label={retry ? 'Retry save' : 'Save'}
             disabled={!canSave}
+            data-waiting={starring && changed > 0 && !invalid.length}
             onClick={save}
           >
             {retry ? 'Retry save' : changed ? 'Save (' + changed + ')' : 'Save'}
@@ -325,6 +362,8 @@ export function EstimateEditor({
                     selected={!repeat && i.id === active}
                     last={last === i.id}
                     text={values.get(i.id) ?? ''}
+                    focus={starred(i.id)}
+                    toggleStar={toggleStar}
                     locked={locked}
                     select={select}
                     change={change}
