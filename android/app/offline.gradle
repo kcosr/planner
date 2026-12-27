@@ -7,6 +7,10 @@ def ui = tasks.register('bundlePlanner') {
     inputs.files(fileTree(new File(checkout, 'web')) {
         include 'src/**', 'public/**', '*.ts', '*.json', 'index.html', '.npmrc'
     })
+    // The web typecheck verifies the product version and changelog across all clients.
+    inputs.files(fileTree(checkout) {
+        include 'CHANGELOG.md', 'scripts/release*.mjs', 'Cargo.*', 'offline/Cargo.*', 'android/app/build.gradle'
+    })
     outputs.dir(bundle)
     doLast {
         def offline = gradle.startParameter.offline

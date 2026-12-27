@@ -30,6 +30,12 @@ function collect(file) {
   function walk(node) {
     if (node.type === 'heading') ids.add(slugger.slug(toString(node)))
     if (node.url != null && !/^[a-z][a-z0-9+.-]*:/i.test(node.url)) links.push([file, node.url])
+    // The README uses HTML for its navigation, theme-aware calendar and phone screenshots.
+    if (file === join(root, 'README.md') && node.type === 'html') {
+      for (const [, url] of node.value.matchAll(/\b(?:href|src|srcset)="([^"]+)"/g)) {
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) links.push([file, url])
+      }
+    }
     if (node.type === 'code' && node.lang === 'json') JSON.parse(node.value)
     for (const child of node.children ?? []) walk(child)
   }

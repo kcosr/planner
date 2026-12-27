@@ -8,3 +8,12 @@
 /web/playwright-report/
 /web/test-results/
 .env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.key
+*.pem
+*.apk
+*.aab
