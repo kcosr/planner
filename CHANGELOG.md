@@ -20,7 +20,7 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 - Keep the sidebar open across selections on a device and move tasks to the top or bottom from their menu. [#10](https://github.com/kcosr/planner/pull/10) [#11](https://github.com/kcosr/planner/pull/11)
 - Calendar expands short time slots for readability. Both shows booked tasks once. Checking a session also finishes its same-day routine and leaves other sessions open. [#14](https://github.com/kcosr/planner/pull/14)
 - Track the server, web client, offline library and Android app under one product version. [#15](https://github.com/kcosr/planner/pull/15)
-- Check Rust, web and Android dependencies for security advisories before releasing. Update bundled SQLite, Vite and the Android build tools.
+- Check Rust, web and Android dependencies for security advisories before releasing. Update bundled SQLite, Vite and the Android build tools. [#16](https://github.com/kcosr/planner/pull/16)
 
 ### Fixed
 
