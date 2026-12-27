@@ -2,9 +2,9 @@
 
 [Requirements](../DESIGN.md) · [Interactive prototype](Planner.html) · [MCP and views](mcp.md) · [Settings](../DESIGN.md#settings)
 
-**20 December 2026 · Recommendations before implementation.** Neon, Claude Opus and three independent reviewers examined the product flows, architecture and Android design. The observations below describe the mockup. The [workstream scope](../DESIGN.md#workstream-scope) records subsequent decisions, including Kevin’s addition of the theme builder as the final milestone. The later idea of displaying a view across devices came up during the review and is discussed [separately](mcp.md#show-a-view-on-connected-devices).
+**20 December 2026 · Recommendations before implementation.** Five reviewers examined the product flows, architecture and Android design. The observations below describe the mockup. The [workstream scope](../DESIGN.md#workstream-scope) records subsequent decisions, including the addition of the theme builder as the final milestone. The later idea of displaying a view across devices came up during the review and is discussed [separately](mcp.md#show-a-view-on-connected-devices).
 
-**Keep the stack and the three main views.** Rust, Tokio, Axum, SQLx with SQLite, rmcp and an embedded React 19, TypeScript and Vite client fit a personal service. Keep the Pages controls and styling. Lists owns the backlog. Today and Calendar show references to those tasks. Retain the independent Day list and empty-hour controls. The most important work is defining how one action behaves everywhere.
+**Keep the stack and the three main views.** Rust, Tokio, Axum, SQLx with SQLite, rmcp and an embedded React 19, TypeScript and Vite client fit a personal service. Keep the shared controls and styling. Lists owns the backlog. Today and Calendar show references to those tasks. Retain the independent Day list and empty-hour controls. The most important work is defining how one action behaves everywhere.
 
 ## What changed after review
 
@@ -22,11 +22,11 @@ The browser checks used disposable Chromium sessions on desktop and phone layout
 | Observation | Recommendation for the build |
 | --- | --- |
 | Add **Draft FAQ** to Today and book one block. [Day](../web/src/schedule.tsx) shows “Session 2 of 2” and the [editor](../web/src/editor.tsx) has two buttons reading “Wed 13”. | Count only timed sessions. Label the choices “Wed 13 · Day list” and “Wed 13 · 4:30 PM”. Preserve both Today and Add to Calendar actions. |
-| Work hides the Home dentist appointment. Creating directly at 1 PM allows a collision. [Schedule from Lists](../web/src/organizer.tsx) warns. [Dragging](../web/src/planner.tsx) Send mockups into the grid drops its 2 PM reminder. | Use one preview for create, move, drag and defer. Check all commitments for the owner. Following Kevin’s clarification, [overlaps are allowed](../DESIGN.md#scheduling-a-task) with a notice. Keep deadline warnings and reminder changes distinct. |
+| Work hides the Home dentist appointment. Creating directly at 1 PM allows a collision. [Schedule from Lists](../web/src/organizer.tsx) warns. [Dragging](../web/src/planner.tsx) Send mockups into the grid drops its 2 PM reminder. | Use one preview for create, move, drag and defer. Check all commitments for the owner. [Overlaps are allowed](../DESIGN.md#scheduling-a-task) with a notice. Keep deadline warnings and reminder changes distinct. |
 | Week has 336 half-hour buttons in the Tab order. Completing a task under Open can drop focus to the document. A filtered reorder can move a hidden neighbor while leaving the visible order unchanged. | One Tab stop per collection, arrows within it, Enter and an actions menu. Restore focus using the [keyboard rules](../DESIGN.md#keyboard-shortcuts). Reorder against visible neighbors in one list. Keep combined views read-only for ordering until their order is defined. |
 | At 320 × 568 the Week grid had about 114 px left and Add covered part of it. | Combine date headers and move Add out of the drop area. Test a long Day list, compressed hours and a drag across the edge. Keep obvious touch actions even in a denser list layout. |
 
-## Choices to settle with Kevin
+## Open design questions
 
 1. **Context.** Use the same selector in all three views. Start Today on Everything and make any narrowing obvious. Let a saved filter combine lists and tags. Treat appointments as independent events, optionally associated with a list for context. Decide if a separate calendar or project record earns its place.
 2. **Unfinished work.** Keep yesterday’s entry on yesterday. Surface unfinished work with a quick move to Today. Define how completing a task affects future blocks and reminders. Preserve finished sessions.
@@ -36,7 +36,7 @@ The browser checks used disposable Chromium sessions on desktop and phone layout
 ## Components and data flow
 
 - **React shell** owns destinations, history, sidebar, focus, shortcuts and appearance. Lists, Today and Calendar share task rows, source badges, placement labels, actions and detail panels. Use one calendar coordinate system for labels, keyboard movement, drag targets and compressed gaps. Preserve Android Back to the exact list and filter.
-- **Settings** apply and autosave immediately. Keep task scheduling, list moves and deadline changes explicit. Opus suggested autosaving task fields too. Evaluate that separately from preferences. Undo reverses one action by this client, with revision checks. The mockup’s whole-collection restore would erase unrelated edits.
+- **Settings** apply and autosave immediately. Keep task scheduling, list moves and deadline changes explicit. Evaluate autosaving task fields separately from preferences. Undo reverses one action by this client, with revision checks. The mockup’s whole-collection restore would erase unrelated edits.
 - **Rust operations** enforce the same rules through HTTP, CLI and MCP. Store stable IDs for lists, tasks, tags, views, Day entries, sessions, events and reminders. Enforce one current entry per task and date. Convert a placement atomically, including approved reminder changes. Use durable order keys with an explicit rebalance rule.
 - **SQLite** has [one writer at a time](https://www.sqlite.org/isolation.html). Use short write transactions, foreign keys on each connection and bounded waits. Commit the mutation, revisions, deletion markers, change sequence and retry receipt together. Recheck authority and match caller, operation ID and original input before replay. A lost reply to Add to Today retried after midnight must return yesterday’s entry. Invalidate stale cursors after a restore.
 - **Queries** share one evaluator across screens and agents. Match date and completion on the same session. Launch brief’s finished Monday block cannot satisfy “finished Wednesday.” Distinguish no placements from no upcoming plans. Pin dates, filter revision and order for pagination. Keep sync cursors distinct.

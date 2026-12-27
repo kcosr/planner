@@ -10,7 +10,7 @@ import static org.junit.Assert.*;
 
 public class ServerAddressesTest {
     private static final URI LAN = URI.create("http://192.168.1.25:4180");
-    private static final URI TAIL = URI.create("http://100.100.22.63:4180");
+    private static final URI TAIL = URI.create("http://100.90.10.20:4180");
 
     @Test public void pairingPrefillsOneFieldAndKeepsTheEnrollmentUrl() {
         for (String host : new String[]{"100.64.0.0", "100.99.0.1", "100.120.0.1", "100.127.255.255"}) {
