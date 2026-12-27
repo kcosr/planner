@@ -34,7 +34,7 @@ dependencies {
     implementation 'androidx.core:core:1.17.0'
     implementation 'androidx.webkit:webkit:1.14.0'
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.json:json:20240303'
+    testImplementation 'org.json:json:20261213'
     androidTestImplementation 'androidx.test:runner:1.7.0'
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
 }
@@ -50,3 +50,26 @@ if (project.hasProperty('plannerBinary')) {
 }
 
 apply from: 'offline.gradle'
+
+// Report the versions Gradle actually selected, including transitive libraries.
+tasks.register('advisoryDependencies') {
+    doLast {
+        def scopes = [
+            release: [configurations.releaseRuntimeClasspath, configurations.releaseCompileClasspath],
+            debug: [configurations.debugRuntimeClasspath, configurations.debugCompileClasspath],
+            unit: [configurations.debugUnitTestRuntimeClasspath, configurations.debugUnitTestCompileClasspath],
+            instrumentation: [configurations.debugAndroidTestRuntimeClasspath, configurations.debugAndroidTestCompileClasspath],
+            build: [rootProject.buildscript.configurations.classpath]
+        ]
+        def modules = scopes.collectEntries { scope, configs ->
+            def ids = configs.collectMany { config ->
+                config.incoming.artifactView {
+                    componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.artifacts.artifacts.collect { it.id.componentIdentifier }
+            }
+            [(scope): ids.collect { "${it.group}:${it.module}:${it.version}" }.unique().sort()]
+        }
+        modules.wrapper = ['gradle-core', 'gradle-wrapper'].collect { "org.gradle:${it}:${gradle.gradleVersion}" }
+        println 'PLANNER_DEPENDENCIES ' + groovy.json.JsonOutput.toJson(modules)
+    }
+}

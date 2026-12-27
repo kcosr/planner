@@ -86,7 +86,7 @@ npm ci --prefix web
 scripts/verify
 ```
 
-Use `scripts/verify --release` for optimized builds and [Android checks](docs/android.md#build-and-verify). Android instrumentation runs separately. If Gradle dependencies are cached, set `PLANNER_GRADLE_OFFLINE=1`.
+Use `scripts/verify --release` for optimized builds, [dependency advisory checks](docs/release.md#check-security-advisories) and [Android checks](docs/android.md#build-and-verify). Install cargo-audit first. Android instrumentation runs separately. If Gradle dependencies are cached, set `PLANNER_GRADLE_OFFLINE=1`. Advisory checks still need network access.
 
 After changing tool contracts, rebuild and run `target/release/planner schema > docs/tools.json`. Review the result with the [MCP contract](design/mcp.md). The SDK test runs the [documented example](docs/commands.md#a-complete-exchange) against a disposable database.
 

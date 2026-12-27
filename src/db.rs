@@ -3,7 +3,7 @@ use chrono::Utc;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sqlx::{
-    Connection, Row, Sqlite, SqliteConnection, SqlitePool, Transaction,
+    Connection, QueryBuilder, Row, Sqlite, SqliteConnection, SqlitePool, Transaction,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 use std::{
@@ -51,8 +51,11 @@ pub struct Snapshot {
     pub data: Arc<Data>,
 }
 
-async fn records<T: DeserializeOwned>(db: &mut SqliteConnection, table: &str) -> Result<Vec<T>> {
-    sqlx::query_scalar::<_, String>(&format!("SELECT body FROM {table} ORDER BY id"))
+async fn records<T: DeserializeOwned>(
+    db: &mut SqliteConnection,
+    query: &'static str,
+) -> Result<Vec<T>> {
+    sqlx::query_scalar::<_, String>(query)
         .fetch_all(db)
         .await?
         .iter()
@@ -60,7 +63,7 @@ async fn records<T: DeserializeOwned>(db: &mut SqliteConnection, table: &str) ->
         .collect()
 }
 async fn load(db: &mut SqliteConnection) -> Result<Data> {
-    let mut items = records::<Item>(db, "items").await?;
+    let mut items = records::<Item>(db, "SELECT body FROM items ORDER BY id").await?;
     let positions: HashMap<_, _> = items
         .iter()
         .enumerate()
@@ -84,14 +87,49 @@ async fn load(db: &mut SqliteConnection) -> Result<Data> {
         settings.insert(k, decode(&v)?);
     }
     let mut state = Data {
-        lists: records(db, "lists").await?,
-        views: records(db, "views").await?,
-        tags: records(db, "tags").await?,
+        lists: records(db, "SELECT body FROM lists ORDER BY id").await?,
+        views: records(db, "SELECT body FROM views ORDER BY id").await?,
+        tags: records(db, "SELECT body FROM tags ORDER BY id").await?,
         items,
         settings,
     };
     normalize(&mut state);
     Ok(state)
+}
+
+async fn migrate(pool: &SqlitePool) -> Result<()> {
+    let mut conn = pool.acquire().await?;
+    // SQLite 3.54 treats the JSON arrays returned by scalar subqueries in
+    // migrations 2, 7 and 8 as strings. Keep the published SQL and checksums
+    // intact. Restore the array inside each update, before the next migration
+    // reads it. The trigger exists only on this upgrade connection.
+    if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='receipts')",
+    )
+    .fetch_one(&mut *conn)
+    .await?
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT NOT EXISTS(SELECT 1 FROM _sqlx_migrations WHERE version >= 8)",
+        )
+        .fetch_one(&mut *conn)
+        .await?
+    {
+        conn.close_on_drop();
+        sqlx::query(
+            "CREATE TEMP TRIGGER migrate_undo AFTER UPDATE OF undo ON main.receipts
+             WHEN json_type(NEW.undo, '$[0]') = 'text'
+             BEGIN
+                 UPDATE receipts SET undo = json_set(NEW.undo, '$[0]', json(NEW.undo ->> '$[0]'))
+                 WHERE actor = NEW.actor AND op = NEW.op;
+             END",
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    sqlx::migrate!("./migrations")
+        .run(&mut *conn)
+        .await
+        .map_err(|e| Error::new("migration_error", e.to_string()))
 }
 
 pub use crate::model::normalize;
@@ -127,10 +165,7 @@ impl Database {
             })
             .connect_with(options)
             .await?;
-        sqlx::migrate!("./migrations")
-            .run(&pool)
-            .await
-            .map_err(|e| Error::new("migration_error", e.to_string()))?;
+        migrate(&pool).await?;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         if sqlx::query("INSERT OR IGNORE INTO meta VALUES(1,?,1)")
             .bind(Uuid::new_v4().to_string())
@@ -345,17 +380,22 @@ impl Database {
     }
 }
 
-pub async fn save_record(
+// The caller supplies a static table name from the change dispatcher.
+// Only table names enter the SQL text. Bind all record data separately.
+pub(crate) async fn save_record(
     db: &mut SqliteConnection,
-    table: &str,
+    table: &'static str,
     id: Uuid,
     body: Option<Value>,
     parent: Option<Uuid>,
 ) -> Result<()> {
     let key = id.to_string();
     let Some(mut body) = body else {
-        sqlx::query(&format!("DELETE FROM {table} WHERE id=?"))
-            .bind(key)
+        QueryBuilder::new("DELETE FROM ")
+            .push(table)
+            .push(" WHERE id=")
+            .push_bind(key)
+            .build()
             .execute(&mut *db)
             .await?;
         return Ok(());
@@ -372,31 +412,43 @@ pub async fn save_record(
     if table == "items" {
         body["plans"] = Value::Array(vec![]);
     }
-    sqlx::query(&format!(
-        "INSERT INTO {table}(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body"
-    ))
-    .bind(&key)
-    .bind(encode(&body)?)
-    .execute(&mut *db)
-    .await?;
+    QueryBuilder::new("INSERT INTO ")
+        .push(table)
+        .push("(id,body) VALUES(")
+        .push_bind(&key)
+        .push(",")
+        .push_bind(encode(&body)?)
+        .push(") ON CONFLICT(id) DO UPDATE SET body=excluded.body")
+        .build()
+        .execute(&mut *db)
+        .await?;
     let relations: &[(&str, &str, &[&str])] = match table {
-        "items" => &[("item_tags", "item", &["tags"])],
+        "items" => &[(
+            "DELETE FROM item_tags WHERE item=?",
+            "INSERT INTO item_tags VALUES(?,?)",
+            &["tags"],
+        )],
         "views" => &[
-            ("view_lists", "view", &["lists", "exclude_lists"]),
-            ("view_tags", "view", &["tags_all", "tags_any", "tags_none"]),
+            (
+                "DELETE FROM view_lists WHERE view=?",
+                "INSERT INTO view_lists VALUES(?,?)",
+                &["lists", "exclude_lists"],
+            ),
+            (
+                "DELETE FROM view_tags WHERE view=?",
+                "INSERT INTO view_tags VALUES(?,?)",
+                &["tags_all", "tags_any", "tags_none"],
+            ),
         ],
         _ => return Ok(()),
     };
-    for (relation, owner, fields) in relations {
-        sqlx::query(&format!("DELETE FROM {relation} WHERE {owner}=?"))
-            .bind(&key)
-            .execute(&mut *db)
-            .await?;
+    for &(delete, insert, fields) in relations {
+        sqlx::query(delete).bind(&key).execute(&mut *db).await?;
         for linked in fields
             .iter()
             .flat_map(|field| body[*field].as_array().expect("serialized links"))
         {
-            sqlx::query(&format!("INSERT INTO {relation} VALUES(?,?)"))
+            sqlx::query(insert)
                 .bind(&key)
                 .bind(linked.as_str())
                 .execute(&mut *db)

@@ -20,8 +20,10 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 - Keep the sidebar open across selections on a device and move tasks to the top or bottom from their menu. [#10](https://github.com/kcosr/planner/pull/10) [#11](https://github.com/kcosr/planner/pull/11)
 - Calendar expands short time slots for readability. Both shows booked tasks once. Checking a session also finishes its same-day routine and leaves other sessions open. [#14](https://github.com/kcosr/planner/pull/14)
 - Track the server, web client, offline library and Android app under one product version. [#15](https://github.com/kcosr/planner/pull/15)
+- Check Rust, web and Android dependencies for security advisories before releasing. Update Vite and the Android build tools. [#16](https://github.com/kcosr/planner/pull/16)
 
 ### Fixed
 
+- The server now bundles SQLite 3.54.1 to fix [a memory disclosure when opening a mismatched database and write-ahead log](https://rustsec.org/advisories/RUSTSEC-2026-0459.html). Upgrades preserve pending Undo edits. [#16](https://github.com/kcosr/planner/pull/16)
 - Scrolling a single day keeps the selected date. Switching screens through an agent keeps the active tab highlighted. [#5](https://github.com/kcosr/planner/pull/5) [#13](https://github.com/kcosr/planner/pull/13)
 - Reordering a recurring Day entry preserves the series. [#8](https://github.com/kcosr/planner/pull/8)
