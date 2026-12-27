@@ -1,5 +1,8 @@
 # Planner
-Read DESIGN.md and design/mcp.md for the product contract. This is a standalone repository. Keep production independent of sibling checkouts. Follow the workspace instructions where present. Run Rust formatting and tests with locked dependencies. Web source is in web/src, formatted with web/.prettierrc.json. Use disposable databases and allocated ports for tests. Never commit credentials or local data.
+
+Read [the product design](DESIGN.md) and [MCP contract](design/mcp.md). For UI changes, follow the [interaction rules](design/interaction.md). Keep Planner self-contained and follow any workspace instructions.
+
+Run Rust formatting and tests with locked dependencies. Web source is in `web/src`, formatted with `web/.prettierrc.json`. Use disposable databases and allocated ports for tests. See [verification and screenshots](README.md#verify-changes). Never commit credentials or local data.
 
 ## Changelog and releases
 

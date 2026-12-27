@@ -1,6 +1,6 @@
 # Planner agent access and MCP coverage
 
-[Planner requirements](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
+[Product design](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
 **Agent contract · 26 December 2026.** Planner exposes 86 tools in catalog version 17 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
@@ -40,15 +40,17 @@
 - Return a task’s one-time schedules, repeat rules and exceptions without expanding an endless series. Calendar queries expand occurrences in the requested range with stable identifiers for the source task or event, series and occurrence as applicable.
 - Support explicit sorting by manual order, title, deadline, star and creation date, stable tie-breaking and continuation cursors for large collections. Give the caller control over page size within documented transport limits. Make every matching result reachable, including linked records, without requiring one call per task.
 - Follow the [full content requirement](../DESIGN.md#personal-use-and-full-access-to-content). A concise text explanation or search snippet must never replace the complete permitted value in a detail read. If a value requires multiple responses, identify the partial result and provide a continuation that lets the caller recover the exact original text.
-- For every new planning feature, document how an agent discovers, queries and reads all of its user-facing data. Include optional features such as item history when shipped. Internal credentials, raw database access and administrative settings are outside this scope.
+- For every new planning feature, document how an agent discovers, queries and reads all of its user-facing data. Internal credentials, raw database access and administrative settings are outside this scope.
 
-**Usability examples.** These are MCP tool arguments against the [sample week](Planner.html#calendar). Accept an exact, unique name for convenience and a stable ID for precision. If names collide, return permitted candidates and ask the caller to disambiguate. Do not guess.
+### Queries for the example week
 
-| Request | Tool and example arguments | Expected result in the original sample |
+The [sample plan](../web/test/readme.spec.ts) behind the [README screenshots](../README.md#one-task-two-work-sessions) has a **Work** view covering the **Trail guide** and **Studio** lists. Accept an exact, unique name or a stable ID. If names collide, return the permitted candidates and ask the caller to disambiguate.
+
+| Request | Tool and arguments | Result |
 | --- | --- | --- |
-| Open, unscheduled design tasks in Work | `list_tasks` · `{"view":"Work","tags_all":["design"],"status":"open","placement":"none"}` | **Draft FAQ** in Atlas and **Review onboarding checklist** in Operations. The matching Reading task is outside Work. |
-| Show the Work agenda for Wednesday | `query_view` · `{"view":"Work","date":"2027-01-13","layout":"agenda"}` | Includes **Send mockups** on the Day list, **Launch review** as a meeting and **Launch brief** as a work session. The Home dentist appointment is outside the view. |
-| Find Launch brief and where it is scheduled | `search` · `{"text":"Launch brief","kinds":["task","session"]}` | One task and three distinct session matches, all linked to the same task ID. The task’s Friday deadline is separate. |
+| Find unscheduled print tasks in Work | `list_tasks` · `{"view":"Work","tags_all":["print"],"status":"open","placement":"none"}` | **Export a print PDF**. **Edit captions** already has a session. |
+| Show Monday’s Work agenda | `query_view` · `{"view":"Work","date":"2027-05-10","layout":"agenda"}` | Three Day entries, **Studio meeting**, **Draw trail map** and **Lay out pages**. **Lunch walk** belongs to Home. |
+| Find the map and its bookings | `search` · `{"text":"Draw trail map","kinds":["task","session"]}` | One task and two sessions share the same task ID. Friday’s deadline is independent. |
 
 ## Show a view on connected devices
 
@@ -110,7 +112,7 @@ The read/write preset includes the read column. **Custom** can select tools from
 | Reminders and repeat rules | `list_reminders`, `get_reminder`, schedules on source items | `set_reminder`, `snooze_reminder`, `dismiss_reminder`, `set_recurrence` |
 | Tags and contexts | `list_tags`, `get_tag`, `list_views`, `get_view`, `query_view`, search within a view | `create_tag`, `rename_tag`, `attach_tag`, `detach_tag`, `create_view`, `rename_view`, `update_view`, `set_starred` |
 
-**Explicit deletion only.** The nine deletion permissions are `delete_task`, `delete_step`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_completion`, `delete_tag` and `delete_view`. Removing a checklist step keeps its task. `delete_step` grants no permission to delete tasks. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Grant creation, renaming and deletion of lists and saved views independently. Refuse deletion of the last list, a nonempty list or one still used by a saved view. Deleting a task permanently removes its placements. There is no agent Undo. See [recovery policy](../DESIGN.md#implementation-decisions).
+**Explicit deletion only.** The nine deletion permissions are `delete_task`, `delete_step`, `delete_event`, `delete_list`, `delete_reminder`, `delete_recurrence`, `delete_completion`, `delete_tag` and `delete_view`. Removing a checklist step keeps its task. `delete_step` grants no permission to delete tasks. Deleting a tag or saved view must leave underlying tasks intact. Never infer permission to delete tasks from permission to delete a list. Grant creation, renaming and deletion of lists and saved views independently. Refuse deletion of the last list, a nonempty list or one still used by a saved view. Deleting a task removes its placements. There is no agent Undo. See [recovery policy](../DESIGN.md#implementation-decisions).
 
 Use `at_top: true` with `create_task` or `add_to_day_list` to insert a new record first in that list or date. The default is to append. Adding an existing Day entry leaves its order unchanged. Moving existing records still requires the corresponding reorder grant.
 
@@ -123,9 +125,9 @@ Use `at_top: true` with `create_task` or `add_to_day_list` to insert a new recor
 
 A stale group returns one `conflict` that names every changed and unavailable task. Several plans past their deadlines return one `deadline_warning` with a separate decision for each, even when two proposals are identical. Neither saves anything. A copied session overlaps its source, so the receipt includes the usual overlap advisory for callers with both calendar reads. A copy never includes finished work, earlier plans or snoozed and dismissed alerts.
 
-### How the permissions should work
+### Permission checks
 
-**Example.** A planning assistant can use `list_lists`, `list_tasks`, `get_task`, `get_calendar`, `find_free_time`, `create_task`, `add_to_day_list` and `schedule_session`. It can add **Draft FAQ** to Today and book time. It cannot change a deadline, mark the task complete, cancel a meeting or remove a session. A separate agenda reader can remain read-only.
+**Example.** A planning assistant can use `list_lists`, `list_tasks`, `get_task`, `get_calendar`, `find_free_time`, `create_task`, `add_to_day_list` and `schedule_session`. It can add **Export a print PDF** to Today and book time. It cannot change a deadline, mark the task complete, cancel a meeting or remove a session. A separate agenda reader can remain read-only.
 
 The following rules apply to the client and server.
 
@@ -137,13 +139,13 @@ The following rules apply to the client and server.
 
 6. Treat an alert and its work separately. `snooze_reminder` accepts an instant, or a local day and clock in the owner’s calendar zone. `dismiss_reminder` ends one alert. Both leave the plan, repeats and deadline alone. To act on the work, use the returned item, plan and occurrence day with the completion or scheduling tools. See [reminder actions](../docs/commands.md#scheduling-decisions-and-alerts).
 
-## Decisions still open
+## Credential rotation and write conflicts
 
-Read and write presets include new tools in their category automatically. A custom grant stores individual names. Agent credentials remain valid until revoked. To rotate a credential create and test a replacement, then revoke the old one. The current implementation uses per-tool grants. List-specific restrictions remain deferred. [Display requests](#show-a-view-on-connected-devices) always require a separate custom grant.
+Read and write presets include new tools in their category automatically. A custom grant stores individual names. Agent credentials remain valid until revoked. To rotate a credential create and test a replacement, then revoke the old one. Grants apply per tool across lists. [Display requests](#show-a-view-on-connected-devices) always require a separate custom grant.
 
 For a deadline conflict the server returns `deadline_warning`. A caller choosing to proceed supplies the returned `confirm_past_due` with the same task revision and proposed schedule. Changed proposals need a new acknowledgement. A stale write returns a conflict. Read current details before trying again. Removing a repeat rule while keeping a placement requires `delete_recurrence`. Removing a Day entry or series uses `remove_from_day_list`.
 
-## Acceptance examples for implementation
+## Contract checks
 
 - Save long multiline text with a unique phrase at the end. Find it by that phrase. Recover the exact text through the UI, CLI, HTTP and MCP. Edit an unrelated field and verify the full text survives. Follow a multi-page search to the last match.
 - Use a real MCP client to enumerate each preset. Compare the discovered schemas with the published catalog, validate sample successes and tool errors, and pass returned identifiers into subsequent calls without parsing text.

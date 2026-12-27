@@ -1,6 +1,6 @@
 # Planner on Android and faster desktop updates
 
-**Reviewed design** · Based on Planner `0199bfa` · [Current Android app](../docs/android.md) · [Product requirements](../DESIGN.md#offline-planning-and-sync)
+**Reviewed design** · Based on Planner `0199bfa` · [Current Android app](../docs/android.md) · [Product design](../DESIGN.md#offline-planning-and-sync)
 
 ## Implementation notes
 
