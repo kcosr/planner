@@ -119,3 +119,29 @@ test.describe('phone tags', () => {
     expect(saved.tags).toHaveLength(7)
   })
 })
+
+test('a reused name on an existing item requires explicitly selecting the replacement tag', async ({
+  page,
+  planner,
+}) => {
+  const old = await planner.op('create_tag', { name: 'Work' })
+  const list_id = (await planner.state()).lists[0].id
+  await planner.op('create_task', { list_id, title: 'Schedule', tags: [old.id] })
+  await page.locator('.listTitle').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Title', { exact: true }).fill('Edited')
+  await planner.op('rename_tag', { id: old.id, expected_revision: old.revision, name: 'Office' })
+  const replacement = await planner.op('create_tag', { name: 'Work' })
+  await expect(page.locator('.entries')).toContainText('#Office')
+  await expect(dialog.getByRole('alert')).toContainText('Remove #Work')
+  const save = button(page, 'Save')
+  await expect(save).toBeDisabled()
+  await button(page, 'Remove #Work').click()
+  await button(page, 'Add tag').click()
+  await dialog.getByRole('button', { name: '#Work', exact: true }).click()
+  await save.click()
+  await expect(dialog).toHaveCount(0)
+  const state = await planner.state()
+  expect(state.items[0]).toMatchObject({ title: 'Edited', tags: [replacement.id] })
+  expect(state.tags).toHaveLength(2)
+})

@@ -313,6 +313,7 @@ function estimatedSlot(start: number, minutes: number) {
 
 export type EditorDraft = FormDraft & {
   item?: Item
+  tagIds?: ReadonlyMap<string, string | undefined>
   resume?: (sent: Item, saved: Item) => boolean
 }
 type Props = {
@@ -495,6 +496,7 @@ export function Details({
     ...guard,
     current: () => guard.current() && duplicateLinks.canClose(),
     item: history.item,
+    tagIds,
     resume(sent, saved) {
       // Replay only edits made after the submission. In particular a shortcut
       // can move the plan without ever changing the original editor draft.

@@ -982,11 +982,19 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const opened = edit?.item ?? menu?.i
     const currentTags = new Set(existing?.tags.map(tagKey))
     const chosenTags = new Set(i.tags.map(tagKey))
+    function staleTag(name: string) {
+      const key = tagKey(name)
+      if (currentTags.has(key) || !chosenTags.has(key)) return false
+      // After a rename another tag can take the original name. Only accept
+      // it when the owner explicitly picked that replacement in this draft.
+      const draft = editor.current
+      const selected = draft?.item?.id === i.id && draft.tagIds?.get(key)
+      return !selected || !selectedCatalog.tags.some((t) => t.id === selected && tagKey(t.name) === key)
+    }
     const renamed =
       existing &&
       opened?.id === i.id &&
-      ((opened.list !== existing.list && i.list === opened.list) ||
-        opened.tags.some((tag) => !currentTags.has(tagKey(tag)) && chosenTags.has(tagKey(tag))))
+      ((opened.list !== existing.list && i.list === opened.list) || opened.tags.some(staleTag))
     if (renamed || i.revision !== existing?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
     let next = library
