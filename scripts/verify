@@ -17,6 +17,7 @@ node --version
 npm --version
 rustc --version
 node --test scripts/release.test.mjs
+if [[ "$profile" = release ]]; then scripts/release-advisories.mjs; fi
 scripts/build "--$profile"
 target_dir=$(cargo metadata --format-version=1 --locked --no-deps | node -p "JSON.parse(require('fs').readFileSync(0)).target_directory")
 export PLANNER_BINARY="$target_dir/$profile/planner"

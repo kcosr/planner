@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
+import { androidPackages, checkAndroid } from './release-advisories.mjs'
 import { nextVersion } from './release-files.mjs'
 
 const files = [
@@ -18,7 +19,7 @@ const files = [
 const notes = '### Added\n\n- See [the upgrade guide](docs/server.md).'
 const log = '# Changelog\n\n## [Unreleased]\n\n' + notes + '\n'
 
-// Exercise a real local Git remote. Only the GitHub responses are simulated.
+// Exercise a real local Git remote with simulated GitHub and advisory services.
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'planner-release-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -45,6 +46,12 @@ function fixture(t) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true })
     copyFileSync(join(import.meta.dirname, '..', path), join(cwd, path))
   }
+  write(
+    'scripts/release-advisories.mjs',
+    `import { existsSync } from 'node:fs'
+if (existsSync('../advisory')) throw new Error('Open advisory')
+`,
+  )
   write('CHANGELOG.md', log)
   const current = JSON.parse(read('web/package.json')).version
   const version = nextVersion(current, 'minor')
@@ -171,6 +178,12 @@ test('publish checks the merged commit, retries after a tag push and never overw
   git('tag', '-a', tag, '-m', 'Planner ' + tag)
   assert.throws(() => publish(), /no-reply/)
   git('tag', '-d', tag)
+  write('../advisory', '')
+  assert.throws(() => publish('--dry-run'), /Open advisory/)
+  assert.throws(() => publish(), /Open advisory/)
+  assert.equal(git('tag'), '')
+  assert.equal(git('ls-remote', '--tags', 'origin'), '')
+  rmSync(join(git('rev-parse', '--show-toplevel'), '../advisory'))
   assert.match(publish('--dry-run'), /Would publish/)
   assert.equal(git('tag'), '')
   assert.equal(git('ls-remote', '--tags', 'origin'), '')
@@ -212,4 +225,36 @@ test('reject an Android downgrade against the previous remote tag', (t) => {
   git('push', '-q', 'origin', 'main')
   assert.throws(() => run('publish', version), /versionCode must exceed/)
   assert.equal(git('tag', '--list', 'v' + version), '')
+})
+
+test('Android advisory checks cover the resolved builds and reject missing scopes', async () => {
+  const scopes = {
+    release: ['test:app:1'],
+    debug: ['test:app:1'],
+    unit: ['test:unit:2'],
+    instrumentation: ['test:app:1'],
+    build: ['test:plugin:3'],
+    wrapper: ['org.gradle:gradle-core:4'],
+  }
+  assert.throws(() => androidPackages({ ...scopes, build: [] }), /Missing Android/)
+  assert.throws(() => androidPackages({ ...scopes, release: ['test:app'] }), /coordinate/)
+  const packages = androidPackages(scopes)
+  assert.deepEqual(packages, ['org.gradle:gradle-core:4', 'test:app:1', 'test:plugin:3', 'test:unit:2'])
+  await checkAndroid(packages, async (url, { body }) => {
+    assert.equal(url, 'https://api.osv.dev/v1/querybatch')
+    const { queries } = JSON.parse(body)
+    assert.deepEqual(queries[2], { package: { ecosystem: 'Maven', name: 'test:plugin' }, version: '3' })
+    return Response.json({ results: queries.map(() => ({})) })
+  })
+})
+
+test('OSV findings identify the affected version and incomplete scans block publication', async () => {
+  const check = (results) => checkAndroid(['test:app:1'], async () => Response.json({ results }))
+  await assert.rejects(check([{ vulns: [{ id: 'example' }] }]), /test:app:1 example/)
+  for (const results of [[], [null], [{ error: 'failure' }], [{ vulns: [{}] }], [{ next_page_token: 'more' }]])
+    await assert.rejects(check(results), /OSV/)
+  await assert.rejects(
+    checkAndroid(['test:app:1'], async () => new Response(null, { status: 503 })),
+    /503/,
+  )
 })

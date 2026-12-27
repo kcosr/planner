@@ -122,6 +122,7 @@ function publish(release, version, dryRun) {
     const expected = identity.GIT_COMMITTER_NAME + ' <' + identity.GIT_COMMITTER_EMAIL + '>\n' + message
     check(existing === expected, 'Local tag must match the GitHub no-reply identity and release message')
   }
+  if (!pushed) execFileSync(process.execPath, ['scripts/release-advisories.mjs'], { stdio: 'inherit' })
   console.log(
     (dryRun ? 'Would publish ' : 'Publishing ') + repository + ' ' + tag + ' at ' + head + '\n\n' + notes,
   )

@@ -293,7 +293,9 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
         {"kind":"views","id":view,"revision":7,"value":tagged},
         {"kind":"views","id":plain,"revision":6,"value":all},
         {"kind":"items","id":Uuid::new_v4(),"revision":7,"value":null},
-        {"kind":"views","id":Uuid::new_v4(),"revision":7,"value":null}
+        {"kind":"views","id":Uuid::new_v4(),"revision":7,"value":null},
+        {"kind":"items","id":Uuid::new_v4(),"revision":7,
+         "value":{"due":"2026-02-28","monthly":true,"month_anchor":31}}
     ],{"keep":"intact"}]);
     sqlx::query("INSERT INTO receipts VALUES('a','op',x'00',x'00','{}',?,7)")
         .bind(undo.to_string())
@@ -364,6 +366,11 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
     }
     assert_eq!(migrated[0][2], undo[0][2]);
     assert_eq!(migrated[0][3], undo[0][3]);
+    // The view and deadline upgrades must both see the same array of edits.
+    assert_eq!(
+        migrated[0][4]["value"]["due_repeat"],
+        json!({"every":"monthly","day":31})
+    );
     assert_eq!(migrated[1], undo[1]);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM view_tags WHERE view=? AND tag=?")
@@ -385,9 +392,7 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
 
 #[tokio::test]
 async fn cancelled_writer_does_not_block_an_independent_pairing_connection() {
-    use sqlx::{
-        Connection, SqliteConnection, TransactionManager, sqlite::SqliteTransactionManager,
-    };
+    use sqlx::{Connection, SqliteConnection};
 
     let dir = tempfile::tempdir().unwrap();
     let live = dir.path().join("live.db");
@@ -403,9 +408,8 @@ async fn cancelled_writer_does_not_block_an_independent_pairing_connection() {
     // Model cancellation after SQLite accepts BEGIN IMMEDIATE but before
     // SQLx hands the caller a Transaction whose Drop would roll it back.
     let mut writer = db.pool.acquire().await.unwrap();
-    SqliteTransactionManager::begin(&mut writer, Some("BEGIN IMMEDIATE".into()))
-        .await
-        .unwrap();
+    let transaction = writer.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    std::mem::forget(transaction);
     assert!(writer.is_in_transaction());
     writer.return_to_pool().await;
 

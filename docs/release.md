@@ -18,6 +18,23 @@ scripts/verify
 
 Sync, device display, tool catalog, database schema and offline state each have their own compatibility rules. Review those changes explicitly. A product version change alone leaves them alone.
 
+## Check security advisories
+
+Install [cargo-audit](https://crates.io/crates/cargo-audit) and the [Android build tools](android.md#build-and-verify). Run the same checks independently when updating dependencies.
+
+```sh
+cargo install cargo-audit --locked
+scripts/release-advisories.mjs
+```
+
+- Cargo checks both Rust lockfiles against RustSec. Vulnerabilities and unsoundness block the release. Review maintenance warnings and record follow-up work in the PR.
+- npm checks the web lockfile, including development dependencies, at every severity.
+- Gradle resolves Android debug, release, unit test, instrumentation and build classpaths. The script checks their Maven coordinates and the Gradle distribution version against [OSV](https://google.github.io/osv.dev/post-v1-querybatch/). Revisit the build classpath constraints when upgrading the Android plugin.
+
+The checks use online advisory data. npm and OSV receive package names and versions. `PLANNER_GRADLE_OFFLINE=1` controls Gradle resolution only. If any scan fails or reports a vulnerability, resolve it and rerun the checks. A clean scan covers known advisories in the checked dependencies. Review GitHub repository advisories and Dependabot alerts separately and note any unavailable checks in the PR.
+
+`scripts/verify --release` runs the checks before building. Both publish preview and publish repeat them before a new tag can be pushed. Resuming an already pushed tag keeps the original source fixed.
+
 ## Prepare a release PR
 
 During 0.x, use **minor** for features or breaking changes and **patch** for fixes. From 1.0, use **major** for breaking changes, **minor** for compatible features and **patch** for fixes. The command also accepts a specific higher X.Y.Z. The examples below illustrate a minor release from 0.3.1.

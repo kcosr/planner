@@ -1114,12 +1114,13 @@ async fn upgrade_dates_logged_items_and_leaves_phone_imports_unknown() {
     migrations.run(&mut old).await.unwrap();
     let body = |n: u128, title: &str| json!({"id":id(n),"revision":3,"title":title,"list":id(1),"plans":[],"due":null,"due_repeat":null,"completions":[]});
     let inbox = json!({"id":id(1),"revision":1,"name":"Inbox"});
-    for (table, record) in [
-        ("lists", inbox),
-        ("items", body(11, "Typed")),
-        ("items", body(12, "Imported")),
+    let insert_item = "INSERT INTO items(id,body) VALUES(?,?)";
+    for (insert, record) in [
+        ("INSERT INTO lists(id,body) VALUES(?,?)", inbox),
+        (insert_item, body(11, "Typed")),
+        (insert_item, body(12, "Imported")),
     ] {
-        sqlx::query(&format!("INSERT INTO {table}(id,body) VALUES(?,?)"))
+        sqlx::query(insert)
             .bind(record["id"].as_str())
             .bind(record.to_string())
             .execute(&mut old)
