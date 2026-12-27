@@ -55,18 +55,21 @@ apply from: 'offline.gradle'
 tasks.register('advisoryDependencies') {
     doLast {
         def scopes = [
-            release: configurations.releaseRuntimeClasspath,
-            debug: configurations.debugRuntimeClasspath,
-            unit: configurations.debugUnitTestRuntimeClasspath,
-            instrumentation: configurations.debugAndroidTestRuntimeClasspath,
-            build: rootProject.buildscript.configurations.classpath
+            release: [configurations.releaseRuntimeClasspath, configurations.releaseCompileClasspath],
+            debug: [configurations.debugRuntimeClasspath, configurations.debugCompileClasspath],
+            unit: [configurations.debugUnitTestRuntimeClasspath, configurations.debugUnitTestCompileClasspath],
+            instrumentation: [configurations.debugAndroidTestRuntimeClasspath, configurations.debugAndroidTestCompileClasspath],
+            build: [rootProject.buildscript.configurations.classpath]
         ]
-        def modules = scopes.collectEntries { scope, config ->
-            def ids = config.resolvedConfiguration.resolvedArtifacts.collect { it.id.componentIdentifier }
-            [(scope): ids.findAll { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
-                    .collect { "${it.group}:${it.module}:${it.version}" }.unique().sort()]
+        def modules = scopes.collectEntries { scope, configs ->
+            def ids = configs.collectMany { config ->
+                config.incoming.artifactView {
+                    componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.artifacts.artifacts.collect { it.id.componentIdentifier }
+            }
+            [(scope): ids.collect { "${it.group}:${it.module}:${it.version}" }.unique().sort()]
         }
-        modules.wrapper = ["org.gradle:gradle-core:${gradle.gradleVersion}"]
+        modules.wrapper = ['gradle-core', 'gradle-wrapper'].collect { "org.gradle:${it}:${gradle.gradleVersion}" }
         println 'PLANNER_DEPENDENCIES ' + groovy.json.JsonOutput.toJson(modules)
     }
 }

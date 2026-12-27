@@ -108,9 +108,11 @@ async fn migrate(pool: &SqlitePool) -> Result<()> {
     )
     .fetch_one(&mut *conn)
     .await?
-        && sqlx::query_scalar::<_, bool>("SELECT max(version) < 8 FROM _sqlx_migrations")
-            .fetch_one(&mut *conn)
-            .await?
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT NOT EXISTS(SELECT 1 FROM _sqlx_migrations WHERE version >= 8)",
+        )
+        .fetch_one(&mut *conn)
+        .await?
     {
         conn.close_on_drop();
         sqlx::query(

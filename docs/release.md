@@ -29,7 +29,7 @@ scripts/release-advisories.mjs
 
 - Cargo checks both Rust lockfiles against RustSec. Vulnerabilities and unsoundness block the release. Review maintenance warnings and record follow-up work in the PR.
 - npm checks the web lockfile, including development dependencies, at every severity.
-- Gradle resolves Android debug, release, unit test, instrumentation and build classpaths. The script checks their Maven coordinates and the Gradle distribution version against [OSV](https://google.github.io/osv.dev/post-v1-querybatch/). Revisit the build classpath constraints when upgrading the Android plugin.
+- Gradle resolves the Android app and test compile and runtime classpaths and the Android plugin’s build classpath. The script checks their Maven coordinates plus `org.gradle:gradle-core` and `org.gradle:gradle-wrapper` against [OSV](https://google.github.io/osv.dev/post-v1-querybatch/). This excludes libraries bundled inside the Gradle distribution and tools downloaded separately, including Android lint. Review upstream tool advisories and revisit the build classpath constraints when upgrading the Android plugin.
 
 The checks use online advisory data. npm and OSV receive package names and versions. `PLANNER_GRADLE_OFFLINE=1` controls Gradle resolution only. If any scan fails or reports a vulnerability, resolve it and rerun the checks. A clean scan covers known advisories in the checked dependencies. Review GitHub repository advisories and Dependabot alerts separately and note any unavailable checks in the PR.
 
