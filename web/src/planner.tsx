@@ -1961,7 +1961,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     route,
     allowedIds,
     listState,
-    screen === 'sidebar' || (!!window.PlannerAndroid && sidebar.visible),
+    screen === 'sidebar' ? 'overlay' : window.PlannerAndroid && sidebar.visible ? 'pinned' : null,
     () => {
       popup(screen === 'sidebar' ? null : 'sidebar')
     },

@@ -19,12 +19,20 @@ const back = async (page: Page) => expect(await page.evaluate(() => window.plann
 const date = (page: Page) => page.getByRole('button', { name: /^Choose date/ })
 const today = () => Math.floor(Date.now() / 86400000)
 
+async function leaveFromSidebar(page: Page) {
+  // Check in the same call, before Android can suspend the WebView.
+  const result = await page.evaluate(() => {
+    const handled = window.plannerBack?.()
+    return { handled, overlay: !!document.querySelector('#library.overlay') }
+  })
+  expect(result).toEqual({ handled: false, overlay: false })
+}
+
 async function backToSidebar(page: Page, current: string) {
   await back(page)
   await expect(button(page, 'Dismiss sidebar')).toBeVisible()
   await expect(tab(page, current)).toHaveAttribute('aria-current', 'page')
-  expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
-  await button(page, 'Dismiss sidebar').tap()
+  await leaveFromSidebar(page)
 }
 
 async function browse(page: Page, title: string) {
@@ -84,10 +92,10 @@ test('Back protects a draft and a manually opened sidebar also hands Back to And
   await button(page.getByRole('dialog'), 'Discard changes').tap()
   await button(page, 'Toggle sidebar').tap()
   await expect(button(page, 'Dismiss sidebar')).toBeVisible()
-  expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
+  await leaveFromSidebar(page)
 })
 
-test('a retained Calendar sidebar hands Back to Android but closes on a date tap', async ({ page, planner }) => {
+test('a retained Calendar sidebar closes on Back or a date tap', async ({ page, planner }) => {
   await planner.op('create_list', { name: 'Weekend' })
   await button(page, 'Toggle sidebar').tap()
   await button(page, 'Settings').tap()
@@ -100,7 +108,9 @@ test('a retained Calendar sidebar hands Back to Android but closes on a date tap
   await button(side, 'Weekend').tap()
   await expect(page.locator('.activeList')).toHaveText('Weekend')
   await expect(button(side, 'Weekend')).toBeFocused()
-  expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
+  await leaveFromSidebar(page)
+  await expect(page.locator('.activeList')).toHaveText('Weekend')
+  await back(page)
   await button(side, 'All lists').tap()
   await expect(page.locator('.activeList')).toHaveCount(0)
   await side.locator('.monthGrid button.today').tap()
@@ -263,7 +273,7 @@ test('Back after a search jump keeps the destination selected in the sidebar', a
   await back(page)
   await expect(button(page.getByRole('complementary'), 'Business')).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('.activeView')).toHaveCount(0)
-  expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
+  await leaveFromSidebar(page)
 })
 
 test('Android Back with the wide sidebar already visible hands control to Android', async ({ page }) => {
@@ -271,6 +281,8 @@ test('Android Back with the wide sidebar already visible hands control to Androi
   await tab(page, 'Calendar').tap()
   await expect(page.getByRole('complementary')).toBeVisible()
   expect(await page.evaluate(() => window.plannerBack?.())).toBe(false)
+  await expect(page.getByRole('complementary')).toBeVisible()
+  await expect(button(page, 'Dismiss sidebar')).toHaveCount(0)
   await button(page, 'Toggle sidebar').tap()
   await expect(page.getByRole('complementary')).toHaveCount(0)
   await backToSidebar(page, 'Calendar')

@@ -10,6 +10,10 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 - Star or unstar tasks while editing estimates in Lists and Day. Focus changes save immediately and survive discarding the minutes. [#19](https://github.com/kcosr/planner/pull/19)
 - Pick existing tags or enter new ones while editing a task or appointment. Select several at once and save them with the item. New tags keep the capitalization you type. [#18](https://github.com/kcosr/planner/pull/18)
 
+### Fixed
+
+- On Android, leaving Planner with Back closes the sidebar overlay so it stays out of the way when you return. [#21](https://github.com/kcosr/planner/pull/21)
+
 ## [0.4.0] - 2026-12-27
 
 ### Upgrade notes

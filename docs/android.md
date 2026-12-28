@@ -138,7 +138,7 @@ Planner checks the shared link against every task on the phone, including comple
 
 To make several choices in the sidebar, turn on **Settings → This device → Keep sidebar open after selections**. Tap outside the sidebar or tap **×** to close it.
 
-**Back** closes the current dialog or menu first and asks before discarding edits. While you’re selecting tasks, Back then ends the selection. From Lists, Day or Calendar, Back opens the sidebar. Press Back with the sidebar open to leave Planner. From **This phone**, Back returns to Planner.
+**Back** closes the current dialog or menu first and asks before discarding edits. While you’re selecting tasks, Back then ends the selection. From Lists, Day or Calendar, Back opens the sidebar. Press Back again to leave Planner. The sidebar closes first so your work is visible when you return. A pinned sidebar stays open on wide screens. From **This phone**, Back returns to Planner.
 
 Use the bottom tabs to switch screens. Each tab remembers its place. The selected list and any saved view or custom filter apply across all three tabs. When updating from a version with separate list selections, choose a list again if you want to narrow the agenda. Tap **×** beside either filter to clear it while keeping the other.
 
