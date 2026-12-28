@@ -84,6 +84,8 @@ export function Picker({ ref, compact, className, caption, disabled, ...props }:
       disabled={locked}
       onClick={(e) => show(e.currentTarget)}
       onKeyDown={(e) => {
+        // A held Enter can reach the trigger again when focus returns.
+        if (e.repeat && e.key === 'Enter') e.preventDefault()
         if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return
         const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
         if (arrow || (e.key.length === 1 && e.key !== ' ')) {
@@ -127,7 +129,8 @@ function position(dialog: HTMLDialogElement, trigger: HTMLButtonElement) {
     const above = rect.top - offset - 15
     const below = height + offset - rect.bottom - 15
     const room = Math.max(above, below)
-    const sheet = innerWidth <= 620 || room < 220
+    const sheet = innerWidth <= 620 || room < 220 || rect.top < offset || rect.bottom > offset + height
+    dialog.toggleAttribute('data-short', height < 260)
     dialog.toggleAttribute('data-sheet', sheet)
     dialog.style.width = (sheet ? innerWidth : Math.min(innerWidth - 16, Math.max(rect.width, 336))) + 'px'
     dialog.style.maxHeight = (sheet ? height - 12 : Math.min(room, 404)) + 'px'
@@ -322,7 +325,7 @@ function Choices({
               {option.list && (
                 <small>
                   <ListDot list={option.list} />
-                  {highlight(option.list, terms)}
+                  <span className="grow">{highlight(option.list, terms)}</span>
                 </small>
               )}
             </span>

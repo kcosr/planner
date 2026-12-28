@@ -66,7 +66,10 @@ test('a focused quick entry destination takes typing before single-key shortcuts
       await expect(trigger).toBeFocused()
     }
   }
-  await search.press('Enter')
+  await page.keyboard.down('Enter')
+  await expect(trigger).toBeFocused()
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
   await expect(trigger).toHaveText('Garden')
   await expect(trigger).toBeFocused()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -124,6 +127,21 @@ test('calendar zone search accepts spaces and underscores and only saves a chose
 
 test.describe('touch', () => {
   test.use({ hasTouch: true, isMobile: true, colorScheme: 'dark', viewport: { width: 360, height: 740 } })
+  test('a landscape keyboard resizing the whole window leaves results in reach', async ({ page, planner }) => {
+    await planner.op('create_list', { name: 'Garden' })
+    await page.setViewportSize({ width: 720, height: 360 })
+    const picker = await openPicker(page, 'Save in list')
+    const search = picker.getByRole('combobox')
+    await search.tap()
+    await page.setViewportSize({ width: 720, height: 200 })
+    await search.fill('gard')
+    await expect(search).toBeInViewport({ ratio: 1 })
+    const option = picker.getByRole('option', { name: 'Garden' })
+    await expect(option).toBeInViewport({ ratio: 1 })
+    await option.tap()
+    await expect(pickerButton(page, 'Save in list')).toHaveText('Garden')
+  })
+
   test('browse before typing and fit the sheet above a resized visual viewport', async ({
     page,
     planner,

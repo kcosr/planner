@@ -143,7 +143,7 @@ dialog.pickerDialog[open] {
   position: static;
 }
 dialog.pickerDialog[data-sheet] {
-  height: min(67dvh, 520px);
+  height: clamp(280px, 67dvh, 520px);
   padding-bottom: env(safe-area-inset-bottom);
   border-radius: 18px 18px 0 0;
   border: none;
@@ -171,5 +171,20 @@ dialog.pickerDialog[data-sheet] {
   padding-inline: 13px;
 }
 .pickerDialog[data-sheet] .pickerStatus [aria-hidden] {
+  display: none;
+}
+
+/* A landscape keyboard can leave less than 200px for the whole sheet. */
+.pickerDialog[data-short] > header {
+  padding-block: 0;
+}
+.pickerDialog[data-short] .icon {
+  height: 34px;
+}
+.pickerDialog[data-short] .pickerSearch {
+  min-height: 36px;
+  margin-block: 0 4px;
+}
+.pickerDialog[data-short] .pickerOptions:not(:empty) + .pickerStatus:not(:has(button)) {
   display: none;
 }
