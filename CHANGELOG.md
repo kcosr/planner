@@ -6,7 +6,7 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 
 ### Added
 
-- Search list destinations, calendar time zones and batch tags. Find an existing task by title or home list in one picker when planning a day or booking a session.
+- Search list destinations, calendar time zones and batch tags. Find an existing task by title or home list in one picker when planning a day or booking a session. [#20](https://github.com/kcosr/planner/pull/20)
 - Star or unstar tasks while editing estimates in Lists and Day. Focus changes save immediately and survive discarding the minutes. [#19](https://github.com/kcosr/planner/pull/19)
 - Pick existing tags or enter new ones while editing a task or appointment. Select several at once and save them with the item. New tags keep the capitalization you type. [#18](https://github.com/kcosr/planner/pull/18)
 
