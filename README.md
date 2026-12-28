@@ -31,7 +31,7 @@
 <p align="center">
   <a href="docs/images/day.png"><img src="docs/images/day.png" width="31%" alt="Monday in Day with three untimed tasks and four calendar entries"></a>
   <a href="docs/images/checklist.png"><img src="docs/images/checklist.png" width="31%" alt="The Pack the field kit checklist with two of five steps complete"></a>
-  <a href="docs/images/estimates.png"><img src="docs/images/estimates.png" width="31%" alt="Editing nine estimates together in the Trail guide list, totaling eight and a half hours"></a>
+  <a href="docs/images/estimates.png"><img src="docs/images/estimates.png" width="31%" alt="Editing nine Trail guide estimates with Focus stars beside the minutes, totaling eight and a half hours"></a>
 </p>
 
 On **Android**, you can [start on the phone alone](docs/android.md#start-on-this-phone) or [pair with your server](docs/android.md#pair-your-phone). Edits save locally, reminders work offline and paired devices sync when they reconnect.

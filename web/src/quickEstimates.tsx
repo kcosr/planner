@@ -5,6 +5,7 @@ import type { Item } from './calendar'
 import { EstimateEditor, type EstimateGroup } from './estimateEditor'
 import { estimateChanged, estimateLabel, estimateText, updateEstimates, validEstimate } from './estimates'
 import type { SaveOptions } from './records'
+import { toggleEstimateFocus, useStore } from './store'
 
 export type EstimateScope = { title: string; showSource: boolean; groups: EstimateGroup[] }
 
@@ -16,21 +17,25 @@ function tasks(groups: EstimateGroup[]) {
 
 export function QuickEstimates({
   scope,
-  items,
-  busy,
   back,
   close,
   save,
   notify,
 }: {
   scope: EstimateScope
-  items: Item[]
-  busy: boolean
   back: Ref<() => void>
   close: () => void
   save: (message: string, options: SaveOptions, sent: Sent, finish: () => void) => void
   notify: (message: string) => void
 }) {
+  const {
+    library: { items },
+    busy,
+    focusEdits,
+    focusNotice,
+  } = useStore()
+  const pending = new Map(focusEdits.map(({ id, starred }) => [id, starred]))
+  const saving = busy && !pending.size
   // Keep the rows the owner saw, even across midnight, a filter change on
   // another device or a sync that would otherwise reorder the next field.
   const [groups, setGroups] = useState(scope.groups)
@@ -47,7 +52,7 @@ export function QuickEstimates({
   const content = Array.from(changes, ([i, value]) => [i.id, i.estimateMinutes, value])
   const attempt = useAttempt(content)
   const problems = new Map<string, string>()
-  if (!attempt.unconfirmed && !busy) {
+  if (!attempt.unconfirmed && !saving) {
     for (const i of changes.keys()) {
       const current = latest.get(i.id)
       if (!current) problems.set(i.id, 'Task deleted elsewhere')
@@ -63,14 +68,14 @@ export function QuickEstimates({
   }, [edited])
 
   function cancel() {
-    if (busy) return
+    if (saving) return
     if (edited) discard(true)
     else close()
   }
   useImperativeHandle(back, () => cancel)
 
   function submit() {
-    if (busy || attempt.retryUnchanged()) return
+    if (busy || pending.size || attempt.retryUnchanged()) return
     if (!edited || problems.size || [...changes.values()].some((text) => !validEstimate(text))) return
     save(
       changes.size === 1 ? '1 estimate saved' : changes.size + ' estimates saved',
@@ -116,13 +121,19 @@ export function QuickEstimates({
         changed={changes.size}
         values={values}
         change={change}
+        starred={(id) => (latest.has(id) ? (pending.get(id) ?? latest.get(id)?.focus) : undefined)}
+        toggleStar={toggleEstimateFocus}
+        starring={!!pending.size}
         save={submit}
         cancel={cancel}
-        busy={busy}
+        busy={saving}
         retry={attempt.unconfirmed}
         problems={problems}
         resolve={setReview}
       />
+      <span role="status" className="estimateNotice">
+        {focusNotice}
+      </span>
       {discarding && (
         <Confirm
           title="Discard changes?"
@@ -134,7 +145,7 @@ export function QuickEstimates({
           action="Discard changes"
           onAccept={close}
           close={() => discard(false)}
-          locked={busy}
+          locked={saving}
         />
       )}
       {original && (

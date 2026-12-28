@@ -509,6 +509,7 @@ const shortcuts = [
   ['Move to another list', 'M'],
   ['Open item actions', '. or Shift F10'],
   ['Reorder within list', 'Alt ↑ ↓'],
+  ['Toggle Focus in Edit estimates', 'Alt Enter'],
   ['Select tasks in Lists or the Day list', 'X'],
   ['Extend the selection', 'Shift ↑ ↓'],
   ['Select all while selecting', 'Ctrl / ⌘ A'],
@@ -520,7 +521,7 @@ const shortcuts = [
 
 // Shortcuts to dim because the current view doesn't have them.
 const outsideCalendar = ['A', '← →']
-const inCalendar = ['X', 'Shift ↑ ↓', 'Ctrl / ⌘ A']
+const inCalendar = ['X', 'Shift ↑ ↓', 'Ctrl / ⌘ A', 'Alt Enter']
 
 export function KeyboardGuide({ current, close }: { current: string; close: () => void }) {
   const { settings, patch } = usePreferences()
