@@ -14,7 +14,7 @@ These are the interaction rules for the browser and the bundled Android interfac
 
 **Browser Back.** Within Planner’s history, dismiss an open overlay sidebar before leaving the current screen. Otherwise restore the previous screen, list and dates. Keep the active view or custom filter during ordinary navigation. Going back across an [agent display request](../docs/commands.md#show-on-my-device) also restores the earlier view or filter.
 
-**Android Back.** From Lists, Day or Calendar, open the sidebar without changing the screen, date or filters. With the sidebar open, hand Back to Android to leave Planner. The bottom tabs remember dates, filters and scroll positions. An explicit jump to scheduled work still opens that date and time.
+**Android Back.** From Lists, Day or Calendar, open the sidebar without changing the screen, date or filters. With the sidebar open, close the overlay before handing the same Back press to Android to leave Planner. Keep a pinned sidebar visible on wide screens. The bottom tabs remember dates, filters and scroll positions. An explicit jump to scheduled work still opens that date and time.
 
 ### Sidebar
 

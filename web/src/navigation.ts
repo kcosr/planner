@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { firstDate, lastDate, uid } from './calendar'
 import { shortcuts } from './catalogNames'
 import { openTasks, type DayFilter, type Destination, type Organize, type TaskFilter } from './organizer'
@@ -143,7 +144,7 @@ export function useNavigation(
   route: Route,
   eligible: string[],
   list: Organize['listState'],
-  sidebar: boolean,
+  sidebar: 'overlay' | 'pinned' | null,
   toggleSidebar: () => void,
   endMode: (() => void) | undefined,
   restore: (r: Route, restoreView: boolean) => void,
@@ -249,7 +250,12 @@ export function useNavigation(
         modal.dispatchEvent(new Event('cancel', { cancelable: true }))
       } else if (endMode) endMode()
       else if (sidebar) {
-        if (android || depth === 0) return false
+        if (android) {
+          // Android can background this WebView as soon as we return false.
+          if (sidebar === 'overlay') flushSync(toggleSidebar)
+          return false
+        }
+        if (depth === 0) return false
         toggleSidebar()
       } else if (depth > 0) history.back()
       else toggleSidebar()
