@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import type { Snapshot } from '../src/store'
 import { expect, planMultipleTasks, scheduleTask } from './fixture'
+import { pickOption } from './picker'
 import { test } from './phone'
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
@@ -276,7 +277,7 @@ test('a paired phone delivers a group and a copy after the desktop edits other f
   await p.keyboard.press('x')
   await p.keyboard.press('Control+a')
   await p.keyboard.press('m')
-  await dialog(p).getByLabel('Move to list').selectOption('Work')
+  await pickOption(dialog(p), 'Move to list', 'Work')
   await button(p, 'Move 2 to Work').click()
   await expect(p.locator('.toast')).toHaveText('2 tasks moved to Work')
   await button(p, 'Actions for Beta').click()

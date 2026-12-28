@@ -6,6 +6,7 @@ import { finishedAs, finishTasks, moveTasks, selectionStatus, tagTasks, type New
 import { datedLabel, dateLabel, dayEntry, iso, readClock, today, uid, type Entry, type Item } from './calendar'
 import { tagKey, tagName } from './catalogNames'
 import { recorded } from './deadlines'
+import { ListPicker } from './picker'
 import { usePreferences } from './preferences'
 import type { SaveOptions } from './records'
 import { DateChoice, dayBlockReason, dayEffect, destination, validDay } from './reschedule'
@@ -272,19 +273,7 @@ export function MoveTasks(shared: Shared) {
         })
       }
     >
-      <label>
-        Move to list
-        <select value={target?.id ?? ''} disabled={shared.busy} onChange={(e) => choose(e.target.value)}>
-          <option value="" disabled>
-            Choose a list
-          </option>
-          {lists.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ListPicker label="Move to list" lists={lists} value={target?.id} disabled={shared.busy} onChange={choose} />
       <Choices review={review} effect={effect} busy={shared.busy} />
     </Review>
   )

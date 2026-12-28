@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { expect } from './fixture'
+import { openPicker, pickerButton } from './picker'
 import { test } from './phone'
 
 async function review(page: Page) {
@@ -26,9 +27,10 @@ test('a group waiting for review can go to a surviving list without a deleted ta
   const dialog = await review(phone.page)
   await expect(dialog).toContainText('without the deleted tags')
   await dialog.getByRole('radio', { name: /Save a copy/ }).check()
-  const destination = dialog.getByLabel('Destination list')
-  await expect(destination.locator('option')).toHaveText(['Choose a list', inbox.name])
-  await destination.selectOption(inbox.id)
+  await expect(pickerButton(dialog, 'Destination list')).toHaveText('Choose a list')
+  const picker = await openPicker(dialog, 'Destination list')
+  await expect(picker.getByRole('option')).toHaveText([inbox.name])
+  await picker.getByRole('option', { name: inbox.name, exact: true }).click()
   await dialog.getByRole('button', { name: 'Apply choice' }).click()
   await expect(dialog).toHaveCount(0)
   await phone.settleLostReply()

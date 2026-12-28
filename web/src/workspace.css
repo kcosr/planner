@@ -107,7 +107,7 @@ form[aria-busy='true'] {
   max-width: 100%;
 }
 .preferenceReset button,
-.plannerSettings .row button:not(.icon) {
+.plannerSettings .row > button:not(.icon) {
   font-size: 12px;
   color: var(--accent);
 }

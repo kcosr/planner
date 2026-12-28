@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Confirm, Dialog } from './app/ui'
 import { useAttempt } from './attempt'
 import { taskLines } from './bulk'
+import { ListPicker, Picker } from './picker'
 import { usePreferences } from './preferences'
 import type { List } from './records'
 import { useLibrary } from './store'
@@ -44,9 +45,13 @@ export function BulkEntry({
   const { lines, clean, marked } = taskLines(text)
   const titles = strip ? clean : lines
   // Only a view that matches any of several tags needs a choice.
-  const choices = tags && tags.length > 1 ? tags : []
-  const tag = catalog.tags.find((t) => t.id === tagId)?.name ?? ''
-  const needsTag = choices.length > 0 && !choices.includes(tag)
+  const choices = useMemo(() => {
+    if (!tags || tags.length < 2) return []
+    const ids = new Map(catalog.tags.map((t) => [t.name, t.id]))
+    return tags.map((label) => ({ id: ids.get(label)!, label }))
+  }, [catalog.tags, tags])
+  const tag = choices.find((t) => t.id === tagId)?.label
+  const needsTag = choices.length > 0 && !tag
   const list = [chosen, ...preferred.map((l) => l?.id)].flatMap((id) => lists.find((l) => l.id === id) ?? [])[0]
   // The view can change the suggested list, tags or star after a lost
   // reply. Only a change in the form should start a different request.
@@ -69,8 +74,7 @@ export function BulkEntry({
           aria-busy={busy}
           onSubmit={(e) => {
             e.preventDefault()
-            if (ready && !attempt.retryUnchanged() && list)
-              add(titles, list, choices.length ? tag : undefined, attempt)
+            if (ready && !attempt.retryUnchanged() && list) add(titles, list, tag, attempt)
           }}
         >
           <label>
@@ -102,40 +106,17 @@ export function BulkEntry({
           {(lists.length > 1 || choices.length > 0) && (
             <div className="bulkTarget">
               {lists.length > 1 && (
-                <label>
-                  List
-                  <select
-                    aria-label="List"
-                    value={list?.id}
-                    disabled={busy}
-                    onChange={(e) => setList(e.target.value)}
-                  >
-                    {lists.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <ListPicker lists={lists} value={list?.id} disabled={busy} onChange={setList} />
               )}
               {choices.length > 0 && (
-                <label>
-                  Tag for this view
-                  <select
-                    value={tag}
-                    disabled={busy}
-                    onChange={(e) => setTag(catalog.tags.find((t) => t.name === e.target.value)!.id)}
-                  >
-                    <option value="" disabled>
-                      Choose a tag
-                    </option>
-                    {choices.map((t) => (
-                      <option key={t} value={t}>
-                        #{t}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <Picker
+                  kind="tag"
+                  label="Tag for this view"
+                  options={choices}
+                  value={tagId}
+                  disabled={busy}
+                  onChange={setTag}
+                />
               )}
             </div>
           )}

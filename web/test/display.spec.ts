@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { test as phoneTest } from './phone'
+import { openPicker, pickerButton } from './picker'
 import { fromISO } from '../src/calendar'
 import { expect, test as base, type Planner } from './fixture'
 
@@ -881,4 +882,24 @@ test('a view slot rule and a temporary custom rule use the right dates and prese
   await expect(page.locator('.planningSection.missed .listTitle')).toHaveText(['Callback'])
   await agent.show({ screen: 'calendar', mode: 'day', date: '2020-02-02', filter: { has_time_slot: true } })
   await expect(page.locator('.blockItem')).toContainText('Callback')
+})
+
+test('display requests wait for a focused destination and remain reachable during search', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  await planner.op('create_list', { name: 'Projects' })
+  const trigger = pickerButton(page, 'Save in list')
+  await trigger.focus()
+  await agent.show({ screen: 'day' }, 'offered')
+  await button(offer(page), 'Dismiss').click()
+  const picker = await openPicker(page, 'Save in list')
+  await picker.getByRole('combobox').fill('proj')
+  await agent.show({ screen: 'calendar' }, 'offered')
+  await expect(picker.getByRole('region', { name: 'Show on my device' })).toBeVisible()
+  await button(offer(page), 'Dismiss').click()
+  await picker.getByRole('option', { name: 'Projects' }).click()
+  await expect(trigger).toHaveText('Projects')
+  await expect(tab(page, 'Lists')).toHaveAttribute('aria-current', 'page')
 })

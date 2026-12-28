@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   ArrowUp,
   ArrowUpToLine,
@@ -31,6 +31,7 @@ import {
 import { bundled } from './offline'
 import { SyncControl, PhoneAddresses, PhoneSettings } from './SyncButton'
 import { Dialog, IconButton } from './app/ui'
+import { Picker } from './picker'
 import { type Item, type Plan } from './calendar'
 import { useSettingsData, setPreference, useAlarms, actOnAlarm, type Alarm } from './store'
 
@@ -667,14 +668,26 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
       </IconButton>
     </div>
   )
-  const zones = Array.from(
-    new Set([
-      'UTC',
-      settings.zone,
-      Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ...(Intl.supportedValuesOf?.('timeZone') ?? []),
-    ]),
-  )
+  const zones = useMemo(() => {
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const names = new Set(['UTC', settings.zone, device, ...(Intl.supportedValuesOf?.('timeZone') ?? [])])
+    // Chromium still lists these zones under older city names. Show the
+    // current spelling in the searchable label and save the exact listed ID.
+    const cities = new Map([
+      ['Africa/Asmera', 'Asmara'],
+      ['America/Godthab', 'Nuuk'],
+      ['Asia/Calcutta', 'Kolkata'],
+      ['Asia/Katmandu', 'Kathmandu'],
+      ['Asia/Rangoon', 'Yangon'],
+      ['Asia/Saigon', 'Ho Chi Minh'],
+      ['Atlantic/Faeroe', 'Faroe'],
+      ['Europe/Kiev', 'Kyiv'],
+      ['Pacific/Enderbury', 'Kanton'],
+      ['Pacific/Ponape', 'Pohnpei'],
+      ['Pacific/Truk', 'Chuuk'],
+    ])
+    return Array.from(names, (id) => ({ id, label: cities.has(id) ? id + ' (' + cities.get(id) + ')' : id }))
+  }, [settings.zone])
   const links: [SettingLink, string][] = [
     ['appearance', 'Appearance and themes'],
     ['reminders', 'Reminders and notifications'],
@@ -690,14 +703,14 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
           <button onClick={() => reset(['zone', 'due_time'])}>Reset calendar</button>
         </div>
         <div className="row">
-          <label className="grow">
-            Calendar time zone
-            <select value={settings.zone} onChange={(e) => patch({ zone: e.target.value })}>
-              {zones.map((z) => (
-                <option key={z}>{z}</option>
-              ))}
-            </select>
-          </label>
+          <Picker
+            className="grow"
+            kind="zone"
+            label="Calendar time zone"
+            options={zones}
+            value={settings.zone}
+            onChange={(zone) => patch({ zone })}
+          />
           <IconButton
             label="Reset time zone to UTC"
             disabled={settings.zone === initial.zone}

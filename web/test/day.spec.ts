@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test, scheduleTask, chooseScheduleList } from './fixture'
+import { openPicker, pickerButton, pickOption } from './picker'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -304,22 +305,26 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(rows).toHaveText(['Print tickets'])
   await add.click()
   await button(page, 'Existing task').click()
-  const picker = dlg.getByRole('combobox', { name: 'Existing task', exact: true })
-  await expect(picker.locator('option')).toHaveText(['Choose a task…', 'Pack · Travel'])
-  const find = dlg.getByLabel('Find task')
+  const task = pickerButton(dlg, 'Existing task')
+  await expect(task).toHaveText('Choose a task…')
+  const picker = await openPicker(dlg, 'Existing task')
+  const options = picker.getByRole('option')
+  await expect(options).toHaveCount(1)
+  await expect(options).toHaveAccessibleName('Pack · Travel')
+  const find = picker.getByRole('combobox')
   await find.fill('Print')
-  await expect(picker).toHaveCount(0)
-  await expect(dlg).toContainText('All matching tasks are already on this Day list.')
+  await expect(options).toHaveCount(0)
+  await expect(picker).toContainText('All matching tasks are already on this Day list.')
   await find.fill('Missing')
-  await expect(dlg).toContainText('No matching open tasks.')
+  await expect(picker).toContainText('No matching open tasks.')
   await find.clear()
-  await picker.selectOption(task_id)
+  await options.click()
   await button(page.getByRole('dialog'), 'Add').click()
   await expect(rows).toHaveText(['Print tickets', 'Pack'])
   await add.click()
   await button(page, 'Existing task').click()
-  await expect(picker).toHaveCount(0)
-  await expect(find).toHaveCount(0)
+  await expect(task).toHaveCount(0)
+  await expect(dlg.getByText(/^Find task/)).toHaveCount(0)
   await expect(dlg).toContainText('All open tasks in this view are already on this Day list.')
   await expect(button(page.getByRole('dialog'), 'Add')).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -371,7 +376,7 @@ test('browsing an existing task leaves no changes to discard, but editing its pl
   planner,
 }) => {
   const list_id = (await planner.state()).lists[0].id
-  const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
+  await planner.op('create_task', { list_id, title: 'Message Mom' })
   await nav(page, 'Day')
   await expect(page.getByRole('textbox', { name: 'New task' })).toHaveAttribute(
     'placeholder',
@@ -380,7 +385,7 @@ test('browsing an existing task leaves no changes to discard, but editing its pl
   const pick = async () => {
     await button(page, 'New task').click()
     await button(page, 'Existing task').click()
-    await page.getByRole('combobox', { name: 'Existing task' }).selectOption(id)
+    await pickOption(page, 'Existing task', 'Message Mom · Inbox')
   }
   await pick()
   await button(page, 'Task').click()
@@ -403,8 +408,8 @@ test('Existing task adds just the new plan to a task renamed and planned elsewhe
   await nav(page, 'Day')
   await button(page, 'New task').click()
   await button(page, 'Existing task').click()
-  const picker = page.getByRole('combobox', { name: 'Existing task' })
-  await picker.selectOption(id)
+  const picker = pickerButton(page, 'Existing task')
+  await pickOption(page, 'Existing task', 'Message Mom · Inbox')
   const date = iso(today() + 1)
   const other = iso(today())
   await page.getByLabel('Planned date').fill(date)
@@ -415,7 +420,7 @@ test('Existing task adds just the new plan to a task renamed and planned elsewhe
     expected_revision: (await planner.state()).items[0].revision,
     title: 'Call Mom',
   })
-  await expect(picker.locator('option:checked')).toHaveText('Call Mom · Inbox')
+  await expect(picker).toHaveText('Call Mom · Inbox')
   await expect(page.getByLabel('Planned date')).toHaveValue(date)
   await button(page.getByRole('dialog'), 'Add').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -443,20 +448,20 @@ test('checking Existing task preserves a new draft, its date and the discard war
   await button(page, 'Show Planned work').click()
   await date.fill(iso(today() + 2))
   await button(page, 'Existing task').click()
-  await expect(page.getByLabel('Find task for ' + name(today()))).toBeVisible()
+  await expect(page.getByText('Find task for ' + name(today()), { exact: true })).toBeVisible()
   await button(page, 'Cancel').click()
   const discard = page.getByRole('dialog', { name: 'Discard changes?' })
   await expect(discard).toBeVisible()
   await page.keyboard.press('Escape')
-  const picker = page.getByRole('combobox', { name: 'Existing task' })
-  await picker.selectOption(id)
+  const picker = pickerButton(page, 'Existing task')
+  await pickOption(page, 'Existing task', 'Message Mom · Inbox')
   const existingDate = page.getByLabel('Planned date', { exact: true })
   await existingDate.fill(iso(today() + 1))
   await button(page, 'Task').click()
   await expect(title).toHaveValue('New errand')
   await expect(date).toHaveValue(iso(today() + 2))
   await button(page, 'Existing task').click()
-  await expect(picker).toHaveValue(id)
+  await expect(picker).toHaveText('Message Mom · Inbox')
   await expect(existingDate).toHaveValue(iso(today() + 1))
   await button(page, 'Task').click()
   await button(page.getByRole('dialog'), 'Add').click()
@@ -475,8 +480,8 @@ test('Existing task hides entries added elsewhere and still allows scheduling a 
   await nav(page, 'Day')
   await button(page, 'New task').click()
   await button(page, 'Existing task').click()
-  const picker = page.getByRole('combobox', { name: 'Existing task' })
-  await picker.selectOption(id)
+  const picker = pickerButton(page, 'Existing task')
+  await pickOption(page, 'Existing task', 'Message Mom · Inbox')
   await expect(button(page.getByRole('dialog'), 'Add')).toBeEnabled()
   await planner.op('add_to_day_list', { task_id: id, day: iso(today()) })
   await expect(picker).toHaveCount(0)
@@ -491,7 +496,7 @@ test('Existing task hides entries added elsewhere and still allows scheduling a 
     .click()
   await page.locator('.emptySlot[data-minute="540"]').click()
   await button(page, 'Existing task').click()
-  await picker.selectOption(id)
+  await pickOption(page, 'Existing task', 'Message Mom · Inbox')
   await button(page.getByRole('dialog'), 'Add').click()
   await expect(page.locator('.blockItem')).toHaveText(/Message Mom/)
   await expect(page.locator('.dayItems .task')).toHaveCount(0)
@@ -680,7 +685,7 @@ test('Day follows the calendar zone until a specific date is chosen', async ({ p
   const changed = today() + (zone === 'Pacific/Kiritimati' ? 1 : -1)
   const changeZone = async (value: string) => {
     await button(page, 'Settings').click()
-    await page.getByLabel('Calendar time zone').selectOption(value)
+    await pickOption(page, 'Calendar time zone', value)
     await expect.poll(async () => (await planner.state()).settings.zone).toBe(value)
     await page.keyboard.press('Escape')
   }

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test, type Planner, chooseView } from './fixture'
+import { expectChoices, pickerButton, pickOption } from './picker'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -7,7 +8,7 @@ const tab = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name, exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const field = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
-const destination = (page: Page) => page.getByLabel('Save in list')
+const destination = (page: Page) => pickerButton(page, 'Save in list')
 const add = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Add', exact: true })
 const rows = (page: Page) => page.locator('.agendaTask .listTitle')
 
@@ -144,13 +145,13 @@ test('Add to top follows quick entry and the editor, keeping Day and list order 
 
 test('Add to top in Calendar and the existing-task picker only orders that date', async ({ page, planner }) => {
   const list_id = (await planner.state()).lists[0].id
-  const existing = await planner.op('create_task', { list_id, title: 'Read' })
+  await planner.op('create_task', { list_id, title: 'Read' })
   const planned = await planner.op('create_task', { list_id, title: 'Walk' })
   await planner.op('add_to_day_list', { task_id: planned.id })
   await tab(page, 'Day').click()
   await button(page, 'New task').click()
   await button(page, 'Existing task').click()
-  await page.getByRole('combobox', { name: 'Existing task' }).selectOption(existing.id)
+  await pickOption(page, 'Existing task', 'Read · Inbox')
   const editor = page.getByRole('dialog')
   const top = editor.getByRole('checkbox', { name: 'Add to top' })
   const save = editor.getByRole('button', { name: 'Add', exact: true })
@@ -211,7 +212,7 @@ test('the Lists heading has a pencil and timer, and New task uses the selected l
   await page.screenshot({ path: info.outputPath('lists-toolbar.png'), animations: 'disabled' })
   await newTask.click()
   const modal = page.getByRole('dialog', { name: 'New item' })
-  await expect(modal.getByLabel('List', { exact: true })).toHaveValue('Errands')
+  await expect(pickerButton(modal, 'List')).toHaveText('Errands')
   await expect(modal.getByRole('textbox', { name: 'Title', exact: true })).toBeFocused()
   expect((await planner.state()).items).toHaveLength(0)
   await page.keyboard.type('Buy milk')
@@ -236,10 +237,10 @@ test('quick entry and the editor agree on Inbox even after reordering lists, and
   await button(page, 'All tasks').click()
   const input = field(page)
   const target = destination(page)
-  await expect(target.locator('option')).toHaveText(['Errands', 'Inbox'])
-  await expect(target).toHaveValue('Inbox')
+  await expectChoices(page, 'Save in list', ['Errands', 'Inbox'])
+  await expect(target).toHaveText('Inbox')
   await button(page, 'New task').click()
-  await expect(page.getByRole('dialog').getByLabel('List', { exact: true })).toHaveValue('Inbox')
+  await expect(pickerButton(page.getByRole('dialog'), 'List')).toHaveText('Inbox')
   await page.keyboard.press('Escape')
   await input.fill('Read the news')
   await input.press('Enter')
@@ -249,17 +250,17 @@ test('quick entry and the editor agree on Inbox even after reordering lists, and
   await tab(page, 'Day').click()
   await button(page, 'Next day').click()
   const tomorrow = today() + 1
-  await expect(target).toHaveValue('Inbox')
+  await expect(target).toHaveText('Inbox')
   await input.fill('Breakfast')
   await add(page).click()
   await expect(rows(page)).toHaveText(['Breakfast'])
   await expect(input).toBeFocused()
   await expect(page.locator('.toast')).toHaveText('Added to Inbox · ' + name(tomorrow))
-  await target.selectOption('Errands')
+  await pickOption(page, 'Save in list', 'Errands')
   await input.fill('Groceries')
   await input.press('Enter')
   await expect(rows(page)).toHaveText(['Breakfast', 'Groceries'])
-  await expect(target).toHaveValue('Errands')
+  await expect(target).toHaveText('Errands')
   await expect(input).toBeFocused()
   const scheduled = (await planner.state()).items.filter((i) => i.plans.length)
   expect(scheduled).toHaveLength(2)
@@ -308,10 +309,10 @@ test('a draft and its list stay while other tasks are added, copied and found in
   const search = page.getByRole('searchbox', { name: 'Filter tasks' })
   const draft = async (text: string, list?: string) => {
     await expect(field(page)).toHaveValue(text)
-    if (list) await expect(destination(page)).toHaveValue(list)
+    if (list) await expect(destination(page)).toHaveText(list)
   }
   await button(page, 'All tasks').click()
-  await destination(page).selectOption('Errands')
+  await pickOption(page, 'Save in list', 'Errands')
   await field(page).fill('Buy stamps')
 
   // Showing the copy still clears a filter that would hide it.
@@ -351,7 +352,7 @@ test('a draft and its list stay while other tasks are added, copied and found in
   await draft('Water plants')
   await button(page, 'All tasks').click()
   await draft('')
-  await destination(page).selectOption('Errands')
+  await pickOption(page, 'Save in list', 'Errands')
   await field(page).fill('Call home')
   await chooseView(page, 'Work')
   await draft('', 'Inbox')
@@ -592,7 +593,7 @@ test('a changed or confirmed draft after lost replies is a new task', async ({ p
   expect(await titled('Water plants')).toHaveLength(2)
 
   await lose('Post letter')
-  await destination(page).selectOption('Errands')
+  await pickOption(page, 'Save in list', 'Errands')
   await submit()
   expect((await titled('Post letter')).map((i) => i.list).sort()).toEqual([inbox.id, errands.id].sort())
 
@@ -639,7 +640,8 @@ for (const variant of ['tag', 'list'])
     } else await planner.op('create_list', { name: 'Errands' })
     const submit = async (second = false) => {
       const target = second ? 'Errands' : 'Inbox'
-      if (!byTag && (await destination(page).inputValue()) !== target) await destination(page).selectOption(target)
+      if (!byTag && (await destination(page).textContent()) !== target)
+        await pickOption(page, 'Save in list', target)
       await field(page).press('Enter')
       if (byTag)
         await page
@@ -725,22 +727,22 @@ test('an unconfirmed title is added once after its list or tag is renamed elsewh
   }
 
   // The default list also stays, even when another one would now be the default.
-  await expect(destination(page)).toHaveValue('Inbox')
+  await expect(destination(page)).toHaveText('Inbox')
   await lose('Read mail')
   const home = await planner.op('rename_list', { id: inbox.id, expected_revision: inbox.revision, name: 'Home' })
   await planner.op('reorder_list', { id: inbox.id, expected_revision: home.revision, after: errands.id })
-  await expect(destination(page).locator('option')).toHaveText(['Errands', 'Home'])
-  await expect(destination(page)).toHaveValue('Home')
+  await expectChoices(page, 'Save in list', ['Errands', 'Home'])
+  await expect(destination(page)).toHaveText('Home')
   expect((await addAgain('Read mail')).list).toBe(inbox.id)
 
-  await destination(page).selectOption('Errands')
+  await pickOption(page, 'Save in list', 'Errands')
   await lose('Buy soap')
   const { revision } = (await planner.state()).lists.find((l) => l.id === errands.id)!
   await planner.op('rename_list', { id: errands.id, expected_revision: revision, name: 'Shops' })
-  await expect(destination(page)).toHaveValue('Shops')
+  await expect(destination(page)).toHaveText('Shops')
   expect((await addAgain('Buy soap')).list).toBe(errands.id)
-  await destination(page).selectOption('Home')
-  await expect(destination(page)).toHaveValue('Home')
+  await pickOption(page, 'Save in list', 'Home')
+  await expect(destination(page)).toHaveText('Home')
 
   await chooseView(page, 'Calls')
   await tab(page, 'Day').click()
@@ -765,8 +767,8 @@ for (const view of ['Lists', 'Day'])
     await lose('Buy soap')
     // A new draft would now default to Inbox.
     await planner.op('create_list', { name: 'Inbox' })
-    await expect(destination(page).locator('option')).toHaveText(['Home', 'Inbox'])
-    await expect(destination(page)).toHaveValue('Home')
+    await expectChoices(page, 'Save in list', ['Home', 'Inbox'])
+    await expect(destination(page)).toHaveText('Home')
     await field(page).press('Enter')
     await settled(page)
     await expect(field(page)).toHaveValue('')
@@ -774,7 +776,7 @@ for (const view of ['Lists', 'Day'])
     expect((await planner.state()).items).toMatchObject([{ title: 'Buy soap', list: only.id }])
 
     // Another list is still one choice away.
-    await destination(page).selectOption('Inbox')
+    await pickOption(page, 'Save in list', 'Inbox')
     await field(page).fill('Buy soap')
     await field(page).press('Enter')
     await settled(page)
@@ -906,7 +908,7 @@ test('changing dates during a save preserves newly typed text without carrying t
 test('a failed Day addition keeps the title and chosen list for resubmission', async ({ page, planner }) => {
   const work = await planner.op('create_list', { name: 'Work' })
   await tab(page, 'Day').click()
-  await destination(page).selectOption('Work')
+  await pickOption(page, 'Save in list', 'Work')
   await field(page).fill('Review proposal')
   // Removing a route can strand the refresh that follows the refusal, so this one stays.
   const operations: string[] = []
@@ -921,7 +923,7 @@ test('a failed Day addition keeps the title and chosen list for resubmission', a
   await add(page).click()
   await expect(page.getByRole('alert')).toContainText('Check the latest changes.')
   await expect(field(page)).toHaveValue('Review proposal')
-  await expect(destination(page)).toHaveValue('Work')
+  await expect(destination(page)).toHaveText('Work')
   expect((await planner.state()).items).toHaveLength(0)
   await field(page).press('Enter')
   await expect(rows(page)).toHaveText('Review proposal')
@@ -1034,7 +1036,7 @@ test.describe('Phone', () => {
     })
     await tab(page, 'Day').tap()
     const input = field(page)
-    await expect(destination(page)).toHaveValue('Inbox')
+    await expect(destination(page)).toHaveText('Inbox')
     await chooseView(page, 'Contact')
     await expect(destination(page)).toHaveCount(0)
     await expect(input).toHaveAttribute('placeholder', 'Add a task to Work')
@@ -1057,7 +1059,7 @@ test.describe('Phone', () => {
     expect(item.tags.sort()).toEqual([call.id, required.id].sort())
     await chooseView(page, 'Everything')
     await input.fill('Housework')
-    await expect(destination(page)).toHaveValue('Inbox')
+    await expect(destination(page)).toHaveText('Inbox')
     await expect(add(page)).toBeInViewport({ ratio: 1 })
     await add(page).tap()
     await expect(rows(page)).toHaveText(['Call Sam', 'Housework'])
@@ -1131,7 +1133,7 @@ test('submitted titles stay in their original list when the view and tab change'
   const { hold, sent } = await losses(page)
   const release = hold()
   try {
-    await destination(page).selectOption('Home')
+    await pickOption(page, 'Save in list', 'Home')
     await field(page).fill('Milk')
     await field(page).press('Enter')
     await expect.poll(() => sent.length).toBe(1)
@@ -1260,11 +1262,11 @@ test('a late quick-entry Retry preserves a revised list or Day destination', asy
   await planner.op('create_view', { name: 'My work', all_lists: true })
   const { fault, lose } = await losses(page)
   await lose('Call')
-  await destination(page).selectOption('Work')
+  await pickOption(page, 'Save in list', 'Work')
   await fault.getByRole('button', { name: 'Retry' }).click()
   await expect(fault).toHaveCount(0)
   await expect(field(page)).toHaveValue('Call')
-  await expect(destination(page)).toHaveValue('Work')
+  await expect(destination(page)).toHaveText('Work')
   await tab(page, 'Day').click()
   await lose('File')
   await button(page, 'Next day').click()
@@ -1422,7 +1424,7 @@ test('a retry started on another screen confirms the renamed destination and lea
   planner,
 }) => {
   const work = await planner.op('create_list', { name: 'Work' })
-  await destination(page).selectOption('Work')
+  await pickOption(page, 'Save in list', 'Work')
   await page.route('**/api/batch', (route) => route.abort(), { times: 2 })
   await field(page).fill('Call dentist')
   await field(page).press('Enter')
@@ -1430,10 +1432,33 @@ test('a retry started on another screen confirms the renamed destination and lea
   await tab(page, 'Day').click()
   await field(page).fill('Tea')
   await planner.op('rename_list', { id: work.id, expected_revision: work.revision, name: 'Desk' })
-  await expect(destination(page).locator('option')).toHaveText(['Inbox', 'Desk'])
+  await expectChoices(page, 'Save in list', ['Inbox', 'Desk'])
   await button(page, 'Retry').click()
   await expect(page.locator('.toast')).toHaveText('Added to Desk · Unscheduled')
   await expect(rows(page)).toHaveCount(0)
   await expect(field(page)).toHaveValue('Tea')
   expect((await planner.state()).items).toMatchObject([{ title: 'Call dentist', list: work.id, plans: [] }])
+})
+
+test('a save error arriving during list search remains usable without losing the retry', async ({
+  page,
+  planner,
+}) => {
+  await planner.op('create_list', { name: 'Books' })
+  const { lose, hold, sent } = await losses(page)
+  const release = hold()
+  const requested = page.waitForRequest('**/api/batch')
+  const lost = lose('Read')
+  await requested
+  await destination(page).click()
+  const popup = page.getByRole('dialog', { name: 'Save in list' })
+  await popup.getByRole('combobox').fill('in')
+  release()
+  await lost
+  await expect(popup.getByRole('alert')).toBeVisible()
+  await popup.getByRole('option', { selected: true }).click()
+  await field(page).press('Enter')
+  await expect(field(page)).toHaveValue('')
+  expect(sent).toEqual([sent[0], sent[0], sent[0]])
+  expect((await planner.state()).items).toHaveLength(1)
 })

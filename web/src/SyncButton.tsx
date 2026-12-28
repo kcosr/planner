@@ -18,6 +18,7 @@ import { ChecklistSteps } from './checklistField'
 import { nameIssue } from './catalogNames'
 import { repeatLabel } from './deadlines'
 import { bundled, onChange, pairedOrigin, request } from './offline'
+import { ListPicker } from './picker'
 import type { Snapshot } from './records'
 import { useLibrary, useSettingsData } from './store'
 import './sync.css'
@@ -981,25 +982,13 @@ function Review({
           </>
         )}
         {needList && (
-          <label>
-            Destination list
-            <select
-              value={validList ? target : ''}
-              disabled={busy}
-              onChange={(e) => edit({ ...draft, list_id: e.target.value })}
-            >
-              {!validList && (
-                <option value="" disabled>
-                  Choose a list
-                </option>
-              )}
-              {destinations.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ListPicker
+            label="Destination list"
+            lists={destinations}
+            value={validList ? target : undefined}
+            disabled={busy}
+            onChange={(id) => edit({ ...draft, list_id: id })}
+          />
         )}
         {stale && (
           <div className="stack compact" role="alert">

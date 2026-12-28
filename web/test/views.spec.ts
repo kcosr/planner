@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test, type Planner, chooseView, sidebarButton } from './fixture'
+import { expectChoices, openPicker, pickerButton, pickOption } from './picker'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const dialog = (page: Page) => page.getByRole('dialog').last()
@@ -87,8 +88,9 @@ test('a grouped view follows new lists, narrows Day and Calendar, and captures i
   await expect(rows(page)).toHaveText(['Send brief', 'Call Sam'])
   const result = await planner.op('query_view', { view: 'Follow up' })
   expect(result.rows.map((r: { id: string }) => r.id)).toEqual([send, call])
-  await expect(page.getByLabel('Save in list').locator('option')).toHaveText(['Inbox', 'Studio'])
-  await page.getByLabel('Save in list').selectOption('Studio')
+  const destinations = await openPicker(page, 'Save in list')
+  await expect(destinations.getByRole('option')).toHaveText(['Inbox', 'Studio'])
+  await destinations.getByRole('option', { name: 'Studio', exact: true }).click()
   const quick = page.getByLabel('New task', { exact: true })
   await quick.fill('Book room')
   await quick.press('Enter')
@@ -133,9 +135,10 @@ test('Day can pick an existing task before choosing a tag for a new item', async
   await button(page, 'Add task to Today').click()
   await button(dialog(page), 'Existing task').click()
   await expect(dialog(page).getByText('Choose a tag for this view')).toHaveCount(0)
-  const picker = dialog(page).getByRole('combobox', { name: 'Existing task' })
-  await expect(picker.locator('option')).toHaveText(['Choose a task…', 'Call Sam · Inbox'])
-  await picker.selectOption(id)
+  await expect(pickerButton(dialog(page), 'Existing task')).toHaveText('Choose a task…')
+  const picker = await openPicker(dialog(page), 'Existing task')
+  await expect(picker.getByRole('option')).toHaveCount(1)
+  await picker.getByRole('option', { name: 'Call Sam · Inbox', exact: true }).click()
   await button(dialog(page), 'Add').click()
   await expect(page.locator('.agendaTask .listTitle')).toHaveText('Call Sam')
   await button(page, 'Add task to Today').click()
@@ -358,10 +361,10 @@ test('a live tag rename protects an open filter and excluding all current lists 
     'placeholder',
     'Add a task to New list',
   )
-  await expect(page.getByLabel('Save in list')).toHaveCount(0)
+  await expect(pickerButton(page, 'Save in list')).toHaveCount(0)
   await nav(page, 'Lists')
   await expect(page.getByPlaceholder('Add a task to New list')).toBeVisible()
-  await expect(page.getByLabel('Save in list')).toHaveCount(0)
+  await expect(pickerButton(page, 'Save in list')).toHaveCount(0)
 })
 
 test('a saved view applies in place across tabs, keeps eligible browsing and clears in one step', async ({
@@ -474,7 +477,7 @@ test('a filtered list inherits the saved view, appointments use the same tags an
   const editor = dialog(page)
   await button(editor, 'Appointment').click()
   await editor.getByLabel('Title', { exact: true }).fill('Planning meeting')
-  await expect(editor.getByLabel('List', { exact: true }).locator('option')).toHaveText(['Work'])
+  await expectChoices(editor, 'List', ['Work'])
   await editor.getByLabel('Starts', { exact: true }).fill('09:00')
   await expect(editor.locator('.overlapNote')).toContainText('Private meeting')
   await button(editor, 'Add').click()
@@ -511,7 +514,7 @@ test('global search and edits outside the view preserve the active filter and Un
   await expect(rows(page)).toHaveText(['Buy milk'])
   await button(page, 'Actions for Buy milk').click()
   await page.getByRole('menuitem', { name: 'Move to list' }).click()
-  await dialog(page).getByLabel('Move to list').selectOption('Business')
+  await pickOption(dialog(page), 'Move to list', 'Business')
   await button(dialog(page), 'Move').click()
   await expect(page.locator('.toast')).toHaveText('Moved to Business · Hidden by Personal')
   await expect(rows(page)).toHaveCount(0)
@@ -551,7 +554,7 @@ test('phone header shows both filters and stays in sync with the sidebar', async
   await button(page, 'All lists').click()
   await expect(page.locator('.activeView')).toHaveText('Personal')
   await nav(page, 'Day')
-  await expect(page.getByLabel('Save in list').locator('option')).toHaveText(['Inbox', 'Travel'])
+  await expectChoices(page, 'Save in list', ['Inbox', 'Travel'])
   await nav(page, 'Lists')
   await (await sidebarButton(page, 'Travel')).click()
   await expect(page.getByRole('heading', { name: 'Travel', exact: true })).toBeVisible()
@@ -561,7 +564,7 @@ test('phone header shows both filters and stays in sync with the sidebar', async
   await nav(page, 'Day')
   await expect(date).toHaveText(chosen)
   await button(page, 'Clear saved view · Personal').click()
-  await expect(page.getByLabel('Save in list').locator('option')).toHaveText(['Inbox', 'Travel'])
+  await expectChoices(page, 'Save in list', ['Inbox', 'Travel'])
 })
 
 test('list eligibility is independent of tag and star matches and applies to future lists', async ({
@@ -618,14 +621,14 @@ test('an active view changing elsewhere cannot redirect a new draft to an exclud
   const editor = dialog(page)
   const title = editor.getByLabel('Title', { exact: true })
   await title.fill('Water plants')
-  const list = editor.getByLabel('List', { exact: true })
-  await expect(list).toHaveValue('Inbox')
+  const list = pickerButton(editor, 'List')
+  await expect(list).toHaveText('Inbox')
   await planner.op('update_view', { id: view.id, expected_revision: view.revision, lists: [home] })
   await expect(editor.getByRole('alert')).toContainText('Choose another list.')
-  await expect(list).toHaveValue('')
+  await expect(list).toHaveText('Choose a list')
   await expect(button(editor, 'Add')).toBeDisabled()
   await expect(title).toHaveValue('Water plants')
-  await list.selectOption('Home')
+  await pickOption(editor, 'List', 'Home')
   await button(editor, 'Add').click()
   await expect(rows(page)).toHaveText(['Water plants'])
   expect((await planner.state()).items).toMatchObject([{ title: 'Water plants', list: home }])

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixture'
+import { openPicker, pickerButton } from './picker'
 import type { Pull } from '../src/feed'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -228,11 +229,12 @@ test('an open task can be saved to its renamed list even if the old name was reu
   await dialog.getByLabel('Title', { exact: true }).fill('Edited')
   await planner.op('rename_list', { id: list.id, expected_revision: list.revision, name: 'Errands' })
   await planner.op('create_list', { name: list.name })
-  const destination = dialog.getByLabel('List', { exact: true })
   const save = dialog.getByRole('button', { name: 'Save', exact: true })
-  await expect(destination.locator('option')).toContainText(['Choose a list', 'Errands', list.name])
+  await expect(pickerButton(dialog, 'List')).toHaveText('Choose a list')
   await expect(save).toBeDisabled()
-  await destination.selectOption('Errands')
+  const picker = await openPicker(dialog, 'List')
+  await expect(picker.getByRole('option')).toHaveText(['Errands', list.name])
+  await picker.getByRole('option', { name: 'Errands', exact: true }).click()
   await save.click()
   await expect(dialog).toHaveCount(0)
   expect((await planner.state()).items[0]).toMatchObject({ title: 'Edited', list: list.id })

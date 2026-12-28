@@ -4,6 +4,8 @@ Read [the product design](DESIGN.md) and [MCP contract](design/mcp.md). For UI c
 
 Run Rust formatting and tests with locked dependencies. Web source is in `web/src`, formatted with `web/.prettierrc.json`. Use disposable databases and allocated ports for tests. See [verification and screenshots](README.md#verify-changes). Never commit credentials or local data.
 
+Use [Picker or ListPicker](web/src/picker.tsx) for single choices from growing catalogs. Pass eligible records in display order, select by stable ID and search visible names. Keep short, fixed choices native. See [interaction rules](design/interaction.md#searchable-pickers).
+
 ## Changelog and releases
 
 - For user-visible or operational changes, update [Unreleased](CHANGELOG.md#unreleased) with the behavior and any upgrade steps. After opening a PR, add its link before merging. Keep dated sections unchanged.

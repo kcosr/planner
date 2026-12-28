@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, chooseView, chooseScheduleList, sidebarButton } from './fixture'
+import { pickerButton, pickOption } from './picker'
 import { iso, name } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -569,13 +570,13 @@ test.describe('Phone', () => {
     await button(page, 'Next day').tap()
     const add = page.locator('button.fab')
     await expect(add).toHaveAccessibleName('Add task to ' + name(today() + 1))
-    const list = page.getByRole('combobox', { name: 'List', exact: true })
-    await expect(page.getByLabel('Save in list')).toHaveValue('Inbox')
+    const list = pickerButton(page, 'List')
+    await expect(pickerButton(page, 'Save in list')).toHaveText('Inbox')
     await add.tap()
-    await expect(list).toHaveValue('Inbox')
+    await expect(list).toHaveText('Inbox')
     await button(page, 'Show Planned work').tap()
     await expect(page.getByLabel('Move to date')).toHaveValue(iso(today() + 1))
-    await list.selectOption('Travel')
+    await pickOption(page, 'List', 'Travel')
     await page.getByLabel('Title', { exact: true }).fill('Print tickets')
     await button(page.getByRole('dialog'), 'Add').tap()
     await expect(page.locator('.agendaTask')).toHaveCount(1)
@@ -588,11 +589,11 @@ test.describe('Phone', () => {
     await expect(add).toHaveCSS('position', 'absolute')
     await page.screenshot({ path: info.outputPath('day-plus.png'), animations: 'disabled' })
     await add.tap()
-    await expect(list).toHaveValue('Travel')
+    await expect(list).toHaveText('Travel')
     await page.keyboard.press('Escape')
     await chooseView(page, 'Suitcase')
     await add.tap()
-    await expect(list).toHaveValue('Travel')
+    await expect(list).toHaveText('Travel')
     await page.getByLabel('Title', { exact: true }).fill('Pack socks')
     await button(page.getByRole('dialog'), 'Add').tap()
     await expect(page.locator('.agendaTask .listTitle')).toHaveText('Pack socks')
@@ -605,7 +606,7 @@ test.describe('Phone', () => {
     await expect(await sidebarButton(page, 'Personal')).toBeVisible()
     await button(page, 'Dismiss sidebar').tap()
     await add.tap()
-    await expect(list).toHaveValue('Travel')
+    await expect(list).toHaveText('Travel')
     await page.keyboard.press('Escape')
     await tab(page, 'Calendar').tap()
     await expect(add).toHaveCount(0)

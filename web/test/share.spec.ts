@@ -1,6 +1,7 @@
 import type { Page, Locator } from '@playwright/test'
 import { android, share } from './androidShare'
 import { expect, test, chooseView, chooseScheduleList } from './fixture'
+import { pickerButton, pickOption } from './picker'
 import { iso } from '../src/calendar'
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 384, height: 730 } })
@@ -22,12 +23,12 @@ test('cold share opens an editable Inbox draft, then creates exactly one linked 
   await android(page, planner, { subject: 'Article', text: url + '\nRemember to follow up' })
   const dialog = editor(page)
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Article')
-  await expect(dialog.getByLabel('List', { exact: true })).toHaveValue('Inbox')
+  await expect(pickerButton(dialog, 'List')).toHaveText('Inbox')
   await expect(dialog.getByLabel('URL', { exact: true })).toHaveValue(url)
   await expect(dialog.getByLabel('Notes', { exact: true })).toHaveValue('Remember to follow up')
   expect((await planner.state()).items).toHaveLength(0)
   await page.screenshot({ path: info.outputPath('share.png'), animations: 'disabled' })
-  await dialog.getByLabel('List', { exact: true }).selectOption('Reading')
+  await pickOption(dialog, 'List', 'Reading')
   await dialog.getByLabel('Title', { exact: true }).fill('Review article')
   await button(dialog, 'Add').tap()
   await expect(dialog).toHaveCount(0)
@@ -54,7 +55,7 @@ test('a share ignores the last view, list and Day date without changing them', a
   const before = await date.innerText()
   await share(page, { text: url })
   const dialog = editor(page)
-  await expect(dialog.getByLabel('List', { exact: true })).toHaveValue('Inbox')
+  await expect(pickerButton(dialog, 'List')).toHaveText('Inbox')
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('reading.example.test')
   await button(dialog, 'Add').tap()
   await expect(dialog).toHaveCount(0)
@@ -115,7 +116,7 @@ test('shares can be tagged and dated, with an editable destination even if List 
   await button(page.getByRole('navigation', { name: 'Main' }), 'Calendar').tap()
   await share(page, { text: 'Book trip' })
   const dialog = editor(page)
-  await expect(dialog.getByLabel('List', { exact: true })).toHaveValue('Inbox')
+  await expect(pickerButton(dialog, 'List')).toHaveText('Inbox')
   await button(dialog, 'More options').tap()
   await button(dialog, 'Add tag').tap()
   await dialog.getByRole('searchbox', { name: 'Find or create a tag' }).fill('travel')
@@ -156,7 +157,7 @@ test('only a native share can start a draft, text is inert and a renamed Inbox h
   await share(page, { text: body })
   const dialog = editor(page)
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('Plain text')
-  await expect(dialog.getByLabel('List', { exact: true })).toHaveValue('Personal')
+  await expect(pickerButton(dialog, 'List')).toHaveText('Personal')
   await expect(dialog.getByLabel('Notes', { exact: true })).toHaveValue(body.split('\n')[1])
   await expect(dialog.locator('img')).toHaveCount(0)
   await button(dialog, 'Cancel').tap()

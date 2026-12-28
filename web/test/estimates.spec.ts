@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { iso } from '../src/calendar'
 import { expect, scheduleTask } from './fixture'
+import { pickOption } from './picker'
 import { test } from './phone'
 
 const day = (offset = 0) => iso(Math.floor(Date.now() / 86400000) + offset)
@@ -188,7 +189,7 @@ test('Calendar slots and Day conversion fit estimated work before midnight witho
   planner,
 }) => {
   const list_id = (await planner.state()).lists[0].id
-  const { id } = await planner.op('create_task', { list_id, title: 'Study', estimate_minutes: 90 })
+  await planner.op('create_task', { list_id, title: 'Study', estimate_minutes: 90 })
   await calendar(page)
   const late = page.locator('.emptySlot[data-minute="1410"]')
   await late.click()
@@ -205,15 +206,15 @@ test('Calendar slots and Day conversion fit estimated work before midnight witho
   await customEstimate(page, 45)
   await expect(duration(page)).toHaveValue('45')
   await button(page, 'Existing task').click()
-  await editor(page).getByRole('combobox', { name: 'Existing task' }).selectOption(id)
+  await pickOption(editor(page), 'Existing task', 'Study · Inbox')
   await duration(page).selectOption('15')
   await button(page, 'Task').click()
   await estimate(page).selectOption('5')
   await expect(duration(page)).toHaveValue('5')
   await button(page, 'Existing task').click()
   await expect(duration(page)).toHaveValue('15')
-  await editor(page).getByRole('combobox', { name: 'Existing task' }).selectOption('')
-  await editor(page).getByRole('combobox', { name: 'Existing task' }).selectOption(id)
+  await button(editor(page), 'Clear task').click()
+  await pickOption(editor(page), 'Existing task', 'Study · Inbox')
   await expect(duration(page)).toHaveValue('90')
   await expect(editor(page).getByLabel('Starts', { exact: true })).toHaveValue('22:30')
   await button(editor(page), 'Add').click()
