@@ -61,6 +61,7 @@ import {
   type Plan,
 } from './calendar'
 import { ListColorPicker, ListDot, Origin } from './listMarker'
+import { ListPicker } from './picker'
 import { matchesTaskText, type List, type SaveOutcome } from './records'
 import type { SentEntry } from './attempt'
 import { doneOn } from './deadlines'
@@ -126,7 +127,7 @@ export type Organize = {
     identity: string
     quickSaves: ReturnType<typeof useQuickSaves>
     view?: View
-    lists: string[]
+    lists: List[]
     defaultList?: string
     /** Why the active view would hide a task entered here. */
     hidden?: string
@@ -749,14 +750,12 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     .filter(({ sent, arrived }) => sent.scope === capture.entryScope && (!arrived || sent.field === field))
     .map(({ sent }) => sent)
   // A list renamed elsewhere stays the destination.
-  const { catalog } = useLibrary()
-  const chosen = preferred?.scope === scope && catalog.lists.find((l) => l.id === preferred?.list)?.name
-  const list = chosen && lists.includes(chosen) ? chosen : defaultList
-  const destination = (name: string) => ({ scope, list: catalog.lists.find((l) => l.name === name)!.id })
+  const chosen = preferred?.scope === scope ? preferred : undefined
+  const list = lists.find((l) => l.id === chosen?.list) ?? lists.find((l) => l.name === defaultList)
 
   // Only an explicit list change creates a new draft. The view can change
   // its default list or required tags while the original reply is missing.
-  const selectedList = preferred?.scope === scope ? preferred?.explicit : undefined
+  const selectedList = chosen?.explicit
   const draft = JSON.stringify([capture.identity, text, selectedList])
   const live = useRef<string>(undefined)
   useLayoutEffect(() => {
@@ -775,13 +774,12 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
     // Every Enter captures its own title, destination and settings. Keep the
     // text selected for recovery so typing immediately starts the next title.
     input.current?.select()
-    const target = destination(list)
     const send = async () => {
       let unknown = false
-      const saved = await add(title, list, selectedList, choice, field, unconfirmed, (outcome) => {
+      const saved = await add(title, list.name, selectedList, choice, field, unconfirmed, (outcome) => {
         unknown = outcome === 'unknown'
         if (live.current !== draft) return false
-        if (unknown) assign({ ...target, explicit: selectedList })
+        if (unknown) assign({ scope, list: list.id, explicit: selectedList })
         if (outcome === 'saved') {
           set('')
           onAdded?.()
@@ -837,23 +835,18 @@ function QuickEntry({ capture, onAdded }: { capture: Organize['capture']; onAdde
             if (taskLines(next).lines.length < 2) return
             e.preventDefault()
             const alreadySent = submitted || unconfirmed.some((entry) => entry.title === value.trim())
-            capture.several(alreadySent ? pasted : next, { draft: value, list })
+            capture.several(alreadySent ? pasted : next, { draft: value, list: list.name })
           }}
-          placeholder={lists.length === 1 ? 'Add a task to ' + list : 'Add a task'}
+          placeholder={lists.length === 1 ? 'Add a task to ' + list.name : 'Add a task'}
         />
         {lists.length > 1 && (
-          <select
-            value={list}
-            onChange={(e) => {
-              const target = destination(e.target.value)
-              assign({ ...target, explicit: target.list })
-            }}
-            aria-label="Save in list"
-          >
-            {lists.map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
+          <ListPicker
+            compact
+            label="Save in list"
+            lists={lists}
+            value={list.id}
+            onChange={(id) => assign({ scope, list: id, explicit: id })}
+          />
         )}
         <button type="submit" disabled={!text.trim() || busy || submitted}>
           Add

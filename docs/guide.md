@@ -16,7 +16,7 @@ Type a title in **Lists** or **Day** and press **Enter** or tap **Add**. Choose 
 
 ## Plan a day
 
-1. In Lists, tap the sun beside a task to **Add to Today**. For another date, open **Day**, choose the date, then choose **New task → Existing task**. On a phone, start with **+**.
+1. In Lists, tap the sun beside a task to **Add to Today**. For another date, open **Day**, choose the date, then choose **New task → Existing task**. Search by title or home list and pick a task. On a phone, start with **+**.
 2. Drag the dotted grip to put the task in order. To keep a task on several dates, open **Planned work → + Another day**. Choose **Move to date** to move just one entry.
 3. For a fixed time, choose **⋯ → Schedule** or press **S**. Choose **Add to Calendar** to keep the untimed entry in reserve. Dragging the Day entry onto the Calendar grid instead moves the entry into that slot.
 4. In Day, find the task under **On the calendar**. Open the session and choose **Add session** to book more time. If you kept an untimed entry, it returns when you unschedule the last session for the date.

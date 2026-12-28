@@ -1,0 +1,175 @@
+.pickerField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  min-width: 0;
+}
+.pickerTrigger {
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 14px;
+  font-weight: 400;
+}
+.pickerTrigger[aria-expanded='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--sel);
+}
+.pickerTrigger > svg,
+.pickerDialog svg {
+  color: var(--sub);
+}
+.clearTask {
+  color: var(--accent);
+  align-self: flex-start;
+  font-size: 13px;
+}
+dialog.pickerDialog[open] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  animation: none;
+  box-shadow:
+    0 16px 40px -8px #08152638,
+    0 3px 10px #08152614;
+}
+.pickerDialog:not([data-sheet])::backdrop {
+  background: transparent;
+}
+.pickerDialog:not([data-sheet]) > header:not(:has(.displayRequest)) {
+  display: none;
+}
+.pickerDialog > header {
+  flex: none;
+  padding: 6px 10px 6px 16px;
+  border: none;
+}
+.pickerDialog > header h2 {
+  font-size: 16px;
+}
+.pickerSearch {
+  flex: none;
+  margin: 9px;
+  gap: 9px;
+  min-height: 38px;
+}
+.pickerSearch:focus-within > svg {
+  color: var(--accent);
+}
+.pickerSearch .icon {
+  margin-right: -6px;
+}
+.pickerOptions {
+  min-height: 44px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 5px;
+  padding: 0 5px 5px;
+  outline-offset: -2px;
+}
+.pickerOptions:empty {
+  display: none;
+}
+.pickerOptions [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 7px 11px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1.4;
+  border-radius: var(--radius);
+}
+.pickerOptions small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  margin-top: 3px;
+}
+.pickerOptions [aria-selected='true'],
+.pickerOptions [aria-selected='true'] > svg:last-child {
+  font-weight: 600;
+  color: var(--accent);
+}
+.pickerOptions [role='option']:hover {
+  background: var(--over);
+}
+.pickerOptions [role='option'].active {
+  background: var(--sel);
+}
+.pickerOptions mark {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-weight: 650;
+  border-radius: 2px;
+}
+.pickerStatus {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+  padding: 8px 14px;
+  background: var(--shade);
+}
+.pickerStatus:has(button) {
+  padding: 2px 6px;
+}
+.pickerStatus kbd {
+  margin-left: 6px;
+  font: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.pickerOptions:empty + .pickerStatus {
+  background: none;
+  border: none;
+  font-size: 14px;
+  padding: 16px 12px 24px;
+  justify-content: center;
+}
+.pickerDialog > .toast-region {
+  position: static;
+}
+dialog.pickerDialog[data-sheet] {
+  height: min(67dvh, 520px);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: 18px 18px 0 0;
+  border: none;
+}
+.pickerDialog[data-sheet] .pickerStatus button {
+  min-height: 40px;
+}
+.pickerDialog[data-sheet] .pickerSearch {
+  margin: 0 14px 8px;
+  min-height: 44px;
+}
+.pickerDialog[data-sheet] input {
+  font-size: 16px;
+}
+.pickerDialog[data-sheet] .pickerOptions {
+  flex: 1;
+}
+.pickerDialog[data-sheet] .icon {
+  height: 42px;
+  width: 42px;
+}
+.pickerDialog[data-sheet] [role='option'] {
+  min-height: 49px;
+  font-size: 15px;
+  padding-inline: 13px;
+}
+.pickerDialog[data-sheet] .pickerStatus [aria-hidden] {
+  display: none;
+}

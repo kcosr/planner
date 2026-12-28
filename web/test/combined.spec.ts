@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
 import { android } from './androidShare'
 import { test, expect, chooseView, remindNow, sidebarButton, type Planner } from './fixture'
+import { pickOption } from './picker'
 import { test as phoneTest } from './phone'
 import { dateLabel, datedLabel, fromISO, name } from '../src/calendar'
 
@@ -532,7 +533,7 @@ test('a group follows the sorted order on screen and leaves the manual order beh
     await expect(bar(page).getByRole('status')).toHaveText('3 selected')
     await button(bar(page), 'Move').tap()
     const move = page.getByRole('dialog', { name: 'Move tasks' })
-    await move.getByLabel('Move to list').selectOption('Work')
+    await pickOption(move, 'Move to list', 'Work')
     await button(move, 'Move 3 to Work').tap()
     await expect(rows(page)).toHaveText(['Date'])
     await (await sidebarButton(page, 'Work')).click()

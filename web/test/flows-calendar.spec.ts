@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { test, expect, scheduleTask, type Planner } from './fixture'
+import { pickerButton, pickOption } from './picker'
 import { at, iso, fromISO, monday, nextMonth } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -506,7 +507,7 @@ test('calendar follows Today across a zone change, preserving a different chosen
   const changed = today() + (zone === 'Pacific/Kiritimati' ? 1 : -1)
   async function change(zone: string) {
     await button(page, 'Settings').click()
-    await dialog(page).getByLabel('Calendar time zone').selectOption(zone)
+    await pickOption(dialog(page), 'Calendar time zone', zone)
     await expect.poll(async () => (await planner.state()).settings.zone).toBe(zone)
     await page.keyboard.press('Escape')
   }
@@ -545,8 +546,8 @@ test('Day and Calendar keyboard actions preserve one identity when reordered and
   await expect(rows.nth(1)).toHaveText('Book train')
   await expect(task).toBeFocused()
   await page.keyboard.press('m')
-  await expect(dialog(page).getByLabel('Move to list')).toBeFocused()
-  await dialog(page).getByLabel('Move to list').selectOption('Atlas')
+  await expect(pickerButton(dialog(page), 'Move to list')).toBeFocused()
+  await pickOption(dialog(page), 'Move to list', 'Atlas')
   await button(page, 'Move').click()
   await expect(dialog(page)).toHaveCount(0)
   const data = await planner.state()
@@ -577,7 +578,7 @@ test('edit a future occurrence and preserve history, sibling session, notes and 
   await singleDay(page).click()
   await page.locator('.emptySlot[data-minute="480"]').click()
   await button(page, 'Existing task').click()
-  await dialog(page).getByLabel('Existing task').selectOption(id)
+  await pickOption(dialog(page), 'Existing task', 'Read report · Inbox')
   await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
   await dialog(page)
     .getByLabel('Until')

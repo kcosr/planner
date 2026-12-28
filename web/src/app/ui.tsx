@@ -55,7 +55,9 @@ export function ShellLayout({
   const register = useCallback(
     (node: HTMLDivElement | null) => {
       if (!node) return
-      message('')
+      // A field picker stays within the current action. Keep its notices
+      // reachable while the form underneath is inert.
+      if (!node.closest('.pickerDialog')) message('')
       setRegions((current) => [...current, node])
       return () => setRegions((current) => current.filter((region) => region !== node))
     },
@@ -125,6 +127,7 @@ export function Dialog({
   large,
   locked,
   menu,
+  picker,
   headerAction,
   dismissOnBackdrop,
 }: {
@@ -135,6 +138,7 @@ export function Dialog({
   large?: boolean
   locked?: boolean
   menu?: { anchor?: HTMLElement }
+  picker?: boolean
   headerAction?: ReactNode
   dismissOnBackdrop?: boolean
 }) {
@@ -178,7 +182,7 @@ export function Dialog({
   }, [anchor, isMenu])
   return (
     <dialog
-      className={menu ? 'actionMenu' : large ? 'large' : ''}
+      className={picker ? 'pickerDialog' : menu ? 'actionMenu' : large ? 'large' : ''}
       ref={ref}
       aria-labelledby={id}
       onPointerDown={(e) => {
@@ -194,6 +198,8 @@ export function Dialog({
         if (outside && !locked && onBackdrop(e)) close()
       }}
       onKeyDown={(e) => {
+        // Events from the portaled picker also bubble through its form.
+        if (picker) e.stopPropagation()
         const target = e.target
         if (e.defaultPrevented || e.nativeEvent.isComposing) return
         if (e.key === 'Escape') {

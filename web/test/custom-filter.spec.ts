@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { chooseView, expect, sidebarButton, test } from './fixture'
+import { pickerButton } from './picker'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
 const tab = (page: Page, name: string) => button(page.getByRole('navigation', { name: 'Main' }), name).click()
@@ -190,7 +191,7 @@ test('custom rules use real quick-entry defaults and reset without creating cata
   await expect(editor.getByLabel('Starred only')).not.toBeChecked()
   await button(editor, 'Apply').click()
   await expect(button(page, 'Everything')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByLabel('Save in list')).toHaveValue('Inbox')
+  await expect(pickerButton(page, 'Save in list')).toHaveText('Inbox')
   expect(await planner.state()).toEqual(before)
 })
 

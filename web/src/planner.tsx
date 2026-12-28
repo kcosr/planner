@@ -458,7 +458,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const activeId = resolved ? draftView : (scope.id ?? scope.name)
   const tag = excludesTag(scope, tagFilter) ? '' : tagFilter
   const visibleLists = viewLists(scope, lists)
-  const allowedIds = catalog.lists.filter((l) => visibleLists.includes(l.name)).map((l) => l.id)
+  const visibleNames = new Set(visibleLists)
+  const viewDestinations = catalog.lists.filter((l) => visibleNames.has(l.name))
+  const allowedIds = viewDestinations.map((l) => l.id)
   const selectedId = shortcuts.includes(listId) || allowedIds.includes(listId) ? listId : 'All tasks'
   const selected = listName(catalog, selectedId)!
   // Starred, Unscheduled and tag searches only narrow the Lists tab.
@@ -790,11 +792,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           tagsAny: scope.tagsAny?.includes(tag) ? [] : scope.tagsAny,
         }
       : scope
-  const eligible = activeList ? [activeList] : visibleLists
+  const eligible = activeList ? viewDestinations.filter((l) => l.id === selectedId) : viewDestinations
   function inboxOrFirst(choices: string[]) {
     return choices.find((name) => name.toLowerCase() === 'inbox') ?? choices[0]
   }
-  const defaultList = inboxOrFirst(eligible)
+  const defaultList = activeList ?? inboxOrFirst(visibleLists)
   // Android shares come from outside Planner. Don't silently inherit the
   // last tab's date, list, star or tags, or replace an existing draft.
   useAndroidShare(
@@ -2129,7 +2131,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       }
       if (
         document.querySelector('dialog[open]') ||
-        (e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')
+        (e.target as HTMLElement)?.closest('input,textarea,select,.pickerTrigger,[contenteditable]')
       )
         return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && canUndo) {
@@ -2272,7 +2274,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           }}
         />
       ) : (
-        <TaskActions o={{ ...organizer, lists }} {...menu} order={menuOrder(menu)} close={close} />
+        <TaskActions o={organizer} {...menu} order={menuOrder(menu)} close={close} />
       )
   }
   // Outside the lists and dates below, so a change elsewhere can't reset the text.
@@ -2280,7 +2282,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <BulkEntry
         text={several.text}
-        lists={catalog.lists.filter((l) => eligible.includes(l.name))}
+        lists={eligible}
         preferred={[several.list, listIdFor(defaultList)].map((id) => catalog.lists.find((l) => l.id === id))}
         tags={taskView?.tagsAny}
         when={captureDay}
@@ -2388,7 +2390,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         chooseTags={edit.fresh && !edit.shared ? taskView.tagsAny : undefined}
         hiddenHere={edit.fresh && !edit.shared ? hiddenHere : undefined}
         addAt={add}
-        lists={edit.fresh && !edit.shared ? (main === 'Lists' ? visibleLists : eligible) : lists}
+        lists={edit.fresh && !edit.shared ? (main === 'Lists' ? viewDestinations : eligible) : catalog.lists}
         unschedule={detach}
         sessionActions={
           edit.source?.start != null && !edit.newSession && !estimates

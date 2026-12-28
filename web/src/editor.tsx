@@ -5,6 +5,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -39,7 +40,8 @@ import { estimateChoices, validMinutes } from './estimates'
 import { tagKey } from './catalogNames'
 import { ItemTags } from './itemTags'
 import { DayShortcuts, dayEffect, type Shortcuts } from './reschedule'
-import type { SaveOptions } from './records'
+import { ListPicker, Picker } from './picker'
+import type { List, SaveOptions } from './records'
 import { useKeptLists } from './keepOnList'
 import { TagChoices } from './views'
 import { DeadlineField } from './recurrence'
@@ -335,7 +337,7 @@ type Props = {
   chooseTags?: string[]
   /** Why the active view would hide this new item. */
   hiddenHere?: (i: Item) => string | undefined
-  lists: string[]
+  lists: List[]
   unschedule: (i: Item, p: Plan) => void
   sessionActions?: () => void
   selected?: string
@@ -442,25 +444,32 @@ export function Details({
   })
   // Keep only the placement being added. The task may change on another device.
   const [selection, select] = useState<{ taskId: string; plan: Plan }>()
-  const [find, filter] = useState('')
   const [existingMode, choose] = useState(false)
   const initialPlan = item.plans[0]
-  const alreadyPlanned = (task: Item) => {
-    // Once the user changes the proposed date or time, a new entry on the
-    // original Day list doesn't invalidate that choice.
-    const target = selection?.taskId === task.id ? selection.plan : initialPlan
-    return target?.start === null && !!dayEntry(task, target.day)
+  const taskPicker = useRef<HTMLButtonElement>(null)
+  const openTasks = useMemo(() => {
+    if (!existingMode) return []
+    return candidates
+      .filter((task) => !task.event && !task.done)
+      .map((task) => {
+        // Once the user changes the proposed date or time, a new entry on the
+        // original Day list doesn't invalidate that choice.
+        const target = selection?.taskId === task.id ? selection.plan : initialPlan
+        const excluded = target?.start === null && !!dayEntry(task, target.day)
+        return { id: task.id, label: task.title, list: task.list, excluded, task }
+      })
+  }, [existingMode, candidates, selection, initialPlan])
+  const available = openTasks.some((option) => !option.excluded)
+  const picked = openTasks.find((option) => !option.excluded && option.id === selection?.taskId)?.task
+  function chooseTask(taskId?: string) {
+    explicitDurations.current.delete('selection')
+    const minutes = openTasks.find((option) => option.id === taskId)?.task.estimateMinutes
+    const plan =
+      initialPlan?.start != null && minutes !== undefined
+        ? { ...initialPlan, ...estimatedSlot(initialPlan.start, minutes) }
+        : initialPlan
+    select(taskId && plan ? { taskId, plan } : undefined)
   }
-  const matching = existingMode
-    ? candidates.filter(
-        (x) =>
-          !x.event &&
-          !x.done &&
-          (x.id === selection?.taskId || (x.title + ' ' + x.list).toLowerCase().includes(find.toLowerCase())),
-      )
-    : []
-  const available = matching.filter((task) => !alreadyPlanned(task))
-  const picked = available.find((task) => task.id === selection?.taskId)
   const hasTarget = !existingMode || !!picked
   const history = corrected(draft, correction)
   const i = picked && selection ? { ...picked, plans: [...picked.plans, selection.plan] } : history.item
@@ -691,8 +700,7 @@ export function Details({
     i.plans.some((x) => (x.start !== null && x.start + x.minutes > 1440) || (x.until != null && x.day > x.until))
   const past = hasTarget && i.due !== null && i.plans.some((x) => !x.finished && x.day > i.due!)
   // Another client can change the active view or remove a list while a draft is open.
-  const needsList =
-    !existingMode && (!lists.includes(i.list) || !catalog.lists.some((l) => l.id === listId && l.name === i.list))
+  const needsList = !existingMode && !lists.some((l) => l.id === listId && l.name === i.list)
   useLayoutEffect(() => {
     if (expanded) return
     const missing = (['list', 'tags'] as const).filter(
@@ -1246,30 +1254,19 @@ export function Details({
       ),
       list: (
         <div className="stack compact">
-          <label>
-            List
-            <select
-              aria-label="List"
-              value={needsList ? '' : i.list}
-              onChange={(e) => patch({ list: e.target.value })}
-            >
-              {needsList && (
-                <option disabled value="">
-                  {lists.length ? 'Choose a list' : 'No available lists'}
-                </option>
-              )}
-              {lists.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
-            {needsList && (
-              <small role="alert">
-                {lists.length
-                  ? 'The selected list is no longer available in this view. Choose another list.'
-                  : 'This view no longer includes any lists.'}
-              </small>
-            )}
-          </label>
+          <ListPicker
+            lists={lists}
+            value={needsList ? undefined : listId}
+            disabled={busy}
+            onChange={(id) => patch({ list: lists.find((l) => l.id === id)!.name })}
+          />
+          {needsList && (
+            <small role="alert">
+              {lists.length
+                ? 'The selected list is no longer available in this view. Choose another list.'
+                : 'This view no longer includes any lists.'}
+            </small>
+          )}
           {/* Rarely needed, so it waits under More options until it is on. */}
           {!i.event && (expanded || item.keepOnList || i.keepOnList) && (
             <div>
@@ -1435,46 +1432,38 @@ export function Details({
             </div>
           ) : existingMode ? (
             <div className="stack compact">
-              {(available.length > 0 || find) && (
-                <label>
-                  Find task{!picked && initialPlan && ' for ' + name(initialPlan.day)}
-                  <input
-                    type="search"
-                    value={find}
-                    onChange={(e) => filter(e.target.value)}
-                    placeholder="Search tasks"
+              {available ? (
+                <>
+                  <Picker
+                    kind="task"
+                    label="Existing task"
+                    caption={'Find task' + (!picked && initialPlan ? ' for ' + name(initialPlan.day) : '')}
+                    value={picked?.id}
+                    ref={taskPicker}
+                    options={openTasks}
+                    excludedMessage="All matching tasks are already on this Day list."
+                    disabled={busy}
+                    onChange={chooseTask}
                   />
-                </label>
-              )}
-              {available.length > 0 ? (
-                <select
-                  aria-label="Existing task"
-                  value={picked?.id ?? ''}
-                  onChange={(e) => {
-                    const taskId = e.target.value
-                    explicitDurations.current.delete('selection')
-                    const minutes = available.find((task) => task.id === taskId)?.estimateMinutes
-                    const proposed =
-                      initialPlan?.start != null && minutes !== undefined
-                        ? { ...initialPlan, ...estimatedSlot(initialPlan.start, minutes) }
-                        : initialPlan
-                    select(taskId && proposed ? { taskId, plan: proposed } : undefined)
-                  }}
-                >
-                  <option value="">Choose a task…</option>
-                  {available.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.title} · {x.list}
-                    </option>
-                  ))}
-                </select>
-              ) : !matching.length ? (
-                <small role="status">{find ? 'No matching open tasks.' : 'No open tasks in this view.'}</small>
+                  {picked && (
+                    <button
+                      type="button"
+                      className="clearTask"
+                      disabled={busy}
+                      onClick={() => {
+                        chooseTask()
+                        taskPicker.current?.focus()
+                      }}
+                    >
+                      Clear task
+                    </button>
+                  )}
+                </>
               ) : (
                 <small role="status">
-                  {find
-                    ? 'All matching tasks are already on this Day list.'
-                    : 'All open tasks in this view are already on this Day list.'}
+                  {openTasks.length
+                    ? 'All open tasks in this view are already on this Day list.'
+                    : 'No open tasks in this view.'}
                 </small>
               )}
             </div>

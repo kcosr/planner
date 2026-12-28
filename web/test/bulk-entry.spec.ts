@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { iso, name } from '../src/calendar'
 import { chooseView, expect, test } from './fixture'
+import { openPicker, pickOption } from './picker'
 
 const today = () => Math.floor(Date.now() / 86400000)
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -99,8 +100,12 @@ test('Day entry respects the date, view tags, star and Add to top', async ({ pag
   await expect(preview(page)).toHaveText(['Prepare slides', 'Book room'])
   await expect(several(page)).toContainText(name(tomorrow) + ' · Add to top')
   await expect(button(page, 'Choose a tag')).toBeDisabled()
-  await several(page).getByLabel('Tag for this view').selectOption('two')
-  await several(page).getByLabel('List', { exact: true }).selectOption('Work')
+  const picker = await openPicker(several(page), 'Tag for this view')
+  await expect(picker.getByRole('option')).toHaveText(['#one', '#two'])
+  await picker.getByRole('combobox').fill('#TW')
+  await expect(picker.locator('mark')).toHaveText('tw')
+  await picker.getByRole('combobox').press('Enter')
+  await pickOption(several(page), 'List', 'Work')
   await page.screenshot({ path: info.outputPath('desktop-view.png'), animations: 'disabled' })
   await button(page, 'Add 2 tasks').click()
   await expect(page.locator('.toast')).toHaveText('2 tasks added to Work · ' + name(tomorrow))
@@ -172,7 +177,7 @@ test('edited lines survive a renamed or deleted list and go where the dialog say
   // A list chosen in the dialog keeps its place under a new name.
   await button(page, 'All tasks').click()
   await paste(page, 'First\nSecond')
-  await several(page).getByLabel('List', { exact: true }).selectOption('Office')
+  await pickOption(several(page), 'List', 'Office')
   const latest = await planner.op('rename_list', {
     id: work.id,
     expected_revision: renamed.revision,
@@ -345,6 +350,7 @@ test('a paste excludes a quick entry still waiting for confirmation', async ({ p
 })
 
 test('an unchanged paste retries the original batch when the view defaults change', async ({ page, planner }) => {
+  await planner.op('create_list', { name: 'Office' })
   const work = await planner.op('create_tag', { name: 'work' })
   const home = await planner.op('create_tag', { name: 'personal' })
   const view = await planner.op('create_view', { name: 'Project', all_lists: true, tags_all: [work.id] })
@@ -355,6 +361,7 @@ test('an unchanged paste retries the original batch when the view defaults chang
   const original = page.waitForRequest('**/api/batch')
   await add.click()
   await expect(several(page).getByRole('alert')).toBeVisible()
+  await pickOption(several(page), 'List', 'Inbox')
   await expect(listRows(page)).toHaveText(['First', 'Second'])
   await planner.op('update_view', {
     id: view.id,

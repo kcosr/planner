@@ -1,6 +1,7 @@
 import type { Locator, Page, Route } from '@playwright/test'
 import { iso, name } from '../src/calendar'
 import { chooseView, expect, sidebarButton, test, type Planner } from './fixture'
+import { pickerButton, pickOption } from './picker'
 
 const today = () => Math.floor(Date.now() / 86400000)
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -73,7 +74,7 @@ test('keyboard selection moves a group in order, keeps every plan and undoes in 
   const move = dialog(page, 'Move tasks')
   await expect(move.getByRole('checkbox', { checked: true })).toHaveCount(2)
   await expect(button(move, 'Choose a list')).toBeDisabled()
-  await move.getByLabel('Move to list').selectOption('Work')
+  await pickOption(move, 'Move to list', 'Work')
   await page.screenshot({ path: info.outputPath('desktop-move.png'), animations: 'disabled' })
   await button(move, 'Move 2 to Work').click()
   await expect(page.locator('.toast')).toHaveText('2 tasks moved to Work')
@@ -220,7 +221,7 @@ test('an edit elsewhere is reviewed before anything in the group is saved', asyn
   await page.keyboard.press('Control+a')
   await button(bar(page), 'Move').click()
   const move = dialog(page, 'Move tasks')
-  await move.getByLabel('Move to list').selectOption('Work')
+  await pickOption(move, 'Move to list', 'Work')
   const [a, b] = tasks
   await planner.op('update_task', { id: a.id, expected_revision: a.revision, title: 'Alpha revised' })
   await planner.op('delete_task', { id: b.id, expected_revision: b.revision })
@@ -294,7 +295,7 @@ test('chosen tags and lists follow a rename on another device', async ({ page, p
   await page.keyboard.press('x')
   await page.keyboard.press('m')
   const move = dialog(page, 'Move tasks')
-  await move.getByLabel('Move to list').selectOption('Work')
+  await pickOption(move, 'Move to list', 'Work')
   await planner.op('rename_list', { id: work.id, expected_revision: work.revision, name: 'Office' })
   await button(move, 'Move 1 to Office').click()
   await expect(page.locator('.toast')).toHaveText('1 task moved to Office')
@@ -357,7 +358,7 @@ test('Retry ends the selection it confirms and leaves newer choices alone', asyn
   }
   async function moveTo(list: string, n: number) {
     await button(bar(page), 'Move').click()
-    await dialog(page, 'Move tasks').getByLabel('Move to list').selectOption(list)
+    await pickOption(dialog(page, 'Move tasks'), 'Move to list', list)
     await loseReplies(page)
     await button(dialog(page, 'Move tasks'), 'Move ' + n + ' to ' + list).click()
     await expect(retry).toBeVisible()
@@ -373,10 +374,10 @@ test('Retry ends the selection it confirms and leaves newer choices alone', asyn
   // Another destination chosen since then is a newer draft.
   await pick('Alpha', 'Beta')
   await moveTo('Home', 2)
-  await dialog(page, 'Move tasks').getByLabel('Move to list').selectOption('Inbox')
+  await pickOption(dialog(page, 'Move tasks'), 'Move to list', 'Inbox')
   await retry.click()
   await expect(page.locator('.toast')).toHaveText('2 tasks moved to Home')
-  await expect(dialog(page, 'Move tasks').getByLabel('Move to list').locator(':checked')).toHaveText('Inbox')
+  await expect(pickerButton(dialog(page, 'Move tasks'), 'Move to list')).toHaveText('Inbox')
   await expect(bar(page)).toContainText('2 selected')
   expect(await homes()).toEqual(['Home', 'Home', 'Inbox', 'Inbox'])
   await page.keyboard.press('Escape')
@@ -557,7 +558,7 @@ test('midnight takes yesterday’s tasks out of an open review', async ({ page, 
   await page.keyboard.press('Control+a')
   await button(bar(page), 'Move').click()
   const move = dialog(page, 'Move tasks')
-  await move.getByLabel('Move to list').selectOption('Work')
+  await pickOption(move, 'Move to list', 'Work')
   await expect(button(move, 'Move 2 to Work')).toBeEnabled()
   await page.clock.runFor(2 * 60000)
   await expect(listRows(page)).toHaveText(['Stretch'])
@@ -806,7 +807,7 @@ test('a group Retry lasts until selection ends, then the empty list keeps keyboa
   await page.keyboard.press('x')
   await button(bar(page), 'Move').click()
   const move = dialog(page, 'Move tasks')
-  await move.getByLabel('Move to list').selectOption('Work')
+  await pickOption(move, 'Move to list', 'Work')
   await interceptBatches(page, 2, (route) => route.abort())
   await button(move, 'Move 1 to Work').click()
   const retry = page.locator('.plannerFault').getByRole('button', { name: 'Retry' })

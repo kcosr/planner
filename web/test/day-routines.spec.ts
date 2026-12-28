@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixture'
+import { pickOption } from './picker'
 import { dateLabel, iso } from '../src/calendar'
 
 const today = () => Math.floor(Date.now() / 86400000)
@@ -115,7 +116,7 @@ test('an existing task can have a new Day series only on dates free of other ent
   await openDay(page)
   await button(page, 'New task').click()
   await button(page, 'Existing task').click()
-  await page.getByRole('combobox', { name: 'Existing task' }).selectOption(task.id)
+  await pickOption(page, 'Existing task', 'Water plants · Inbox')
   const repeat = page.getByLabel('Repeat on Day list')
   await repeat.selectOption('daily')
   const add = button(page.getByRole('dialog'), 'Add')

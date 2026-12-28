@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, scheduleTask, chooseView } from './fixture'
+import { pickOption } from './picker'
 import { iso } from '../src/calendar'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -226,7 +227,7 @@ test('phone actions open plans, move a task and confirm deletion separately from
   await menu.getByRole('menuitem', { name: 'Planned work (1)' }).click()
   await back(page)
   await menu.getByRole('menuitem', { name: 'Move to list' }).click()
-  await dialog(page).getByLabel('Move to list').selectOption('Work')
+  await pickOption(dialog(page), 'Move to list', 'Work')
   await button(page, 'Move').click()
   await expect(page.getByRole('heading', { name: 'All tasks', exact: true })).toBeVisible()
   await expect(page.locator('.activeList')).toHaveCount(0)

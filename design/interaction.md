@@ -8,7 +8,7 @@ These are the interaction rules for the browser and the bundled Android interfac
 
 **Resume.** Remember the active tab, selected list, tag, active saved view, dates, wide sidebar choice and the narrow and wide Calendar ranges locally per pairing. Reference lists, tags and views by ID. Each window restores its own place on reload, including its temporary Lists and Day filters and scroll position. A fresh window uses the last local selection except for custom filters, which stay in the originating window. Keep editors, transient panels and unsubmitted changes out of the saved location.
 
-**Outside clicks and taps.** Dismiss date and tag pickers, search, reminders, shortcuts and task menus when the press starts and ends outside the dialog. In **Planned work**, an outside tap or **×** closes the menu entirely. Escape and Android Back return to the task actions. Restore focus and consume the click. Keep editors and confirmation prompts open.
+**Outside clicks and taps.** Dismiss searchable pickers, date and tag pickers, search, reminders, shortcuts and task menus when the press starts and ends outside the dialog. In **Planned work**, an outside tap or **×** closes the menu entirely. Escape and Android Back return to the task actions. Restore focus and consume the click. Keep editors and confirmation prompts open.
 
 **Back during an action.** Dismiss the top dialog or menu first. Back ends a task selection or closes **Edit estimates**. Ask before discarding unsaved edits. Back never undoes a saved change.
 
@@ -63,6 +63,14 @@ Follow the view’s list, tags, star, date and Add to top setting. Keep the type
 **Select several tasks.** Start from **Select tasks** in a task’s menu, a long press, `X` or a modified click in Lists or the Day list. Show the selection controls only while selecting. The action bar floats over the desktop list and takes the place of the phone tabs. Offer **Add to day**, **Move**, **Tags** and **Complete** or **Reopen**. A selection belongs to one list or date and ends when that view changes. Never act on a selected task hidden by a filter, and show how many are hidden. Escape and Android Back close a review first, then end the selection.
 
 **Review a group.** Show the effect on each task before adding, moving or tagging, and let the owner leave tasks out. Completing or reopening applies directly unless a repeating deadline is involved. Then name each date it settles or reopens and the next deadline first. Leave out a task already completed for the date on screen. Save the group in one atomic change with one Undo. Keep the tasks in order with their existing plans, deadlines and reminders. On Day, also offer to remove the entry from the date on screen. If any task changes elsewhere, or the view stops showing it at midnight or after an edit to the view, save nothing and show the latest versions for another review without the hidden tasks. If a text search depends on a list or tag name, recheck the matching record’s revision when saving. The search text stays on the device. Follow a chosen list or tag through a rename, and create only a tag typed as new.
+
+### Searchable pickers
+
+Use a searchable picker for list destinations, **Existing task**, **Calendar time zone** and **Tag for this view**. Start with the choices the action allows, in their usual order. Show each list’s color. Find tasks by title or home list and show both to distinguish similar entries. Accept tags with or without `#` and spaces for underscores in zone names. Save the listed zone identifier.
+
+Open beside the field when there is room. Use a bottom sheet on phones and keep the search and choices above the keyboard. Let touch users browse before focusing search. Typing on a focused field starts a search. Show 50 results per page. Search across all pages. Highlight matches, show the current choice with a check and move through results with the arrow keys. Enter or a tap chooses once. Choosing the current value preserves the draft and any pending retry. **Clear task** removes the proposed placement.
+
+Escape, Back or an outside tap closes just the picker and returns focus to the field. Searching and dismissing leave the value alone. Keep the form’s own Add, Move or Save action.
 
 ### Estimates
 

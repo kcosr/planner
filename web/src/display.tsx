@@ -128,7 +128,7 @@ export function DisplayRequests({
       document.querySelector('.dragGhost, [data-native-drag], .workspace :active')
     )
       return 'Finish the current action first.'
-    if (!explicit && document.activeElement?.matches('input, textarea, select, [contenteditable]'))
+    if (!explicit && document.activeElement?.matches('input, textarea, select, .pickerTrigger, [contenteditable]'))
       return 'Finish editing first.'
   }
   async function requestDisplay(request: Request, action: 'open' | 'offer', explicit = false) {

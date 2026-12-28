@@ -23,6 +23,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { Dialog } from './app/ui'
+import { ListPicker } from './picker'
 import { useFormDraft, useLibrary } from './store'
 import { progress } from './checklist'
 import {
@@ -153,7 +154,7 @@ export function TaskActions({
   const target = catalog.lists.find((l) => l.id === to)
   const draft = useFormDraft(to, panel)
   const showKeys = usePreferences().device === 'desktop'
-  const selector = useRef<HTMLSelectElement>(null)
+  const selector = useRef<HTMLButtonElement>(null)
   const next = skipTo(i)
   const entry = placement && dayEntry(i, placement.day)
   const plans = upcomingPlans(i).filter((p) => !p.routine || p.day >= today || p.id === placement?.id)
@@ -180,23 +181,14 @@ export function TaskActions({
           }}
         >
           <b>{i.title}</b>
-          <label>
-            Move to list
-            <select
-              ref={selector}
-              value={target?.name ?? ''}
-              onChange={(e) => set(catalog.lists.find((l) => l.name === e.target.value)?.id)}
-            >
-              {!target && (
-                <option disabled value="">
-                  Choose a list
-                </option>
-              )}
-              {o.lists.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
-          </label>
+          <ListPicker
+            label="Move to list"
+            ref={selector}
+            lists={catalog.lists}
+            value={target?.id}
+            onChange={set}
+            disabled={busy}
+          />
           <div className="actions">
             <button type="button" onClick={back}>
               Cancel

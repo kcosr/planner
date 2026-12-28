@@ -359,27 +359,36 @@ button.globalFind svg.lucide {
 .entryInput input:focus {
   outline: 0;
 }
-.entryInput svg.lucide {
+.entryInput > svg.lucide {
   color: var(--quiet);
   width: 18px;
   height: 18px;
 }
-.entryInput button {
+.entryInput button[type='submit'] {
   font-size: 13px;
   color: var(--accent);
   background: var(--sel);
   padding: 4px 14px;
 }
-.entryInput button:disabled {
+.entryInput button[type='submit']:disabled {
   background: var(--shade);
   opacity: 1;
   color: var(--sub);
 }
-.entryInput select {
+.entryInput .pickerTrigger {
+  width: auto;
+  flex: none;
+  gap: 6px;
+  padding: 4px 7px;
+  min-height: 32px;
   font-size: 12px;
   border: 0;
   color: var(--sub);
   max-width: 30%;
+}
+.entryInput .pickerTrigger .dot {
+  width: 8px;
+  height: 8px;
 }
 .entryHint {
   display: block;
@@ -1046,13 +1055,17 @@ dialog .finder {
     padding: 4px 5px 4px 9px;
     gap: 5px;
   }
-  .entryInput button {
+  .entryInput button[type='submit'] {
     min-height: 29px;
     font-size: 12px;
     padding-inline: 9px;
   }
   .entryInput input {
     font-size: 14px;
+  }
+  .entryInput .pickerTrigger {
+    min-height: 36px;
+    max-width: 32%;
   }
   .dayPage {
     padding-top: 9px;
@@ -1235,8 +1248,9 @@ dialog .finder {
     padding-inline: 6px;
     min-width: 34px;
   }
-  .entryInput select {
-    max-width: 25%;
+  .entryInput .pickerTrigger {
+    gap: 4px;
+    padding-inline: 2px;
   }
 }
 @media (max-width: 500px) {
