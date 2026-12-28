@@ -181,8 +181,12 @@ test.describe('touch', () => {
     await trigger.tap()
     await expect(sheet.getByRole('listbox')).toBeFocused()
     await page.keyboard.press('Home')
-    await page.keyboard.press('Space')
+    await page.keyboard.down('Space')
+    await expect(trigger).toBeFocused()
+    await page.keyboard.down('Space')
+    await page.keyboard.up('Space')
     await expect(trigger).toHaveText('Inbox')
+    await expect(sheet).toHaveCount(0)
   })
 })
 

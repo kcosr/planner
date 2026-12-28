@@ -674,9 +674,17 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
     // Chromium still lists these zones under older city names. Show the
     // current spelling in the searchable label and save the exact listed ID.
     const cities = new Map([
+      ['Africa/Asmera', 'Asmara'],
+      ['America/Godthab', 'Nuuk'],
       ['Asia/Calcutta', 'Kolkata'],
       ['Asia/Katmandu', 'Kathmandu'],
+      ['Asia/Rangoon', 'Yangon'],
+      ['Asia/Saigon', 'Ho Chi Minh'],
+      ['Atlantic/Faeroe', 'Faroe'],
       ['Europe/Kiev', 'Kyiv'],
+      ['Pacific/Enderbury', 'Kanton'],
+      ['Pacific/Ponape', 'Pohnpei'],
+      ['Pacific/Truk', 'Chuuk'],
     ])
     return Array.from(names, (id) => ({ id, label: cities.has(id) ? id + ' (' + cities.get(id) + ')' : id }))
   }, [settings.zone])

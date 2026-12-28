@@ -85,8 +85,8 @@ export function Picker({ ref, compact, className, caption, disabled, ...props }:
       disabled={locked}
       onClick={(e) => show(e.currentTarget)}
       onKeyDown={(e) => {
-        // A held Enter can reach the trigger again when focus returns.
-        if (e.repeat && e.key === 'Enter') e.preventDefault()
+        // A held selection key can reach the trigger again when focus returns.
+        if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
         if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return
         const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
         if (arrow || (e.key.length === 1 && e.key !== ' ')) {
