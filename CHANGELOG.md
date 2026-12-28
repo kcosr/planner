@@ -12,7 +12,7 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 
 ### Fixed
 
-- On Android, leaving Planner with Back closes the sidebar overlay so it stays out of the way when you return.
+- On Android, leaving Planner with Back closes the sidebar overlay so it stays out of the way when you return. [#21](https://github.com/kcosr/planner/pull/21)
 
 ## [0.4.0] - 2026-12-27
 
