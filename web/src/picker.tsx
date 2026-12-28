@@ -9,10 +9,10 @@ import './picker.css'
 
 const pageSize = 50
 const fields = {
-  list: ['Choose a list', 'Find a list', 'lists'],
-  task: ['Choose a task…', 'Search tasks or lists', 'open tasks'],
-  tag: ['Choose a tag', 'Find a tag', 'tags'],
-  zone: ['Choose a time zone', 'Search city or region', 'time zones'],
+  list: { prompt: 'Choose a list', search: 'Find a list', plural: 'lists' },
+  task: { prompt: 'Choose a task…', search: 'Search tasks or lists', plural: 'open tasks' },
+  tag: { prompt: 'Choose a tag', search: 'Find a tag', plural: 'tags' },
+  zone: { prompt: 'Choose a time zone', search: 'Search city or region', plural: 'time zones' },
 }
 
 type Kind = keyof typeof fields
@@ -55,12 +55,13 @@ export function Picker({ ref, compact, className, caption, disabled, ...props }:
   const id = useId()
   const [opening, open] = useState<Opening>()
   const current = options.find((o) => o.id === value && !o.excluded)
+  const available = options.some((o) => !o.excluded)
   const title = current
     ? text(kind, current)
-    : options.length
-      ? fields[kind][0]
-      : 'No available ' + fields[kind][2]
-  const locked = disabled || !options.length
+    : available
+      ? fields[kind].prompt
+      : 'No available ' + fields[kind].plural
+  const locked = disabled || !available
   useEffect(() => {
     if (locked) open(undefined)
   }, [locked])
@@ -208,6 +209,11 @@ function Choices({
   // Like Finder, navigate the whole result set but only mount one page.
   const start = index - (index % pageSize)
   const end = Math.min(start + pageSize, rows.length)
+  const paged = rows.length > pageSize
+  const count = paged
+    ? start + 1 + '–' + end + ' of ' + rows.length
+    : rows.length + (rows.length === 1 ? ' result' : ' results')
+  const empty = matches.length ? excludedMessage : 'No matching ' + fields[kind].plural + '.'
   const active = rows[index]?.option
   const activeId = active && id + '-' + index
   const browse = !seed && (!!window.PlannerAndroid || matchMedia('(pointer: coarse)').matches)
@@ -239,7 +245,8 @@ function Choices({
   }
   function key(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return
-    if (e.key === 'Enter') {
+    if (e.shiftKey && e.currentTarget === input.current) return
+    if (e.key === 'Enter' || (e.currentTarget === list.current && e.key === ' ')) {
       e.preventDefault()
       if (!e.repeat && active) choose(active)
     } else if (active && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
@@ -265,7 +272,7 @@ function Choices({
         <input
           ref={input}
           role="combobox"
-          aria-label={fields[kind][1]}
+          aria-label={fields[kind].search}
           aria-controls={id}
           aria-expanded="true"
           aria-autocomplete="list"
@@ -274,7 +281,7 @@ function Choices({
           autoCapitalize="none"
           spellCheck={false}
           inputMode="search"
-          placeholder={fields[kind][1]}
+          placeholder={fields[kind].search}
           value={query}
           onChange={(e) => search(e.target.value)}
           onKeyDown={key}
@@ -334,29 +341,22 @@ function Choices({
         ))}
       </div>
       <div className="pickerStatus">
-        {rows.length > pageSize ? (
-          <>
-            <button type="button" disabled={!start} onClick={() => pageTo(start - pageSize)}>
-              Previous
-            </button>
-            <span role="status">
-              {start + 1}–{end} of {rows.length}
-            </span>
-            <button type="button" disabled={end === rows.length} onClick={() => pageTo(end)}>
-              Next
-            </button>
-          </>
-        ) : rows.length ? (
-          <>
-            <span role="status">
-              {rows.length} {rows.length === 1 ? 'result' : 'results'}
-            </span>
+        {paged && (
+          <button type="button" disabled={!start} onClick={() => pageTo(start - pageSize)}>
+            Previous
+          </button>
+        )}
+        <span role="status">{rows.length ? count : empty}</span>
+        {paged ? (
+          <button type="button" disabled={end === rows.length} onClick={() => pageTo(end)}>
+            Next
+          </button>
+        ) : (
+          rows.length > 0 && (
             <span aria-hidden="true">
               <kbd>↑↓</kbd> Move <kbd>Enter</kbd> Choose <kbd>Esc</kbd> Close
             </span>
-          </>
-        ) : (
-          <span role="status">{matches.length ? excludedMessage : 'No matching ' + fields[kind][2] + '.'}</span>
+          )
         )}
       </div>
     </Dialog>

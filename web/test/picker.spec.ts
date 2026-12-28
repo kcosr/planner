@@ -26,10 +26,17 @@ test('list search protects the draft, keeps the selection separate and ignores h
   await search.fill('office')
   await expect(popup.getByRole('option')).toHaveText(['Office', 'Home office'])
   await expect(popup.locator('mark')).toHaveText(['Office', 'office'])
-  await search.fill('STRASSE')
+  await search.press('Shift+Home')
+  await page.keyboard.type('STRASSE')
+  await expect(search).toHaveValue('STRASSE')
   await expect(popup.getByRole('option')).toHaveText('Straße')
   await search.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
   await search.press('Control+Enter')
+  expect(
+    await search.evaluate((el) =>
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })),
+    ),
+  ).toBe(false)
   await expect(search).toBeFocused()
   await search.press('Escape')
   await expect(trigger).toBeFocused()
@@ -113,6 +120,8 @@ test('calendar zone search accepts spaces and underscores and only saves a chose
   await expect(popup.getByRole('option').last()).toHaveAttribute('aria-posinset', '50')
   await search.press('End')
   await expect(popup.getByRole('option').last()).toBeInViewport()
+  await search.fill('kolkata')
+  await expect(popup.getByRole('option')).toHaveText(/^Asia\/(Calcutta \(Kolkata\)|Kolkata)$/)
   await search.fill('new york')
   await expect(popup.getByRole('option')).toHaveText('America/New_York')
   await expect(popup.locator('mark')).toHaveText(['New', 'York'])
@@ -171,6 +180,9 @@ test.describe('touch', () => {
     await page.setViewportSize({ width: 1000, height: 740 })
     await trigger.tap()
     await expect(sheet.getByRole('listbox')).toBeFocused()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Space')
+    await expect(trigger).toHaveText('Inbox')
   })
 })
 

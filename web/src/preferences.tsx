@@ -671,7 +671,14 @@ export function PlanningPreferences({ close, open }: { close: () => void; open: 
   const zones = useMemo(() => {
     const device = Intl.DateTimeFormat().resolvedOptions().timeZone
     const names = new Set(['UTC', settings.zone, device, ...(Intl.supportedValuesOf?.('timeZone') ?? [])])
-    return Array.from(names, (id) => ({ id, label: id }))
+    // Chromium still lists these zones under older city names. Show the
+    // current spelling in the searchable label and save the exact listed ID.
+    const cities = new Map([
+      ['Asia/Calcutta', 'Kolkata'],
+      ['Asia/Katmandu', 'Kathmandu'],
+      ['Europe/Kiev', 'Kyiv'],
+    ])
+    return Array.from(names, (id) => ({ id, label: cities.has(id) ? id + ' (' + cities.get(id) + ')' : id }))
   }, [settings.zone])
   const links: [SettingLink, string][] = [
     ['appearance', 'Appearance and themes'],

@@ -199,7 +199,11 @@ export function Dialog({
       }}
       onKeyDown={(e) => {
         // Events from the portaled picker also bubble through its form.
-        if (picker) e.stopPropagation()
+        if (picker) {
+          e.stopPropagation()
+          // The window shortcut handler won't receive this event.
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') e.preventDefault()
+        }
         const target = e.target
         if (e.defaultPrevented || e.nativeEvent.isComposing) return
         if (e.key === 'Escape') {
