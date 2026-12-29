@@ -6,6 +6,8 @@ These are the interaction rules for the browser and the bundled Android interfac
 
 ## Navigation
 
+**Scheduling.** Keep the current tab, selected date, filters and scroll position when scheduling or moving work, including appointments and group changes. Leave **Unscheduled** open when a task gains a plan. Creating a new item for the displayed day still clears the Day filters to reveal it. **Show on calendar** and search results still open the selected placement.
+
 **Resume.** Remember the active tab, selected list, tag, active saved view, dates, wide sidebar choice and the narrow and wide Calendar ranges locally per pairing. Reference lists, tags and views by ID. Each window restores its own place on reload, including its temporary Lists and Day filters and scroll position. A fresh window uses the last local selection except for custom filters, which stay in the originating window. Keep editors, transient panels and unsubmitted changes out of the saved location.
 
 **Outside clicks and taps.** Dismiss searchable pickers, date and tag pickers, search, reminders, shortcuts and task menus when the press starts and ends outside the dialog. In **Planned work**, an outside tap or **×** closes the menu entirely. Escape and Android Back return to the task actions. Restore focus and consume the click. Keep editors and confirmation prompts open.

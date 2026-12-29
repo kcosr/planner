@@ -866,7 +866,7 @@ export function Schedule({
   } = usePreferences()
   const compress = (compact: boolean) => patch({ compact })
   const [dragging, setDrag] = useState(false)
-  const expandAt = useRef<number | null>(null)
+  const scrollOrigin = useRef<{ minute: number; offset: number } | null>(null)
   const tight = compact && (!dragging || listOnly)
   useLayoutEffect(() => {
     // A native fling during a grip drag can consume the next tap in Chromium.
@@ -885,24 +885,27 @@ export function Schedule({
   const { slots: segments, y: position } = scale
   const labels = scale.labels(full)
   useLayoutEffect(() => {
-    const start = () => {
-      if (tight && !listOnly && viewport.current) {
-        // Keep the first visible time when revealing folded hours for a drag.
+    function drag(active: boolean) {
+      if (compact && !listOnly && viewport.current) {
+        // Keep the first visible time when expanding or folding the grid.
+        // The user may have scrolled while dragging.
         const minute = scale.minuteAt(viewport.current.scrollTop)
-        expandAt.current = segments.find((s) => s.gap && s.start <= minute && minute < s.end)?.end ?? minute
+        const gap = segments.find((s) => s.gap && s.start <= minute && minute < s.end)
+        scrollOrigin.current = { minute: gap?.end ?? minute, offset: 0 }
       }
-      setDrag(true)
+      setDrag(active)
     }
-    const stop = () => setDrag(false)
+    const start = () => drag(true)
+    const stop = () => drag(false)
     window.addEventListener('planner:drag', start)
     window.addEventListener('planner:drop', stop)
     return () => {
       window.removeEventListener('planner:drag', start)
       window.removeEventListener('planner:drop', stop)
     }
-  }, [tight, scale, listOnly])
+  }, [compact, scale, listOnly])
   function openTime(minute: number) {
-    expandAt.current = minute
+    scrollOrigin.current = { minute, offset: 0.2 * hour }
     compress(false)
   }
 
@@ -925,11 +928,11 @@ export function Schedule({
       return
     }
     needsPosition.current = false
-    const origin = expandAt.current
-    if (origin !== null) rect.scrollTop = position(origin) - (dragging ? 0 : 0.2 * hour)
+    const origin = scrollOrigin.current
+    if (origin) rect.scrollTop = position(origin.minute) - origin.offset
     else if (anchor) rect.scrollTop = position(anchor.t) - (tight ? 1 : 1.2) * hour
     else rect.scrollTop = tight ? 0 : position(7.66 * 60)
-    expandAt.current = null
+    scrollOrigin.current = null
   })
   useLayoutEffect(() => {
     const rect = listOnly ? top.current! : viewport.current!,

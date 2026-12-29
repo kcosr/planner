@@ -344,7 +344,7 @@ type Props = {
   fresh: boolean
   day: number
   close: () => void
-  save: (item: Item, message: string, show?: Plan, addToTop?: SaveOptions['addToTop']) => void
+  save: (item: Item, message: string, target?: Plan, addToTop?: SaveOptions['addToTop']) => void
   defer: (item: Item, p: Plan | undefined, week: boolean) => void
 }
 

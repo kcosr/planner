@@ -118,6 +118,7 @@ test('Week offers the panel date for Schedule by keyboard and through Reschedule
   await expect(editor.getByLabel('Date', { exact: true })).toHaveValue(iso(day))
   await editor.getByRole('button', { name: 'Add to Calendar' }).click()
   await expect(page.locator('.weekPlanning')).toHaveCount(0)
+  await expect(page.locator('.dayHead.selected')).toHaveAttribute('data-day', String(today() + 7))
   expect((await planner.state()).items.find((i) => i.id === id)).toMatchObject({
     due: iso(day),
     plans: [{ day: iso(day), start: expect.any(Number) }],
@@ -142,6 +143,7 @@ test('short landscape keeps the expanded week date and both drop targets in sigh
   await expect(page.locator(`.column[data-day="${day}"]`)).toBeInViewport()
   await grip.dragTo(list)
   await expect(list.locator('.taskName')).toContainText('Renew permit')
+  await expect(page.locator('.dayHead.selected')).toHaveAttribute('data-day', String(today() + 7))
   expect((await planner.state()).items.find((i) => i.id === id)?.plans).toMatchObject([
     { day: iso(day), start: null },
   ])

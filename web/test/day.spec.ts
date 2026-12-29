@@ -259,7 +259,7 @@ test('Day filters both sections by text, keeps appointments across statuses and 
   await expect(button(page, 'Open')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('Day plans a selected date, keeps source tasks and opens Calendar on that date and view', async ({
+test('Day keeps its selected date after scheduling and opens Calendar only on request', async ({
   page,
   planner,
 }, info) => {
@@ -335,6 +335,10 @@ test('Day plans a selected date, keeps source tasks and opens Calendar on that d
   await expect(dlg.getByLabel('Date', { exact: true })).toHaveValue(iso(tomorrow))
   await dlg.getByLabel('Start time').fill('10:00')
   await button(page, 'Add to Calendar').click()
+  await expect(dlg).toHaveCount(0)
+  await expect(heading(page)).toContainText(name(tomorrow))
+  await expect(tasks).toHaveText(['Pack', 'Departure'])
+  await button(page, 'Show Pack on calendar').click()
   await expect(page.locator('.column')).toHaveAttribute('data-day', String(tomorrow))
   await button(page, 'Toggle sidebar').click()
   await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
@@ -406,6 +410,8 @@ test('Existing task adds just the new plan to a task renamed and planned elsewhe
   const list_id = (await planner.state()).lists[0].id
   const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
   await nav(page, 'Day')
+  const filter = page.getByRole('searchbox', { name: 'Filter tasks' })
+  await filter.fill('mom')
   await button(page, 'New task').click()
   await button(page, 'Existing task').click()
   const picker = pickerButton(page, 'Existing task')
@@ -424,6 +430,8 @@ test('Existing task adds just the new plan to a task renamed and planned elsewhe
   await expect(page.getByLabel('Planned date')).toHaveValue(date)
   await button(page.getByRole('dialog'), 'Add').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(filter).toHaveValue('mom')
+  await expect(heading(page)).toContainText(name(today()))
   const { items } = await planner.state()
   expect(items).toHaveLength(1)
   expect(items[0]).toMatchObject({ id, title: 'Call Mom', list: list_id })
@@ -441,6 +449,7 @@ test('checking Existing task preserves a new draft, its date and the discard war
   const list_id = (await planner.state()).lists[0].id
   const { id } = await planner.op('create_task', { list_id, title: 'Message Mom' })
   await nav(page, 'Day')
+  await button(page, 'All').click()
   await button(page, 'New task').click()
   const title = page.getByLabel('Title', { exact: true })
   const date = page.getByLabel('Move to date', { exact: true })
@@ -466,6 +475,8 @@ test('checking Existing task preserves a new draft, its date and the discard war
   await button(page, 'Task').click()
   await button(page.getByRole('dialog'), 'Add').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
   const { items } = await planner.state()
   expect(items.find((task) => task.id === id)?.plans).toHaveLength(0)
   expect(items.find((task) => task.title === 'New errand')?.plans[0].day).toBe(iso(today() + 2))
@@ -582,17 +593,30 @@ test('a scheduled task keeps its Day list place and reminder through multiple se
   await expect(daily).toHaveText([titles[0], titles[2]])
 })
 
-test('Schedule expands in place and keeps the proposed session when editing task details', async ({
+test('expanding Schedule and saving a session for another date keeps the place in Day', async ({
   page,
   planner,
 }, info) => {
   const list_id = (await planner.state()).lists[0].id
+  const selected = today() + 1
+  await planner.op('create_tasks', {
+    list_id,
+    day: iso(selected),
+    tasks: Array.from({ length: 20 }, (_, n) => ({ title: 'Review notes ' + n })),
+  })
   const { id: task_id } = await planner.op('create_task', { list_id, title: 'Send notes' })
-  await planner.op('add_to_day_list', { task_id, day: iso(today()) })
-  await expect(page.locator('.entries .placement')).toHaveCount(1)
+  await planner.op('add_to_day_list', { task_id, day: iso(selected) })
+  await nav(page, 'Day')
+  await button(page, 'Next day').click()
+  await button(page, 'All').click()
+  const filter = page.getByRole('searchbox', { name: 'Filter tasks' })
+  await filter.fill('notes')
   await scheduleTask(page, 'Send notes')
+  const pane = page.locator('.catalog')
+  const scroll = await pane.evaluate((el) => el.scrollTop)
+  expect(scroll).toBeGreaterThan(0)
   const dlg = page.getByRole('dialog')
-  await dlg.getByLabel('Date', { exact: true }).fill(iso(today() + 1))
+  await dlg.getByLabel('Date', { exact: true }).fill(iso(selected + 1))
   await button(page, 'Find free time').click()
   await expect(dlg.getByLabel('Start time')).toHaveValue('09:00')
   await dlg.getByLabel('Start time').fill('11:45')
@@ -603,13 +627,18 @@ test('Schedule expands in place and keeps the proposed session when editing task
   await dlg.getByLabel('Title', { exact: true }).fill('Send meeting notes')
   await button(page, 'Save').click()
   await expect(dlg).toHaveCount(0)
+  await expect(heading(page)).toContainText(name(selected))
+  await expect(filter).toHaveValue('notes')
+  await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(pane).toHaveJSProperty('scrollTop', scroll)
+  await expect(button(page, 'Send meeting notes')).toBeInViewport()
   const task = (await planner.state()).items.find((x) => x.id === task_id)!
   expect(task.title).toBe('Send meeting notes')
   expect(task.plans).toHaveLength(2)
   expect(task.plans).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ day: iso(today()), start: null }),
-      expect.objectContaining({ day: iso(today() + 1), start: 705, minutes: 30 }),
+      expect.objectContaining({ day: iso(selected), start: null }),
+      expect.objectContaining({ day: iso(selected + 1), start: 705, minutes: 30 }),
     ]),
   )
 })

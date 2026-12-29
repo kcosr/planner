@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Locator, Page } from '@playwright/test'
-import { expect, test, type Planner, chooseView, sidebarButton } from './fixture'
+import { expect, test, type Planner, chooseView, scheduleTask, sidebarButton } from './fixture'
 import { expectChoices, openPicker, pickerButton, pickOption } from './picker'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -670,14 +670,25 @@ test('triaging Unscheduled and creating a starred task leave the whole agenda vi
   const work = await label(planner, 'list', 'Work')
   const day = new Date().toISOString().slice(0, 10)
   await planner.op('create_task', { title: 'Call Sam', list_id: inbox })
+  await planner.op('create_task', { title: 'Call Alex', list_id: inbox })
   await planner.op('create_event', { list_id: work, title: 'Office hours', day, start: '10:00' })
   await button(page, 'Unscheduled').click()
+  const filter = page.getByRole('searchbox', { name: 'Filter tasks' })
+  await filter.fill('call')
+  await scheduleTask(page, 'Call Alex')
+  await dialog(page).getByLabel('Date', { exact: true }).fill(day)
+  await dialog(page).getByLabel('Start time').fill('13:00')
+  await button(dialog(page), 'Add to Calendar').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(rows(page)).toHaveText(['Call Sam'])
   await button(page, 'Add to Today · Call Sam').click()
-  await expect(page.getByRole('heading', { name: 'All tasks', exact: true })).toBeVisible()
+  await expect(rows(page)).toHaveCount(0)
+  await expect(button(page, 'Unscheduled')).toHaveAttribute('aria-current', 'page')
+  await expect(filter).toHaveValue('call')
   await expect(page.locator('.activeList')).toHaveCount(0)
   await nav(page, 'Day')
   await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Call Sam'])
-  await expect(page.locator('.agendaTitle')).toHaveText(['Office hours'])
+  await expect(page.locator('.agendaTitle')).toHaveText(['Office hours', 'Call Alex'])
   await nav(page, 'Lists')
   await button(page, 'Starred').click()
   await button(page, 'New task').click()
@@ -687,7 +698,7 @@ test('triaging Unscheduled and creating a starred task leave the whole agenda vi
   await expect(button(page, 'Starred')).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('.activeList')).toHaveCount(0)
   await nav(page, 'Calendar')
-  await expect(page.locator('.blockItem')).toContainText('Office hours')
+  await expect(page.locator('.blockItem').filter({ hasText: 'Office hours' })).toHaveCount(1)
 })
 
 test('schedule follows the selected list by ID and clears it permanently if deleted', async ({

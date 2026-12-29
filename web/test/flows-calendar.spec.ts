@@ -248,6 +248,37 @@ test('phone grip opens compressed hours for touch drop, carries reminders and le
   })
 })
 
+test('refolding empty hours after a drag keeps the time in view at drop', async ({ page, planner }) => {
+  await page.setViewportSize({ width: 1024, height: 560 })
+  const day = iso(today() + 1)
+  const task_id = await create(planner, 'Review')
+  for (const [start, minutes] of [
+    ['08:00', 120],
+    ['10:00', 30],
+    ['11:00', 480],
+  ] as const)
+    await planner.op('schedule_session', { task_id, day, start, minutes })
+  await go(page, 'Calendar')
+  await singleDay(page).click()
+  await button(page, 'Next').click()
+  await button(page, 'Hide empty hours').click()
+  const slot = (minute: number) => page.locator(`.emptySlot[data-minute="${minute}"]`)
+  const scrollTo = (minute: number) => slot(minute).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await scrollTo(540)
+  await page.locator('.blockItem[data-minute="600"] .handleGrip').hover()
+  await page.mouse.down()
+  await slot(630).hover()
+  await expect(button(page, 'All hours open')).toBeVisible()
+  await scrollTo(570)
+  const top = (await slot(570).boundingBox())!.y
+  await slot(630).hover({ position: { x: 40, y: 6 } })
+  await expect(page.locator('.dragGhost')).toContainText('10:30 AM')
+  await page.mouse.up()
+  await expect(page.locator('.blockItem[data-minute="630"]')).toBeVisible()
+  await expect(button(page, 'Show all hours')).toBeVisible()
+  expect((await slot(570).boundingBox())!.y).toBeCloseTo(top, 0)
+})
+
 test('320px Week keeps Add clear of grip and pans when dragging to the edge', async ({ page, planner }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   for (let n = 0; n < 5; n++) await create(planner, 'Design notes ' + n, today())
@@ -376,6 +407,8 @@ test('move only one open occurrence to Day list, showing the timed reminder chan
   await dialog(page).getByLabel('Session reminder').selectOption('15')
   await dialog(page).getByLabel('Repeat', { exact: true }).selectOption('weekly')
   await button(page, 'Add to Calendar').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await go(page, 'Calendar')
   await page.locator('.blockItem').click()
   await dialog(page).getByLabel('Placement').selectOption('day')
   await expect(dialog(page)).toContainText('removes session alerts')
@@ -398,12 +431,19 @@ test('move only one open occurrence to Day list, showing the timed reminder chan
   await expect(page.locator('.blockItem')).toContainText('Review drawings')
 })
 
-test('appointments in a different list still warn of a conflict, without blocking work', async ({
+test('booking an appointment and a conflicting session from Lists keeps each list open', async ({
   page,
   planner,
 }) => {
-  const list_id = (await planner.state()).lists[0].id
-  await planner.op('create_event', { list_id, title: 'Dentist', day: iso(today() + 1), start: '11:30' })
+  const date = iso(today() + 1)
+  await button(page, 'New task').click()
+  await button(page, 'Appointment').click()
+  await dialog(page).getByLabel('Title', { exact: true }).fill('Dentist')
+  await dialog(page).getByLabel('Planned date').fill(date)
+  await dialog(page).getByLabel('Starts').fill('11:30')
+  await dialog(page).getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'All tasks', exact: true })).toBeVisible()
   await button(page, 'Create list').click()
   await dialog(page).getByLabel('List name').fill('Office')
   await dialog(page).getByRole('button', { name: 'Create list' }).click()
@@ -412,12 +452,13 @@ test('appointments in a different list still warn of a conflict, without blockin
   await input.fill('Read proposals')
   await input.press('Enter')
   await scheduleTask(page, 'Read proposals')
-  await dialog(page)
-    .getByLabel('Date', { exact: true })
-    .fill(iso(today() + 1))
+  await dialog(page).getByLabel('Date', { exact: true }).fill(date)
   await dialog(page).getByLabel('Start time').fill('12:00')
   await expect(dialog(page)).toContainText('Overlaps Dentist')
   await button(page, 'Add to Calendar').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Office', exact: true })).toBeVisible()
+  await page.locator('.timedBadge button').first().click()
   await expect(page.locator('.blockItem')).toHaveText([/Read proposals/])
   await button(page, 'Clear list filter · Office').click()
   await expect(page.locator('.blockItem')).toHaveCount(2)
@@ -569,6 +610,31 @@ test('Day and Calendar keyboard actions preserve one identity when reordered and
   expect((await planner.state()).items.find((i) => i.id === id)?.plans).toHaveLength(1)
 })
 
+test('moving a session in Calendar keeps the selected day through Save and Undo', async ({ page, planner }) => {
+  const date = today() + 1
+  const task_id = await create(planner, 'Prepare slides')
+  await planner.op('schedule_session', { task_id, day: iso(date), start: '10:00' })
+  await go(page, 'Calendar')
+  await singleDay(page).click()
+  await button(page, 'Next').click()
+  const column = page.locator('.column')
+  await column.locator('.blockItem').click()
+  const grid = page.locator('.timeViewport')
+  const top = await grid.evaluate((el) => el.scrollTop)
+  await dialog(page)
+    .getByLabel('Planned date')
+    .fill(iso(date + 7))
+  await button(page, 'Save').click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(column).toHaveAttribute('data-day', String(date))
+  await expect(grid).toHaveJSProperty('scrollTop', top)
+  await expect(column.locator('.blockItem')).toHaveCount(0)
+  expect((await planner.state()).items[0].plans).toMatchObject([{ day: iso(date + 7), start: 600 }])
+  await button(page, 'Undo last change').click()
+  await expect(column.locator('.blockItem')).toContainText('Prepare slides')
+  await expect(column).toHaveAttribute('data-day', String(date))
+})
+
 test('edit a future occurrence and preserve history, sibling session, notes and deadline', async ({
   page,
   planner,
@@ -595,7 +661,7 @@ test('edit a future occurrence and preserve history, sibling session, notes and 
   await dialog(page).getByLabel('Starts').fill('14:30')
   await button(page, 'Save').click()
   await expect(dialog(page)).toHaveCount(0)
-  await button(page, 'Jump to today').click()
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(today()))
   const original = (await planner.state()).items[0]
   const weekly = original.plans.find((p) => p.repeat)!
   const extra = original.plans.find((p) => !p.repeat)!
