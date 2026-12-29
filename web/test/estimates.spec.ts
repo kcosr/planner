@@ -173,6 +173,8 @@ test('Schedule and Find free time use the estimate while explicit and saved sess
   await expect(editor(page)).toHaveCount(0)
   const state = async () => (await planner.state()).items.find((i) => i.id === task.id)!
   expect(await state()).toMatchObject({ estimate_minutes: 15, plans: [{ start: 600, minutes: 45 }] })
+  await expect(page.locator('.timedBadge')).toContainText('10 AM')
+  await page.locator('.timedBadge button').first().click()
   await page.locator('.blockItem').filter({ hasText: 'Call' }).click()
   await customEstimate(page, 90)
   await expect(duration(page)).toHaveValue('45')

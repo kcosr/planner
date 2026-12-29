@@ -53,6 +53,8 @@ test('a kept task leaves only Unscheduled and its count, and stays easy to find 
   await tab(page, 'Calendar').click()
   await expect(page.locator('.dayItems .task')).toContainText('Learn sailing')
   await tab(page, 'Lists').click()
+  await expect(button(page, 'Unscheduled')).toHaveAttribute('aria-current', 'page')
+  await button(page, 'All tasks').click()
   await button(page, 'Remove from Today · Learn sailing').click()
   await tab(page, 'Calendar').click()
   await expect(backlog(page)).toHaveText('Unscheduled2')
