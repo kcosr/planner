@@ -180,8 +180,8 @@ public final class OfflineLiveTest {
         var inbox = only(phone.snapshot(), "lists");
         var agent = PlannerApi.admin(origin, phone.identity, "/api/agents", new JSONObject().put("name", "Guide")
                 .put("preset", "custom").put("tools", new JSONArray().put("show_on_device").put("list_lists")));
-        var filter = new JSONObject().put("lists", new JSONArray().put(inbox.getString("name"))).put("focus", true);
-        var args = new JSONObject().put("screen", "lists").put("filter", filter)
+        var filter = new JSONObject().put("lists", new JSONArray().put(inbox.getString("name")));
+        var args = new JSONObject().put("screen", "lists").put("filter", filter).put("focus", true)
                 .put("operation_id", UUID.randomUUID().toString());
         var command = new ProcessBuilder(System.getProperty("planner.binary"), "call", "show_on_device", args.toString());
         command.environment().put("PLANNER_URL", origin.toString());
@@ -201,7 +201,8 @@ public final class OfflineLiveTest {
                             assertEquals("lists", target.getString("screen"));
                             var resolved = target.getJSONObject("filter");
                             assertEquals(inbox.getString("id"), resolved.getJSONArray("lists").getString(0));
-                            assertTrue(resolved.getBoolean("focus"));
+                            assertTrue(target.getBoolean("focus"));
+                            assertFalse(resolved.has("focus"));
                             PlannerApi.display(origin, phone.identity, reply.put("action", "opened"));
                             events.close();
                         } catch (Exception e) { throw new AssertionError(e); }
