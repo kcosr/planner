@@ -43,6 +43,32 @@ async function plans(planner: Planner, repeating = false) {
   return task_id
 }
 
+test('Planned work stays open to remove another plan after its Day row disappears', async ({ page, planner }) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { list_id, title: 'Send notes' })
+  const today = Math.floor(Date.now() / 86400000)
+  await planner.op('add_to_day_list', { task_id: id, day: iso(today) })
+  await planner.op('schedule_session', { task_id: id, day: iso(today + 1), start: '10:00', minutes: 30 })
+  await onDay(page)
+  await button(page, 'Actions for Send notes').click()
+  await page.getByRole('menuitem', { name: 'Planned work (2)' }).click()
+  const planned = dialog(page, 'Planned work')
+  await planned.getByRole('button', { name: 'Remove from Today' }).focus()
+  await page.keyboard.down('Enter')
+  await expect(page.locator('.agendaTask')).toHaveCount(0)
+  await expect(planned.getByRole('button', { name: 'Unschedule' })).toBeFocused()
+  await expect(planned).not.toContainText('Day list')
+  // Holding Enter into the next row must not remove a second entry.
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await expect(planned.getByRole('button', { name: 'Unschedule' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await planner.state()).items[0]).toMatchObject({ id, plans: [] })
+  await button(page, 'Undo last change').click()
+  await expect.poll(async () => (await planner.state()).items[0].plans).toMatchObject([{ start: 600 }])
+})
+
 test('confirmation defaults follow touch input, and overrides, resets and undo stay on one pairing', async ({
   page,
   browser,
@@ -110,6 +136,38 @@ async function holdReply(page: Page) {
   })
   return release
 }
+
+for (const action of ['focus Close', 'dismiss', 'go back'])
+  test('Planned work respects the next action during a delayed removal: ' + action, async ({ page, planner }) => {
+    await plans(planner)
+    await expect(timeRemove(page)).toBeVisible()
+    await button(page, 'Actions for Send notes').click()
+    await page.getByRole('menuitem', { name: 'Planned work (2)' }).click()
+    const release = await holdReply(page)
+    try {
+      const planned = dialog(page, 'Planned work')
+      await button(page, 'Remove from Today').click()
+      const remaining = planned.getByRole('button', { name: 'Unschedule' })
+      await expect(remaining).toBeDisabled()
+      if (action === 'focus Close') await button(page, 'Close dialog').focus()
+      else if (action === 'dismiss') await button(page, 'Close dialog').click()
+      else await page.keyboard.press('Escape')
+      release()
+      if (action === 'focus Close') {
+        await expect(button(page, 'Remove from Today')).toHaveCount(0)
+        await expect(remaining).toBeEnabled()
+        await expect(button(page, 'Close dialog')).toBeFocused()
+      } else if (action === 'dismiss') {
+        await expect(dayRemove(page)).toHaveCount(0)
+        await expect(timeRemove(page)).toBeEnabled()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+      } else {
+        await expect(page.getByRole('menuitem', { name: 'Planned work (1)' })).toBeVisible()
+      }
+    } finally {
+      release()
+    }
+  })
 
 for (const repeating of [false, true])
   test(
@@ -276,6 +334,15 @@ test.describe('Touch removal', () => {
     await page.getByRole('menuitem', { name: /Planned work/ }).tap()
     await button(page, 'Remove from Today').tap()
     await expect.poll(async () => (await planner.state()).items[0].plans).toHaveLength(1)
+    await expect(dialog(page, 'Planned work')).toBeVisible()
+    await button(page, 'Unschedule').tap()
+    await expect(dialog(page, 'Remove repeating time')).toBeVisible()
+    await button(page, 'This occurrence').tap()
+    await expect.poll(async () => (await planner.state()).items[0].plans[0].skip).toHaveLength(2)
+    await expect(dialog(page, 'Planned work')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menuitem', { name: 'Planned work (1)' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await openSettings(page)
     await dayCheck(page).uncheck()
     await sessionCheck(page).uncheck()
