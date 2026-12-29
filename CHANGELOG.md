@@ -12,7 +12,7 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 
 ### Fixed
 
-- Scheduling or moving work keeps the current tab, date and filters, including when planning several tasks or working through Unscheduled.
+- Scheduling or moving work keeps the current tab, date and filters, including when planning several tasks or working through Unscheduled. [#22](https://github.com/kcosr/planner/pull/22)
 - On Android, leaving Planner with Back closes the sidebar overlay so it stays out of the way when you return. [#21](https://github.com/kcosr/planner/pull/21)
 
 ## [0.4.0] - 2026-12-27
