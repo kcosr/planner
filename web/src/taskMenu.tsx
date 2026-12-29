@@ -182,9 +182,15 @@ export function TaskActions({
   }
   useEffect(() => {
     if (panel === 'move') selector.current?.focus()
-    const buttons = planList.current?.querySelectorAll<HTMLButtonElement>('[data-remove-plan]')
-    if (buttons && removing.current !== null) buttons[Math.min(removing.current, buttons.length - 1)]?.focus()
+  }, [panel])
+  useEffect(() => {
+    const index = removing.current
     removing.current = null
+    const list = planList.current
+    if (!list || index === null) return
+    if (document.activeElement !== document.body && !list.contains(document.activeElement)) return
+    const buttons = list.querySelectorAll<HTMLButtonElement>('[data-remove-plan]')
+    buttons[Math.min(index, buttons.length - 1)]?.focus()
   }, [panel, i])
 
   if (panel === 'move')
@@ -237,6 +243,9 @@ export function TaskActions({
                 className="border"
                 data-remove-plan
                 disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.repeat && e.key === 'Enter') e.preventDefault()
+                }}
                 onClick={() => {
                   removing.current = index
                   o.remove(i, p)

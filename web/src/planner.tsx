@@ -1034,6 +1034,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     // draft. Only confirming the same removal can replay that request.
     const intent = removal && 'remove:' + removal + ':' + series.map((s) => s.scope).join(',')
     if (intent && editor.current?.retryUnchanged(intent)) return
+    if (removal && menu?.panel === 'plans') notify('')
     const trigger = sourceAlert(i)
     const metadataOnly = trigger && existing && value && !series.length && !scheduleChanged(existing, value)
     const options = {

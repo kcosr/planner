@@ -53,10 +53,15 @@ test('Planned work stays open to remove another plan after its Day row disappear
   await button(page, 'Actions for Send notes').click()
   await page.getByRole('menuitem', { name: 'Planned work (2)' }).click()
   const planned = dialog(page, 'Planned work')
-  await planned.getByRole('button', { name: 'Remove from Today' }).click()
+  await planned.getByRole('button', { name: 'Remove from Today' }).focus()
+  await page.keyboard.down('Enter')
   await expect(page.locator('.agendaTask')).toHaveCount(0)
   await expect(planned.getByRole('button', { name: 'Unschedule' })).toBeFocused()
   await expect(planned).not.toContainText('Day list')
+  // Holding Enter into the next row must not remove a second entry.
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await expect(planned.getByRole('button', { name: 'Unschedule' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect((await planner.state()).items[0]).toMatchObject({ id, plans: [] })
@@ -132,26 +137,37 @@ async function holdReply(page: Page) {
   return release
 }
 
-test('a delayed removal cannot reopen Planned work after dismissal', async ({ page, planner }) => {
-  await plans(planner)
-  await expect(timeRemove(page)).toBeVisible()
-  await button(page, 'Actions for Send notes').click()
-  await page.getByRole('menuitem', { name: 'Planned work (2)' }).click()
-  const release = await holdReply(page)
-  try {
-    const planned = dialog(page, 'Planned work')
-    await button(page, 'Remove from Today').click()
-    await expect(planned.getByRole('button', { name: 'Unschedule' })).toBeDisabled()
-    await button(page, 'Close dialog').click()
-    await expect(planned).toHaveCount(0)
-    release()
-    await expect(dayRemove(page)).toHaveCount(0)
-    await expect(timeRemove(page)).toBeEnabled()
-    await expect(page.getByRole('dialog')).toHaveCount(0)
-  } finally {
-    release()
-  }
-})
+for (const action of ['focus Close', 'dismiss', 'go back'])
+  test('Planned work respects the next action during a delayed removal: ' + action, async ({ page, planner }) => {
+    await plans(planner)
+    await expect(timeRemove(page)).toBeVisible()
+    await button(page, 'Actions for Send notes').click()
+    await page.getByRole('menuitem', { name: 'Planned work (2)' }).click()
+    const release = await holdReply(page)
+    try {
+      const planned = dialog(page, 'Planned work')
+      await button(page, 'Remove from Today').click()
+      const remaining = planned.getByRole('button', { name: 'Unschedule' })
+      await expect(remaining).toBeDisabled()
+      if (action === 'focus Close') await button(page, 'Close dialog').focus()
+      else if (action === 'dismiss') await button(page, 'Close dialog').click()
+      else await page.keyboard.press('Escape')
+      release()
+      if (action === 'focus Close') {
+        await expect(button(page, 'Remove from Today')).toHaveCount(0)
+        await expect(remaining).toBeEnabled()
+        await expect(button(page, 'Close dialog')).toBeFocused()
+      } else if (action === 'dismiss') {
+        await expect(dayRemove(page)).toHaveCount(0)
+        await expect(timeRemove(page)).toBeEnabled()
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+      } else {
+        await expect(page.getByRole('menuitem', { name: 'Planned work (1)' })).toBeVisible()
+      }
+    } finally {
+      release()
+    }
+  })
 
 for (const repeating of [false, true])
   test(
