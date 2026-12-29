@@ -14,10 +14,10 @@ async function setup(planner: Planner) {
   const view = await planner.op('create_view', { name: 'Work', lists: [list_id], focus_on_open: 'on' })
   await planner.op('create_view', { name: 'Both lists', all_lists: true })
   await planner.op('create_view', { name: 'No Work', lists: [inbox], focus_on_open: 'off' })
-  await planner.op('create_task', { list_id, title: 'Write draft' })
+  const task = await planner.op('create_task', { list_id, title: 'Write draft' })
   const starred = await planner.op('create_task', { list_id, title: 'Send invoice' })
   await planner.op('set_starred', { id: starred.id, expected_revision: starred.revision, starred: true })
-  return { list_id, view }
+  return { list_id, view, task }
 }
 
 test('Focus narrows the active view, preserves drafts and only reapplies a default on selection', async ({
@@ -83,6 +83,44 @@ test('Focus narrows the active view, preserves drafts and only reapplies a defau
   await planner.op('delete_view', { id: item.id, expected_revision: item.revision })
   await expect(page.locator('.activeView')).toHaveCount(0)
   await active(page, true)
+})
+
+test('Focus distinguishes a filtered search from a view with no stars', async ({ page, planner }) => {
+  await setup(planner)
+  await chooseView(page, 'Work')
+  await page.getByRole('searchbox', { name: 'Filter tasks' }).fill('missing')
+  await expect(page.getByRole('heading', { name: 'No matching starred tasks in Work' })).toBeVisible()
+  await button(page, 'Turn off Focus').click()
+  await expect(focus(page)).toBeFocused()
+  await active(page, false)
+  await expect(page.locator('.activeView')).toHaveText('Work')
+})
+
+test('Show in list turns off Focus for an unstarred search result and keeps a matching view', async ({
+  page,
+  planner,
+}) => {
+  const { task } = await setup(planner)
+  await planner.op('schedule_session', {
+    task_id: task.id,
+    day: new Date().toISOString().slice(0, 10),
+    start: '09:00',
+    minutes: 30,
+  })
+  await chooseView(page, 'Work')
+  await button(page, 'Search').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('combobox').fill('Write draft')
+  await dialog
+    .getByRole('group', { name: 'Calendar' })
+    .getByRole('option', { name: /Write draft/ })
+    .click()
+  await button(dialog, 'Actions for Write draft').click()
+  await page.getByRole('menuitem', { name: 'Show in Studio' }).click()
+  await active(page, false)
+  await expect(page.locator('.activeView')).toHaveText('Work')
+  await expect(page.locator('.activeList')).toHaveText('Studio')
+  await expect(page.locator('.toast')).toContainText('Focus turned off')
 })
 
 test('Save as view offers all defaults independently of the custom filter and live switch', async ({

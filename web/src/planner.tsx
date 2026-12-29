@@ -872,7 +872,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     return reason && 'Will be hidden by ' + (focus && !i.focus ? 'Focus' : scope.name) + ' because ' + reason + '.'
   }
   function hiddenNote(i: Item, date = viewDate) {
-    if (focus && !i.focus) return ' · Hidden by Focus'
+    if (focus && !i.focus)
+      return matches(i, definition, date) ? ' · Hidden by Focus' : ' · Hidden by ' + scope.name + ' and Focus'
     const reason = missedCondition(i, scope, date)
     return ' · Hidden by ' + scope.name + (reason ? ' because ' + reason : '')
   }
@@ -1858,7 +1859,11 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           saved.list +
           ' · ' +
           captureDay +
-          (missedCondition(saved, scope, viewDate) ? ' · Hidden by ' + scope.name : '')
+          (focus && !saved.focus
+            ? hiddenNote(saved)
+            : missedCondition(saved, scope, viewDate)
+              ? ' · Hidden by ' + scope.name
+              : '')
         const current = visit.current
         let confirmationVisit = current
         return storeSave(library, message(task), {

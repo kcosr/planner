@@ -59,7 +59,7 @@ test('a share ignores the last view, list and Day date without changing them', a
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('reading.example.test')
   await button(dialog, 'Add').tap()
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByText(/Added to Inbox · Hidden by Work/)).toBeVisible()
+  await expect(page.getByText(/Added to Inbox · Hidden by Work and Focus/)).toBeVisible()
   await expect(page.locator('.activeView')).toHaveText('Work')
   await expect(button(page, 'Done')).toHaveAttribute('aria-pressed', 'true')
   await expect(date).toHaveText(before)

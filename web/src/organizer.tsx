@@ -987,16 +987,22 @@ function EstimateButton({ o, disabled, scope }: { o: Organize; disabled: boolean
   )
 }
 
-function FocusEmpty({ o, kind = 'tasks' }: { o: Organize; kind?: string }) {
+function FocusEmpty({ o, kind = 'tasks', filtered }: { o: Organize; kind?: string; filtered: boolean }) {
   const label = o.lists.includes(o.selected) ? o.selected : o.active.name
   return (
     <div className="quietState">
       <Star />
       <h3>
-        No starred {kind}
+        {filtered ? 'No matching starred' : 'No starred'} {kind}
         {label === 'Everything' ? '' : ' in ' + label}
       </h3>
-      <button className="border" onClick={o.toggleFocus}>
+      <button
+        className="border"
+        onClick={() => {
+          o.toggleFocus()
+          document.querySelector<HTMLButtonElement>('.topbar .focusToggle')?.focus({ preventScroll: true })
+        }}
+      >
         Turn off Focus
       </button>
     </div>
@@ -1212,7 +1218,12 @@ export function TaskLists({ o, restoreFocus }: { o: Organize; restoreFocus: bool
             ))}
             {!filtered.length &&
               (o.active.focus ? (
-                <FocusEmpty o={o} />
+                <FocusEmpty
+                  o={o}
+                  filtered={
+                    !!q.trim() || status === 'Done' || !!o.tag || o.selected === 'Unscheduled' || rows.length > 0
+                  }
+                />
               ) : (
                 <div className="quietState">
                   <ListTodo />
@@ -1531,7 +1542,15 @@ export function DayAgenda({
                   <p className="muted quietState">All Day list tasks are on the calendar.</p>
                 )}
                 {noTasks && o.active.focus ? (
-                  <FocusEmpty o={o} />
+                  <FocusEmpty
+                    o={o}
+                    filtered={
+                      !!taskFilter.query.trim() ||
+                      taskFilter.status === 'Done' ||
+                      taskFilter.hasTimeSlot != null ||
+                      standalone.length > 0
+                    }
+                  />
                 ) : noTasks && taskFilter.hasTimeSlot === false ? (
                   <p className="muted quietState">No matching Day tasks without a time slot.</p>
                 ) : (
@@ -1561,7 +1580,7 @@ export function DayAgenda({
                 {timedOnly && filters}
                 {!blocks.length &&
                   (o.active.focus ? (
-                    <FocusEmpty o={o} kind="sessions or appointments" />
+                    <FocusEmpty o={o} kind="sessions or appointments" filtered />
                   ) : (
                     <p className="muted quietState">No matching sessions or appointments.</p>
                   ))}
