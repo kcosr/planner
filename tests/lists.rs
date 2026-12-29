@@ -264,7 +264,7 @@ fn estimate_conditions_match_the_parent_task_in_queries_and_saved_views() {
         &ctx,
         "update_view",
         json!({
-            "id":id(40),"expected_revision":revision,"all_lists":true,"no_estimate":true
+            "id":id(40),"expected_revision":revision,"focus_on_open":"keep","all_lists":true,"no_estimate":true
         }),
     )
     .unwrap();
@@ -1042,7 +1042,7 @@ fn agents_save_replace_and_read_conditions_with_matching_grants() {
     assert_eq!(titles(found), ["Plan me"]);
 
     // Replacing the filter clears omitted conditions, like the other filters.
-    args = json!({"id":id(40),"expected_revision":data.views[0].revision,"all_lists":true,"recurring":true});
+    args = json!({"id":id(40),"expected_revision":data.views[0].revision,"focus_on_open":"keep","all_lists":true,"recurring":true});
     write(&mut data, &ctx, "update_view", args).unwrap();
     let saved = &data.views[0];
     assert!(saved.recurring && !saved.untagged && !saved.overdue && !saved.no_upcoming);
@@ -1065,8 +1065,7 @@ fn agents_save_replace_and_read_conditions_with_matching_grants() {
         (json!({"max_estimate_minutes":15}), vec!["list_tasks"]),
         (json!({"overdue":true}), vec!["list_tasks"]),
     ] {
-        let mut args =
-            json!({"id":id(40),"expected_revision":data.views[0].revision,"all_lists":true});
+        let mut args = json!({"id":id(40),"expected_revision":data.views[0].revision,"focus_on_open":"keep","all_lists":true});
         args.as_object_mut()
             .unwrap()
             .extend(set.as_object().unwrap().clone());

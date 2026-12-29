@@ -237,7 +237,7 @@ impl<'a> Catalog<'a> {
 fn same_filters(a: &View, b: &View) -> bool {
     let conditions = |v: &View| {
         (
-            v.focus,
+            v.focus_on_open,
             v.overdue,
             v.due_within_days,
             v.no_upcoming,

@@ -199,7 +199,7 @@ fn keep_choices_merge_with_other_edits_and_conflict_only_with_themselves() {
 fn view_conditions_conflict_as_one_filter_and_stay_reviewable() {
     let view = |revision: i64, days: Value, recurring: bool| {
         json!({"id":OTHER,"revision":revision,"name":"Soon","lists":[],"exclude_lists":[],
-            "tags_all":[],"tags_any":[],"tags_none":[],"focus":false,
+            "tags_all":[],"tags_any":[],"tags_none":[],"focus_on_open":"keep",
             "due_within_days":days,"recurring":recurring})
     };
     let mut start = feed(None, 40, json!([]));
@@ -209,7 +209,7 @@ fn view_conditions_conflict_as_one_filter_and_stay_reviewable() {
     edit(
         &mut s,
         "update_view",
-        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"due_within_days":14}),
+        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"focus_on_open":"keep","due_within_days":14}),
     );
     let mut delta = feed(Some(40), 41, json!([]));
     delta["views"] = json!([view(41, json!(7), true)]);
@@ -235,13 +235,13 @@ fn view_conditions_conflict_as_one_filter_and_stay_reviewable() {
 fn a_time_slot_rule_is_part_of_the_whole_filter_during_offline_merge() {
     let mut start = feed(None, 40, json!([]));
     start["views"] = json!([{"id":OTHER,"revision":40,"name":"Work","lists":[],"exclude_lists":[],
-        "tags_all":[],"tags_any":[],"tags_none":[],"focus":false}]);
+        "tags_all":[],"tags_any":[],"tags_none":[],"focus_on_open":"keep"}]);
     let mut s = Value::Null;
     call(&mut s, "pull", start.clone()).unwrap();
     edit(
         &mut s,
         "update_view",
-        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"has_time_slot":false}),
+        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"focus_on_open":"keep","has_time_slot":false}),
     );
     let mut delta = feed(Some(40), 41, json!([]));
     delta["views"] = start["views"].clone();
@@ -258,7 +258,7 @@ fn a_time_slot_rule_is_part_of_the_whole_filter_during_offline_merge() {
 #[test]
 fn changing_only_an_estimate_condition_is_a_filter_edit() {
     let view = json!({"id":OTHER,"revision":40,"name":"Quick","lists":[],"exclude_lists":[],
-        "tags_all":[],"tags_any":[],"tags_none":[],"focus":false});
+        "tags_all":[],"tags_any":[],"tags_none":[],"focus_on_open":"keep"});
     let mut start = feed(None, 40, json!([]));
     start["views"] = json!([view]);
     let mut s = Value::Null;
@@ -266,7 +266,7 @@ fn changing_only_an_estimate_condition_is_a_filter_edit() {
     edit(
         &mut s,
         "update_view",
-        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"no_estimate":true}),
+        json!({"id":OTHER,"expected_revision":40,"all_lists":true,"focus_on_open":"keep","no_estimate":true}),
     );
     let mut delta = feed(Some(40), 41, json!([]));
     delta["views"] = json!([view]);
@@ -278,6 +278,32 @@ fn changing_only_an_estimate_condition_is_a_filter_edit() {
     assert_eq!(conflict["fields"], json!([format!("{OTHER}/filter")]));
     assert_eq!(conflict["phone"]["views"][0]["no_estimate"], true);
     assert_eq!(conflict["server"]["views"][0]["max_estimate_minutes"], 10);
+}
+
+#[test]
+fn saved_focus_rules_upgrade_in_the_plan_queue_and_undo_together() {
+    let mut s: Value =
+        serde_json::from_str(include_str!("tests/state-view-protocol6.json")).unwrap();
+    s["recovery"] = s["base"].clone();
+    let bytes = s["flight"]["bytes"].clone();
+    let req = request(
+        &serde_json::to_vec(&json!({"state":s, "op":"status", "arg":null, "now":0})).unwrap(),
+    )
+    .unwrap();
+    let state = serde_json::to_value(req.state.unwrap()).unwrap();
+    assert_eq!(state["flight"]["bytes"], bytes);
+    for copy in ["base", "recovery"] {
+        assert_eq!(state[copy]["views"][0]["focus_on_open"], "keep");
+    }
+    assert_eq!(state["working"]["views"][0]["focus_on_open"], "on");
+    for action in [&state["queue"][0], &state["undo"]["action"]] {
+        assert_eq!(action["before"]["views"][0]["focus_on_open"], "keep");
+        assert_eq!(action["proposed"]["views"][0]["focus_on_open"], "on");
+        assert_eq!(
+            action["body"]["steps"][0]["arguments"]["focus_on_open"],
+            "on"
+        );
+    }
 }
 
 #[test]
@@ -300,6 +326,10 @@ fn a_protocol_six_view_edit_cannot_clear_a_newer_estimate_rule() {
             let retry = attempt(&mut s.clone());
             assert_ne!(retry["operation_id"], old["operation_id"]);
             assert_eq!(retry["protocol"], SYNC_PROTOCOL);
+            assert_eq!(
+                retry["body"]["steps"][0]["arguments"]["focus_on_open"],
+                "on"
+            );
         } else {
             // The same persisted edit before the first send.
             s["flight"] = Value::Null;
@@ -307,13 +337,15 @@ fn a_protocol_six_view_edit_cannot_clear_a_newer_estimate_rule() {
         }
         let mut delta = feed(Some(40), 41, json!([]));
         delta["views"] = s["base"]["views"].clone();
+        delta["views"][0].as_object_mut().unwrap().remove("focus");
+        delta["views"][0]["focus_on_open"] = json!("keep");
         delta["views"][0]["revision"] = json!(41);
         delta["views"][0]["max_estimate_minutes"] = json!(10);
         call(&mut s, "pull", delta).unwrap();
         let status = get(&mut s, "status");
         let conflict = &status["conflicts"][0];
         assert_eq!(conflict["fields"], json!([format!("{OTHER}/filter")]));
-        assert_eq!(conflict["phone"]["views"][0]["focus"], true);
+        assert_eq!(conflict["phone"]["views"][0]["focus_on_open"], "on");
         assert_eq!(conflict["server"]["views"][0]["max_estimate_minutes"], 10);
         assert!(get(&mut s, "attempt").is_null());
         call(

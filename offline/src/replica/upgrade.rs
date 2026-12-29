@@ -7,10 +7,58 @@
 use super::*;
 use chrono::{Datelike, NaiveDate};
 
-pub(super) const FROM: i64 = 1;
+// Convert the old records before typed deserialization. Day reorders still
+// need the original version number once the records can be read.
+pub(super) fn state(state: &mut Value) {
+    if state["version"] == 1 {
+        deadlines(state);
+    }
+    for key in ["base", "working", "recovery"] {
+        views(&mut state[key]);
+    }
+    if let Some(queue) = state["queue"].as_array_mut() {
+        queue.iter_mut().for_each(view_action);
+    }
+    if state["undo"].is_object() {
+        view_action(&mut state["undo"]["action"]);
+    }
+    // Never rewrite flight.bytes or a receipt. Settle the original operation first.
+}
+
+fn focus(view: &mut Value) {
+    if let Some(fields) = view.as_object_mut() {
+        let on = fields.remove("focus") == Some(Value::Bool(true));
+        fields.insert(
+            "focus_on_open".into(),
+            json!(if on { "on" } else { "keep" }),
+        );
+    }
+}
+
+fn views(data: &mut Value) {
+    if let Some(rows) = data.get_mut("views").and_then(Value::as_array_mut) {
+        rows.iter_mut().for_each(focus);
+    }
+}
+
+fn view_action(action: &mut Value) {
+    views(&mut action["before"]);
+    views(&mut action["proposed"]);
+    if action["action"] == "import" {
+        views(&mut action["body"]);
+    } else if action["action"] == "batch"
+        && let Some(steps) = action["body"]["steps"].as_array_mut()
+    {
+        for step in steps {
+            if matches!(step["name"].as_str(), Some("create_view" | "update_view")) {
+                focus(&mut step["arguments"]);
+            }
+        }
+    }
+}
 
 // Version 1 (0.2.6) needs a JSON conversion before the records can be read.
-pub(super) fn state(state: &mut Value) {
+fn deadlines(state: &mut Value) {
     for key in ["base", "recovery", "working"] {
         data(&mut state[key]);
     }

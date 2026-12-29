@@ -86,11 +86,7 @@ export type Destination = 'Lists' | 'Day' | 'Calendar'
 export const todaysEntry = (i: Item) => dayEntry(i, today)
 export const tagNames = (items: Item[]) => [...new Set(items.flatMap((x) => x.tags))].sort()
 export const listMatch = (i: Item, list: string) =>
-  !i.event &&
-  (list === i.list ||
-    list === 'All tasks' ||
-    (list === 'Starred' && i.focus) ||
-    (list === 'Unscheduled' && !i.plans.length))
+  !i.event && (list === i.list || list === 'All tasks' || (list === 'Unscheduled' && !i.plans.length))
 export const tabs: Destination[] = ['Lists', 'Day', 'Calendar']
 const statuses = ['Open', 'Done', 'All'] as const
 export type TaskFilter = { status: (typeof statuses)[number]; query: string }
@@ -102,6 +98,7 @@ export type Organize = {
   listState: { current: TaskFilter & { key: string; top: number; task: string; sort?: Sort } }
   views: View[]
   active: View
+  toggleFocus: () => void
   activeId: string
   custom: boolean
   openCustom: () => void
@@ -253,7 +250,6 @@ export function Browser({
       increment(i.list)
       increment('All tasks')
       if (!i.plans.length) increment('Unscheduled')
-      if (i.focus) increment('Starred')
     }
     return { counts, tagCounts, tags: [...tagCounts.keys()].sort() }
   }, [o.items])
@@ -297,7 +293,7 @@ export function Browser({
           <b>Open in Lists</b>
         </div>
       )}
-      {shortcuts.map((s, n) => row(s, [<Layers />, <Inbox />, <Star />][n]))}
+      {shortcuts.map((s, n) => row(s, [<Layers />, <Inbox />][n]))}
     </div>
   )
   return (
@@ -328,6 +324,20 @@ export function Browser({
         row.focus()
       }}
     >
+      <button
+        type="button"
+        className="focusSwitch"
+        role="switch"
+        aria-label="Focus"
+        aria-checked={!!o.active.focus}
+        onClick={o.toggleFocus}
+      >
+        <Star fill={o.active.focus ? 'currentColor' : 'none'} />
+        <span className="grow">
+          Focus<small>Starred only</small>
+        </span>
+        <span className="track" aria-hidden="true" />
+      </button>
       <section className="quick contextShelf" aria-label="Views">
         <div className="sectionLabel">
           <b>Views</b>
@@ -340,11 +350,11 @@ export function Browser({
             <div className="sideItem">
               <button
                 className="sourceRow grow"
-                aria-pressed={o.active === v}
+                aria-pressed={o.activeId === (v.id ?? v.name)}
                 title={viewSummary(v)}
                 onClick={(e) => pick(e.currentTarget, () => o.chooseView(v))}
               >
-                {v.id ? <ListFilter /> : v.focus ? <Star /> : <Layers />}
+                {v.id ? <ListFilter /> : <Layers />}
                 <span className="grow clip">{v.name}</span>
               </button>
               {v.id && (
@@ -353,7 +363,7 @@ export function Browser({
                 </IconButton>
               )}
             </div>
-            {!v.id && v.focus && (
+            {!v.id && (
               <div className="sideItem">
                 <button
                   className="sourceRow grow"
@@ -977,6 +987,22 @@ function EstimateButton({ o, disabled, scope }: { o: Organize; disabled: boolean
   )
 }
 
+function FocusEmpty({ o, kind = 'tasks' }: { o: Organize; kind?: string }) {
+  const label = o.lists.includes(o.selected) ? o.selected : o.active.name
+  return (
+    <div className="quietState">
+      <Star />
+      <h3>
+        No starred {kind}
+        {label === 'Everything' ? '' : ' in ' + label}
+      </h3>
+      <button className="border" onClick={o.toggleFocus}>
+        Turn off Focus
+      </button>
+    </div>
+  )
+}
+
 export function TaskLists({ o, restoreFocus }: { o: Organize; restoreFocus: boolean }) {
   const viewKey = o.listKey
   const previous = o.listState.current
@@ -1184,27 +1210,30 @@ export function TaskLists({ o, restoreFocus }: { o: Organize; restoreFocus: bool
             {filtered.map((i) => (
               <ListItem key={i.id} i={i} o={o} rows={filtered} sort={sort} kept={isKept(i, keptLists)} />
             ))}
-            {!filtered.length && (
-              <div className="quietState">
-                <ListTodo />
-                <h3>
-                  {emptyInView
-                    ? `No tasks ${named ? `in ${o.selected} ` : ''}match ${o.active.name}.`
-                    : q
-                      ? 'No matching tasks'
-                      : status === 'Done'
-                        ? 'No completed tasks'
-                        : 'No tasks here yet'}
-                </h3>
-                <small>
-                  {emptyInView
-                    ? `Choose Everything to see ${named ? 'the whole list' : 'all tasks'}.`
-                    : q
-                      ? 'Try a different title, list or tag.'
-                      : 'Add a task above, with no date required.'}
-                </small>
-              </div>
-            )}
+            {!filtered.length &&
+              (o.active.focus ? (
+                <FocusEmpty o={o} />
+              ) : (
+                <div className="quietState">
+                  <ListTodo />
+                  <h3>
+                    {emptyInView
+                      ? `No tasks ${named ? `in ${o.selected} ` : ''}match ${o.active.name}.`
+                      : q
+                        ? 'No matching tasks'
+                        : status === 'Done'
+                          ? 'No completed tasks'
+                          : 'No tasks here yet'}
+                  </h3>
+                  <small>
+                    {emptyInView
+                      ? `Choose Everything to see ${named ? 'the whole list' : 'all tasks'}.`
+                      : q
+                        ? 'Try a different title, list or tag.'
+                        : 'Add a task above, with no date required.'}
+                  </small>
+                </div>
+              ))}
           </div>
         </div>
       </div>
@@ -1501,7 +1530,9 @@ export function DayAgenda({
                 {!standalone.length && blocks.some(({ i }) => dayEntries.has(i.id)) && (
                   <p className="muted quietState">All Day list tasks are on the calendar.</p>
                 )}
-                {noTasks && taskFilter.hasTimeSlot === false ? (
+                {noTasks && o.active.focus ? (
+                  <FocusEmpty o={o} />
+                ) : noTasks && taskFilter.hasTimeSlot === false ? (
                   <p className="muted quietState">No matching Day tasks without a time slot.</p>
                 ) : (
                   noTasks &&
@@ -1528,7 +1559,12 @@ export function DayAgenda({
                   </button>
                 </header>
                 {timedOnly && filters}
-                {!blocks.length && <p className="muted quietState">No matching sessions or appointments.</p>}
+                {!blocks.length &&
+                  (o.active.focus ? (
+                    <FocusEmpty o={o} kind="sessions or appointments" />
+                  ) : (
+                    <p className="muted quietState">No matching sessions or appointments.</p>
+                  ))}
                 {blocks.map(({ i, p }) => (
                   <div
                     key={p.id}

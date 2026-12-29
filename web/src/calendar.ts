@@ -64,6 +64,8 @@ export type View = {
   tagsAll?: string[]
   tagsAny?: string[]
   tagsNone?: string[]
+  // Only focusOnOpen is saved. The current window overlays its own star filter.
+  focusOnOpen?: 'keep' | 'on' | 'off'
   focus?: boolean
   // Deadline choices widen each other. Everything else narrows the view.
   overdue?: boolean

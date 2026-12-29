@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    model::{Completion, Item, List, Plan, Tag, View},
+    model::{Completion, FocusOnOpen, Item, List, Plan, Tag, View},
     time::{self, Alarm},
 };
 use serde_json::json;
@@ -89,7 +89,7 @@ impl ContextView {
                 &self.view.tags_any,
                 &self.view.tags_none,
             )
-            && (!self.view.focus || item.focus)
+            && (self.view.focus_on_open != FocusOnOpen::On || item.focus)
             && (!self.unscheduled || (!item.event && item.plans.is_empty()))
     }
 }
@@ -111,7 +111,7 @@ pub(super) struct Catalog<'a> {
 impl<'a> Catalog<'a> {
     pub fn new(data: &'a Data, ctx: &'a Context, now: DateTime<Utc>) -> Self {
         let mut views = Vec::new();
-        for name in ["Everything", "Focus", "Unscheduled"] {
+        for name in ["Everything", "Unscheduled"] {
             let id = Uuid::new_v5(
                 &Uuid::NAMESPACE_URL,
                 format!("planner:views:{name}").as_bytes(),
@@ -120,7 +120,6 @@ impl<'a> Catalog<'a> {
                 view: View {
                     id,
                     name: name.into(),
-                    focus: name == "Focus",
                     ..View::default()
                 },
                 source: ViewSource::BuiltIn,
@@ -173,6 +172,11 @@ impl<'a> Catalog<'a> {
         )
     }
     pub fn resolve_view(&self, needle: &str) -> Result<&ContextView> {
+        if fold(needle) == "focus" {
+            return Err(Error::invalid(
+                "Focus is a switch. Use starred: true in query filters or focus: true in show_on_device.",
+            ));
+        }
         let id = locate(
             needle,
             self.views.iter().map(|v| (v.view.id, v.view.name.as_str())),
@@ -222,7 +226,7 @@ impl<'a> Catalog<'a> {
         };
         row.view = Some(ViewInfo {
             source: v.source,
-            focus: v.view.focus,
+            focus_on_open: v.view.focus_on_open,
             unscheduled: v.unscheduled,
             all_lists: can_list.then_some(v.view.lists.is_empty()),
             lists: lists(&v.view.lists),

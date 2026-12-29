@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Protocol 8 carries time-slot conditions on saved views.
-pub(crate) const SYNC_PROTOCOL: i64 = 8;
+// Protocol 9 stores the Focus setting applied when opening a saved view.
+pub(crate) const SYNC_PROTOCOL: i64 = 9;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -111,12 +111,21 @@ impl EstimateFilter {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FocusOnOpen {
+    #[default]
+    Keep,
+    On,
+    Off,
+}
+
 record!(View {
     pub id:Uuid, pub revision:i64, pub name:String,
     // An empty inclusion set follows all current and future lists.
     pub lists:Vec<Uuid>, pub exclude_lists:Vec<Uuid>,
     pub tags_all:Vec<Uuid>, pub tags_any:Vec<Uuid>, pub tags_none:Vec<Uuid>,
-    pub focus:bool,
+    pub focus_on_open:FocusOnOpen,
     // Deadline choices widen each other. Everything else narrows the view.
     #[serde(default)]pub overdue:bool, pub due_within_days:Option<u32>,
     #[serde(default)]pub no_upcoming:bool, #[serde(default)]pub untagged:bool,

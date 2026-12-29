@@ -1,7 +1,7 @@
 use chrono::{TimeZone, Utc};
 use planner_offline::{
     import::{build, merge, preview},
-    model::{Completion, Data, Item, List, Plan, Tag, View},
+    model::{Completion, Data, FocusOnOpen, Item, List, Plan, Tag, View},
     time,
 };
 use serde_json::{Value, json};
@@ -574,7 +574,7 @@ fn catalog_recovery_only_copies_reviewed_edits_and_relinks_new_phone_rows() {
     let mut phone = confirmed.clone();
     phone.lists[0].color = "#203040".into();
     phone.tags[0].name = "Hotels".into();
-    phone.views[0].focus = true;
+    phone.views[0].focus_on_open = FocusOnOpen::Off;
     let mut fresh = task(&phone);
     fresh.title = "Book a hotel".into();
     phone.items.push(fresh);
@@ -609,7 +609,7 @@ fn catalog_recovery_only_copies_reviewed_edits_and_relinks_new_phone_rows() {
     let only_view = build(&phone, &remote, &args, Some(&confirmed)).unwrap();
     assert_eq!(only_view.views[0].lists, vec![list]);
     assert_eq!(only_view.views[0].tags_all, vec![tag]);
-    assert!(only_view.views[0].focus);
+    assert_eq!(only_view.views[0].focus_on_open, FocusOnOpen::Off);
 
     args["ignore"] = json!([]);
     let copies = build(&phone, &remote, &args, Some(&confirmed)).unwrap();

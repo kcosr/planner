@@ -2,7 +2,7 @@ use super::*;
 
 async fn window(s: &Service, owner: &Device) -> Events {
     let mut events = Events {
-        res: response(s.read(owner, "sync/events?display=5"), 200).await,
+        res: response(s.read(owner, "sync/events?display=6"), 200).await,
         pending: String::new(),
     };
     events.next().await.unwrap().parse::<i64>().unwrap();
@@ -48,7 +48,7 @@ async fn live_display_is_bound_to_one_window_and_deduplicated_across_retries() {
         let place = ok(s.write(&desk, "display", &open)).await;
         assert_eq!(
             place["target"],
-            json!({"screen":"day","date":"2032-01-01","seq":start["seq"]})
+            json!({"screen":"day","focus":false,"date":"2032-01-01","seq":start["seq"]})
         );
         ok(s.write(
             &desk,
@@ -210,10 +210,10 @@ async fn custom_filter_sends_only_resolved_rules_and_never_retargets_a_pending_o
     let before = s.state(&desk).await;
     let mut events = window(&s, &desk).await;
     let args = op(json!({
-        "screen":"lists", "list":"Daily", "tag":calls["id"], "query":" Paperwork ", "status":"all",
+        "screen":"lists", "list":"Daily", "tag":calls["id"], "query":" Paperwork ", "status":"all","focus":true,
         "filter":{
             "lists":["daily",travel["id"]], "tags_all":["#calls"], "tags_any":[weekend["id"]], "tags_none":["Errands"],
-            "focus":true, "overdue":true, "due_within_days":0, "no_upcoming":true, "recurring":true, "no_estimate":true,"has_time_slot":false
+            "overdue":true, "due_within_days":0, "no_upcoming":true, "recurring":true, "no_estimate":true,"has_time_slot":false
         }
     }));
     let (id, target) = offer(&s, &desk, &mut events, show(&args)).await;
@@ -221,18 +221,18 @@ async fn custom_filter_sends_only_resolved_rules_and_never_retargets_a_pending_o
         target,
         json!({
             "screen":"lists", "seq":before["seq"], "list_id":work["id"], "tag_id":calls["id"],
-            "query":"Paperwork", "status":"all",
+            "query":"Paperwork", "status":"all","focus":true,
             "filter":{
                 "lists":[work["id"],travel["id"]], "exclude_lists":[],
                 "tags_all":[calls["id"]], "tags_any":[weekend["id"]], "tags_none":[errands["id"]],
-                "focus":true,"overdue":true,"due_within_days":0,"no_upcoming":true,"untagged":false,"recurring":true,
+                "overdue":true,"due_within_days":0,"no_upcoming":true,"untagged":false,"recurring":true,
                 "min_estimate_minutes":null,"max_estimate_minutes":null,"no_estimate":true,"has_time_slot":false
             }
         })
     );
     assert_eq!(s.state(&desk).await, before);
     let mut changed = args.clone();
-    changed["filter"]["focus"] = json!(false);
+    changed["focus"] = json!(false);
     error(show(&changed), 409, "operation_mismatch").await;
 
     let open = || s.write(&desk, "display", &json!({"request_id":id,"action":"open"}));
@@ -269,9 +269,9 @@ async fn only_compatible_windows_receive_filter_requests_and_grants_are_rechecke
     };
     let work = ok(s.write(&desk, "ops/create_list", &op(json!({"name":"Work"})))).await;
     let filter = json!({"screen":"day","date":"2032-01-01","has_time_slot":false,"filter":{"exclude_lists":["Work"],"max_estimate_minutes":10}});
-    // A version-four client would silently drop a time-slot rule in a custom filter.
+    // A version-five client would silently drop Focus.
     let mut old = Events {
-        res: response(s.read(&phone, "sync/events?display=4"), 200).await,
+        res: response(s.read(&phone, "sync/events?display=5"), 200).await,
         pending: String::new(),
     };
     old.next().await.unwrap().parse::<i64>().unwrap();
@@ -284,7 +284,7 @@ async fn only_compatible_windows_receive_filter_requests_and_grants_are_rechecke
         target["filter"],
         json!({
             "lists":[], "exclude_lists":[work["id"]], "tags_all":[], "tags_any":[], "tags_none":[],
-            "focus":false, "overdue":false, "due_within_days":null, "no_upcoming":false, "untagged":false, "recurring":false,
+            "overdue":false, "due_within_days":null, "no_upcoming":false, "untagged":false, "recurring":false,
             "min_estimate_minutes":null, "max_estimate_minutes":10, "no_estimate":false, "has_time_slot":null
         })
     );
@@ -400,8 +400,8 @@ async fn filter_validation_checks_grants_before_any_lookup_and_rejects_conflicti
         .await;
     }
     for args in [
-        json!({"screen":"task","task_id":Uuid::new_v4(),"filter":{"focus":true}}),
-        json!({"screen":"lists","view":"Everything","filter":{"focus":true}}),
+        json!({"screen":"task","task_id":Uuid::new_v4(),"focus":true}),
+        json!({"screen":"lists","view":"Everything","filter":{"recurring":true}}),
         json!({"screen":"calendar","list":"Inbox","filter":{"lists":["Daily"]}}),
         json!({"screen":"day","list":daily["id"],"filter":{"exclude_lists":["Daily"]}}),
         json!({"screen":"lists","tag":"Calls","filter":{"untagged":true}}),

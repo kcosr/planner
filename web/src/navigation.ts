@@ -11,6 +11,7 @@ export type Route = {
   listFilter: string
   tag: string
   viewId: string
+  focus: boolean
   custom?: RawFilter
   dayFilter: DayFilter
   agendaDate: number | null
@@ -46,6 +47,7 @@ function savedPlace(c: Catalog, r: Route, pinned: boolean): Saved {
     pinned,
     listFilter: r.listFilter,
     tag: c.tags.find((x) => x.name === r.tag)?.id ?? '',
+    focus: r.focus,
     viewId: r.custom ? 'Everything' : r.viewId,
     agendaDate: r.agendaDate,
     calendarDate: r.calendarDate,
@@ -82,6 +84,7 @@ function resume(c: Catalog, saved?: Saved, entry?: Entry, details?: Details) {
     listFilter: name ? listFilter : 'All tasks',
     tag,
     dayFilter: details?.dayFilter ?? entry?.dayFilter ?? openTasks,
+    focus: saved?.focus === true,
     viewId: saved?.viewId ?? 'Everything',
     custom: entry?.custom,
     agendaDate: date(saved?.agendaDate),

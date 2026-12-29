@@ -219,6 +219,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -874,8 +882,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -988,7 +997,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -1283,6 +1292,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -1678,8 +1695,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -1792,7 +1810,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -2311,6 +2329,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -2966,8 +2992,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -3080,7 +3107,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -3375,6 +3402,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -3770,8 +3805,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -3884,7 +3920,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -4403,6 +4439,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -5058,8 +5102,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -5172,7 +5217,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -5467,6 +5512,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -5862,8 +5915,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -5976,7 +6030,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -6830,6 +6884,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -7485,8 +7547,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -7599,7 +7662,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -7894,6 +7957,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -8289,8 +8360,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -8403,7 +8475,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -9257,6 +9329,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -9912,8 +9992,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -10026,7 +10107,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -10672,6 +10753,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -11327,8 +11416,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -11441,7 +11531,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -11736,6 +11826,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -12131,8 +12229,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -12245,7 +12344,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -13099,6 +13198,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -13754,8 +13861,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -13868,7 +13976,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -14163,6 +14271,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -14558,8 +14674,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -14672,7 +14789,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -15526,6 +15643,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -16181,8 +16306,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -16295,7 +16421,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -16590,6 +16716,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -16985,8 +17119,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -17099,7 +17234,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -17953,6 +18088,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -18608,8 +18751,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -18722,7 +18866,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -19017,6 +19161,14 @@
               "retryable"
             ],
             "type": "object"
+          },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
           },
           "Group": {
             "enum": [
@@ -19412,8 +19564,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -19526,7 +19679,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -20380,6 +20533,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -21035,8 +21196,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -21149,7 +21311,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -21802,6 +21964,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -22457,8 +22627,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -22571,7 +22742,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -23217,6 +23388,14 @@
             ],
             "type": "object"
           },
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          },
           "Group": {
             "enum": [
               "home_list",
@@ -23872,8 +24051,9 @@
                   "null"
                 ]
               },
-              "focus": {
-                "type": "boolean"
+              "focus_on_open": {
+                "$ref": "#/$defs/FocusOnOpen",
+                "description": "Opening preference. Only on restricts agent queries to starred items."
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Null for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -23986,7 +24166,7 @@
             },
             "required": [
               "source",
-              "focus",
+              "focus_on_open",
               "overdue",
               "no_upcoming",
               "untagged",
@@ -27269,8 +27449,18 @@
       }
     },
     {
-      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged, recurring, has_time_slot and task estimate filters.",
+      "description": "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Use focus_on_open to keep, turn on or turn off Focus. Combine tags with due_within_days, overdue, no_upcoming, untagged, recurring, has_time_slot and task estimate filters.",
       "input_schema": {
+        "$defs": {
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
@@ -27297,10 +27487,10 @@
             },
             "type": "array"
           },
-          "focus": {
-            "default": false,
-            "description": "Show only starred items.",
-            "type": "boolean"
+          "focus_on_open": {
+            "$ref": "#/$defs/FocusOnOpen",
+            "default": "keep",
+            "description": "Set Focus when this view is selected. Defaults to keep. Only on filters agent queries to starred items."
           },
           "has_time_slot": {
             "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -27922,8 +28112,18 @@
       }
     },
     {
-      "description": "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions, focus and conditions clear. Tasks and events keep their original lists.",
+      "description": "Replace the complete saved filter. Supply focus_on_open and either lists or all_lists. Omitted tag groups, exclusions and conditions clear. Tasks and events keep their original lists.",
       "input_schema": {
+        "$defs": {
+          "FocusOnOpen": {
+            "enum": [
+              "keep",
+              "on",
+              "off"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
@@ -27954,10 +28154,9 @@
             "format": "int64",
             "type": "integer"
           },
-          "focus": {
-            "default": false,
-            "description": "Show only starred items.",
-            "type": "boolean"
+          "focus_on_open": {
+            "$ref": "#/$defs/FocusOnOpen",
+            "description": "Set Focus when this view is selected. Use the current value to leave the opening behavior unchanged."
           },
           "has_time_slot": {
             "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -28060,6 +28259,7 @@
         "required": [
           "id",
           "expected_revision",
+          "focus_on_open",
           "operation_id"
         ],
         "title": "UpdateView",
@@ -44536,7 +44736,7 @@
       }
     },
     {
-      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including has_time_slot, min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. On Day, add has_time_slot at the top level to show only timed or untimed rows. Repeat filters on follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
+      "description": "Ask one visible Planner screen to open Lists, Day, Calendar, task details or a task’s checklist. For task or checklist, supply only task_id as the destination. On Lists, Day or Calendar use view for a saved view or filter for custom rules, including has_time_slot, min_estimate_minutes, max_estimate_minutes or no_estimate. Omitting both starts from Everything. Set focus to override the saved opening preference. On Day, add has_time_slot at the top level to show only timed or untimed rows. Repeat filters on follow-up requests. The owner can defer or dismiss a request while editing. Does not change planning data.",
       "input_schema": {
         "$defs": {
           "CalendarMode": {
@@ -44565,11 +44765,6 @@
                   "type": "string"
                 },
                 "type": "array"
-              },
-              "focus": {
-                "default": false,
-                "description": "Show only starred items.",
-                "type": "boolean"
               },
               "has_time_slot": {
                 "description": "True matches timed sessions and appointments, false matches tasks without a time slot. Omit for either. Day and Calendar check each date separately. Missed uses the original booking. Lists count any unfinished slot, including past ones.",
@@ -44715,6 +44910,13 @@
             ],
             "description": "Custom rules for Lists, Day or Calendar. Supply at least one rule and omit view.\nOmitting both view and filter starts from Everything. Repeat the filter on follow-ups."
           },
+          "focus": {
+            "description": "Show starred items only. Omit to use true for an on view, false otherwise. Independent of the device's current setting.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "has_time_slot": {
             "description": "Day only, without section. True shows timed work sessions and appointments. False shows Day list tasks without a work session on that date. Omit for both. Combine with view or filter and repeat on follow-ups.",
             "type": [
@@ -44796,7 +44998,7 @@
             ]
           },
           "view": {
-            "description": "Saved view name or UUID, Everything, Focus, or Unscheduled on Lists. Requires list_views.",
+            "description": "Saved view name or UUID, Everything, or Unscheduled on Lists. Requires list_views.",
             "type": [
               "string",
               "null"
@@ -45123,5 +45325,5 @@
       }
     }
   ],
-  "version": 17
+  "version": 18
 }

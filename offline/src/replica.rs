@@ -22,7 +22,7 @@ mod sync;
 mod tests;
 mod upgrade;
 
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 const OVERRIDES: &str = "reminder_overrides";
 
 #[derive(Serialize, Deserialize)]
@@ -241,12 +241,15 @@ fn request(bytes: &[u8]) -> Result<Request> {
         && request
             .state
             .as_ref()
-            .is_none_or(|s| s.version != upgrade::FROM)
+            .is_none_or(|s| !(1..VERSION).contains(&s.version))
     {
         return current.map_err(unreadable);
     }
     let mut saved: Value = serde_json::from_slice(bytes).map_err(unreadable)?;
-    if saved["state"]["version"] != upgrade::FROM {
+    if !saved["state"]["version"]
+        .as_i64()
+        .is_some_and(|v| (1..VERSION).contains(&v))
+    {
         return current.map_err(unreadable);
     }
     upgrade::state(&mut saved["state"]);
@@ -309,6 +312,9 @@ pub fn run_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
     };
     if state.version == 2 {
         upgrade::day_reorders(&mut state);
+    }
+    if state.version == 3 {
+        state.version = VERSION;
     }
     if state.version != VERSION {
         return Err(Error::new(

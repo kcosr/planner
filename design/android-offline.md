@@ -145,6 +145,8 @@ No database write lock is held during network I/O. Apply a completed network res
 
 ## Sync protocol
 
+Protocol 9 carries `focus_on_open` as part of a saved view’s filter. Storage format 13 and phone state version 4 convert a true star rule to `on` and a false rule to `keep`. Upgrade the stored plans, pending edits, imports and Undo together. Preserve the bytes of an outstanding send until it settles. The active switch belongs to each window.
+
 Protocol 8 carries time-slot conditions alongside estimate bounds and the missing-estimate condition on saved views. Treat changes to these fields as part of the whole filter for offline merges, conflict review and import. Views created before this update have no time-slot restriction. Update the server before installing the matching APK.
 
 Protocol 6 keeps each reordered Day occurrence in its series. A repeating untimed plan uses `order` by default and stores a `day_orders` entry only for a date with a different position. When a check detaches one date, its entry keeps that position. Series edits keep overrides on dates the resulting routines still cover. Install the server first, then the matching APK.

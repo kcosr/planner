@@ -20,14 +20,13 @@ import { customLabel, openTasksOnly } from './viewRules.ts'
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
 export type List = Label & { order: number; color: string; keep_on_list: boolean }
-type RawView = Label & RawFilter
+type RawView = Label & RawFilter & { focus_on_open: NonNullable<View['focusOnOpen']> }
 export type RawFilter = {
   lists: string[]
   exclude_lists: string[]
   tags_all: string[]
   tags_any: string[]
   tags_none: string[]
-  focus: boolean
   overdue: boolean
   due_within_days: number | null
   no_upcoming: boolean
@@ -200,7 +199,6 @@ function readFilter(v: RawFilter, list: Lookup, tag: Lookup) {
     tagsAll: v.tags_all.map(tag),
     tagsAny: v.tags_any.map(tag),
     tagsNone: v.tags_none.map(tag),
-    focus: v.focus,
     overdue: v.overdue,
     dueWithin: v.due_within_days ?? undefined,
     noUpcoming: v.no_upcoming,
@@ -219,7 +217,6 @@ function writeFilter(v: View, resolveList: Lookup, resolveTag: Lookup): RawFilte
     tags_all: (v.tagsAll ?? []).map(resolveTag),
     tags_any: (v.tagsAny ?? []).map(resolveTag),
     tags_none: (v.tagsNone ?? []).map(resolveTag),
-    focus: !!v.focus,
     overdue: !!v.overdue,
     due_within_days: v.dueWithin ?? null,
     no_upcoming: !!v.noUpcoming,
@@ -288,6 +285,7 @@ export function library(state: Snapshot, reuse?: ReadonlyMap<string, Item>): Lib
       id: v.id,
       revision: v.revision,
       name: v.name,
+      focusOnOpen: v.focus_on_open,
       ...readFilter(v, list, tag),
     })),
   ]
@@ -379,6 +377,7 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       id: v.id ?? uid(),
       revision: v.revision ?? 0,
       name: v.name,
+      focus_on_open: v.focusOnOpen ?? 'keep',
       ...writeFilter(v, resolveList, resolveTag),
     }))
   const items: RawItem[] = []
@@ -682,7 +681,7 @@ export function commandsFor(
           tags_all: v.tags_all,
           tags_any: v.tags_any,
           tags_none: v.tags_none,
-          focus: v.focus,
+          focus_on_open: v.focus_on_open,
           overdue: v.overdue,
           due_within_days: v.due_within_days,
           no_upcoming: v.no_upcoming,

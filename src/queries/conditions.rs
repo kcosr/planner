@@ -3,7 +3,7 @@
 //! web/src/viewRules.ts applies the same rules in the interface.
 use super::*;
 use crate::{
-    model::{Item, Plan},
+    model::{FocusOnOpen, Item, Plan},
     time,
 };
 use records::ContextView;
@@ -12,7 +12,8 @@ impl ViewInfo {
     /// The words shown beside a saved view, so both searches find the same ones.
     pub fn describe(&self, out: &mut String) {
         for (active, words) in [
-            (self.focus, " starred only"),
+            (self.focus_on_open == FocusOnOpen::On, " focus on"),
+            (self.focus_on_open == FocusOnOpen::Off, " focus off"),
             (self.overdue, " overdue"),
             (self.no_upcoming, " no upcoming plan"),
             (self.has_time_slot == Some(true), " has time slot"),

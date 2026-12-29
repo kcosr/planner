@@ -7,7 +7,7 @@ function data(after: number | null, seq: number): Pull {
   return {
     after,
     seq,
-    protocol: 8,
+    protocol: 9,
     device_id: 'abc',
     epoch: 'one',
     format: 7,
@@ -35,7 +35,7 @@ function initial() {
       tags_all: ['tag'],
       tags_any: [],
       tags_none: [],
-      focus: false,
+      focus_on_open: 'keep',
       overdue: false,
       due_within_days: null,
       no_upcoming: false,

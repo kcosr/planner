@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, scheduleTask, chooseView } from './fixture'
+import { test, expect, scheduleTask } from './fixture'
 import { pickOption } from './picker'
 import { iso } from '../src/calendar'
 
@@ -182,13 +182,13 @@ test('the first task action toggles the same star from Lists and Day without cha
   await expect(first).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(menu).toHaveCount(0)
-  await button(page, 'Starred').click()
+  await button(page, 'Focus').click()
   await expect(title(page, 'Review agenda').locator('.star')).toBeVisible()
   await page.setViewportSize({ width: 360, height: 720 })
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
   const dayStar = page.locator('.agendaTask .listTitle .star')
   await expect(dayStar).toBeVisible()
-  await chooseView(page, 'Focus')
+  await expect(button(page, 'Focus')).toHaveAttribute('aria-pressed', 'true')
   await trigger.click()
   await expect(first).toHaveText('Unstar task')
   await first.click()

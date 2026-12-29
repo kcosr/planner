@@ -14,7 +14,7 @@ use uuid::Uuid;
 #[path = "sync/combined.rs"]
 mod combined;
 
-const PROTOCOL: i64 = 8;
+const PROTOCOL: i64 = 9;
 
 struct Plan {
     db: Database,
@@ -351,7 +351,7 @@ async fn import_preserves_series_exceptions_order_and_alerts_but_restamps_revisi
         "lists":[{"id":list,"name":"Personal","revision":500,"order":-8192}],
         "tags":[{"id":tag,"name":"Bills","revision":600}],
         "views":[{"id":Uuid::new_v4(),"revision":44,"name":"Payments","lists":[list],"exclude_lists":[],
-            "tags_all":[tag],"tags_any":[],"tags_none":[],"focus":false}],
+            "tags_all":[tag],"tags_any":[],"tags_none":[],"focus_on_open":"keep"}],
         "items":[{"id":task,"list":list,"title":"Monthly review","revision":99,"order":-4096,"tags":[tag],
             "plans":[
                 {"id":series,"day":"2099-01-31","start":540,"minutes":25,"repeat":"monthly",

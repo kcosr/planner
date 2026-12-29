@@ -304,7 +304,7 @@ public final class OfflineLiveTest {
 
     @Test(timeout = 60_000) public void estimateFilterSyncsAndCanBeReplacedWithBlankOnly() throws Exception {
         phone.pull();
-        assertEquals(8, phone.status.getInt("protocol"));
+        assertEquals(9, phone.status.getInt("protocol"));
         var tablet = pairTablet();
         var id = UUID.randomUUID().toString();
         phone.command("create_view", new JSONObject().put("id", id).put("name", "Effort")
@@ -314,11 +314,12 @@ public final class OfflineLiveTest {
         var range = only(tablet.snapshot(), "views");
         assertEquals(5, range.getInt("min_estimate_minutes"));
         assertEquals(15, range.getInt("max_estimate_minutes"));
-        tablet.command("update_view", new JSONObject().put("id", id)
+        tablet.command("update_view", new JSONObject().put("id", id).put("focus_on_open", "off")
                 .put("expected_revision", range.getLong("revision")).put("all_lists", true).put("no_estimate", true));
         tablet.syncOne();
         phone.pull();
         var missing = only(phone.snapshot(), "views");
+        assertEquals("off", missing.getString("focus_on_open"));
         assertTrue(missing.getBoolean("no_estimate"));
         assertTrue(missing.isNull("min_estimate_minutes"));
         assertTrue(missing.isNull("max_estimate_minutes"));

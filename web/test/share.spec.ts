@@ -44,7 +44,7 @@ test('cold share opens an editable Inbox draft, then creates exactly one linked 
 test('a share ignores the last view, list and Day date without changing them', async ({ page, planner }, info) => {
   const inbox = (await planner.state()).lists[0]
   const work = await planner.op('create_list', { name: 'Office' })
-  await planner.op('create_view', { name: 'Work', lists: [work.id], focus: true })
+  await planner.op('create_view', { name: 'Work', lists: [work.id], focus_on_open: 'on' })
   await android(page, planner)
   await button(page.getByRole('navigation', { name: 'Main' }), 'Day').tap()
   await button(page, 'Next day').tap()

@@ -1,7 +1,7 @@
 //! Read every planning feature through the same contract checked by HTTP and MCP.
 use chrono::{Duration, NaiveDate};
 use planner::{
-    model::{Data, DueRepeat, Item, List, Plan, Result, Tag, View},
+    model::{Data, DueRepeat, FocusOnOpen, Item, List, Plan, Result, Tag, View},
     queries,
     registry::{Context, tool},
     time,
@@ -441,6 +441,20 @@ fn three_reference_queries_match_the_owners_lists_agenda_and_search() {
 }
 
 #[test]
+fn agent_queries_only_narrow_to_stars_for_an_on_default() {
+    let (mut data, ctx) = fixture();
+    let query = |data: &Data| read(data, &ctx, "query_view", json!({"view":"Work"}));
+    let all = query(&data);
+    assert!(titles(&all).len() > 1);
+    data.views[0].focus_on_open = FocusOnOpen::On;
+    assert_eq!(titles(&query(&data)), ["Launch brief"]);
+    data.views[0].focus_on_open = FocusOnOpen::Off;
+    assert_eq!(titles(&query(&data)), titles(&all));
+    let err = run(&data, &ctx, "query_view", json!({"view":"Focus"})).unwrap_err();
+    assert!(err.message.contains("starred: true"));
+}
+
+#[test]
 fn saved_view_intersection_and_independent_tag_filters() {
     let (d, c) = fixture();
     let v = read(&d, &c, "get_view", json!({"id":"work"}));
@@ -455,7 +469,12 @@ fn saved_view_intersection_and_independent_tag_filters() {
     );
     assert_eq!(titles(&a), ["Launch brief"]);
     assert_eq!(
-        titles(&read(&d, &c, "query_view", json!({"view":"Focus"}))),
+        titles(&read(
+            &d,
+            &c,
+            "query_view",
+            json!({"view":"Everything","starred":true})
+        )),
         ["Launch brief"]
     );
     assert_eq!(

@@ -275,7 +275,8 @@ pub(super) struct ViewInfo {
     pub tags_any: Option<Vec<Label>>,
     /// Any of these tags excludes the item.
     pub tags_none: Option<Vec<Label>>,
-    pub focus: bool,
+    /// Opening preference. Only on restricts agent queries to starred items.
+    pub focus_on_open: crate::model::FocusOnOpen,
     /// Matches open tasks due before today. Either deadline condition is enough.
     pub overdue: bool,
     /// Matches tasks due from today through this many days ahead. Null does not look ahead.

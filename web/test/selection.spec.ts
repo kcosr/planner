@@ -486,6 +486,7 @@ test('an open review follows a view that stops showing a task', async ({ page, p
   await button(tags, 'Update 3 tasks').click()
   await expect(retry).toBeVisible()
   const narrowed = await planner.op('update_view', {
+    focus_on_open: 'keep',
     id: view.id,
     all_lists: true,
     expected_revision: view.revision,
@@ -507,6 +508,7 @@ test('an open review follows a view that stops showing a task', async ({ page, p
 
   // The saved change itself hides these tasks. Retry still finishes it.
   await planner.op('update_view', {
+    focus_on_open: 'keep',
     id: view.id,
     all_lists: true,
     expected_revision: narrowed.revision,
@@ -520,6 +522,7 @@ test('an open review follows a view that stops showing a task', async ({ page, p
   await expect(listRows(page)).toHaveCount(0)
   const updated = (await planner.state()).views.find((v) => v.id === view.id)!
   await planner.op('update_view', {
+    focus_on_open: 'keep',
     id: view.id,
     all_lists: true,
     expected_revision: updated.revision,

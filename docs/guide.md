@@ -54,6 +54,12 @@ Choose **+** beside **Views** in the sidebar. Start with the lists to include or
 
 A saved view follows you through Lists, Day and Calendar. Narrow it further by picking a list. Use the **×** on either badge to clear that filter. To try a filter in one window, use **Custom filter… → Apply**. You can **Save as view** later. [Time slots, due dates and other conditions](time.md#saved-view-conditions)
 
+### Focus on starred work
+
+Tap the star in the header or the **Focus** switch above Views. Your view and list stay selected. Tap again to see unstarred work too. Focus also hides unstarred appointments, so turn it off to check the full day. New tasks and appointments start starred while Focus is on.
+
+Choose what happens when you open a saved view. For example, set **Work** to **Turn on**. You can turn Focus off to browse all your work, then tap **Work** again to bring the stars back. **Keep current setting** carries your choice between views. Clearing a view or list leaves Focus alone.
+
 ### Make the sidebar yours
 
 - Resize it on desktop by dragging the right edge or focusing it and pressing the arrow keys. Double-click the edge to reset the width. In Lists, choose the pencil by a list name to set a color or return to **Automatic**.

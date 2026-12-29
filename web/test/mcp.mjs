@@ -28,7 +28,7 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 17)
+assert.equal(catalog.version, 18)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
@@ -305,7 +305,10 @@ async function checkDisplay(planner, reader, { faq, atlas, home, design, event }
     assert.equal((await compare(planner, 'show_on_device', slots)).status, 'unavailable')
     assert.equal((await compare(planner, 'show_on_device', custom({ has_time_slot }))).status, 'unavailable')
   }
-  const conditions = custom({ focus: true, recurring: true, overdue: true, due_within_days: 0, no_upcoming: true })
+  const conditions = {
+    ...custom({ recurring: true, overdue: true, due_within_days: 0, no_upcoming: true }),
+    focus: true,
+  }
   assert.equal((await compare(planner, 'show_on_device', conditions)).status, 'unavailable')
 
   assert.equal((await compare(planner, 'show_on_device', custom({ no_estimate: true }))).status, 'unavailable')
@@ -655,7 +658,12 @@ async function checkSavedFilters(agent, { atlas, home }) {
   assert.deepEqual(ids(await compare(agent, 'query_view', { view: view.id })), [a.id, b.id])
   assert.deepEqual(ids(await compare(agent, 'list_tasks', { view: 'Follow up', tags_any: ['email'] })), [a.id])
   assert.deepEqual(ids(await compare(agent, 'query_view', { view: 'Follow up', list: 'Follow up' })), [b.id])
-  const edited = await write('update_view', { ...edit(view), lists: [added.id], tags_all: [email.id] })
+  const edited = await write('update_view', {
+    focus_on_open: 'keep',
+    ...edit(view),
+    lists: [added.id],
+    tags_all: [email.id],
+  })
   assert.deepEqual(
     (await compare(agent, 'query_view', { view: view.id })).rows.map((r) => r.title),
     ['No project'],
@@ -977,6 +985,7 @@ async function checkListRules(agent) {
   await grants('custom', all)
 
   const repeating = await write('update_view', {
+    focus_on_open: 'keep',
     ...edit(view),
     lists: [list],
     due_within_days: null,
@@ -990,7 +999,11 @@ async function checkListRules(agent) {
     due_repeat: { every: 'monthly', day: Number(day(40).slice(8)) },
   })
   assert.deepEqual(await names({ view: view.id }, 'query_view'), ['Book flights'])
-  await write('update_view', { ...edit(repeating), lists: [list], due_within_days: 367 }, 'invalid_input')
+  await write(
+    'update_view',
+    { focus_on_open: 'keep', ...edit(repeating), lists: [list], due_within_days: 367 },
+    'invalid_input',
+  )
 }
 
 async function checkDelete(agent, { work, atlas, brief, home }) {

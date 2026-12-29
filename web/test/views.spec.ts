@@ -273,10 +273,10 @@ test('an existing view named Day stays editable and independent of the Day tab',
     .getByRole('button', { name: /^Day\b/ })
     .click()
   await button(page, 'Edit Day view').click()
-  await dialog(page).getByLabel('Starred only').check()
+  await button(dialog(page), 'Turn on').click()
   await button(dialog(page), 'Save view').click()
   await expect(dialog(page)).toHaveCount(0)
-  expect((await planner.state()).views[0]).toMatchObject({ name: 'Day', focus: true })
+  expect((await planner.state()).views[0]).toMatchObject({ name: 'Day', focus_on_open: 'on' })
   await nav(page, 'Day')
   await expect(page.locator('.activeView')).toHaveText('Day')
   await expect(page.getByRole('heading', { name: 'Day list' })).toBeVisible()
@@ -461,7 +461,12 @@ test('a filtered list inherits the saved view, appointments use the same tags an
     tags: [project],
   })
   await starred(outside.id)
-  await planner.op('create_view', { name: 'Projects', lists: [work, other], tags_all: [project], focus: true })
+  await planner.op('create_view', {
+    name: 'Projects',
+    lists: [work, other],
+    tags_all: [project],
+    focus_on_open: 'on',
+  })
   await button(page, 'Work').click()
   await chooseView(page, 'Projects')
   await expect(page.getByRole('heading', { name: 'Work', exact: true })).toBeVisible()
@@ -492,6 +497,8 @@ test('a filtered list inherits the saved view, appointments use the same tags an
   await button(page, 'Unscheduled 1').click()
   await expect(page.locator('aside .backlog .task')).toHaveCount(1)
   await button(page, 'Clear saved view · Projects').click()
+  await expect(page.locator('.blockItem')).toHaveCount(2)
+  await button(page, 'Focus').click()
   await expect(page.locator('.blockItem')).toHaveCount(3)
   await button(page, 'Clear list filter · Work').click()
   await expect(page.locator('.blockItem')).toHaveCount(4)
@@ -558,7 +565,12 @@ test('phone header shows both filters and stays in sync with the sidebar', async
   await nav(page, 'Lists')
   await (await sidebarButton(page, 'Travel')).click()
   await expect(page.getByRole('heading', { name: 'Travel', exact: true })).toBeVisible()
-  await planner.op('update_view', { id: view.id, expected_revision: view.revision, lists: [inbox] })
+  await planner.op('update_view', {
+    focus_on_open: 'keep',
+    id: view.id,
+    expected_revision: view.revision,
+    lists: [inbox],
+  })
   await expect(page.getByRole('heading', { name: 'All tasks' })).toBeVisible()
   await expect(page.getByPlaceholder('Add a task to Inbox')).toBeVisible()
   await nav(page, 'Day')
@@ -581,7 +593,7 @@ test('list eligibility is independent of tag and star matches and applies to fut
     all_lists: true,
     exclude_lists: [work],
     tags_all: [weekend],
-    focus: true,
+    focus_on_open: 'on',
   })
   await planner.op('create_view', { name: 'Trips', lists: [inbox, travel], tags_all: [weekend] })
   await chooseView(page, 'Personal')
@@ -592,8 +604,10 @@ test('list eligibility is independent of tag and star matches and applies to fut
   await button(page, 'Travel').click()
   await expect(button(page, 'Travel')).toHaveAttribute('aria-current', 'page')
   await expect(button(page, 'Personal')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('heading', { name: 'No tasks in Travel match Personal.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'No starred tasks in Travel' })).toBeVisible()
   await page.screenshot({ path: info.outputPath('empty-eligible-list.png'), animations: 'disabled' })
+  await button(page, 'Turn off Focus').click()
+  await expect(button(page, 'Personal')).toHaveAttribute('aria-pressed', 'true')
   await chooseView(page, 'Trips')
   await expect(button(page, 'Groceries')).toHaveCount(0)
   await expect(button(page, 'Business')).toHaveCount(0)
@@ -623,7 +637,12 @@ test('an active view changing elsewhere cannot redirect a new draft to an exclud
   await title.fill('Water plants')
   const list = pickerButton(editor, 'List')
   await expect(list).toHaveText('Inbox')
-  await planner.op('update_view', { id: view.id, expected_revision: view.revision, lists: [home] })
+  await planner.op('update_view', {
+    focus_on_open: 'keep',
+    id: view.id,
+    expected_revision: view.revision,
+    lists: [home],
+  })
   await expect(editor.getByRole('alert')).toContainText('Choose another list.')
   await expect(list).toHaveText('Choose a list')
   await expect(button(editor, 'Add')).toBeDisabled()
@@ -690,14 +709,17 @@ test('triaging Unscheduled and creating a starred task leave the whole agenda vi
   await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Call Sam'])
   await expect(page.locator('.agendaTitle')).toHaveText(['Office hours', 'Call Alex'])
   await nav(page, 'Lists')
-  await button(page, 'Starred').click()
+  await button(page, 'All tasks').click()
+  await button(page, 'Focus').click()
   await button(page, 'New task').click()
   await dialog(page).getByLabel('Title', { exact: true }).fill('Prepare slides')
   await button(dialog(page), 'Add').click()
   await expect(rows(page)).toHaveText(['Prepare slides'])
-  await expect(button(page, 'Starred')).toHaveAttribute('aria-current', 'page')
+  await expect(button(page, 'Focus')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.activeList')).toHaveCount(0)
   await nav(page, 'Calendar')
+  await expect(page.locator('.blockItem').filter({ hasText: 'Office hours' })).toHaveCount(0)
+  await button(page, 'Focus').click()
   await expect(page.locator('.blockItem').filter({ hasText: 'Office hours' })).toHaveCount(1)
 })
 
@@ -725,19 +747,19 @@ test('schedule follows the selected list by ID and clears it permanently if dele
   await expect(button(page, 'All tasks')).toHaveAttribute('aria-current', 'page')
 })
 
-test('unstarring tasks keeps Starred open for the next item', async ({ page, planner }) => {
+test('unstarring tasks keeps Focus on for the next item', async ({ page, planner }) => {
   const inbox = (await planner.state()).lists[0].id
   for (const title of ['First', 'Second']) {
     const { id, revision } = await planner.op('create_task', { title, list_id: inbox })
     await planner.op('set_starred', { id, expected_revision: revision, starred: true })
   }
-  await button(page, 'Starred').click()
+  await button(page, 'Focus').click()
   await expect(rows(page)).toHaveText(['First', 'Second'])
   for (const title of ['First', 'Second']) {
     await button(page, 'Actions for ' + title).click()
     await page.getByRole('menuitem', { name: 'Unstar task' }).click()
     await expect(rows(page)).toHaveText(title === 'First' ? ['Second'] : [])
-    await expect(button(page, 'Starred')).toHaveAttribute('aria-current', 'page')
+    await expect(button(page, 'Focus')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.activeList')).toHaveCount(0)
   }
 })

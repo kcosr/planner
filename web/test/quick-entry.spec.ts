@@ -695,7 +695,12 @@ for (const [before, after] of [
     }
     const { sent, lose } = await losses(page)
     await lose('Ask Sam', () => submit(before))
-    await planner.op('update_view', { id: view.id, expected_revision: view.revision, ...matching(after) })
+    await planner.op('update_view', {
+      focus_on_open: 'keep',
+      id: view.id,
+      expected_revision: view.revision,
+      ...matching(after),
+    })
     await expect(marker).toHaveCount(after ? 1 : 0)
     await submit(after)
     await expect(field(page)).toHaveValue('')
@@ -1032,7 +1037,7 @@ test.describe('Phone', () => {
       exclude_lists: [inbox.id],
       tags_all: [required.id],
       tags_any: [call.id, email.id],
-      focus: true,
+      focus_on_open: 'on',
     })
     await tab(page, 'Day').tap()
     const input = field(page)
@@ -1194,6 +1199,7 @@ test('a changed list and required tag in a saved view do not rewrite an unanswer
   const { sent, lose } = await losses(page)
   await lose('Milk')
   await planner.op('update_view', {
+    focus_on_open: 'keep',
     id: view.id,
     expected_revision: view.revision,
     lists: [home.id],

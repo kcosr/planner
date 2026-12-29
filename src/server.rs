@@ -491,8 +491,8 @@ async fn stream(
 ) -> Result<Response> {
     let key = device(&h)?;
     let actor = key.verify(&mut *s.db.pool.acquire().await?).await?;
-    // Earlier clients silently ignore time-slot rules on saved and custom views and show a broader view.
-    let mut screen = (params.display == Some(5)).then(|| s.db.displays.connect(actor.id));
+    // Earlier clients could silently ignore the requested Focus setting.
+    let mut screen = (params.display == Some(6)).then(|| s.db.displays.connect(actor.id));
     let mut selections = (params.selection == Some(1) && screen.is_some()).then(|| {
         let mut rx = s.db.selections.connect(actor.id);
         rx.mark_changed();

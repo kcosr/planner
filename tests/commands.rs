@@ -4,7 +4,7 @@ use chrono::{NaiveDate, TimeZone, Utc};
 use planner::{
     changes, commands,
     db::Database,
-    model::{Data, Error, Item, Plan},
+    model::{Data, Error, FocusOnOpen, Item, Plan},
     registry::{Context, tool},
     time,
 };
@@ -313,10 +313,10 @@ async fn agents_create_rename_edit_delete_lists_and_views_with_independent_grant
     assert_eq!(h.data.views[0].lists, [list]);
     h.reject(
         "update_view",
-        json!({"id":view,"expected_revision":v["revision"],"lists":[h.inbox]}),
+        json!({"id":view,"expected_revision":v["revision"],"focus_on_open":"keep","lists":[h.inbox]}),
         "conflict",
     );
-    h.reject("update_view",json!({"id":view,"expected_revision":nv["revision"],"lists":[h.inbox],"name":"Circumvent rename"}),"invalid_input");
+    h.reject("update_view",json!({"id":view,"expected_revision":nv["revision"],"lists":[h.inbox],"name":"Circumvent rename","focus_on_open":"keep"}),"invalid_input");
     let dl = json!({"id":list,"expected_revision":renamed["revision"]});
     h.reject("delete_list", dl.clone(), "forbidden");
     h.reject(
@@ -335,12 +335,12 @@ async fn agents_create_rename_edit_delete_lists_and_views_with_independent_grant
     let uv = h
         .call(
             "update_view",
-            json!({"id":view,"expected_revision":nv["revision"],"lists":[h.inbox],"focus":true}),
+            json!({"id":view,"expected_revision":nv["revision"],"lists":[h.inbox],"focus_on_open":"on"}),
         )
         .await;
     h.call("delete_list", dl).await;
     assert_eq!(h.data.views[0].name, "Client work");
-    assert!(h.data.views[0].focus);
+    assert_eq!(h.data.views[0].focus_on_open, FocusOnOpen::On);
     h.allow(&["delete_view"]);
     h.call(
         "delete_view",
@@ -1286,6 +1286,8 @@ async fn saved_view_rules_round_trip_and_protect_all_list_and_tag_references() {
         json!({"all_lists":true,"tags_all":[ids[0]],"tags_any":[ids[0]]}),
         json!({"all_lists":true,"tags_any":[ids[1]],"tags_none":[ids[1]]}),
         json!({"lists":[home],"tag":ids[0]}),
+        json!({"all_lists":true,"focus":true}),
+        json!({"all_lists":true,"focus_on_open":"always"}),
     ] {
         let mut args = bad;
         args["name"] = json!("Invalid view");
@@ -1295,11 +1297,11 @@ async fn saved_view_rules_round_trip_and_protect_all_list_and_tag_references() {
         .call(
             "create_view",
             json!({"name":"Outreach","all_lists":true,"exclude_lists":[home],
-        "tags_all":[ids[0]],"tags_any":[ids[1],ids[2]],"tags_none":[ids[3]],"focus":true}),
+        "tags_all":[ids[0]],"tags_any":[ids[1],ids[2]],"tags_none":[ids[3]],"focus_on_open":"on"}),
         )
         .await;
     let view = &h.data.views[0];
-    assert!(view.lists.is_empty() && view.focus);
+    assert!(view.lists.is_empty() && view.focus_on_open == FocusOnOpen::On);
     assert_eq!(view.exclude_lists, [home]);
     assert_eq!(view.tags_all, ids[0..1]);
     assert_eq!(view.tags_any, ids[1..3]);
@@ -1315,11 +1317,18 @@ async fn saved_view_rules_round_trip_and_protect_all_list_and_tag_references() {
     h.reject("delete_list", del.clone(), "conflict");
     let edit =
         json!({"id":created["id"],"expected_revision":created["revision"],"lists":[h.inbox]});
+    h.reject("update_view", edit.clone(), "invalid_input");
+    let mut edit = edit;
+    edit["focus_on_open"] = json!("off");
     h.call("update_view", edit.clone()).await;
     h.reject("update_view", edit, "conflict");
     let v = &h.data.views[0];
     assert_eq!(v.lists, [h.inbox]);
-    assert!(v.exclude_lists.is_empty() && v.tag_ids().next().is_none() && !v.focus);
+    assert!(
+        v.exclude_lists.is_empty()
+            && v.tag_ids().next().is_none()
+            && v.focus_on_open == FocusOnOpen::Off
+    );
     h.call("delete_list", del).await;
     for t in &tags {
         h.call(

@@ -97,6 +97,7 @@ import {
   SlidersHorizontal,
   Search,
   Sun,
+  Star,
   SunMoon,
   Undo2,
   X,
@@ -455,7 +456,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   )
   const custom = local?.rules
   const resolved = local?.view
-  const scope = resolved ?? views.find((v) => (v.id ?? v.name) === choice) ?? views[0]!
+  const [focus, setFocus] = useState(start.route.focus)
+  const definition = resolved ?? views.find((v) => (v.id ?? v.name) === choice) ?? views[0]!
+  const scope = useMemo(() => ({ ...definition, focus }), [definition, focus])
   const activeId = resolved ? draftView : (scope.id ?? scope.name)
   const tag = excludesTag(scope, tagFilter) ? '' : tagFilter
   const visibleLists = viewLists(scope, lists)
@@ -464,7 +467,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const allowedIds = viewDestinations.map((l) => l.id)
   const selectedId = shortcuts.includes(listId) || allowedIds.includes(listId) ? listId : 'All tasks'
   const selected = listName(catalog, selectedId)!
-  // Starred, Unscheduled and tag searches only narrow the Lists tab.
+  // Unscheduled and tag searches only narrow the Lists tab.
   const activeList = shortcuts.includes(selectedId) ? undefined : selected
   useEffect(() => {
     if (!tag && filterId) selectTag(undefined)
@@ -507,6 +510,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     JSON.stringify([
       main,
       activeId,
+      focus,
       main === 'Day' ? [agendaDay, activeList && selectedId] : [selectedId, tag && filterId],
     ]),
   )
@@ -632,10 +636,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function clearDaySlot() {
     if (dayFilter.hasTimeSlot != null) setDayFilter({ ...dayFilter, hasTimeSlot: undefined })
   }
+  function toggleFocus() {
+    visit.current++
+    setFocus((on) => !on)
+    reveal(undefined)
+  }
   function chooseView(v: View) {
     close()
     clearDaySlot()
     setChoice(v.id ?? v.name)
+    if (v.focusOnOpen && v.focusOnOpen !== 'keep') setFocus(v.focusOnOpen === 'on')
     setTag('')
     reveal(undefined)
   }
@@ -649,8 +659,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const previous = activeId === 'Everything' && (lastCustom.current ?? lastRequest.current)
     configure(
       main === 'Day' && dayFilter.hasTimeSlot != null && scope.hasTimeSlot == null
-        ? { ...scope, hasTimeSlot: dayFilter.hasTimeSlot }
-        : (previous && localFilter(previous, catalog)?.view) || scope,
+        ? { ...definition, hasTimeSlot: dayFilter.hasTimeSlot }
+        : (previous && localFilter(previous, catalog)?.view) || definition,
     )
     popup(fromDrawer ? 'sidebarFilter' : 'custom')
   }
@@ -678,7 +688,29 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     selectMain(dest)
     if (dest === 'Calendar' && main === 'Day' && !(tab && window.PlannerAndroid)) show(agendaDay)
   }
-  function browse(list: string, filter = '', id = '') {
+  function revealOutside(target: Item | undefined, list: string, filter = '') {
+    const outside =
+      (!shortcuts.includes(list) && !visibleLists.includes(list)) ||
+      excludesTag(definition, filter) ||
+      (target && !matches(target, definition))
+    const unstarred = focus && target && !target.focus
+    if (outside) setChoice('Everything')
+    if (unstarred) setFocus(false)
+    if (outside || unstarred)
+      notify(
+        [
+          outside &&
+            'Showing Everything · ' +
+              (target?.title ?? (filter ? '#' + filter : list)) +
+              ' is outside ' +
+              definition.name,
+          unstarred && 'Focus turned off',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      )
+  }
+  function browse(list: string, filter = '', id = '', target = id ? items.find((i) => i.id === id) : undefined) {
     navigate('Lists')
     const same = list === selected && filter === tag
     if (id || !same) {
@@ -687,10 +719,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (same) listState.current.task = ''
       else listState.current.sort = undefined
     }
-    if ((!shortcuts.includes(list) && !visibleLists.includes(list)) || excludesTag(scope, filter)) {
-      setChoice('Everything')
-      notify('Showing Everything · ' + (filter ? '#' + filter : list) + ' is outside ' + scope.name)
-    }
+    revealOutside(target, list, filter)
     selectList(listIdFor(list) ?? list)
     setTag(filter)
     reveal(id ? { id } : undefined)
@@ -814,7 +843,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const appendNote: DuplicateActions['append'] = (i, text, settled) => {
     let message = 'Note added to ' + i.title
     if (i.done) message += ' · Still completed'
-    if (!matches(i, scope)) message += ' · Hidden by ' + scope.name
+    if (!matches(i, scope)) message += hiddenNote(i, undefined)
     else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
     void storeSave(library, message, {
       appendNote: { id: i.id, text, url: i.url! },
@@ -840,9 +869,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const viewDate = main === 'Day' ? agendaDay : main === 'Calendar' ? day : undefined
   function hiddenHere(i: Item) {
     const reason = hiddenBecause(withCatalogTags(i), scope, viewDate)
-    return reason && 'Will be hidden by ' + scope.name + ' because ' + reason + '.'
+    return reason && 'Will be hidden by ' + (focus && !i.focus ? 'Focus' : scope.name) + ' because ' + reason + '.'
   }
   function hiddenNote(i: Item, date = viewDate) {
+    if (focus && !i.focus) return ' · Hidden by Focus'
     const reason = missedCondition(i, scope, date)
     return ' · Hidden by ' + scope.name + (reason ? ' because ' + reason : '')
   }
@@ -851,7 +881,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   function draftTask(title: string, list: string, choice?: string) {
     return item(title, list, main === 'Day' ? [plan(agendaDay)] : [], {
       tags: initialTags(taskView, choice),
-      focus: !!taskView?.focus || (main === 'Lists' && selected === 'Starred'),
+      focus,
     })
   }
   // An unrelated save can replace the error notice. Keep outstanding
@@ -1080,10 +1110,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (hidden) message += hiddenNote(savedItem, date)
       else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
       else if (follow && main === 'Lists' && !i.event) {
-        // Keep the shortcut open for the next task when planning or unstarring one.
-        if (!existing || (selected !== 'Starred' && selected !== 'Unscheduled')) {
+        // Keep Unscheduled open for the next task after planning one.
+        if (!existing || selected !== 'Unscheduled') {
           if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
-            browse('All tasks', '', i.id)
+            browse('All tasks', '', i.id, savedItem)
           else if (!existing) browse(selected, tag, i.id)
         }
       }
@@ -1776,6 +1806,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     },
     views,
     active: scope,
+    toggleFocus,
     activeId,
     custom: !!resolved,
     openCustom: () => openCustom(keepSidebar),
@@ -1962,6 +1993,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     listFilter: selectedId,
     tag,
     viewId: resolved ? 'Everything' : activeId,
+    focus,
     custom: resolved ? custom : undefined,
     dayFilter,
     agendaDate,
@@ -1990,7 +2022,10 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     (r, restoreView) => {
       close()
       selectMain(r.main)
-      if (restoreView) setChoice(r.custom ?? r.viewId)
+      if (restoreView) {
+        setChoice(r.custom ?? r.viewId)
+        setFocus(r.focus)
+      }
       selectList(r.listFilter)
       setTag(r.tag)
       reveal(undefined)
@@ -2286,12 +2321,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             if (i.event) {
               calendar(i, placement)
               selectSource(i.list)
+              revealOutside(i, i.list)
             } else browse(i.list, '', i.id)
-            // Global search can open an editor outside the active view.
-            if (!matches(i, scope)) {
-              setChoice('Everything')
-              notify('Showing Everything · ' + i.title + ' is outside ' + scope.name)
-            }
           }}
         />
       ) : (
@@ -2363,6 +2394,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     modal = (
       <ViewEditor
         current={seed}
+        focus={focus}
         apply={screen === 'view' ? undefined : applyCustom}
         source={activeList ? selectedId : undefined}
         close={close}
@@ -2534,6 +2566,21 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           <b>Planner</b>
         </div>
         {!mobile && destinations}
+        <button
+          className="focusToggle"
+          aria-label="Focus"
+          aria-pressed={focus}
+          title={focus ? 'Turn off Focus' : 'Turn on Focus · Starred items only'}
+          onClick={toggleFocus}
+        >
+          <Star fill={focus ? 'currentColor' : 'none'} />
+          {!mobile && focus && (
+            <>
+              <span>Focus</span>
+              <X />
+            </>
+          )}
+        </button>
         {!drawerBadges && badges}
         <span className="grow" />
         {canUndo && (
