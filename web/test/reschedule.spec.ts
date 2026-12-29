@@ -49,6 +49,9 @@ test('an overdue task can go to a Day list without borrowing its future session 
   })
   const [future] = await plan(planner, id)
   await showDay(page)
+  await button(page, 'All').click()
+  const filter = page.getByRole('searchbox', { name: 'Filter tasks' })
+  await filter.fill('studio')
   await button(page, 'Overdue (1)').click()
   await reschedule(page, 'Call studio')
   await dayChoice(page, 'Today').click()
@@ -58,6 +61,10 @@ test('an overdue task can go to a Day list without borrowing its future session 
   await dayChoice(page, 'Tomorrow').click()
   await button(dialog(page), 'Keep deadline and continue').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
+  await expect(button(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(filter).toHaveValue('studio')
+  await button(page, 'Next day').click()
   await expect(page.locator('.agendaTask .listTitle')).toHaveText('Call studio')
   expect(await plan(planner, id)).toEqual(
     expect.arrayContaining([future, expect.objectContaining({ day: day(1), start: null, alert: '' })]),
@@ -189,6 +196,7 @@ test('date picks refuse past and occupied days, and a converted session recovers
   await date.fill(day(9))
   await button(dialog(page), 'Use date').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
   expect((await plan(planner, id)).find((p) => p.id === entry.id)).toMatchObject({
     day: day(9),
     start: null,
@@ -226,6 +234,8 @@ test('bulk review changes destination, keeps exclusions and moves a recurring se
   await page.screenshot({ animations: 'disabled', path: info.outputPath('bulk.png') })
   await button(picker, 'Bring 2 to Tomorrow').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
+  await button(page, 'Next day').click()
   await expect(page.locator('.agendaTask .listTitle')).toHaveText(['Email', 'Train', 'Listed'])
   const plans = await plan(planner, work)
   expect(plans.find((p) => p.repeat)).toMatchObject({ skip: [day(-2)] })
@@ -298,8 +308,8 @@ test('the missed editor moves an untimed entry to next Monday and sets a reminde
     .click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await plan(planner, id)).toMatchObject([{ day: day(3), start: null, alert: '' }])
+  await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
   await button(page, 'Undo last change').click()
-  await button(page, 'Jump to today').click()
   await expect(button(page, 'Missed (1)')).toHaveAttribute('aria-expanded', 'true')
   await reschedule(page, 'Expenses')
   await dialog(page)
@@ -354,6 +364,7 @@ test('Calendar reschedules a missed session from the menu to the same weekday ne
     .getByRole('button', { name: /Next Friday at 8 AM/ })
     .click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.column')).toHaveAttribute('data-day', String(fromISO(day())))
   expect(await plan(planner, id)).toMatchObject([{ day: day(7), start: 480, minutes: 60 }])
 })
 

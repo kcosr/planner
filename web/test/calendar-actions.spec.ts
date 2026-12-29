@@ -412,6 +412,7 @@ test('a tiny appointment can be deferred from its header, then deleted with conf
   const list_id = (await planner.state()).lists[0].id
   await planner.op('create_event', { list_id, title: 'Check in', day: day(), start: '10:00', minutes: 15 })
   await calendar(page)
+  await button(page, 'Week').click()
   const block = page.locator('.blockItem')
   await expect(page.locator('.linkedBlock .calendarMore')).toBeVisible()
   for (const delta of [7, 14]) {
@@ -419,7 +420,9 @@ test('a tiny appointment can be deferred from its header, then deleted with conf
     await button(dialog(page), 'Actions for Check in').click()
     await menu(page, 'Next week').click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(block).toHaveCount(0)
     expect((await planner.state()).items[0].plans).toMatchObject([{ day: day(delta), start: 600, minutes: 15 }])
+    await button(page, 'Next').click()
   }
   await block.click({ button: 'right' })
   await menu(page, 'Delete appointment').click()

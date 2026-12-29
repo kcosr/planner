@@ -203,10 +203,9 @@ type Catalog = ReturnType<typeof useLibrary>['catalog']
 type Update = {
   i: Item
   catalog?: Catalog
-  show?: Plan
+  target?: Plan
   message: string
   why?: string
-  jump?: boolean
   series: SeriesChange[]
   beforeId?: string
   addToTop?: SaveOptions['addToTop']
@@ -214,7 +213,7 @@ type Update = {
   moveDraft?: FormDraft
   removal?: string
 }
-type SaveContext = Pick<Update, 'jump' | 'beforeId' | 'addToTop' | 'alert' | 'moveDraft' | 'removal'> & {
+type SaveContext = Pick<Update, 'beforeId' | 'addToTop' | 'alert' | 'moveDraft' | 'removal'> & {
   occurrence?: Plan
   once?: boolean
 }
@@ -962,9 +961,8 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   }
   function commit({
     i,
-    show: target,
+    target,
     message,
-    jump,
     why,
     series,
     beforeId,
@@ -1025,7 +1023,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       // An in-app reminder can open an editor over an estimate draft.
       // Saving that reminder must leave the original view in place.
       const follow = !edit?.shared && !estimates
-      if (main === 'Day' && edit?.fresh && follow) setDayFilter(openTasks)
+      // The new-item editor can also place an existing task or save to another day.
+      if (main === 'Day' && edit?.fresh && !existing && target?.day === agendaDay && follow)
+        setDayFilter(openTasks)
       warning(null)
       close()
       if (main === 'Lists' && follow) listState.current.task = i.id
@@ -1040,26 +1040,26 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         done: false,
         ...(settling && { due: settling.due, completions: i.completions.slice(0, -1) }),
       }
-      const date = target && (jump || main === 'Calendar') ? target.day : viewDate
+      // A Due suggestion can open on an unrelated future booking. Only use
+      // its date for the view notice if we opened or moved that placement.
+      let date = viewDate
+      if (target && main !== 'Lists') {
+        const prior = edit?.item.plans.find((p) => p.id === target.id)
+        if (edit?.selected === target.id || prior?.day !== target.day || prior.start !== target.start)
+          date = target.day
+      }
       const hidden =
         !(i.event && !i.plans.length) &&
         !matches(savedItem, scope, date) &&
         !(finishing && matches(unfinished, scope, date))
       if (hidden) message += hiddenNote(savedItem, date)
       else if (activeList && activeList !== i.list) message += ' · Outside ' + activeList
-      else if (follow) {
-        if (jump && target) calendar(i, target)
-        else if (target && main === 'Calendar') show(target.day, target.start)
-        else if (main === 'Lists') {
-          // Saving can take a task out of a shortcut or tag. Reveal it without
-          // silently turning its home list into a filter on the entire agenda.
-          if (i.event) {
-            if (!existing) calendar(i, target)
-          } else if (!existing || selected !== 'Starred') {
-            if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
-              browse('All tasks', '', i.id)
-            else if (!existing) browse(selected, tag, i.id)
-          }
+      else if (follow && main === 'Lists' && !i.event) {
+        // Keep the shortcut open for the next task when planning or unstarring one.
+        if (!existing || (selected !== 'Starred' && selected !== 'Unscheduled')) {
+          if (!listMatch(savedItem, selected) || (tag && !savedItem.tags.includes(tag)))
+            browse('All tasks', '', i.id)
+          else if (!existing) browse(selected, tag, i.id)
         }
       }
       if (main === 'Calendar' && !existing && !i.plans.length && isKept(i, keptLists)) message += ' · Kept on list'
@@ -1072,16 +1072,16 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const before = items.find((x) => x.id === i.id)
     if (i.revision !== before?.revision)
       return notify('This item changed elsewhere. Close and reopen it before saving.')
-    if (!before) return submit({ i, message, show: target, series: [], ...context })
+    if (!before) return submit({ i, message, target, series: [], ...context })
     // A shortcut moves one occurrence on the saved item. Only the editor
     // draft projects its other series onto their next occurrence dates.
     const editing = !once && edit?.item.id === i.id ? edit : undefined
     const source = occurrence ?? editing?.source
     const roots = before.plans.filter((x) => x.repeat)
     const splits: SeriesChange[] = []
-    function apply(next: Item, k: number, show?: Plan) {
+    function apply(next: Item, k: number, target?: Plan) {
       const root = roots[k]
-      if (!root) return submit({ i: next, message, show, series: splits, ...context })
+      if (!root) return submit({ i: next, message, target, series: splits, ...context })
       const editingDay = editing?.item.plans.find((p) => p.id === root.id)?.day
       const at = source?.series === root.id ? source.day : (editingDay ?? root.day)
       const change = next.plans.find((x) => x.id === root.id)
@@ -1094,7 +1094,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         apply(
           updated,
           k + 1,
-          show?.id === root.id ? (plans.at(-1) ? { ...plans.at(-1)!, day: show.day } : undefined) : show,
+          target?.id === root.id ? (plans.at(-1) ? { ...plans.at(-1)!, day: target.day } : undefined) : target,
         )
       }
       if (JSON.stringify(base) === JSON.stringify(change)) return replace([root])
@@ -1447,11 +1447,6 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       draft ?? editor.current,
       () => {
         close()
-        if (main === 'Calendar') show(day, null)
-        else if (main === 'Day') {
-          chooseDay(day)
-          setDayFilter(openTasks)
-        }
         notify(message)
       },
     )
@@ -2404,12 +2399,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
         }
         close={close}
         day={edit.shared ? today : main === 'Calendar' ? day : main === 'Day' ? agendaDay : today}
-        save={(item, message, p, addToTop) =>
-          save(item, message, p, {
-            jump: !!edit.newSession && p?.id === edit.newSession.id && p.start != null,
-            addToTop,
-          })
-        }
+        save={(item, message, p, addToTop) => save(item, message, p, { addToTop })}
         defer={defer}
         shortcuts={shortcutsForWork}
       />

@@ -393,6 +393,25 @@ test('switching estimate modes uses the matching bound and keeps the range', asy
     })
 })
 
+test('renaming a due suggestion checks the displayed date even with a future booking', async ({
+  page,
+  planner,
+}) => {
+  const list_id = (await planner.state()).lists[0].id
+  const { id } = await planner.op('create_task', { list_id, title: 'Call studio' })
+  const { revision } = await planner.op('schedule_session', { task_id: id, day: date(2), start: '10:00' })
+  await planner.op('set_due_date', { id, expected_revision: revision, due: date(0) })
+  await planner.op('create_view', { name: 'No booking', all_lists: true, has_time_slot: false })
+  await chooseView(page, 'No booking')
+  await tab(page, 'Day').click()
+  await button(page, 'Due today (1)').click()
+  await button(page, 'Call studio').click()
+  await page.getByLabel('Title', { exact: true }).fill('Call office')
+  await button(page.getByRole('dialog'), 'Save').click()
+  await expect(page.locator('.planningRow .listTitle')).toHaveText('Call office')
+  await expect(page.locator('.toast')).toHaveText('Changes saved')
+})
+
 test('a saved time slot rule counts missed work and switches to each date in Day and Calendar', async ({
   page,
   planner,
@@ -422,6 +441,14 @@ test('a saved time slot rule counts missed work and switches to each date in Day
   await expect(mode).toHaveCount(0)
   await expect(page.locator('.agendaRow .agendaTitle')).toHaveText(['Lunch prep'])
   await expect(page.locator('.agendaTask')).toHaveCount(0)
+  await button(page, 'Lunch prep').click()
+  await page.getByLabel('Planned date').fill(date(1))
+  await button(page.getByRole('dialog'), 'Save').click()
+  await expect(page.locator('.toast')).toHaveText('Changes saved')
+  await expect(button(page, 'Jump to today')).toHaveAttribute('aria-current', 'date')
+  await expect(page.locator('.agendaRow')).toHaveCount(0)
+  await button(page, 'Undo last change').click()
+  await expect(page.locator('.agendaTitle')).toHaveText('Lunch prep')
   await button(page, 'Missed (1)').click()
   await expect(page.locator('.planningRow .listTitle')).toHaveText(['Missed call'])
   await tab(page, 'Calendar').click()
