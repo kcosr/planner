@@ -17,7 +17,7 @@ import {
 import { ChecklistDialog } from './checklistField'
 import { nameKey, shortcuts, tagKey } from './catalogNames'
 import type { DuplicateActions } from './duplicateLink'
-import { CalendarActions, TaskActions, type MenuContext } from './taskMenu'
+import { CalendarActions, TaskActions, plannedWork, type MenuContext, type TaskPanel } from './taskMenu'
 import { useAndroidShare } from './androidShare'
 import { useSidebar } from './sidebar'
 import { ListColors, ListDot } from './listMarker'
@@ -340,7 +340,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     message: string,
     options: SaveOptions,
     draft: EditorDraft | null,
-    finish: () => void,
+    finish: (confirmed?: Confirmation) => void,
     intent = 'save',
   ) {
     const current = visit.current
@@ -377,7 +377,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
             return notify('Earlier changes saved. Copy your new edits before reopening this item.')
           return notify('Earlier changes saved. New edits are still open.')
         }
-        finish()
+        finish(confirmed)
       },
     })
   }
@@ -438,7 +438,9 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
   const staleList =
     !!original && !catalog.lists.some((l) => l.id === original.id && l.revision === original.revision)
   const [commandTarget, selectCommand] = useState<Parameters<typeof Finder>[0]['selection']>(null)
-  const [menu, options] = useState<({ i: Item; alert?: SaveOptions['alert'] } & MenuContext) | null>(null)
+  const [menu, options] = useState<
+    ({ i: Item; panel: TaskPanel; alert?: SaveOptions['alert'] } & MenuContext) | null
+  >(null)
   // A custom filter is a window-local alternative to a saved view. Use
   // the IDs for draft/selection identity, so a rename keeps the same scope.
   const [{ value: choice, key: draftView }, selectView] = useState(() =>
@@ -959,6 +961,28 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     })
     setEdit({ item: i, fresh: true, showPlan: !unplanned })
   }
+  function refreshPlannedWork({ seq, library }: Confirmation) {
+    if (menu?.panel !== 'plans') return false
+    // Another removal needs the confirmed revision, even if the original
+    // Day row disappeared or only one occurrence of a series was removed.
+    const saved = library.items.find((i) => i.id === menu.i.id && i.revision === seq)
+    if (!saved) return false
+    const origin = menu.placement
+    const root = origin && saved.plans.find((p) => p.id === seriesKey(origin))
+    const placement = root && occurrences(root, origin.day, origin.day)[0]
+    if (!plannedWork(saved, placement).length) return false
+    options(
+      (current) =>
+        current && {
+          ...current,
+          i: saved,
+          placement,
+          canSelect: current.canSelect && (!origin || !!placement),
+          alert: undefined,
+        },
+    )
+    return true
+  }
   function commit({
     i,
     target,
@@ -1019,7 +1043,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       addToTop,
       alert: alert ?? (metadataOnly ? undefined : trigger),
     }
-    const finish = () => {
+    const finish = (confirmed?: Confirmation) => {
       // An in-app reminder can open an editor over an estimate draft.
       // Saving that reminder must leave the original view in place.
       const follow = !edit?.shared && !estimates
@@ -1027,7 +1051,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
       if (main === 'Day' && edit?.fresh && !existing && target?.day === agendaDay && follow)
         setDayFilter(openTasks)
       warning(null)
-      close()
+      if (!removal || !confirmed || !refreshPlannedWork(confirmed)) close()
       if (main === 'Lists' && follow) listState.current.task = i.id
       const savedItem = withCatalogTags(i)
       // Completing work is reason enough for it to leave a view of open tasks. A
@@ -1568,6 +1592,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     const trigger = document.activeElement
     options({
       i,
+      panel: context.moveOnly ? 'move' : 'actions',
       alert: sourceAlert(i),
       canSelect: context.planningDay === undefined && selectable(i, context.placement),
       anchor: trigger instanceof HTMLElement && trigger.closest('main') ? trigger : undefined,
@@ -2269,7 +2294,13 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
           }}
         />
       ) : (
-        <TaskActions o={organizer} {...menu} order={menuOrder(menu)} close={close} />
+        <TaskActions
+          o={organizer}
+          {...menu}
+          show={(panel) => options({ ...menu, panel })}
+          order={menuOrder(menu)}
+          close={close}
+        />
       )
   }
   // Outside the lists and dates below, so a change elsewhere can't reset the text.

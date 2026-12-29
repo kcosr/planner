@@ -12,6 +12,8 @@ These are the interaction rules for the browser and the bundled Android interfac
 
 **Outside clicks and taps.** Dismiss searchable pickers, date and tag pickers, search, reminders, shortcuts and task menus when the press starts and ends outside the dialog. In **Planned work**, an outside tap or **×** closes the menu entirely. Escape and Android Back return to the task actions. Restore focus and consume the click. Keep editors and confirmation prompts open.
 
+**Planned work.** After a removal, show the remaining entries in the same dialog. Close it when none remain. Each removal saves separately and Undo reverses the most recent one.
+
 **Back during an action.** Dismiss the top dialog or menu first. Back ends a task selection or closes **Edit estimates**. Ask before discarding unsaved edits. Back never undoes a saved change.
 
 **Browser Back.** Within Planner’s history, dismiss an open overlay sidebar before leaving the current screen. Otherwise restore the previous screen, list and dates. Keep the active view or custom filter during ordinary navigation. Going back across an [agent display request](../docs/commands.md#show-on-my-device) also restores the earlier view or filter.

@@ -55,6 +55,12 @@ export type MenuContext = {
   canSelect?: boolean
 }
 
+export type TaskPanel = 'actions' | 'move' | 'plans'
+
+export function plannedWork(i: Item, placement?: Plan) {
+  return upcomingPlans(i).filter((p) => !p.routine || p.day >= today || p.id === placement?.id)
+}
+
 function dayLabel(p: Plan) {
   return p.day === today ? 'Today' : name(p.day)
 }
@@ -141,23 +147,33 @@ export function TaskActions({
   o,
   i,
   close,
+  panel,
+  show,
   placement,
   anchor,
   moveOnly,
   canSelect,
   planningDay,
   order,
-}: MenuContext & { o: Organize; i: Item; close: () => void; order?: { top?: () => void; bottom?: () => void } }) {
-  const [panel, show] = useState<'actions' | 'move' | 'plans'>(moveOnly ? 'move' : 'actions')
+}: MenuContext & {
+  o: Organize
+  i: Item
+  close: () => void
+  panel: TaskPanel
+  show: (panel: TaskPanel) => void
+  order?: { top?: () => void; bottom?: () => void }
+}) {
   const { busy, catalog } = useLibrary()
   const [to, set] = useState(() => catalog.lists.find((l) => l.name === i.list)?.id)
   const target = catalog.lists.find((l) => l.id === to)
   const draft = useFormDraft(to, panel)
   const showKeys = usePreferences().device === 'desktop'
   const selector = useRef<HTMLButtonElement>(null)
+  const planList = useRef<HTMLDivElement>(null)
+  const removing = useRef<number | null>(null)
   const next = skipTo(i)
   const entry = placement && dayEntry(i, placement.day)
-  const plans = upcomingPlans(i).filter((p) => !p.routine || p.day >= today || p.id === placement?.id)
+  const plans = plannedWork(i, placement)
   const keep = keepAction(i, useKeptLists())
   function back() {
     draft.discard()
@@ -166,7 +182,10 @@ export function TaskActions({
   }
   useEffect(() => {
     if (panel === 'move') selector.current?.focus()
-  }, [panel])
+    const buttons = planList.current?.querySelectorAll<HTMLButtonElement>('[data-remove-plan]')
+    if (buttons && removing.current !== null) buttons[Math.min(removing.current, buttons.length - 1)]?.focus()
+    removing.current = null
+  }, [panel, i])
 
   if (panel === 'move')
     return (
@@ -207,14 +226,22 @@ export function TaskActions({
   if (panel === 'plans')
     return (
       <Dialog key="plans" title="Planned work" close={close} onBack={back} dismissOnBackdrop>
-        <div className="stack taskPlans">
+        <div className="stack taskPlans" ref={planList}>
           <b>{i.title}</b>
-          {plans.sort(planOrder).map((p) => (
+          {plans.sort(planOrder).map((p, index) => (
             <div className="row wrap" key={p.id}>
-              <button className="grow" onClick={() => o.open(i, p)} title="Reschedule or defer">
+              <button className="grow" disabled={busy} onClick={() => o.open(i, p)} title="Reschedule or defer">
                 {dayLabel(p)} · {p.start === null ? 'Day list' : time(p.start)} <Pencil />
               </button>
-              <button className="border" onClick={() => o.remove(i, p)}>
+              <button
+                className="border"
+                data-remove-plan
+                disabled={busy}
+                onClick={() => {
+                  removing.current = index
+                  o.remove(i, p)
+                }}
+              >
                 <CalendarMinus /> {p.start === null ? 'Remove from ' + dayLabel(p) : 'Unschedule'}
               </button>
             </div>
