@@ -20,7 +20,7 @@ To open **This phone**, go to **Settings → Encrypted backup and phone settings
 
 The WebView loads the installed interface. Native code handles the connection and keeps the device credential out of JavaScript. Use plain HTTP only on a trusted network. An observer can read plan data or copy credentials. For HTTPS, use a certificate the phone trusts. See the [server guide](server.md) for network setup.
 
-**Update the server first**, then install the matching APK over the existing app. Keep your app data and pairing. Agent display requests and selection sharing require display version 5. Both sides need sync protocol 8 to share [time-slot filters in saved views](time.md#saved-view-conditions). Even with one saved address, the app checks the server before sending the phone’s credential or plan. Sync pauses until verification succeeds and the protocol versions match. You can keep working offline.
+**Update the server first**, then install the matching APK over the existing app. Keep your app data and pairing. Agent display requests and selection sharing require display version 6. Both sides need sync protocol 9 to share [saved Focus settings](guide.md#focus-on-starred-work). Even with one saved address, the app checks the server before sending the phone’s credential or plan. Sync pauses until verification succeeds and the protocol versions match. You can keep working offline.
 
 **Upgrading from the online-only app** also requires a complete first download. The phone can still deliver previously downloaded reminders while waiting for that first copy. Check both background switches in **This phone** after upgrading.
 

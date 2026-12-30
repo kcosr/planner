@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { chooseView, expect, type Planner } from './fixture'
+import { expect, type Planner } from './fixture'
 import { test } from './phone'
 
 const button = (p: Page | Locator, name: string) => p.getByRole('button', { name, exact: true })
@@ -132,7 +132,7 @@ test('unstarring in Focus keeps the rows and discard only drops estimate changes
   const tasks = await seed(planner, [['First'], ['Second']])
   for (const { id, revision } of tasks)
     await planner.op('set_starred', { id, expected_revision: revision, starred: true })
-  await chooseView(page, 'Focus')
+  await button(page, 'Focus').click()
   await expect(page.locator('.entries .listTitle')).toHaveText(['First', 'Second'])
   await button(page, 'Edit estimates').click()
   const first = field(page, 'First')

@@ -449,7 +449,7 @@ export async function displayAction(
 function connect() {
   if (bundled || source || reconnect != null || suspended()) return
   const claim = !document.hidden && sharing.canClaim()
-  const query = document.hidden ? '' : claim ? '?display=5&selection=1' : '?display=5'
+  const query = document.hidden ? '' : claim ? '?display=6&selection=1' : '?display=6'
   const stream = new EventSource('/api/sync/events' + query)
   source = stream
   if (!document.hidden) sharing.connect(stream, claim, () => source === stream)

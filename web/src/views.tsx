@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Check, Plus, X } from 'lucide-react'
+import { Check, Plus, Star, X } from 'lucide-react'
 import { Dialog } from './app/ui'
 import type { View } from './calendar'
 import { nameIssue, nameKey as key } from './catalogNames'
@@ -66,6 +66,7 @@ function useLabels(labels: { id: string; name: string }[]) {
 
 export function ViewEditor({
   current,
+  focus,
   close,
   save,
   remove,
@@ -73,6 +74,7 @@ export function ViewEditor({
   source,
 }: {
   current: View | null
+  focus: boolean
   close: () => void
   save: (v: View, draft: FormDraft) => void
   remove?: (draft: FormDraft) => void
@@ -89,7 +91,7 @@ export function ViewEditor({
   const [v, set] = useState<View>(() => {
     if (!apply) return current ?? { name: '', lists }
     // A saved view can seed a filter, but saving always creates a new view.
-    const { id, revision, ...rules } = current ?? { name: '', lists: [] }
+    const { id, revision, focusOnOpen, focus: activeFocus, ...rules } = current ?? { name: '', lists: [] }
     return { ...rules, name: '' }
   })
   const [dynamic, setDynamic] = useState(v.lists.length === 0)
@@ -141,7 +143,9 @@ export function ViewEditor({
   const conflict = needsTag && view.untagged
   const enabled = !stale && !missingSource && !conditions.invalid && !conflict && !pending && !busy
   const canSave = (name && !issue && enabled) || draft.matches()
-  const results = missingSource || stale || conditions.invalid ? [] : items.filter((i) => matches(i, view))
+  const mode = v.focusOnOpen ?? 'keep'
+  const preview = { ...view, focus: (apply && !naming) || mode === 'keep' ? focus : mode === 'on' }
+  const results = missingSource || stale || conditions.invalid ? [] : items.filter((i) => matches(i, preview))
   const selected = source && catalog.lists.find((l) => l.id === source)?.name
   const countHint = !selected
     ? 'Across all dates'
@@ -194,6 +198,31 @@ export function ViewEditor({
           {issue}
         </small>
       )}
+      <fieldset className="focusDefault">
+        <legend>
+          <Star aria-hidden="true" /> Focus when opening this view
+        </legend>
+        <div className="segment">
+          {(['keep', 'on', 'off'] as const).map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={mode === option}
+              onClick={() => set({ ...v, focusOnOpen: option })}
+            >
+              {option === 'keep' ? 'Keep current setting' : option === 'on' ? 'Turn on' : 'Turn off'}
+            </button>
+          ))}
+        </div>
+        <small>
+          {mode === 'keep'
+            ? 'Focus stays as you last set it.'
+            : mode === 'on'
+              ? 'Opening this view shows only starred items.'
+              : 'Opening this view shows starred and unstarred items.'}{' '}
+          You can change it anytime in the header.
+        </small>
+      </fieldset>
     </>
   )
   const staleWarning = (
@@ -379,12 +408,8 @@ export function ViewEditor({
             </div>
           ))}
         </fieldset>
-        <ViewConditions
-          conditions={{ ...conditions, set: setCondition }}
-          needsTag={needsTag}
-          starred={!!v.focus}
-          setStarred={(focus) => set({ ...v, focus })}
-        />
+        <ViewConditions conditions={{ ...conditions, set: setCondition }} needsTag={needsTag} />
+        {apply && <small>Applying this filter keeps Focus {focus ? 'on' : 'off'}.</small>}
         {!apply && (stale ? staleWarning : <ViewCount results={results} />)}
         <ViewPreview results={results} />
         {apply ? (

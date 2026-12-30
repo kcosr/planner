@@ -36,7 +36,7 @@ These prompts cover **×** on date and time chips in Lists, the **Remove** and *
 
 Open a list such as **Inbox**, then choose **⋯ → Move to top** or **Move to bottom** on the task. With a filter on, the task moves just before the first match or just after the last one. The other tasks stay in their relative order. Use **Undo** to put the task back.
 
-These actions appear in manual order when there’s another task to move past. To use them from **All tasks**, **Starred** or **Unscheduled**, first open the task’s own list.
+These actions appear in manual order when there’s another task to move past. To use them from **All tasks** or **Unscheduled**, first open the task’s own list.
 
 ### Sort Lists temporarily
 

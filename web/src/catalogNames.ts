@@ -1,11 +1,8 @@
 import type { View } from './calendar'
 import type { Snapshot } from './records'
 
-export const shortcuts = ['All tasks', 'Unscheduled', 'Starred']
-export const builtInViews: View[] = [
-  { name: 'Everything', lists: [] },
-  { name: 'Focus', lists: [], focus: true },
-]
+export const shortcuts = ['All tasks', 'Unscheduled']
+export const builtInViews: View[] = [{ name: 'Everything', lists: [] }]
 
 // Cherokee folds to capitals. The server's Unicode table predates the other
 // letters here and leaves them alone. Dotless i always stays distinct from I.
@@ -32,7 +29,7 @@ export function foldText(text: string) {
 export const nameKey = (name: string) => foldText(name.trim())
 export const tagName = (text: string) => text.trim().replace(/^#/, '').trim()
 export const tagKey = (text: string) => nameKey(tagName(text))
-const reserved = new Set([...shortcuts, ...builtInViews.map((v) => v.name)].map(nameKey))
+const reserved = new Set(['Starred', 'Focus', ...shortcuts, ...builtInViews.map((v) => v.name)].map(nameKey))
 
 export function nameIssue(
   kind: 'lists' | 'views',

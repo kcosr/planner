@@ -12,6 +12,27 @@
   white-space: normal;
   padding: 6px 3px;
 }
+.focusDefault legend {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: var(--spacing);
+}
+.focusDefault legend svg {
+  color: var(--star);
+  vertical-align: text-bottom;
+}
+.focusDefault .segment {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr;
+  margin-bottom: 6px;
+}
+.focusDefault .segment button {
+  font-size: 13px;
+  padding: 6px 3px;
+  white-space: normal;
+  min-height: 34px;
+  height: 100%;
+}
 .viewChoices {
   gap: 6px;
   max-height: min(25dvh, 180px);

@@ -1,7 +1,7 @@
 //! Resolve a display request just like a query. Send stable IDs to the
 //! destination so a rename can't redirect a pending offer to another record.
 use super::*;
-use crate::model::{EstimateFilter, View};
+use crate::model::{EstimateFilter, FocusOnOpen, View};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
@@ -22,8 +22,10 @@ pub(crate) struct Show {
     screen: Screen,
     /// Task UUID from get_task or list_tasks. Required only for task and checklist. Both need get_task.
     task_id: Option<Uuid>,
-    /// Saved view name or UUID, Everything, Focus, or Unscheduled on Lists. Requires list_views.
+    /// Saved view name or UUID, Everything, or Unscheduled on Lists. Requires list_views.
     view: Option<String>,
+    /// Show starred items only. Omit to use true for an on view, false otherwise. Independent of the device's current setting.
+    focus: Option<bool>,
     /// Custom rules for Lists, Day or Calendar. Supply at least one rule and omit view.
     /// Omitting both view and filter starts from Everything. Repeat the filter on follow-ups.
     filter: Option<CustomFilter>,
@@ -65,9 +67,6 @@ struct CustomFilter {
     /// Exclude items with any of these tags by exact name or UUID. Requires list_tags.
     #[serde(default)]
     tags_none: Vec<String>,
-    /// Show only starred items.
-    #[serde(default)]
-    focus: bool,
     /// Show open tasks with deadlines before today. When combined with due_within_days, either deadline condition matches.
     #[serde(default)]
     overdue: bool,
@@ -123,7 +122,6 @@ impl CustomFilter {
             tags_all: tags(&self.tags_all)?,
             tags_any: tags(&self.tags_any)?,
             tags_none: tags(&self.tags_none)?,
-            focus: self.focus,
             overdue: self.overdue,
             due_within_days: self.due_within_days,
             no_upcoming: self.no_upcoming,
@@ -218,7 +216,7 @@ impl Target {
             target["filter"] = json!({
                 "lists":v.lists, "exclude_lists":v.exclude_lists,
                 "tags_all":v.tags_all, "tags_any":v.tags_any, "tags_none":v.tags_none,
-                "focus":v.focus, "overdue":v.overdue, "due_within_days":v.due_within_days,
+                "overdue":v.overdue, "due_within_days":v.due_within_days,
                 "no_upcoming":v.no_upcoming, "untagged":v.untagged, "recurring":v.recurring,
                 "min_estimate_minutes":v.estimate.min, "max_estimate_minutes":v.estimate.max,
                 "no_estimate":v.estimate.missing, "has_time_slot":v.has_time_slot,
@@ -245,7 +243,11 @@ impl Show {
         }
         let task_screen = matches!(screen, Task | Checklist);
         if task_screen != self.task_id.is_some()
-            || task_screen && (self.view.is_some() || self.filter.is_some() || self.list.is_some())
+            || task_screen
+                && (self.focus.is_some()
+                    || self.view.is_some()
+                    || self.filter.is_some()
+                    || self.list.is_some())
             || self.tag.is_some() && screen != Lists
             || self.date.is_some() && !matches!(screen, Day | Calendar)
             || self.mode.is_some() && screen != Calendar
@@ -308,6 +310,7 @@ impl Show {
             }
             target.page["query"] = json!(text.trim());
         }
+        target.page["focus"] = json!(self.focus.unwrap_or(false));
         if self.view.is_none() && self.filter.is_none() && self.list.is_none() && self.tag.is_none()
         {
             return Ok(target);
@@ -341,7 +344,12 @@ impl Show {
                 ));
             }
             match v.source {
-                ViewSource::Saved => target.view = Some(view.id),
+                ViewSource::Saved => {
+                    target.view = Some(view.id);
+                    if self.focus.is_none() {
+                        target.page["focus"] = json!(view.focus_on_open == FocusOnOpen::On);
+                    }
+                }
                 ViewSource::BuiltIn if v.unscheduled => {
                     if screen != Lists || target.list.is_some() {
                         return Err(Error::invalid(
@@ -350,7 +358,6 @@ impl Show {
                     }
                     target.page["list_id"] = json!("Unscheduled");
                 }
-                ViewSource::BuiltIn if view.focus => target.page["view_id"] = json!("Focus"),
                 ViewSource::BuiltIn => {}
             }
         }

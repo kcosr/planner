@@ -12,7 +12,7 @@ const offer = (page: Page) => page.getByRole('region', { name: 'Show on my devic
 const quickEntry = (page: Page) => page.getByRole('textbox', { name: 'New task', exact: true })
 
 async function stream(page: Page, visible = true) {
-  const path = visible ? '/api/sync/events?display=5&selection=1' : '/api/sync/events'
+  const path = visible ? '/api/sync/events?display=6&selection=1' : '/api/sync/events'
   const response = await page.waitForResponse((r) => r.url().endsWith(path))
   expect(response.ok()).toBeTruthy()
 }
@@ -73,6 +73,24 @@ const test = base.extend<{ agent: Awaited<ReturnType<typeof register>> }>({
     await page.getByRole('main').waitFor()
     await use(await register(page, planner, request))
   },
+})
+
+test('agent displays set Focus explicitly and Back restores the window setting', async ({
+  page,
+  planner,
+  agent,
+}) => {
+  await planner.op('create_view', { name: 'Work', all_lists: true, focus_on_open: 'on' })
+  const star = button(page, 'Focus')
+  await agent.show({ screen: 'lists', view: 'Work' })
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await agent.show({ screen: 'lists', view: 'Work', focus: false })
+  await expect(star).toHaveAttribute('aria-pressed', 'false')
+  await page.goBack()
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.activeView')).toHaveText('Work')
+  await agent.show({ screen: 'day' })
+  await expect(star).toHaveAttribute('aria-pressed', 'false')
 })
 
 for (const [device, width, touch] of [

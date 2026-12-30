@@ -195,7 +195,6 @@ test('an untagged view stays on through Lists shortcuts and saves', async ({ pag
   const rent = titles(page).filter({ hasText: 'Pay rent' })
   for (const [name, count] of [
     ['Unscheduled', 4],
-    ['Starred', 0],
     ['All tasks', 6],
     ['Inbox', 6],
   ] as const) {
@@ -270,7 +269,8 @@ test('a draft that drops a star or tag is warned before it leaves the view', asy
     await dialog.getByLabel('Title', { exact: true }).fill(title)
     await expect(hint).toHaveCount(0)
   }
-  await draft('Focus', 'Plain')
+  await button(page, 'Focus').click()
+  await draft('Everything', 'Plain')
   await button(dialog, 'Remove from Focus').click()
   await expect(hint).toHaveText('Will be hidden by Focus because it isn’t starred.')
   await button(dialog, 'Add to Focus').click()
@@ -301,6 +301,8 @@ test('a draft that drops a star or tag is warned before it leaves the view', asy
   await button(tags, '#home').click()
   await expect(hint).toHaveCount(0)
   await button(dialog, 'Add').click()
+  await expect(titles(page)).toHaveText(['Sort mail'])
+  await button(page, 'Focus').click()
   await expect(titles(page)).toHaveText(['Plain', 'Sort mail'])
 })
 

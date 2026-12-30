@@ -404,7 +404,7 @@ test('both shared filters fit beside offline controls and survive a phone restar
   const list = 'Atlas conference planning'
   const view = 'Work and volunteering'
   const { id } = await planner.op('create_list', { name: list })
-  await planner.op('create_view', { name: view, lists: [id] })
+  await planner.op('create_view', { name: view, lists: [id], focus_on_open: 'on' })
   await p.emulateMedia({ colorScheme: 'dark' })
   await phone.open(true)
   await button(p, view).click()

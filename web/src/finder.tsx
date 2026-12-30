@@ -267,7 +267,7 @@ export function Finder({
         icon: <ListTodo />,
         action: () => o.chooseView(v),
       })),
-      ...['Unscheduled', 'Starred', 'All tasks'].map((text) => ({
+      ...['Unscheduled', 'All tasks'].map((text) => ({
         text,
         kind: 'Views',
         hint: o.active.name,

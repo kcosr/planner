@@ -92,13 +92,9 @@ export function useConditions(current: View | null) {
 export function ViewConditions({
   conditions,
   needsTag,
-  starred,
-  setStarred,
 }: {
   conditions: ReturnType<typeof useConditions>
   needsTag: boolean
-  starred: boolean
-  setStarred: (on: boolean) => void
 }) {
   const { value, invalidDays, soon, setSoon, days, setDays, set, estimate, setEstimate, rule } = conditions
   const { timed, between, invalidLower, invalidUpper, reversed } = rule
@@ -210,10 +206,6 @@ export function ViewConditions({
         {toggle('noUpcoming', 'No upcoming plan')}
         {toggle('recurring', 'Recurring')}
         {toggle('untagged', 'Untagged', needsTag)}
-        <label className="check">
-          <input type="checkbox" checked={starred} onChange={(e) => setStarred(e.target.checked)} />
-          Starred only
-        </label>
       </div>
       {invalidDays && (
         <small className="danger" role="alert">

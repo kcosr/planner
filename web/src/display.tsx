@@ -13,6 +13,7 @@ import './display.css'
 export type DisplayTarget = {
   seq: number
   screen: 'lists' | 'day' | 'calendar' | 'task' | 'checklist'
+  focus?: boolean
   view_id?: string
   filter?: RawFilter
   list_id?: string
@@ -54,6 +55,7 @@ export function displayPlace(
   const route: Route = {
     ...current,
     viewId,
+    focus: target.focus === true,
     custom: target.filter,
     listFilter,
     tag,
@@ -218,6 +220,7 @@ export function DisplayRequests({
         <span>
           Agent request · {screens[offer.target.screen]}
           {offer.target.has_time_slot !== undefined && ' · ' + slotLabel(offer.target.has_time_slot)}
+          {offer.target.focus && ' · Focus'}
           {offer.target.filter && <small>{preview ? customLabel(preview) : 'Custom filter'}</small>}
           {offer.hint && <small>{offer.hint}</small>}
         </span>

@@ -44,7 +44,7 @@ test('cold share opens an editable Inbox draft, then creates exactly one linked 
 test('a share ignores the last view, list and Day date without changing them', async ({ page, planner }, info) => {
   const inbox = (await planner.state()).lists[0]
   const work = await planner.op('create_list', { name: 'Office' })
-  await planner.op('create_view', { name: 'Work', lists: [work.id], focus: true })
+  await planner.op('create_view', { name: 'Work', lists: [work.id], focus_on_open: 'on' })
   await android(page, planner)
   await button(page.getByRole('navigation', { name: 'Main' }), 'Day').tap()
   await button(page, 'Next day').tap()
@@ -59,7 +59,7 @@ test('a share ignores the last view, list and Day date without changing them', a
   await expect(dialog.getByLabel('Title', { exact: true })).toHaveValue('reading.example.test')
   await button(dialog, 'Add').tap()
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByText(/Added to Inbox · Hidden by Work/)).toBeVisible()
+  await expect(page.getByText(/Added to Inbox · Hidden by Work and Focus/)).toBeVisible()
   await expect(page.locator('.activeView')).toHaveText('Work')
   await expect(button(page, 'Done')).toHaveAttribute('aria-pressed', 'true')
   await expect(date).toHaveText(before)

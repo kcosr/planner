@@ -1,6 +1,6 @@
 use super::*;
 use crate::changes::{RESERVED_NAMES, name_key};
-use crate::model::{EstimateFilter, List, Tag, View};
+use crate::model::{EstimateFilter, FocusOnOpen, List, Tag, View};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Deserialize, JsonSchema)]
@@ -62,6 +62,9 @@ pub(super) struct Label {
 pub(super) struct CreateView {
     id: Option<Uuid>,
     name: String,
+    /// Set Focus when this view is selected. Defaults to keep. Only on filters agent queries to starred items.
+    #[serde(default)]
+    focus_on_open: FocusOnOpen,
     #[serde(flatten)]
     filter: ViewFilter,
 }
@@ -71,6 +74,8 @@ pub(super) struct CreateView {
 pub(super) struct UpdateView {
     id: Uuid,
     expected_revision: i64,
+    /// Set Focus when this view is selected. Use the current value to leave the opening behavior unchanged.
+    focus_on_open: FocusOnOpen,
     #[serde(flatten)]
     filter: ViewFilter,
 }
@@ -95,9 +100,6 @@ struct ViewFilter {
     /// Exclude items with any of these tag UUIDs.
     #[serde(default)]
     tags_none: Vec<Uuid>,
-    /// Show only starred items.
-    #[serde(default)]
-    focus: bool,
     /// Match open tasks with a deadline before today. Combined with due_within_days, either deadline matches.
     #[serde(default)]
     overdue: bool,
@@ -314,7 +316,14 @@ pub(super) fn check_source(data: &Data, list: Uuid, tags: &[Uuid]) -> Result<()>
 }
 
 impl ViewFilter {
-    fn build(self, data: &Data, id: Uuid, name: String, revision: i64) -> Result<View> {
+    fn build(
+        self,
+        data: &Data,
+        id: Uuid,
+        name: String,
+        revision: i64,
+        focus_on_open: FocusOnOpen,
+    ) -> Result<View> {
         if self.lists.is_empty() != self.all_lists {
             return Err(Error::invalid(
                 "Choose one or more lists or set all_lists to true.",
@@ -329,7 +338,7 @@ impl ViewFilter {
             tags_all: self.tags_all,
             tags_any: self.tags_any,
             tags_none: self.tags_none,
-            focus: self.focus,
+            focus_on_open,
             overdue: self.overdue,
             due_within_days: self.due_within_days,
             no_upcoming: self.no_upcoming,
@@ -354,7 +363,8 @@ impl ViewFilter {
 pub(super) fn create_view(a: CreateView, data: &mut Data, ctx: &Context) -> Result<Change> {
     let id = new_id(data, a.id)?;
     let name = check_name(&a.name, data.views.iter().map(|v| v.name.as_str()), false)?;
-    data.views.push(a.filter.build(data, id, name, 0)?);
+    data.views
+        .push(a.filter.build(data, id, name, 0, a.focus_on_open)?);
     Ok(Change::row(id, Kind::View, ctx.seq + 1))
 }
 
@@ -366,9 +376,13 @@ pub(super) fn update_view(a: UpdateView, data: &mut Data, ctx: &Context) -> Resu
         .ok_or_else(not_found)?;
     let view = &data.views[idx];
     check_revision(view.revision, a.expected_revision)?;
-    let next = a
-        .filter
-        .build(data, a.id, view.name.clone(), view.revision)?;
+    let next = a.filter.build(
+        data,
+        a.id,
+        view.name.clone(),
+        view.revision,
+        a.focus_on_open,
+    )?;
     let revision = changed(view.revision, *view != next, ctx);
     data.views[idx] = next;
     Ok(Change::row(a.id, Kind::View, revision))

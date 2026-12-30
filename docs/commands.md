@@ -44,7 +44,9 @@ For Day and Calendar, `date` accepts YYYY-MM-DD, `yesterday`, `today` (default) 
 - Supply at least one active rule in `filter`. Use a nonempty `lists` array for fixed sources. Omit it for all current and future lists, optionally hiding some with `exclude_lists`. Leave at least one list available. Omit `all_lists`, which belongs to [saved view commands](#manage-lists-and-saved-views).
 - Set `filter.has_time_slot` to `true` for timed work or `false` for untimed work on Lists, Day or Calendar. This custom filter can be saved as a view. On Lists, unfinished past bookings still count. Day and Calendar check each date, and Missed checks the original booking. For example, use `{"screen":"day","section":"missed","filter":{"has_time_slot":true}}` to show missed sessions.
 - Filter by [estimated effort](queries.md#find-tasks-by-estimated-effort) with `min_estimate_minutes`, `max_estimate_minutes` or both. Equal bounds give an exact match. Use `no_estimate: true` without bounds to find tasks that need estimates.
-- Use `tags_all`, `tags_any` and `tags_none` for required, alternative and excluded tags. Use each tag once. `untagged: true` rules out `tags_all` and `tags_any`. Use `focus: true` for starred items. The other [conditions](queries.md#conditions-in-saved-views) are `overdue`, `due_within_days` (0–366), `no_upcoming` and `recurring`.
+- Use `tags_all`, `tags_any` and `tags_none` for required, alternative and excluded tags. Use each tag once. `untagged: true` rules out `tags_all` and `tags_any`. The other [conditions](queries.md#conditions-in-saved-views) are `overdue`, `due_within_days` (0–366), `no_upcoming` and `recurring`.
+
+Use top-level `focus: true` for starred items on Lists, Day or Calendar. For example, `{"screen":"day","view":"Work","focus":false}` shows Work with Focus off. Omitting `focus` turns it on only for a saved view with `focus_on_open: "on"`. Back restores the earlier setting.
 
 Only `opened` confirms a visit. `sent` means a reply hasn't arrived yet. `offered` lets the owner finish an edit and choose **Open** or **Dismiss**. A request can also be `dismissed` or `unavailable`. Offers expire in one minute. Retrying the identical call returns its latest status while the server remembers the operation. This temporary cache covers up to 512 requests for ten minutes and clears on server restart. Do not retry old navigation requests automatically.
 
@@ -223,7 +225,7 @@ A list owns tasks and events. A saved view selects items from one or more lists.
 | Object | Create | Change | Delete |
 | --- | --- | --- | --- |
 | List | `create_list` with `name` | `rename_list` with `name`, `set_list_color` with `color`, `set_list_keep_on_list` with `keep_on_list`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
-| Saved view | `create_view` with `name`, a list selection and optional tag groups, star requirement and conditions | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
+| Saved view | `create_view` with `name`, a list selection and optional tag groups, Focus setting and conditions | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
 | Tag | `create_tag` with `name`, without the leading # | `rename_tag` with `name`. Use `attach_tag` or `detach_tag` on the task or event ID with `tag_id`. | `delete_tag` detaches the label everywhere. Update any saved views using this tag first. |
 
 Supply `id` and `expected_revision` for edits and deletes. Use the record's current revision, including after a rename. A create can supply a new UUID as `id`. A list and a saved view can share a name. Two lists or two saved views must have different names after Unicode case folding and normalization. Everything, Focus, All tasks, Unscheduled and Starred are reserved for both types. Built-in views cannot be renamed or deleted.
@@ -232,7 +234,9 @@ Catalog version 4 adds `set_list_color` as a separate write permission. Use `"co
 
 `create_view` and `update_view` accept two ways to choose lists. Supply a nonempty `lists` array for fixed sources, or set `all_lists: true` for all current and future lists and optionally supply `exclude_lists`. Excluding every current list gives an empty view until an eligible list exists. Remove references from both fixed selections and exclusions before deleting a list.
 
-Use UUID arrays for `tags_all` (every tag required), `tags_any` (one or more required) and `tags_none` (any match disqualifies). Each tag may appear once across the groups. Empty groups impose no condition. All three groups, the list selection and the optional `focus: true` (starred only) must pass. For a single required tag use `tags_all` with one ID. Planner migrates existing views automatically on startup, retaining their original lists and required tag.
+Use UUID arrays for `tags_all` (every tag required), `tags_any` (one or more required) and `tags_none` (any match disqualifies). Each tag may appear once across the groups. Empty groups impose no condition. All three groups and the list selection must pass. For a single required tag use `tags_all` with one ID.
+
+Set `focus_on_open` to `"on"`, `"off"` or `"keep"`. This controls the Focus switch when someone selects the view. `create_view` defaults to `"keep"`. `update_view` requires an explicit value, so copy it from the current definition to preserve it. Existing starred-only views become `"on"` and other views become `"keep"`.
 
 To save **Quick wins**, call `planner call create_view '{"name":"Quick wins","all_lists":true,"max_estimate_minutes":10}'`. Saved views accept the same [estimate conditions](queries.md#find-tasks-by-estimated-effort) as custom filters.
 
@@ -295,6 +299,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 18 replaces `view: "Focus"` with `starred: true` in queries and top-level `focus: true` in display requests. Saved views use `focus_on_open`. Custom display filters no longer accept `focus`.
 - Catalog version 17 aligns agenda completion with the Day checkboxes. A finished session counts as done independently of sibling sessions and the untimed routine. Session and Day entry commands remain separate.
 - Catalog version 16 adds `has_time_slot` to saved views and custom display filters. Update the server, reload browser tabs and install the matching APK for sync protocol 8 and display version 5.
 - Catalog version 15 adds `has_time_slot` to `query_view` and `show_on_device`. Reload browser tabs and update the APK after the server upgrade to use display requests and selection sharing.

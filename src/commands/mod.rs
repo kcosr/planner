@@ -311,9 +311,9 @@ commands! {
     write catalog::attach_tag(catalog::Label) => "Add a tag to one task or event. Does not change list membership.";
     write catalog::detach_tag(catalog::Label) => "Remove a tag from one task or event without deleting either record.";
     delete catalog::delete_tag(Edit) => "Remove a tag and detach it from all items. Update any saved view that filters by it first.";
-    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Combine tags, starred-only focus and conditions that stay current: due_within_days, overdue, no_upcoming, untagged, recurring, has_time_slot and task estimate filters.";
+    write catalog::create_view(catalog::CreateView) => "Save a uniquely named view with explicit lists or all_lists and optional exclude_lists. The name may match a list. Use focus_on_open to keep, turn on or turn off Focus. Combine tags with due_within_days, overdue, no_upcoming, untagged, recurring, has_time_slot and task estimate filters.";
     write catalog::rename_view(catalog::Rename) => "Rename a saved view without changing the lists or filters it displays.";
-    write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply lists or all_lists. Omitted tag groups, exclusions, focus and conditions clear. Tasks and events keep their original lists.";
+    write catalog::update_view(catalog::UpdateView) => "Replace the complete saved filter. Supply focus_on_open and either lists or all_lists. Omitted tag groups, exclusions and conditions clear. Tasks and events keep their original lists.";
     delete catalog::delete_view(Edit) => "Delete a saved view without changing any underlying records.";
     write tasks::create_task(tasks::CreateTask) => "Create a task in one home list. Optionally supply a new ID, notes, URL, tags, checklist, effort estimate, deadline, deadline repeat or first session. Extra actions need their own permissions.";
     write tasks::update_task(tasks::TextEdit) => "Change the task title, full notes, URL or effort estimate. Omitted fields stay intact. Placement, list, deadline, checklist and completion use separate tools.";

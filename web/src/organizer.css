@@ -65,6 +65,78 @@
   color: var(--accent);
   background: var(--sel);
 }
+/* Focus is independent of the badges that wrap together on phones. */
+.focusToggle {
+  color: var(--sub);
+  flex: none;
+  min-width: 35px;
+  min-height: 35px;
+  padding: 6px 8px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.focusToggle[aria-pressed='true'],
+.focusToggle[aria-pressed='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--star) 17%, var(--paper));
+  color: var(--star);
+}
+.focusToggle svg.lucide-x {
+  width: 14px;
+  height: 14px;
+}
+@container layout (max-width: 760px) {
+  .topbar .focusToggle {
+    width: 35px;
+    padding: 5px;
+  }
+  .focusToggle svg.lucide {
+    width: 19px;
+    height: 19px;
+  }
+}
+@container layout (761px <= width <= 1000px) {
+  .topbar:has(.activeFilters) .focusToggle :is(span, .lucide-x) {
+    display: none;
+  }
+}
+.focusSwitch {
+  width: 100%;
+  text-align: left;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px;
+  font-size: var(--nav-size);
+  font-weight: 600;
+}
+.focusSwitch small {
+  display: block;
+  font-size: 12px;
+}
+.focusSwitch .track {
+  width: 35px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--quiet);
+  flex: none;
+}
+.focusSwitch .track::after {
+  display: block;
+  content: '';
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.focusSwitch[aria-checked='true'] .track {
+  background: var(--accent);
+}
+.focusSwitch[aria-checked='true'] .track::after {
+  margin-left: auto;
+}
+.focusSwitch[aria-checked='true'] svg {
+  color: var(--star);
+}
 .activeFilters {
   display: flex;
   align-items: center;
@@ -158,6 +230,25 @@
     padding: 4px 4px 0;
   }
 }
+/* Preserve the label and clear action in the tightest single-row layouts. */
+@container layout (max-width: 342px) or (401px <= width <= 476px) {
+  .topbar:has(.syncControl) .activeFilters > :only-child button,
+  .topbar:has(.syncControl) .activeFilters > button:only-child {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+}
+@container layout (max-width: 342px) {
+  .topbar:has(.syncControl) .activeFilters > button:only-child .lucide-layers {
+    display: none;
+  }
+}
+@container layout (401px <= width <= 476px) {
+  .toolbar.topbar:has(.syncControl):has(.headerAdd) {
+    padding-inline: 3px;
+    gap: 0;
+  }
+}
 @container layout (max-width: 400px) {
   /* Even one badge needs the second row beside Android Calendar controls. */
   .topbar:has(.syncControl):has(.headerAdd):has(.activeFilters) {
@@ -174,7 +265,7 @@ button.globalFind svg.lucide {
   height: 15px;
 }
 #library .browserPane .contextShelf {
-  border-top: 0;
+  margin-top: 4px;
 }
 #library .browserPane .quick {
   padding: 10px 0;

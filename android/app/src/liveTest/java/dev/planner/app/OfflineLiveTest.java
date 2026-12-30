@@ -180,8 +180,8 @@ public final class OfflineLiveTest {
         var inbox = only(phone.snapshot(), "lists");
         var agent = PlannerApi.admin(origin, phone.identity, "/api/agents", new JSONObject().put("name", "Guide")
                 .put("preset", "custom").put("tools", new JSONArray().put("show_on_device").put("list_lists")));
-        var filter = new JSONObject().put("lists", new JSONArray().put(inbox.getString("name"))).put("focus", true);
-        var args = new JSONObject().put("screen", "lists").put("filter", filter)
+        var filter = new JSONObject().put("lists", new JSONArray().put(inbox.getString("name")));
+        var args = new JSONObject().put("screen", "lists").put("filter", filter).put("focus", true)
                 .put("operation_id", UUID.randomUUID().toString());
         var command = new ProcessBuilder(System.getProperty("planner.binary"), "call", "show_on_device", args.toString());
         command.environment().put("PLANNER_URL", origin.toString());
@@ -201,7 +201,8 @@ public final class OfflineLiveTest {
                             assertEquals("lists", target.getString("screen"));
                             var resolved = target.getJSONObject("filter");
                             assertEquals(inbox.getString("id"), resolved.getJSONArray("lists").getString(0));
-                            assertTrue(resolved.getBoolean("focus"));
+                            assertTrue(target.getBoolean("focus"));
+                            assertFalse(resolved.has("focus"));
                             PlannerApi.display(origin, phone.identity, reply.put("action", "opened"));
                             events.close();
                         } catch (Exception e) { throw new AssertionError(e); }
@@ -304,7 +305,7 @@ public final class OfflineLiveTest {
 
     @Test(timeout = 60_000) public void estimateFilterSyncsAndCanBeReplacedWithBlankOnly() throws Exception {
         phone.pull();
-        assertEquals(8, phone.status.getInt("protocol"));
+        assertEquals(9, phone.status.getInt("protocol"));
         var tablet = pairTablet();
         var id = UUID.randomUUID().toString();
         phone.command("create_view", new JSONObject().put("id", id).put("name", "Effort")
@@ -314,11 +315,12 @@ public final class OfflineLiveTest {
         var range = only(tablet.snapshot(), "views");
         assertEquals(5, range.getInt("min_estimate_minutes"));
         assertEquals(15, range.getInt("max_estimate_minutes"));
-        tablet.command("update_view", new JSONObject().put("id", id)
+        tablet.command("update_view", new JSONObject().put("id", id).put("focus_on_open", "off")
                 .put("expected_revision", range.getLong("revision")).put("all_lists", true).put("no_estimate", true));
         tablet.syncOne();
         phone.pull();
         var missing = only(phone.snapshot(), "views");
+        assertEquals("off", missing.getString("focus_on_open"));
         assertTrue(missing.getBoolean("no_estimate"));
         assertTrue(missing.isNull("min_estimate_minutes"));
         assertTrue(missing.isNull("max_estimate_minutes"));

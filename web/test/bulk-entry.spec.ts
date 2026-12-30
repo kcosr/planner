@@ -78,7 +78,7 @@ test('Day entry respects the date, view tags, star and Add to top', async ({ pag
     all_lists: true,
     tags_all: [must],
     tags_any: [one, two],
-    focus: true,
+    focus_on_open: 'on',
   })
   await page.reload()
   await button(page, 'Settings').click()
@@ -368,7 +368,7 @@ test('an unchanged paste retries the original batch when the view defaults chang
     expected_revision: view.revision,
     all_lists: true,
     tags_all: [home.id],
-    focus: true,
+    focus_on_open: 'on',
   })
   await expect(listRows(page)).toHaveCount(0)
   const next = page.waitForRequest('**/api/batch')

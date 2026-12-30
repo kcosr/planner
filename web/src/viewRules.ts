@@ -80,8 +80,8 @@ export function missedCondition(i: Item, v: View, date?: number) {
 }
 /** Why an item falls outside a view, from any of its rules. */
 export function hiddenBecause(i: Item, v: View, date?: number) {
-  if (!includesList(v, i.list)) return 'it’s in ' + i.list
   if (v.focus && !i.focus) return 'it isn’t starred'
+  if (!includesList(v, i.list)) return 'it’s in ' + i.list
   const missing = v.tagsAll?.find((tag) => !i.tags.includes(tag))
   if (missing) return 'it doesn’t have #' + missing
   if (v.tagsAny?.length && !v.tagsAny.some((tag) => i.tags.includes(tag)))
@@ -127,7 +127,8 @@ export function viewSummary(v: View) {
     v.hasTimeSlot != null && (v.hasTimeSlot ? 'Has time slot' : 'No time slot'),
     estimateCondition(v),
     v.recurring && 'Recurring',
-    v.focus && 'Starred only',
+    v.focusOnOpen === 'on' && 'Focus on',
+    v.focusOnOpen === 'off' && 'Focus off',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -157,7 +158,6 @@ export function customLabel(v: View) {
     v.hasTimeSlot != null && (v.hasTimeSlot ? 'Has time slot' : 'No time slot'),
     estimateCondition(v),
     v.recurring && 'Recurring',
-    v.focus && 'Starred only',
   ].filter(Boolean)
   return rules.length ? rules[0] + (rules.length > 1 ? ' +' + (rules.length - 1) : '') : ''
 }

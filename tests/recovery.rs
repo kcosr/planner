@@ -348,11 +348,15 @@ async fn upgrade_preserves_fixed_sources_required_tags_and_pending_view_undo() {
     assert_eq!(v.lists, [home]);
     assert_eq!(v.tags_all, [tag]);
     assert!(
-        v.focus && v.tags_any.is_empty() && v.tags_none.is_empty() && v.exclude_lists.is_empty()
+        v.focus_on_open == planner::model::FocusOnOpen::On
+            && v.tags_any.is_empty()
+            && v.tags_none.is_empty()
+            && v.exclude_lists.is_empty()
     );
     assert_eq!(v.revision, 7);
     let p = snapshot.data.views.iter().find(|v| v.id == plain).unwrap();
     assert!(p.tag_ids().next().is_none());
+    assert_eq!(p.focus_on_open, planner::model::FocusOnOpen::Keep);
     let prior: String = sqlx::query_scalar("SELECT undo FROM receipts")
         .fetch_one(&mut *tx)
         .await

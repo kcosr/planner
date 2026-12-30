@@ -208,8 +208,8 @@ test('untagged and recurring narrow both kinds of item and every condition is de
     'All lists · Untagged · Overdue or due within 7 days · No upcoming plan · Recurring',
   )
   assert.equal(
-    viewSummary(everything({ dueWithin: 1, focus: true })),
-    'All lists · Due within 1 day · Starred only',
+    viewSummary(everything({ dueWithin: 1, focusOnOpen: 'on' })),
+    'All lists · Due within 1 day · Focus on',
   )
 })
 

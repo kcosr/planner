@@ -26,7 +26,7 @@ function data(): Snapshot {
         tags_all: [],
         tags_any: [],
         tags_none: [],
-        focus: false,
+        focus_on_open: 'keep',
         overdue: false,
         due_within_days: null,
         no_upcoming: false,

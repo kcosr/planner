@@ -355,7 +355,7 @@ fn delta(a: &Data, b: &Data) -> Fields {
                 v.tags_all,
                 v.tags_any,
                 v.tags_none,
-                v.focus,
+                v.focus_on_open,
                 v.overdue,
                 v.due_within_days,
                 v.no_upcoming,
