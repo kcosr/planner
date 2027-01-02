@@ -11,7 +11,7 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 
 ### Added
 
-- In **New list** or **Edit list**, choose **Exclude items from global search by default**. **Include excluded lists** brings them back for one search. Browsing and agent searches stay the same.
+- In **New list** or **Edit list**, choose **Exclude items from global search by default**. **Include excluded lists** brings them back for one search. Browsing and agent searches stay the same. [#25](https://github.com/kcosr/planner/pull/25)
 - Toggle **Focus** to see only starred tasks and appointments in any view or list. Saved views can turn Focus on, turn it off or keep your current setting when selected. Existing starred-only views turn it on. [#24](https://github.com/kcosr/planner/pull/24)
 
 - Search list destinations, calendar time zones and batch tags. Find an existing task by title or home list in one picker when planning a day or booking a session. [#20](https://github.com/kcosr/planner/pull/20)
