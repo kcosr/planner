@@ -62,7 +62,7 @@ import {
 } from './calendar'
 import { ListColorPicker, ListDot, Origin } from './listMarker'
 import { ListPicker } from './picker'
-import { matchesTaskText, type List, type SaveOutcome } from './records'
+import { matchesTaskText, type List, type ListEdit, type SaveOutcome } from './records'
 import type { SentEntry } from './attempt'
 import { doneOn } from './deadlines'
 import { instantAt } from './zoneTime'
@@ -1656,17 +1656,23 @@ export function ListDialog({
   order?: (offset: number, draft: FormDraft) => void
   atStart: boolean
   atEnd: boolean
-  save: (edit: Pick<List, 'name' | 'color' | 'keep_on_list'>, draft: FormDraft) => void
+  save: (edit: ListEdit, draft: FormDraft) => void
   close: () => void
 }) {
   const { busy, catalog } = useLibrary()
   const [value, set] = useState(previous?.name ?? '')
   const [color, setColor] = useState(previous?.color ?? '')
   const [keep, setKeep] = useState(previous?.keep_on_list ?? false)
-  const draft = useFormDraft(value, color, keep)
+  const [exclude, setExclude] = useState(previous?.exclude_from_search ?? false)
+  const draft = useFormDraft(value, color, keep, exclude)
   const name = value.trim()
   const issue = nameIssue('lists', name, catalog, previous?.id)
-  const dirty = !previous || name !== previous.name || color !== previous.color || keep !== previous.keep_on_list
+  const dirty =
+    !previous ||
+    name !== previous.name ||
+    color !== previous.color ||
+    keep !== previous.keep_on_list ||
+    exclude !== previous.exclude_from_search
   const canSave = draft.matches() || (!stale && dirty && !!name && !issue && (!color || validColor(color)))
   return (
     <Dialog title={previous ? 'Edit list' : 'New list'} close={close} locked={busy}>
@@ -1676,7 +1682,8 @@ export function ListDialog({
         className="stack"
         onSubmit={(e) => {
           e.preventDefault()
-          if (canSave && !draft.retryUnchanged()) save({ name, color, keep_on_list: keep }, draft)
+          if (canSave && !draft.retryUnchanged())
+            save({ name, color, keep_on_list: keep, exclude_from_search: exclude }, draft)
         }}
       >
         <label>
@@ -1695,9 +1702,20 @@ export function ListDialog({
             />
             Keep tasks on this list
           </label>
-          <small id="keepListHint">
-            Leaves them out of Unscheduled in Calendar. They stay here and in search, and you can still schedule
-            them.
+          <small id="keepListHint">Leaves them out of Unscheduled in Calendar. You can still schedule them.</small>
+        </div>
+        <div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={exclude}
+              onChange={(e) => setExclude(e.target.checked)}
+              aria-describedby="excludeListHint"
+            />
+            Exclude items from global search by default
+          </label>
+          <small id="excludeListHint">
+            The list name stays searchable. Choose Include excluded lists in search to find its items.
           </small>
         </div>
         {stale && <small role="alert">This list changed elsewhere. Reopen it to edit the latest version.</small>}

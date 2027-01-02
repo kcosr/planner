@@ -20,7 +20,7 @@ To open **This phone**, go to **Settings → Encrypted backup and phone settings
 
 The WebView loads the installed interface. Native code handles the connection and keeps the device credential out of JavaScript. Use plain HTTP only on a trusted network. An observer can read plan data or copy credentials. For HTTPS, use a certificate the phone trusts. See the [server guide](server.md) for network setup.
 
-**Update the server first**, then install the matching APK over the existing app. Keep your app data and pairing. Agent display requests and selection sharing require display version 6. Both sides need sync protocol 9 to share [saved Focus settings](guide.md#focus-on-starred-work). Even with one saved address, the app checks the server before sending the phone’s credential or plan. Sync pauses until verification succeeds and the protocol versions match. You can keep working offline.
+**Update the server first**, then install the matching APK over the existing app. Keep your app data and pairing. Agent display requests and selection sharing require display version 6. Both sides need sync protocol 10 to share [global search exclusions](guide.md#work-through-a-list). Even with one saved address, the app checks the server before sending the phone’s credential or plan. Sync pauses until verification succeeds and the protocol versions match. You can keep working offline.
 
 **Upgrading from the online-only app** also requires a complete first download. The phone can still deliver previously downloaded reminders while waiting for that first copy. Check both background switches in **This phone** after upgrading.
 
@@ -55,7 +55,7 @@ If a phone list keeps its tasks out of **Unscheduled** and you import it into a 
 
 Check any snoozes or dismissals that cannot carry over. Local start times stay the same in the server's calendar zone, so the actual time on your phone may change.
 
-Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. Imported items keep their creation dates. If the phone’s clock was ahead, a date still in the future becomes the time of the import. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
+Tap **Import into Planner** to queue the additions as one server transaction. Existing server items and shared settings stay in place. New lists keep their search setting. Items joined to an existing list follow that server list’s search setting. Imported items keep their creation dates. If the phone’s clock was ahead, a date still in the future becomes the time of the import. The phone keeps its editor layout, confirmations and **Add to top** preference. If the plan changes during review, reopen **Review import**. After submission, check **Sync details** for confirmation before removing either copy.
 
 The phone stores a separate copy of your plan as it was just before import. It receives no edits and sends no reminders. In **This phone**, choose **Export original phone copy** to save it separately. Use **Remove original phone copy** only when you no longer need that copy. Planner keeps one original at a time, so export and remove a previous original before importing again.
 

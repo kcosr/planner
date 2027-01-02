@@ -88,6 +88,10 @@ One active saved view or temporary filter applies across the three screens. A li
 - **No upcoming plan** looks for open tasks without current or future plans. An unfinished session that ended yesterday can satisfy both **Has time slot** and **No upcoming plan**.
 - **Due within** and **Overdue** match either deadline condition when both are enabled. The other conditions narrow the result. See [saved view conditions](docs/time.md#saved-view-conditions) and [filter interaction rules](design/interaction.md#editing-filters).
 
+### Global search
+
+[Search everywhere](design/interaction.md#global-search) looks across views and lists. In New list or Edit list, the owner can exclude the list’s contents from default results. Search can include them again until the dialog closes. List names remain searchable. Exclusions leave browsing, reminders, scheduling and agent access unchanged.
+
 ### Missed work and deadlines
 
 A deadline becomes overdue the day after it passes. A session becomes missed when it ends unfinished. A one-time untimed entry can be missed after midnight. An unchecked repeating Day entry stays on its original date and never joins Missed. Nothing rolls forward automatically.

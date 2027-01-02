@@ -26,6 +26,7 @@ import {
   localFilter,
   type Confirmation,
   type List,
+  type ListEdit,
   type RawFilter,
   type SaveOptions,
 } from './records'
@@ -729,7 +730,7 @@ function Workspace({ mobile, zone, notice }: { mobile: boolean; zone: string; no
     if (i && activeList && activeList !== i.list) selectSource()
     if (p || main !== 'Day') show(p?.day ?? today, p?.start)
   }
-  function listChange(edited: Pick<List, 'name' | 'color' | 'keep_on_list'>, draft: FormDraft) {
+  function listChange(edited: ListEdit, draft: FormDraft) {
     if (staleList) return
     const value = edited.name
     const was = original?.name

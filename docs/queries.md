@@ -103,6 +103,8 @@ planner call get_day_list '{"date":"last_week","recurring":true,"status":"comple
 
 ## Narrow the result
 
+List rows report `exclude_from_search`. This setting affects only the default results in **Search everywhere**. Agent, HTTP and CLI queries still cover all granted lists and items unless the caller narrows the query.
+
 Use `text` for case-insensitive, Unicode-normalized word matching. All words must match. `search` includes titles, notes, checklist steps, URLs, labels, dates, visible scheduling information and alert text. A saved view can match a list or tag named in its rules, including exclusions, when the caller can read that label. It groups by `kind` by default. Use `kinds` to select any of `list`, `tag`, `view`, `task`, `day_entry`, `session`, `event`, `reminder` and `completion`. Search includes completion history only when `kinds` asks for it. Structured planning filters limit results to matching planning records. The three metadata collections accept `text`, `limit` and `cursor`.
 
 | Filter | Meaning |

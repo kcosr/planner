@@ -305,7 +305,7 @@ public final class OfflineLiveTest {
 
     @Test(timeout = 60_000) public void estimateFilterSyncsAndCanBeReplacedWithBlankOnly() throws Exception {
         phone.pull();
-        assertEquals(9, phone.status.getInt("protocol"));
+        assertEquals(10, phone.status.getInt("protocol"));
         var tablet = pairTablet();
         var id = UUID.randomUUID().toString();
         phone.command("create_view", new JSONObject().put("id", id).put("name", "Effort")

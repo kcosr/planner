@@ -2,7 +2,7 @@
 
 [Product design](../DESIGN.md) · [Views and queries](#views-search-and-queries) · [Show a view on connected devices](#show-a-view-on-connected-devices) · [Tool contracts](#published-tool-contracts) · [Tool matrix](#tool-matrix) · [Device pairing](../DESIGN.md#device-pairing-and-lan-access)
 
-**Agent contract · 29 December 2026.** Planner exposes 86 tools in catalog version 18 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
+**Agent contract · 1 January 2027.** Planner exposes 87 tools in catalog version 19 via stateless Streamable HTTP at `/mcp`. Use [query examples](../docs/queries.md), [write examples](../docs/commands.md) and `planner schema` for complete input and output schemas. The CLI and HTTP API share these names, rules and results.
 
 ## Required permission model
 
@@ -14,7 +14,7 @@
 
 ## Views, search and queries
 
-**Required coverage.** An authorized agent can discover what exists, open any planning view and inspect all its data without a running UI. Reuse the same server operations for the UI, HTTP API, CLI and MCP. Reading a view must leave the owner's selected view and filters untouched.
+**Required coverage.** An authorized agent can discover what exists, open any planning view and inspect all its data without a running UI. Reuse the same server operations for the UI, HTTP API, CLI and MCP. Reading a view must leave the owner's selected view and filters untouched. A list’s `exclude_from_search` flag applies only to the global search dialog. Agent queries, including `search`, retain full access within their grants.
 
 | Agent question | Required behavior with proposed tool names |
 | --- | --- |
@@ -104,7 +104,7 @@ The read/write preset includes the read column. **Custom** can select tools from
 | Area | Read-only tools | Additional read/write tools |
 | --- | --- | --- |
 | Discovery and planning suggestions | `search`, `list_tasks` with deadline filters, `query_view` using `agenda`, `overdue` or `missed` | Use the specific action for the result below. |
-| Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `set_list_color`, `set_list_keep_on_list`, `reorder_list`, `move_task_to_list`, `reorder_task`, `set_keep_on_list` |
+| Lists and backlog | `list_lists`, `get_list`, `list_tasks` with list, completion, tag or unscheduled filters | `create_list`, `rename_list`, `set_list_color`, `set_list_keep_on_list`, `set_list_exclude_from_search`, `reorder_list`, `move_task_to_list`, `reorder_task`, `set_keep_on_list` |
 | Tasks and deadlines | `get_task` with its home list, optional estimate, due date and permitted placements, `list_completions` | `create_task`, `update_task`, `append_note`, `complete_task`, `reopen_task`, `set_due_date`, `clear_due_date`, `update_completion`, `duplicate_task`. Use `create_tasks` and `update_tasks` for a group. |
 | Checklists | `get_task` and `list_tasks` with every step. `checklist_progress` on tasks and their placements | `create_step`, `rename_step`, `complete_step`, `reopen_step`, `reorder_step`. `create_task` with a nonempty `checklist` also needs `create_step`. |
 | Untimed Day lists | `get_day_list` for a date or range, `get_day_entry` for a plan or occurrence | `add_to_day_list`, `move_day_entry`, `move_day_entries`, `reorder_day_entry`, `remove_from_day_list`, `finish_day_entry`, `reopen_day_entry`, `defer_plan` |

@@ -64,7 +64,7 @@ Before upgrading, back up with the running version, check the backup and stop th
 
 Startup migrates saved views and Undo records to storage format 13. Starred-only views turn on Focus when selected. Other views keep the current setting. Display requests and selection sharing require display version 6.
 
-The server and Android app use sync protocol 9 for saved Focus settings. After the server upgrade, reload open browser tabs and install the matching [Android APK](android.md#pair-your-phone). Keep the pre-upgrade backup. Older servers cannot read the new view fields or accept the updated sync protocol.
+The server and Android app use sync protocol 10 for per-list global search exclusions. After the server upgrade, reload open browser tabs and install the matching [Android APK](android.md#pair-your-phone). Keep the pre-upgrade backup. Older servers cannot read the new view fields or accept the updated sync protocol. Even a protocol 9 server using format 13 can reject list records saved by this version with exclusions off. Check database compatibility before reverting the executable.
 
 The backup is a consistent SQLite snapshot taken with `VACUUM INTO`, even while the service is running. Use fresh destination filenames. Restore from a Planner backup into a new file, never directly over a running server. Stop the old instance before switching the service to the new path. Restore checks the database, migrates it, changes the database epoch, invalidates previously issued codes and revokes existing device and agent credentials. It preserves tasks, placements, history and shared preferences. Pair devices again and issue fresh credentials only for agents you still need.
 

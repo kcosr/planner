@@ -39,6 +39,15 @@ pub(super) struct ListKeep {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ListSearch {
+    id: Uuid,
+    expected_revision: i64,
+    /// True omits this list's contents by default. False includes them.
+    exclude_from_search: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Position {
     pub id: Uuid,
     pub expected_revision: i64,
@@ -230,6 +239,26 @@ pub(super) fn set_list_keep_on_list(a: ListKeep, data: &mut Data, ctx: &Context)
     check_revision(list.revision, a.expected_revision)?;
     let revision = changed(list.revision, list.keep_on_list != a.keep_on_list, ctx);
     list.keep_on_list = a.keep_on_list;
+    Ok(Change::row(a.id, Kind::List, revision))
+}
+
+pub(super) fn set_list_exclude_from_search(
+    a: ListSearch,
+    data: &mut Data,
+    ctx: &Context,
+) -> Result<Change> {
+    let list = data
+        .lists
+        .iter_mut()
+        .find(|l| l.id == a.id)
+        .ok_or_else(not_found)?;
+    check_revision(list.revision, a.expected_revision)?;
+    let revision = changed(
+        list.revision,
+        list.exclude_from_search != a.exclude_from_search,
+        ctx,
+    );
+    list.exclude_from_search = a.exclude_from_search;
     Ok(Change::row(a.id, Kind::List, revision))
 }
 

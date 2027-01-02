@@ -28,7 +28,7 @@ These are the interaction rules for the browser and the bundled Android interfac
 
 **Sidebar controls.** Keep Settings and the other footer controls fixed while the sidebar scrolls. In Calendar, start **Unscheduled** collapsed and remember its open state locally per pairing. Keep the count and **+** available when collapsed. Count open tasks without plans in the current view and list selection, leaving out those kept on their list. When only kept tasks remain, say how many. Render the first 10 in list order when expanded and another 10 with each **Show more** until all are accessible.
 
-**Keep on list.** Let a task or a whole list stay out of Calendar’s **Unscheduled** section without a plan. Change only that section and its count. Keep the task in Lists, including its **Unscheduled** shortcut, search, saved views and overdue counts, and let it be scheduled freely. Offer the task action in **⋯**, the command palette and under **More options** in the editor, and the list setting in **Edit list**. Offer the action only where it has an effect. Show **Kept on list** in place of **Unscheduled** on the row. Moving a task never changes its own setting.
+**Keep on list.** Let a task or a whole list stay out of Calendar’s **Unscheduled** section without a plan. Change only that section and its count. Keep the task in Lists, including its **Unscheduled** shortcut, saved views and overdue counts, and let it be scheduled freely. Leave search settings alone. Offer the task action in **⋯**, the command palette and under **More options** in the editor, and the list setting in **Edit list**. Offer the action only where it has an effect. Show **Kept on list** in place of **Unscheduled** on the row. Moving a task never changes its own setting.
 
 ## Lists and Day
 
@@ -152,7 +152,7 @@ The pane choice and empty-hour compression are independent per-device settings. 
 
 **Header.** On phones, use one sidebar button in the toolbar and show the active tab in the bottom navigation. Keep the sidebar highlights and header badges in sync. Show layers for a saved view and sliders for a custom filter. Give both an accent background. Tapping the custom summary reopens the editor. Show the list’s own dot and a neutral background for a list. Each **×** clears just its own filter. Saving a task never turns on its list as a filter. When a task moves outside the selected list, keep that filter and name it in the notice. With no filters, show neither badge. Preserve the controls for long or identical names and give both badges a shared row on narrow phones.
 
-**Visibility.** Editing an item out of a view keeps the filter and explains where the item went. Global search and reminder links can open hidden items directly. Overlap checks, available time and reminder delivery always use the full schedule.
+**Visibility.** Editing an item out of a view keeps the filter and explains where the item went. Global search and reminder links can open items outside the active view directly. Overlap checks, available time and reminder delivery always use the full schedule.
 
 **List colors.** In **New list** and **Edit list**, offer a color picker, a hex field and **Automatic**. Automatic uses the list name to choose a marker from the current theme. A chosen color belongs to the list across renames, themes and devices. Apply it to list dots wherever they appear, keeping task, appointment and status styles independent. Save the name and color together with one Undo.
 
@@ -171,6 +171,10 @@ The pane choice and empty-hour compression are independent per-device settings. 
 ### Global search
 
 Make search accessible from every main view using ⌘K, Ctrl+K or a touch control. Search scheduled and unscheduled tasks, lists, tags, Day list entries, work sessions, appointments and meetings across contexts. Distinguish a task result that opens its home list from a session result that jumps to its date and time. Support keyboard selection and direct navigation.
+
+Offer **Exclude items from global search by default** in **New list** and **Edit list**, off for new lists. Save and undo it with the other list fields. Follow list IDs across renames and use the current home list after a move. Omit task results including checklist matches, Day entries, sessions, appointments and reminder results before counting or paging. Keep list names, tags, views and commands available, including commands for a focused row.
+
+When any current list is excluded, offer **Include excluded lists** even with no results. Toggling keeps the query and category, focuses the input and starts at the first match. Closing search clears the override. Leave list and Day filters, schedules, notification delivery and agent tools unchanged.
 
 ## Keyboard shortcuts
 

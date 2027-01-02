@@ -303,6 +303,7 @@ commands! {
     write catalog::create_list(catalog::CreateName) => "Create a home list with a unique list name. A saved view can share the name. Optionally supply a new UUID.";
     write catalog::rename_list(catalog::Rename) => "Rename a list while preserving its tasks, events, saved views and placements.";
     write catalog::set_list_color(catalog::ListColor) => "Choose the list marker color across devices or restore the automatic theme color. Keeps the list name and order.";
+    write catalog::set_list_exclude_from_search(catalog::ListSearch) => "Set whether Search everywhere omits this list's contents by default in the owner's UI. List browsing and agent search are unaffected.";
     write catalog::set_list_keep_on_list(catalog::ListKeep) => "Leave every task in a list out of Calendar's Unscheduled section and count, or show them there again. Nothing else changes. Use set_keep_on_list for one task.";
     write catalog::reorder_list(catalog::Position) => "Move a list immediately before or after a neighbor, or to the end.";
     delete catalog::delete_list(Edit) => "Delete an empty list. Move its tasks and events out first and remove it from saved views. Keeps at least one list.";

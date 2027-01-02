@@ -224,7 +224,7 @@ A list owns tasks and events. A saved view selects items from one or more lists.
 
 | Object | Create | Change | Delete |
 | --- | --- | --- | --- |
-| List | `create_list` with `name` | `rename_list` with `name`, `set_list_color` with `color`, `set_list_keep_on_list` with `keep_on_list`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
+| List | `create_list` with `name` | `rename_list` with `name`, `set_list_color` with `color`, `set_list_keep_on_list` with `keep_on_list`, `set_list_exclude_from_search` with `exclude_from_search`, or `reorder_list` with `before` or `after` | `delete_list` requires an empty list with no saved view references. Keep at least one list. |
 | Saved view | `create_view` with `name`, a list selection and optional tag groups, Focus setting and conditions | `rename_view` changes the name alone. `update_view` replaces the entire filter. Omitted optional filters clear. | `delete_view` removes the saved filter. Its lists and tasks remain. |
 | Tag | `create_tag` with `name`, without the leading # | `rename_tag` with `name`. Use `attach_tag` or `detach_tag` on the task or event ID with `tag_id`. | `delete_tag` detaches the label everywhere. Update any saved views using this tag first. |
 
@@ -299,6 +299,7 @@ To add steps with a new task, pass `checklist` to `create_task`. This needs `cre
 
 ## Choose the target carefully
 
+- Catalog version 19 adds `set_list_exclude_from_search` as a separate write permission. Set `"exclude_from_search": true` to omit the list’s items by default in **Search everywhere**. Set it to `false` to restore them. Agent queries are unchanged.
 - Catalog version 18 replaces `view: "Focus"` with `starred: true` in queries and top-level `focus: true` in display requests. Saved views use `focus_on_open`. Custom display filters no longer accept `focus`.
 - Catalog version 17 aligns agenda completion with the Day checkboxes. A finished session counts as done independently of sibling sessions and the untimed routine. Session and Day entry commands remain separate.
 - Catalog version 16 adds `has_time_slot` to saved views and custom display filters. Update the server, reload browser tabs and install the matching APK for sync protocol 8 and display version 5.

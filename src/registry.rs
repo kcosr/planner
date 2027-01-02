@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-pub const CATALOG_VERSION: u32 = 18;
+pub const CATALOG_VERSION: u32 = 19;
 
 mod context;
 pub use context::{Context, forbidden, input, output};

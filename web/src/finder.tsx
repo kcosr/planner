@@ -15,7 +15,7 @@ import {
 import { Dialog } from './app/ui'
 import { foldText, nameKey } from './catalogNames'
 import { usePreferences } from './preferences'
-import { useAlarms } from './store'
+import { useAlarms, useLibrary } from './store'
 import {
   iso,
   occurrences,
@@ -40,7 +40,15 @@ import { tabs, tagNames, todaysEntry, type Destination, type Organize } from './
 import { dayBlockReason } from './reschedule'
 import { excludesTag, matches, viewLists, viewSummary } from './viewRules'
 
-type Hit = { text: string; kind: string; hint: string; icon: ReactNode; action: () => void; keywords?: string }
+type Hit = {
+  text: string
+  kind: string
+  hint: string
+  icon: ReactNode
+  action: () => void
+  keywords?: string
+  excluded?: boolean
+}
 const pageSize = 50
 const kinds = ['Go to', 'Commands', 'Views', 'Lists', 'Tags', 'Tasks', 'Calendar', 'Reminders']
 function indexHit(hit: Hit) {
@@ -121,6 +129,9 @@ export function Finder({
   const [q, query] = useState('')
   const [cursor, hover] = useState(0)
   const [kind, select] = useState('All')
+  const { lists } = useLibrary().catalog
+  const excluded = useMemo(() => new Set(lists.filter((l) => l.exclude_from_search).map((l) => l.name)), [lists])
+  const [includeExcluded, setIncludeExcluded] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const alarms = useAlarms()
   const keptLists = useKeptLists()
@@ -155,6 +166,7 @@ export function Finder({
       ['shortcuts', 'Keyboard shortcuts'],
       ['fields', 'Customize task editor'],
     ]
+    // Keep navigation and focused-row commands available for every list.
     const byId = new Map(o.items.map((i) => [i.id, i]))
     const included = new Set(viewLists(o.active, o.lists))
     const counts = new Map<string, number>()
@@ -293,6 +305,7 @@ export function Finder({
         .map((i) => ({
           text: i.title,
           kind: 'Tasks',
+          excluded: excluded.has(i.list),
           hint:
             i.list +
             ' · ' +
@@ -310,6 +323,7 @@ export function Finder({
         .map(({ i, p }) => ({
           text: i.title,
           kind: 'Calendar',
+          excluded: excluded.has(i.list),
           hint: [
             i.list,
             when(p.day),
@@ -339,6 +353,7 @@ export function Finder({
               {
                 text: i.title,
                 kind: 'Reminders',
+                excluded: excluded.has(i.list),
                 hint: a.body + ' · ' + format.format(a.at),
                 keywords: keywords(i),
                 icon: <Clock3 />,
@@ -389,6 +404,7 @@ export function Finder({
     settings.zone,
     alarms,
     keptLists,
+    excluded,
     showKeys,
     date,
     dateText,
@@ -404,6 +420,7 @@ export function Finder({
   const rows = useMemo(() => {
     const groups = new Map(kinds.map((k) => [k, [] as { hit: Hit; score: number }[]]))
     for (const entry of index) {
+      if (entry.hit.excluded && !includeExcluded) continue
       if (kind !== 'All' && kind !== entry.hit.kind) continue
       const score = filterWeight(entry, terms)
       if (score) groups.get(entry.hit.kind)!.push({ hit: entry.hit, score })
@@ -413,7 +430,7 @@ export function Finder({
       .map((hits) => hits.sort((a, b) => b.score - a.score))
       .sort((a, b) => b[0]!.score - a[0]!.score)
       .flatMap((hits) => hits.map(({ hit }) => ({ hit, count: hits.length })))
-  }, [index, kind, terms])
+  }, [index, kind, terms, includeExcluded])
   // Home, End and the arrows address the full set. Mount one page at a time.
   const active = Math.max(0, Math.min(cursor, rows.length - 1))
   const first = active - (active % pageSize)
@@ -433,7 +450,7 @@ export function Finder({
   }, [])
   useEffect(() => {
     document.getElementById('result' + active)?.scrollIntoView({ block: 'nearest' })
-  }, [active, kind, q])
+  }, [active, kind, q, includeExcluded])
   return (
     <Dialog title="Search everywhere" close={close} dismissOnBackdrop>
       <div className="stack finder">
@@ -484,6 +501,19 @@ export function Finder({
             </button>
           ))}
         </div>
+        {excluded.size > 0 && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={includeExcluded}
+              onChange={(e) => {
+                setIncludeExcluded(e.target.checked)
+                openPage(0)
+              }}
+            />
+            Include excluded lists
+          </label>
+        )}
         <div id="searchHits" role="listbox" className="hits">
           {[...sections].map(([k, { count, hits }]) => (
             <section key={k} aria-label={k} role="group">

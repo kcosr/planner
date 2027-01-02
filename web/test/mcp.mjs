@@ -28,14 +28,14 @@ function cli(args, token, input) {
 }
 
 const catalog = cli(['schema'])
-assert.equal(catalog.version, 18)
+assert.equal(catalog.version, 19)
 const names = (test) => catalog.tools.filter(test).map((t) => t.name)
 const reads = names((t) => t.kind === 'read')
 const writes = names((t) => t.kind === 'read' || t.kind === 'write')
 const deletes = names((t) => t.kind === 'delete')
 const display = names((t) => t.kind === 'display')
 const all = names(() => true)
-assert.equal(all.length, 86)
+assert.equal(all.length, 87)
 assert.equal(new Set(all).size, all.length)
 assert.deepEqual(display, ['show_on_device'])
 assert.deepEqual(
@@ -438,7 +438,7 @@ async function checkEstimates(planner, reader) {
   assert.deepEqual(await estimates({ no_estimate: true }), [undefined, undefined])
 }
 
-async function checkBrowser({ call }, { brief }) {
+async function checkBrowser({ call }, { brief, atlas }, { write }) {
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ timezoneId: 'UTC', viewport: { width: 1440, height: 960 } })
@@ -480,6 +480,20 @@ async function checkBrowser({ call }, { brief }) {
       await expect(page.locator('#searchHits [role=option]')).toHaveCount(matches.length)
       await expect(page.locator('#searchHits [role=option]')).toContainText(matches.map((r) => r.title))
     }
+    // Excluding Atlas in the open Finder leaves ordinary MCP reads intact.
+    const setSearch = async (exclude_from_search) =>
+      write('set_list_exclude_from_search', {
+        ...edit(await call('get_list', { id: atlas.id })),
+        exclude_from_search,
+      })
+    await setSearch(true)
+    await expect(page.getByRole('checkbox', { name: 'Include excluded lists' })).toBeVisible()
+    await expect(page.locator('#searchHits [role=option]')).toHaveCount(0)
+    assert.deepEqual(ids(await call('search', { ...launch, kinds: [...launch.kinds, 'day_entry'] })), ids(hits))
+    assert.equal((await call('get_list', { id: atlas.id })).exclude_from_search, true)
+    assert.equal((await call('get_task', { id: brief.id })).id, brief.id)
+    assert.deepEqual(ids(await call('query_view', { view: 'Work', status: 'open' })), ids(work))
+    await setSearch(false)
     await page.keyboard.press('Escape')
     await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Day' }).click()
     await expect(page.locator('.activeView')).toHaveText('Work')
@@ -1022,7 +1036,7 @@ async function checkDelete(agent, { work, atlas, brief, home }) {
   await call('get_list', { id: scratch.id }, 'not_found')
   await call('get_view', { id: scope.id }, 'not_found')
   assert.ok((await write('delete_view', edit(work))).removed)
-  await write('delete_list', edit(atlas), 'conflict')
+  await write('delete_list', edit(await call('get_list', { id: atlas.id })), 'conflict')
   await unavailable('delete_task', { ...edit(detail), operation_id: randomUUID() })
   assert.deepEqual(await call('get_task', { id: brief.id }), detail)
   const second = await write('create_task', { list_id: home.id, title: detail.title })
@@ -1407,7 +1421,7 @@ async function run() {
   await checkDisplay(planner, reader, week)
   // A timed session replaces its own untimed row in Day, but not in storage.
   const hidden = await planner.write('add_to_day_list', { task_id: week.brief.id, day: wednesday })
-  await checkBrowser(reader, week)
+  await checkBrowser(reader, week, planner)
   await planner.write('remove_from_day_list', edit(hidden))
   const booked = await checkLifecycle(planner, week)
   await checkPermissions(planner, week, booked)

@@ -339,6 +339,7 @@ fn delta(a: &Data, b: &Data) -> Fields {
         ("name".into(), json!(l.name)),
         ("color".into(), json!(l.color)),
         ("keep_on_list".into(), json!(l.keep_on_list)),
+        ("exclude_from_search".into(), json!(l.exclude_from_search)),
         ("order".into(), json!(l.order))
     ]));
     compare!(tags, |_, t: &Tag| BTreeMap::from([(

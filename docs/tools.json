@@ -455,6 +455,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -1932,6 +1938,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -2562,6 +2574,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -4042,6 +4060,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -4672,6 +4696,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -6152,6 +6182,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -7117,6 +7153,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -8597,6 +8639,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -9562,6 +9610,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -10986,6 +11040,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -12466,6 +12526,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -13431,6 +13497,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -14911,6 +14983,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -15876,6 +15954,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -17356,6 +17440,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -18321,6 +18411,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -19801,6 +19897,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -20766,6 +20868,12 @@
                 "format": "int32",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
                   "null"
                 ]
               },
@@ -22200,6 +22308,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -23624,6 +23738,12 @@
                   "null"
                 ]
               },
+              "exclude_from_search": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
               "excluded": {
                 "items": {
                   "$ref": "#/$defs/Kind"
@@ -25041,6 +25161,277 @@
       },
       "kind": "write",
       "name": "set_list_color",
+      "output_schema": {
+        "$defs": {
+          "Error": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "details": true,
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "Kind": {
+            "enum": [
+              "list",
+              "tag",
+              "view",
+              "task",
+              "event",
+              "day_entry",
+              "session",
+              "event_time",
+              "step"
+            ],
+            "type": "string"
+          },
+          "Overlap": {
+            "properties": {
+              "day": {
+                "format": "date",
+                "type": "string"
+              },
+              "item_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "plan_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "start": {
+                "description": "Local start as HH:MM.",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item_id",
+              "plan_id",
+              "day",
+              "start",
+              "minutes",
+              "title"
+            ],
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "description": "A compact receipt. Follow the IDs with authorized queries for the full record.",
+            "properties": {
+              "alarm_id": {
+                "description": "Trigger affected by dismiss_reminder or snooze_reminder.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "alarm_revision": {
+                "description": "Revision of the reminder after the override.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "completion_id": {
+                "description": "The affected entry in a repeating task's history.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "day": {
+                "description": "Civil date of a placement in the Planner zone.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "due": {
+                "description": "Deadline after setting it, completing or reopening a repeating task, or correcting its history.",
+                "format": "date",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "description": "Stable ID of the affected item, placement, checklist step, list, tag or saved view.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "item_id": {
+                "description": "Task or event behind a placement or checklist step, or the edited task/event itself.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_revision": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "$ref": "#/$defs/Kind"
+              },
+              "minutes": {
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "overlaps": {
+                "description": "Overlaps on the requested day, or on the day of each copied session. Null when unrelated or without access to both kinds of commitment.",
+                "items": {
+                  "$ref": "#/$defs/Overlap"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "plan_id": {
+                "description": "For placements, the ID of the resulting single plan or series.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "removed": {
+                "description": "True only if the row referenced by id was removed.",
+                "type": "boolean"
+              },
+              "revision": {
+                "description": "Revision of this row after the write, or its last revision if removed.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "series_id": {
+                "description": "Original repeat plan, including after a single occurrence or future split.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "series_removed": {
+                "description": "True if the original plan no longer exists.",
+                "type": "boolean"
+              },
+              "series_revision": {
+                "description": "Revision to use next on that original plan, null if it was retired.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "snoozed_until": {
+                "description": "New snooze time in UTC milliseconds, if set.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "description": "Local start as HH:MM. An untimed Day list entry has no start.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "revision",
+              "removed",
+              "series_removed"
+            ],
+            "title": "Change",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/Error"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Failure",
+            "type": "object"
+          }
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "description": "Set whether Search everywhere omits this list's contents by default in the owner's UI. List browsing and agent search are unaffected.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "exclude_from_search": {
+            "description": "True omits this list's contents by default. False includes them.",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "operation_id": {
+            "description": "A new UUID for this change. Reuse the same ID and input to safely retry.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "expected_revision",
+          "exclude_from_search",
+          "operation_id"
+        ],
+        "title": "ListSearch",
+        "type": "object"
+      },
+      "kind": "write",
+      "name": "set_list_exclude_from_search",
       "output_schema": {
         "$defs": {
           "Error": {
@@ -45325,5 +45716,5 @@
       }
     }
   ],
-  "version": 18
+  "version": 19
 }
