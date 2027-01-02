@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 pub use crate::time::{Completion, DueRepeat};
 
-// Protocol 9 stores the Focus setting applied when opening a saved view.
-pub(crate) const SYNC_PROTOCOL: i64 = 9;
+// Protocol 10 includes shared list exclusions for the global search dialog.
+pub(crate) const SYNC_PROTOCOL: i64 = 10;
 
 // A version mismatch uses the same settlement path as a format change.
 // Either side can have an outstanding delivery from before the upgrade.
@@ -39,6 +39,8 @@ record!(List {
     #[serde(default)]pub color:String,
     /// Leave every task here out of Calendar's Unscheduled section.
     #[serde(default)]pub keep_on_list:bool,
+    /// Omit this list's contents by default in the global search dialog.
+    #[serde(default)]pub exclude_from_search:bool,
 });
 impl List {
     pub(crate) fn validate_color(color: &str) -> Result<()> {

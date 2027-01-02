@@ -19,7 +19,8 @@ import { customLabel, openTasksOnly } from './viewRules.ts'
 
 type Entity = { id: string; revision: number }
 type Label = Entity & { name: string }
-export type List = Label & { order: number; color: string; keep_on_list: boolean }
+export type List = Label & { order: number; color: string; keep_on_list: boolean; exclude_from_search: boolean }
+export type ListEdit = Pick<List, 'name' | 'color' | 'keep_on_list' | 'exclude_from_search'>
 type RawView = Label & RawFilter & { focus_on_open: NonNullable<View['focusOnOpen']> }
 export type RawFilter = {
   lists: string[]
@@ -134,7 +135,7 @@ export type SaveOptions = {
     occurrence?: number
   }
   series?: { id: string; day: number; scope: 'once' | 'future' | 'all'; change?: Plan; exceptionId?: string }[]
-  editList?: Pick<List, 'id' | 'name' | 'color' | 'keep_on_list'>
+  editList?: ListEdit & { id: string }
   allowLate?: boolean
   /** Finish this work only while the alert that offered it still stands. */
   alert?: { id: string; at: number }
@@ -350,6 +351,7 @@ function diff(state: Snapshot, lib: Library, options: SaveOptions): Edit[] {
       id: prior?.id ?? edit?.id ?? uid(),
       color: edit?.color ?? prior?.color ?? '',
       keep_on_list: edit?.keep_on_list ?? prior?.keep_on_list ?? false,
+      exclude_from_search: edit?.exclude_from_search ?? prior?.exclude_from_search ?? false,
       revision: prior?.revision ?? 0,
       order: prior?.order ?? 0,
     }
@@ -666,6 +668,8 @@ export function commandsFor(
         if ((before?.color ?? '') !== after.color) add('set_list_color', { ...ref, color: after.color })
         if ((before?.keep_on_list ?? false) !== after.keep_on_list)
           add('set_list_keep_on_list', { ...ref, keep_on_list: after.keep_on_list })
+        if ((before?.exclude_from_search ?? false) !== after.exclude_from_search)
+          add('set_list_exclude_from_search', { ...ref, exclude_from_search: after.exclude_from_search })
       }
       continue
     }

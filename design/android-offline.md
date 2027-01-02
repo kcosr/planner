@@ -145,6 +145,8 @@ No database write lock is held during network I/O. Apply a completed network res
 
 ## Sync protocol
 
+Protocol 10 adds the list field `exclude_from_search` and command `set_list_exclude_from_search`. Existing lists default to false. Merge this field independently of name, color and Keep on list. Older clients reject the new field. Update the server first and install the matching APK. This change keeps storage format 13 and phone state version 4.
+
 Protocol 9 carries `focus_on_open` as part of a saved view’s filter. Storage format 13 and phone state version 4 convert a true star rule to `on` and a false rule to `keep`. Upgrade the stored plans, pending edits, imports and Undo together. Preserve the bytes of an outstanding send until it settles. The active switch belongs to each window.
 
 Protocol 8 carries time-slot conditions alongside estimate bounds and the missing-estimate condition on saved views. Treat changes to these fields as part of the whole filter for offline merges, conflict review and import. Views created before this update have no time-slot restriction. Update the server before installing the matching APK.

@@ -412,7 +412,7 @@ macro_rules! row {
     }
 }
 row!(
-    order:i64, color:String, keep_on_list:bool, created_at:DateTime<Utc>, view:ViewInfo, excluded:Vec<Kind>, zone:String,
+    order:i64, color:String, keep_on_list:bool, exclude_from_search:bool, created_at:DateTime<Utc>, view:ViewInfo, excluded:Vec<Kind>, zone:String,
     item_id:Uuid, item_revision:i64, list:Label, tags:Vec<Label>, notes:String, url:String,
     checklist:Vec<ChecklistStep>, checklist_progress:Progress, estimate_minutes:i32,
     starred:bool, done:bool, due:NaiveDate, due_repeat:DueRepeat, overdue:bool,

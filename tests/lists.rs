@@ -293,6 +293,40 @@ fn estimate_conditions_match_the_parent_task_in_queries_and_saved_views() {
 }
 
 #[test]
+fn list_search_exclusion_has_its_own_grant_and_leaves_agent_reads_intact() {
+    let (mut data, ctx) = fixture(vec![task(11, "Toothbrush")]);
+    let list = json!({"id":id(1)});
+    let command = "set_list_exclude_from_search";
+    let edit = json!({"id":id(1),"expected_revision":1,"exclude_from_search":true});
+    let denied = allow(&ctx, &["set_list_keep_on_list"]);
+    assert_eq!(
+        write(&mut data, &denied, command, edit.clone())
+            .unwrap_err()
+            .code,
+        "forbidden"
+    );
+    assert_eq!(
+        read(&data, &ctx, "get_list", list.clone()).unwrap()["exclude_from_search"],
+        false
+    );
+    let receipt = write(&mut data, &allow(&ctx, &[command]), command, edit).unwrap();
+    assert_eq!(receipt["revision"], 2);
+    assert_eq!(
+        read(&data, &ctx, "get_list", list).unwrap()["exclude_from_search"],
+        true
+    );
+    assert_eq!(tasks(&data, &ctx, json!({"list":id(1)})), ["Toothbrush"]);
+    let hits = read(
+        &data,
+        &ctx,
+        "search",
+        json!({"text":"tooth","kinds":["task"]}),
+    )
+    .unwrap();
+    assert_eq!(titles(hits), ["Toothbrush"]);
+}
+
+#[test]
 fn keeping_a_task_or_list_only_changes_the_calendar_backlog_query() {
     let mut other = task(12, "Someday idea");
     other.list = id(2);

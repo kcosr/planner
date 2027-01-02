@@ -7,7 +7,7 @@ function data(after: number | null, seq: number): Pull {
   return {
     after,
     seq,
-    protocol: 9,
+    protocol: 10,
     device_id: 'abc',
     epoch: 'one',
     format: 7,
@@ -23,7 +23,15 @@ function data(after: number | null, seq: number): Pull {
 }
 function initial() {
   const full = data(null, 3)
-  full.lists = ['b', 'a'].map((id, i) => ({ id, name: id, revision: 1, color: '', order: i, keep_on_list: false }))
+  full.lists = ['b', 'a'].map((id, i) => ({
+    id,
+    name: id,
+    revision: 1,
+    color: '',
+    order: i,
+    keep_on_list: false,
+    exclude_from_search: false,
+  }))
   full.tags = [{ id: 'tag', name: 'original', revision: 1 }]
   full.views = [
     {

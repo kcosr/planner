@@ -21,7 +21,7 @@ async fn binding_format_and_unchanged_cookie_renewal() {
     let snapshot = ok(s.read(&desk, "sync/pull")).await;
     let info = ok(s.read(&desk, "sync/info")).await;
     assert_eq!(info["device_id"], desk.id);
-    assert_eq!(info["protocol"], 9);
+    assert_eq!(info["protocol"], 10);
     assert_eq!(info["alarm_seq"], info["seq"]);
     for path in [
         "sync/pull".into(),

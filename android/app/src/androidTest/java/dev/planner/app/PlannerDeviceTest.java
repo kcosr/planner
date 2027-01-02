@@ -336,7 +336,7 @@ public class PlannerDeviceTest {
                 "{\"id\":\"" + registration + "\",\"token\":\"" + token + "\"}");
         final TestServer.Reply baseline = TestServer.Reply.json(
                 "{\"device_id\":\"" + registration + "\",\"epoch\":\"" + epoch
-                + "\",\"seq\":1,\"alarm_seq\":1,\"format\":9,\"protocol\":9,\"complete\":true,"
+                + "\",\"seq\":1,\"alarm_seq\":1,\"format\":9,\"protocol\":10,\"complete\":true,"
                 + "\"after\":null,\"settings\":{\"zone\":\"UTC\"},\"items\":[],\"views\":[],\"tags\":[],"
                 + "\"lists\":[{\"id\":\"" + UUID.randomUUID() + "\",\"name\":\"Inbox\",\"revision\":1,\"order\":0}],"
                 + "\"removed\":{\"items\":[],\"lists\":[],\"tags\":[],\"views\":[],\"settings\":[]}}");

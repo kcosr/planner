@@ -306,13 +306,19 @@ fn catalog_copies(
                 && !list.color.eq_ignore_ascii_case(&live.color);
             let keep = (review_confirmed || list.keep_on_list != old.keep_on_list)
                 && list.keep_on_list != live.keep_on_list;
+            let search = (review_confirmed || list.exclude_from_search != old.exclude_from_search)
+                && list.exclude_from_search != live.exclude_from_search;
             offer(
                 list.id,
                 Kind::List,
                 &list.name,
                 &old.name,
                 &live.name,
-                &[("color", color), ("keep_on_list", keep)],
+                &[
+                    ("color", color),
+                    ("keep_on_list", keep),
+                    ("exclude_from_search", search),
+                ],
             );
         }
     }

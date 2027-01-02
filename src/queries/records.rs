@@ -203,6 +203,7 @@ impl<'a> Catalog<'a> {
         row.order = Some(l.order);
         row.color = Some(l.color.clone());
         row.keep_on_list = Some(l.keep_on_list);
+        row.exclude_from_search = Some(l.exclude_from_search);
         row
     }
     fn tag(&self, t: &Tag) -> Row {

@@ -304,12 +304,22 @@ test('keep on list and conditions become named commands and creation time is nev
     epoch: 'one',
     settings: {},
     tags: [],
-    lists: [{ id: 'a', name: 'Someday', order: 0, revision: 2, color: '', keep_on_list: false }],
+    lists: [
+      {
+        id: 'a',
+        name: 'Someday',
+        order: 0,
+        revision: 2,
+        color: '',
+        keep_on_list: false,
+        exclude_from_search: false,
+      },
+    ],
     views: [],
     items: [],
   }
   const ui = library(raw)
-  const editList = { id: 'a', name: 'Someday', color: '', keep_on_list: true }
+  const editList = { id: 'a', name: 'Someday', color: '', keep_on_list: true, exclude_from_search: false }
   assert.deepEqual(commandsFor(raw, ui, { editList }).steps, [
     { name: 'set_list_keep_on_list', arguments: { id: 'a', expected_revision: 2, keep_on_list: true } },
   ])

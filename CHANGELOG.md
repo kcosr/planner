@@ -6,11 +6,12 @@ Changes since the first Planner builds are grouped here. See the [release guide]
 
 ### Upgrade notes
 
-- [Back up the plan and update the server](docs/server.md), then reload browser tabs and install the matching [Android APK](docs/android.md). The upgrade converts saved views and Undo to storage format 13. Sync requires protocol 9 and device display requires version 6.
+- [Back up the plan and update the server](docs/server.md), then reload browser tabs and install the matching [Android APK](docs/android.md). The upgrade converts saved views and Undo to storage format 13. Sync requires protocol 10 and device display requires version 6.
 - Agents should replace `view: "Focus"` with `starred: true` in queries or top-level `focus: true` in `show_on_device`. Send `focus_on_open` with `update_view`. See [saved views](docs/commands.md#manage-lists-and-saved-views).
 
 ### Added
 
+- In **New list** or **Edit list**, choose **Exclude items from global search by default**. **Include excluded lists** brings them back for one search. Browsing and agent searches stay the same.
 - Toggle **Focus** to see only starred tasks and appointments in any view or list. Saved views can turn Focus on, turn it off or keep your current setting when selected. Existing starred-only views turn it on. [#24](https://github.com/kcosr/planner/pull/24)
 
 - Search list destinations, calendar time zones and batch tags. Find an existing task by title or home list in one picker when planning a day or booking a session. [#20](https://github.com/kcosr/planner/pull/20)

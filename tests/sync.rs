@@ -14,7 +14,7 @@ use uuid::Uuid;
 #[path = "sync/combined.rs"]
 mod combined;
 
-const PROTOCOL: i64 = 9;
+const PROTOCOL: i64 = 10;
 
 struct Plan {
     db: Database,

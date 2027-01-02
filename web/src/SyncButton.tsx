@@ -658,6 +658,7 @@ const VersionCard = memo(function VersionCard({ conflict, source }: { conflict: 
       {data.lists.map((l) => (
         <p key={l.id}>
           List · {l.name} · {l.color || 'Automatic color'}
+          {l.exclude_from_search && ' · Items excluded from global search by default'}
         </p>
       ))}
       {data.tags.map((t) => (

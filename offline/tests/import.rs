@@ -669,10 +669,11 @@ fn catalog_review_ignores_revisions_reordering_and_already_synced_edits() {
 }
 
 #[test]
-fn import_carries_keep_choices_capture_times_and_view_conditions() {
+fn import_carries_list_choices_capture_times_and_view_conditions() {
     let captured = Utc.with_ymd_and_hms(2026, 11, 2, 9, 0, 0).unwrap();
     let mut phone = plan("UTC", "Trips");
     phone.lists[0].keep_on_list = true;
+    phone.lists[0].exclude_from_search = true;
     phone.items.push(Item {
         created_at: Some(captured),
         ..task(&phone)
@@ -692,6 +693,7 @@ fn import_carries_keep_choices_capture_times_and_view_conditions() {
     args["choices"] = choose(json!({"rename":"Phone inbox"}));
     let copy = build(&phone, &remote, &args, None).unwrap();
     assert!(copy.lists[0].keep_on_list && !copy.items[0].keep_on_list);
+    assert!(copy.lists[0].exclude_from_search);
     assert_eq!(copy.items[0].created_at, Some(captured));
     assert_eq!(copy.views[0].due_within_days, Some(7));
     assert!(copy.views[0].overdue);
@@ -713,13 +715,17 @@ fn recovery_reviews_keep_and_condition_edits_but_not_a_learned_capture_time() {
     let same = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
     assert_eq!(same["differing"], json!([]));
     phone.lists[0].keep_on_list = true;
+    phone.lists[0].exclude_from_search = true;
     phone.views[0].estimate.missing = true;
     let estimated = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
     assert_eq!(estimated["differing"][1]["changes"], json!(["filters"]));
     phone.views[0].estimate.missing = false;
     phone.views[0].no_upcoming = true;
     let summary = preview(&phone, &remote, &json!({}), Some(&confirmed)).unwrap();
-    assert_eq!(summary["differing"][0]["changes"], json!(["keep_on_list"]));
+    assert_eq!(
+        summary["differing"][0]["changes"],
+        json!(["keep_on_list", "exclude_from_search"])
+    );
     assert_eq!(summary["differing"][1]["changes"], json!(["filters"]));
 }
 
